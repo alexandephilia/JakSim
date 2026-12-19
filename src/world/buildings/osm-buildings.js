@@ -28,6 +28,7 @@ import { KARET_HOTELS_CURATION } from '../landmarks/karet-hotels.js?curation-onl
 import { DUKUH_ATAS_KOTA_BNI_CURATION } from '../landmarks/dukuh-atas-kota-bni-plan.js?curation-only';
 import { KOTA_BNI_EXTRA_CURATION } from '../landmarks/kota-bni-plan.js?curation-only';
 import { GRAND_SAHID_CURATION } from '../landmarks/grand-sahid.js?curation-only';
+import { trimPerwiraBankHost } from '../landmarks/perwira-canal-bank.js';
 import { MONAS_RING_OUTER_BLOCKS_CURATION } from '../landmarks/monas-ring-outer-blocks.js?curation-only';
 import { CIDENG_NEIGHBOURHOOD_CURATION } from '../landmarks/cideng-neighbourhood.js?curation-only';
 import { PETOJO_SCHOOL_CLUSTER_CURATION } from '../landmarks/petojo-school-cluster.js?curation-only';
@@ -333,6 +334,7 @@ export function createMobileBldgStreamer({ ctx, chunks, baseLoadR, maxLoadR, max
 }
 
 const NOTABLE_LANDMARK_CURATION = {
+  w157567263: { n: 'GPIB Immanuel', t: 'church', h: 13, st: 3, own: true, note: 'Rotunda, dua serambi bertimpanon dan kubah sirap: Immanuel Gambir. Ukuran rekonstruksi foto; bukan hasil survei.' },
   ...MONAS_RING_CURATION,
   ...MONAS_MERDEKA_CORRIDOR_CURATION,
   ...MONAS_RING_OUTER_BLOCKS_CURATION,
@@ -488,7 +490,6 @@ const parseHex = c => { if (!c) return -1; const c0 = String(c).split(';')[0].tr
    Angka dengan sumber publik ditandai hs=3; sisanya tetap berlabel asumsi di tooltip. ---------- */
 const LANDMARKS = [
   { re: /^Katedral Jakarta$/, h: 16, hs: 3, kind: 'own', note: 'Menara depan 60 m ×2, menara tengah 45 m, denah salib 60 m (Wikipedia, indonesia.travel). Tinggi atap nave: asumsi.' },
-  { re: /^GPIB Immanuel$/, h: 13, hs: 2, kind: 'rotunda', note: 'Bangunan bundar klasisisme di atas fondasi ±3 m (merahputih.com). Tinggi badan & kubah: interpretasi.' },
   { re: /^Istana Merdeka$/, kind: 'own', face: [0, 1], note: 'Indies Empire, menghadap selatan ke Monas (setneg.go.id). 6 kolom Korintia, Garuda emas, karpet merah seremonial, veranda belakang, dan pelataran upacara.' },
   { re: /^Istana Negara$/, h: 14, hs: 2, kind: 'own', face: [0, -1], cols: 14, note: 'Indies Empire 1796, menghadap utara ke Jl. Veteran dengan 14 saka Korintia berkanelur & beranda selatan ke Halaman Tengah.' },
   { re: /^Masjid Baiturrahim$/, h: 9, hs: 2, kind: 'own', nodome: 1, note: 'Masjid Kepresidenan (R.M. Soedarsono, 1961): serambi lengkung putih, atap limasan terakota, tambur oktagonal, kubah hijau-toska beriga, mastaka emas & menara.' },
@@ -1094,15 +1095,27 @@ const PETOJO_CURATION = {
   w492106148: { n: 'SMA Negeri 25 Jakarta', h: 10.8, st: 3, t: 'school', own: true, note: 'SMA Negeri 25 Jakarta (Jl. A.M. Sangaji No. 22–24, Petojo Utara): sayap sekolah negeri L-shaped 3 lantai, fasad courtyard oranye-biru, koridor hijau, atap genteng terakota gelap, half-court basket sempit, garden pocket, kanopi motor, dan gerbang hijau-kuning.' },
   w518483332: { n: 'Gereja HKBP Petojo / Grogol', h: 12, st: 3, t: 'church', own: true, note: 'Huria Kristen Batak Protestan (HKBP) Resort Petojo (Jl. Kyai Tapa, Grogol): gereja beratap pelana tinggi terakota, menara lonceng salib putih, & kaca patri.' },
   /* Koridor Jl. Arjuna Utara & Jl. Arjuna Selatan (VERIFIED Google Maps 18z/19z & Street View Apr–Mei 2025) */
-  w156918981: { n: 'Hotel Mega Anggrek · Sayap Barat', h: 21, st: 3, t: 'hotel', own: true, note: 'Hotel Mega Anggrek & Convention (Jl. Arjuna Selatan No. 4, Kemanggisan): sayap barat 6 lantai berplaster krem dengan courtyard dalam & atap limasan piramida.' },
-  w156917674: { n: 'Hotel Mega Anggrek · Sayap Timur & Convention', h: 21, st: 3, t: 'hotel', own: true, note: 'Hotel Mega Anggrek & Convention (Jl. Arjuna Selatan No. 4, Kemanggisan): sayap timur 6 lantai berplaster krem, atap limasan piramida, pagar besi tempa & papan atap HOTEL MEGA ANGGREK.' },
+  w156918981: { n: 'Hotel Mega Anggrek · Sayap Barat', h: 24.4, st: 3, t: 'hotel', own: true, note: 'Hotel Mega Anggrek & Convention (Jl. Arjuna Selatan No. 4, Kemanggisan): sayap utama barat berbentuk U menghadap utara (6 lantai), podium batu gelap & paviliun limasan, balkon taupe kantilever, huruf timbul 3D HOTEL MEGA ANGGREK, dan atap limasan matte cokelat-taupe.' },
+  w156917674: { n: 'Hotel Mega Anggrek · Sayap Timur & Convention', h: 20.6, st: 3, t: 'hotel', own: true, note: 'Hotel Mega Anggrek & Convention (Jl. Arjuna Selatan No. 4, Kemanggisan): sayap timur berbentuk H (6 lantai), pilaster sudut terakota-oranye, portiko masuk utara, dan atap limasan matte dusty-terracotta.' },
   w156917691: { n: 'PT Pupuk Indonesia (Persero) · Gedung Pusri', h: 28, st: 3, t: 'office', own: true, note: 'PT Pupuk Indonesia (Persero) / Gedung Pusri (Jl. Taman Anggrek / Jl. Arjuna Selatan): menara 8 lantai modernis abu-abu arang ber-sirip vertikal rapat, pos jaga putih kantilever, & lapangan parkir timur.' },
   w1543953339: { n: 'PT Pupuk Indonesia · Podium & Annex Selatan', h: 11.5, st: 3, t: 'office', own: true, note: 'Sayap podium 3 lantai & gedung penunjang selatan PT Pupuk Indonesia (Persero).' },
   w500617446: { n: 'Warkop MDPL & Annex Parkir Timur PT Pupuk Indonesia', h: 5.5, st: 3, t: 'commercial', own: true, note: 'Bangunan penunjang & Warkop MDPL di sisi timur lapangan parkir PT Pupuk Indonesia.' },
   w156921639: { n: 'Komplek Bank Indonesia (BI) Kemanggisan · Blok Utara', h: 8.5, st: 3, rf: 1, t: 'residential', own: true, note: 'Deret rumah dinas 2 lantai beratap genteng terakota & pagar keliling Komplek Bank Indonesia Kemanggisan (Jl. Arjuna Selatan).' },
   w500829925: { n: 'Komplek Bank Indonesia (BI) Kemanggisan · Blok Tengah', h: 8.5, st: 1, rf: 1, t: 'residential', note: 'Deret rumah dinas 2 lantai beratap genteng terakota Komplek Bank Indonesia Kemanggisan.' },
   w1037289800: { n: 'Komplek Bank Indonesia (BI) Kemanggisan · Blok Timur & Gerbang', h: 8.5, st: 3, rf: 1, t: 'residential', own: true, note: 'Blok timur & gerbang utama ber-pos satpam + monumen resmi Komplek Bank Indonesia Kemanggisan.' },
-  w500836390: { n: 'Gedung Komersial Arjuna Selatan (Sudut Barat Mega Anggrek)', h: 10.8, st: 3, t: 'commercial', own: true, note: 'Gedung komersial gelap 3 lantai & menara Digital LED Videotron Infini 8 di barat Hotel Mega Anggrek.' },
+  w500836390: { n: 'Bangunan Komersial Jl. Arjuna Selatan', h: 7.4, st: 3, t: 'commercial', own: true, note: 'Bangunan komersial 2 lantai beratap miring biru-abu gelap dengan pelataran beton pucat di sudut barat Hotel Mega Anggrek (tanpa signage merek fiktif).' },
+  /* Blok hunian & Masjid Al-Amin di belakang Hotel Mega Anggrek (Jl. Arjuna I A – Jl. Kemanggisan Ilir XI, tanpa nama tenant fiktif!) */
+  ov_986a4bca85: { n: 'Pos Jaga Jl. Arjuna Selatan', h: 2.9, st: 1, t: 'kiosk', own: true, note: 'Pos jaga/kios kecil 1 lantai di tepi selatan Jl. Arjuna Selatan (barat Hotel Mega Anggrek).' },
+  w500836388: { n: 'Rumah Tinggal Jl. Arjuna Selatan', h: 5.4, st: 1, t: 'residential', own: true, note: 'Hunian 1–2 lantai beratap genteng terakota matte di antara pepohonan sisi barat daya Hotel Mega Anggrek.' },
+  w500625787: { n: 'Rumah Tinggal Jl. Arjuna I A', h: 6.4, st: 1, t: 'residential', own: true, note: 'Hunian berpagar 2 lantai beratap limasan abu-arang matte di selatan Hotel Mega Anggrek.' },
+  w500625793: { n: 'Rumah Tinggal Jl. Arjuna I A', h: 7.2, st: 1, t: 'residential', own: true, note: 'Hunian berpagar 2 lantai beratap limasan marun-terakota matte di selatan Hotel Mega Anggrek.' },
+  w500625415: { n: 'Rumah Tinggal Jl. Arjuna I A', h: 6.8, st: 1, t: 'residential', own: true, note: 'Hunian berpagar 2 lantai beratap limasan batu-tulis matte di Jl. Arjuna I A RT 2/RW 8.' },
+  w500625404: { n: 'Rumah Tinggal Jl. Arjuna I A', h: 6.6, st: 1, t: 'residential', own: true, note: 'Hunian berpagar 2 lantai beratap gelap matte di utara kolam renang halaman belakang blok Jl. Arjuna I A.' },
+  w500625789: { n: 'Rumah Tinggal Jl. Arjuna I C', h: 6.0, st: 1, t: 'residential', own: true, note: 'Hunian berpagar 2 lantai beratap genteng terakota-merah matte di sudut timur Jl. Arjuna I C.' },
+  w500625792: { n: 'Rumah Tinggal Jl. Kemanggisan Jaya I', h: 7.0, st: 1, t: 'residential', own: true, note: 'Hunian modern 2 lantai beratap datar abu-gelap berparapet tertutup di belakang Jl. Arjuna I A.' },
+  w500625786: { n: 'Rumah Tinggal Jl. Kemanggisan Jaya I', h: 6.8, st: 1, t: 'residential', own: true, note: 'Hunian modern 2 lantai beratap datar/rendah batu-tulis matte di barat kolam renang halaman belakang.' },
+  w500625784: { n: 'Rumah Tinggal Jl. Kemanggisan Jaya I', h: 6.4, st: 1, t: 'residential', own: true, note: 'Hunian berpagar 2 lantai beratap limasan gelap matte di selatan kolam renang halaman belakang.' },
+  w494561816: { n: 'Masjid Al-Amin Kemanggisan', h: 7.8, st: 3, t: 'mosque', own: true, note: 'Masjid Al-Amin Kemanggisan (Jl. Kemanggisan Ilir XI / Jl. Olahraga VIII): atap limasan terakota matte dengan kanopi serambi selatan terang, menara sudut kecil, dan halaman paved.' },
   w494561851: { n: 'Polsek Palmerah · Polsektor Kemanggisan', h: 6.5, st: 3, t: 'police', own: true, note: 'Polsektor Kemanggisan Polsek Palmerah (Jl. Arjuna Selatan): pos polisi beratap limasan terakota, lisplang biru-kuning resmi POLRI, & tiang bendera Merah-Putih.' },
   w500601120: { n: 'Indomaret Kemanggisan · Jl. Arjuna Selatan', h: 7.4, st: 3, t: 'commercial', own: true, note: 'Gerai Indomaret ber-logo resmi & pita merah-biru-kuning di Jl. Arjuna Selatan dekat Polsektor Kemanggisan.' },
   w500598058: { n: 'RM Alam Raya Masakan Padang · Jl. Arjuna Selatan', h: 6.4, st: 3, t: 'commercial', own: true, note: 'Rumah Makan Alam Raya Masakan Padang di tepi Jl. Arjuna Selatan timur.' },
@@ -1130,6 +1143,14 @@ const PETOJO_CURATION = {
   w500604160: { n: 'Rumdi PM Selatan · Jl. Taman Anggrek', h: 8.4, st: 3, t: 'residential', own: true, note: 'Rumah dinas beratap genteng terakota di Jl. Taman Anggrek.' },
   w500603964: { n: 'PT Gonusa Prima Distribusi · Utara', h: 10.6, st: 3, t: 'commercial', own: true, note: 'Kompleks komersial & distribusi PT Gonusa Prima di tepi Jl. Taman Anggrek.' },
   w500603928: { n: 'PT Gonusa Prima Distribusi · Gudang Utama', h: 11.4, st: 3, t: 'commercial', own: true, note: 'Gudang & kantor distribusi utama PT Gonusa Prima menghadap Jl. Taman Anggrek.' },
+  /* Overhaul Blok Segitiga Taman Kelurahan Kemanggisan & Kompleks Villa Jl. Taman Anggrek – Kali Grogol (VERIFIED Satellite & Street View Mei 2025) */
+  w500600873: { n: 'Paviliun Gerbang Utara · Jl. Taman Anggrek', h: 3.8, st: 3, t: 'residential', own: true, note: 'Paviliun 1 lantai beratap limasan terakota di balik tembok putih & gerbang besi sudut Jl. Taman Anggrek.' },
+  w500598132: { n: 'Paviliun Terakota · Kompleks Jl. Taman Anggrek', h: 4.2, st: 3, t: 'residential', own: true, note: 'Paviliun 1 lantai beratap genteng merah-terakota di sisi barat kompleks.' },
+  w500598149: { n: 'Villa Utama Barat · Kompleks Jl. Taman Anggrek', h: 5.4, st: 3, t: 'residential', own: true, note: 'Villa 1–2 lantai berbentuk L beratap limasan arang gelap & kanopi putih menghadap halaman paving kompleks.' },
+  w500598186: { n: 'Villa Tengah · Kompleks Jl. Taman Anggrek', h: 5.2, st: 3, t: 'residential', own: true, note: 'Villa 1–2 lantai beratap limasan arang gelap di tengah kompleks tepi Kali Grogol.' },
+  w500598225: { n: 'Pendopo & Balai Timur · Kompleks Jl. Taman Anggrek', h: 6.2, st: 3, t: 'residential', own: true, note: 'Balai pertemuan 1–2 lantai beratap limasan piramida arang gelap & portico putih menghadap Kali Grogol.' },
+  w500598167: { n: 'Paviliun Servis · Kompleks Jl. Taman Anggrek', h: 4.2, st: 3, t: 'residential', own: true, note: 'Bangunan paviliun servis 1 lantai beratap arang gelap di sisi tenggara villa.' },
+  w500598077: { n: 'Rumah Jaga Selatan · Jl. Taman Anggrek', h: 4.0, st: 3, t: 'residential', own: true, note: 'Rumah jaga & hunian 1 lantai beratap limasan terakota di sudut barat-daya kompleks.' },
   w514054341: { n: 'EF English First · Tanjung Duren (Ruko Tomang Tol)', h: 13.8, st: 3, t: 'commercial', own: true, note: 'EF Tanjung Duren & Ruko Tomang Tol (Jl. Arjuna Utara barat): gedung 4 lantai krem-magenta, pylon EF, halaman parkir berpagar, & billboard ungu tepi tol.' },
   w514054339: { n: 'Xcite Padel Hall · Jl. Arjuna Utara', h: 10.5, st: 3, t: 'commercial', own: true, note: 'Xcite Padel Hall (Jl. Arjuna Utara No. 2 / North Gate): hall olahraga padel indoor beratap pelana metal putih-perak & fasad industrial gelap.' },
   w514054326: { n: 'Elite Eight Commercial & Residence · Jl. Arjuna Utara', h: 9.2, st: 3, t: 'commercial', own: true, note: 'Gedung komersial & kompleks hunian beratap limasan terakota dengan tembok pagar besi tinggi di Jl. Arjuna Utara.' },
@@ -1634,6 +1655,7 @@ const aloftOwnsArrival = REC.b.some(b=>b.id==='w483587466' && !b._skipOverlap);
 const ashtaDuplicate = ashtaOverlaps(REC.b, pts2);
 const biRoofs = REC.b.some(b => b.id==='w499205077' && !b._skipOverlap) && useBiRoofGroup(REC.b);
 for (const r of REC.b) { if (r.n === 'Menara BCA' || r.n === 'Kempinski Private Apartment') r.st = 2; if (r.n === 'Wisma Nusantara' || r.n === 'Sarinah') r.st = 3;
+  trimPerwiraBankHost(r,Qd); // reconcile three small host outlines against the mapped canal, before OCC/picking
   // Melandas is a showroom inside JDC, not a tower standing in its atrium.
   if (r.id === 'w1229607599' && /Melandas/i.test(r.n || '') &&
       REC.b.some(b => b.id === 'w120908549' && !b._skipOverlap)) {

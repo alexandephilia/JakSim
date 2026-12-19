@@ -274,22 +274,13 @@ export function initTomangBridgeCorridor(ctx) {
   const putParkedCar = (wx, wz, yaw, bodyMat, yBase = 0.14) => { parkVehicle(ctx, wx, wz, -yaw, yBase); };
 
   const putParkedMoto = (wx, wz, yaw, bodyMat, yBase = 0.14) => {
-    const fm = frame(wx, wz, yaw);
-    LMK.put(bodyMat,     box(fm, 0, 0, yBase + 0.36, 1.75, 0.46, 0.54), -1);
-    LMK.put(matCarBlk,   box(fm, -0.22, 0, yBase + 0.82, 0.72, 0.16, 0.42), -1);
-    LMK.put(matAndesite, box(fm, 0.58, 0, yBase + 0.02, 0.44, 0.44, 0.16), -1);
-    LMK.put(matAndesite, box(fm, -0.58, 0, yBase + 0.02, 0.44, 0.44, 0.16), -1);
+    const c = bodyMat?.color;
+    parkVehicle(ctx, wx, wz, -yaw, yBase, 'moto', c ? [c.r, c.g, c.b] : null);
   };
 
   const putDeliveryVan = (wx, wz, yaw, accentMat, yBase = 0.14) => {
-    const fv = frame(wx, wz, yaw);
-    LMK.put(matCarWht,   box(fv, -0.65, 0, yBase + 0.52, 3.25, 1.78, 1.88), -1);
-    LMK.put(accentMat,   box(fv, -0.65, 0, yBase + 1.05, 3.28, 0.52, 1.92), -1);
-    LMK.put(matCarWht,   box(fv,  1.45, 0, yBase + 0.44, 1.15, 1.48, 1.78), -1);
-    LMK.put(matCarBlk,   box(fv,  1.65, 0, yBase + 1.12, 0.82, 0.58, 1.66), -1);
-    for (const du of [-1.45, 1.25]) for (const dv of [-0.88, 0.88]) {
-      LMK.put(matAndesite, box(fv, du, dv, yBase + 0.02, 0.64, 0.54, 0.26), -1);
-    }
+    const c = (accentMat === matSpxOrg ? accentMat : matCarWht)?.color;
+    parkVehicle(ctx, wx, wz, -yaw, yBase, 'boxvan', c ? [c.r, c.g, c.b] : null);
   };
 
   const putIndonesianFlag = (wx, wz, yBase = 0.14, hPole = 6.2) => {

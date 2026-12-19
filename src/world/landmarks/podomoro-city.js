@@ -6,6 +6,7 @@ import { buildBelvedereCupolaTurret, buildArticulatedFacadeBays, putTectonicGaze
 import { initSparmanTomangZone } from './sparman-tomang-zone.js';
 import { initTolMerakArjunaCorridor } from './tol-merak-arjuna-corridor.js';
 import { PLINTH_EMBED_Y, tubeBetween } from '../arch/tectonic-kernel.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 export function emitArjunaShopfronts(ctx, paving, walls, awnings) {
   const { BID, LK, LMK, box, ext, getGroundY, matAndesite, w1SkyGlass } = ctx;
@@ -55,15 +56,7 @@ export function initPodomoroCity(ctx) {
   const matPodCarBlk  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.24, metalness: 0.48 }), 'podCarBlk', { scale: 0.30, wetK: 0.18 });
   const matPodCarBlue = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2868a8, roughness: 0.28, metalness: 0.42 }), 'podCarBlu', { scale: 0.30, wetK: 0.18 });
   const putPodCar = (wx, wz, yaw, bodyMat, yBase = 0.22, len = 4.35, wid = 1.84, h = 1.48) => {
-    const fc = frame(wx, wz, yaw);
-    LMK.put(bodyMat,      box(fc, 0, 0, yBase + 0.28, len, h * 0.44, wid), -1);
-    LMK.put(matPodCarBlk, box(fc, -0.18, 0, yBase + 0.28 + h * 0.44, len * 0.54, h * 0.38, wid * 0.86), -1);
-    LMK.put(bodyMat,      box(fc, -0.18, 0, yBase + 0.28 + h * 0.80, len * 0.48, 0.08, wid * 0.82), -1);
-    for (const du of [-len * 0.31, len * 0.31]) for (const dv of [-wid * 0.46, wid * 0.46]) {
-      LMK.put(matAndesite, box(fc, du, dv, yBase + 0.02, 0.58, 0.44, 0.24), -1);
-    }
-    LMK.put(lbGlow,  box(fc,  len * 0.50, 0, yBase + 0.52, 0.06, 0.16, wid * 0.72), -1);
-    LMK.put(spbuRed, box(fc, -len * 0.50, 0, yBase + 0.52, 0.06, 0.16, wid * 0.72), -1);
+    parkVehicle(ctx, wx, wz, -yaw, yBase);
   };
   const podCarPal = [matWhiteClean, matPodCarSilv, matPodCarBlk, w1Bronze, matPodCarBlue, spbuRed, matPodCarSilv, matWhiteClean];
       const matMandiriGold = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc2a366, roughness: 0.30, metalness: 0.68 }), 'mandiriGold', { scale: 0.35, wetK: 0.18 });

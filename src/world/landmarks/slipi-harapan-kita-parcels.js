@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 /**
  * Ultra-detailing kawasan Kompleks Slipi -> Harapan Kita (Jl. Letjen S. Parman & Kota Bambu Selatan):
@@ -246,11 +247,8 @@ export function initSlipiHarapanKitaParcels(ctx, shared) {
       LMK.put(matHospAsph,   ext([safeInset(ring, 0.9) || scaleR(ring, 0.93)], pH - 0.35, pH + 0.12), fid);
       LMK.put(matWhiteClean, hollowParapet(ring, pH - 0.35, pH + 1.15, 0.14, 0.72), fid);
       const fR = frame(cx, cz, dominantWallAngle(ring));
-      const carsR = [matCarWhtS, matCarBlkS, matCarSlvS, matCarRedS];
       for (let k = -1; k <= 2; k++) {
-        const [rx, rz] = fR.P(k * 4.2 - 2.0, -2.6);
-        LMK.put(carsR[(k + 4) % 4], box(frame(rx, rz, fR.a + Math.PI * 0.5), 0, 0, pH + 0.18, 4.1, 0.65, 1.75), fid);
-        LMK.put(matW77DarkG,        box(frame(rx, rz, fR.a + Math.PI * 0.5), -0.15, 0, pH + 0.80, 2.1, 0.48, 1.50), fid);
+        parkVehicle(ctx, ...fR.P(k * 4.2 - 2.0, -2.6), fR.ry - Math.PI * 0.5, pH + 0.12);
       }
     });
   }

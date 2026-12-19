@@ -4,12 +4,14 @@ import { parseSimpleEmissiveSnippet } from '../core/shader-dedup.js';
 import { installCraterShader } from '../disaster/crater-shader.js';
 import { DAMAGE_ROLE, damageRole, installDamageShader } from '../disaster/damage-gpu.js';
 import { useFirstVertexConvention } from './provoking-vertex.js';
+import { createRenderBackend } from './render-backend.js';
 
 export function initRenderer(ctx) {
   const {
     $, CFG, GPU, SD, SW, SX0, SZ0
   } = ctx;
 const canvas = $('#gl');
+ctx.renderBackend = createRenderBackend(location.search);
 const _useRevZ = !CFG.mobileLite;
 const renderer = new THREE.WebGLRenderer({
   canvas,
@@ -881,77 +883,251 @@ float archBevelMask(vec3 N, float zoomK){
   float curv = clamp(length(dNx) + length(dNy), 0.0, 1.5);
   return smoothstep(0.14, 0.52, curv) * smoothstep(1.45, 2.65, zoomK) * (1.0 - smoothstep(0.95, 1.45, curv) * 0.55);
 }
-/* Unified 3D Interior Mapping v2 + Occupancy-Coupled Illumination + Animated Behind-Glass Meso Silhouettes.
+/* Unified 3D Interior Mapping v2 + Role-Coupled Live Occupancy + Populated Office Interiors.
    kind: 0 = CBD Office, 1 = Hotel/Apartment, 2 = Retail Podium/Ruko, 3 = Kampung/Residential
-   bldgOcc: R = live occupancy (0..1), G = active floor profile, B = ground/lobby activity, A = open/intact (0 = blackout/evacuated) */
+   bldgOcc: R = live occupancy (0..1), G = active floor profile, B = ground/lobby activity,
+            A = packed role/status byte (0 dead/empty, 1..36 closed packed, 37..64 legacy closed,
+                65..244 open packed, 245..254 semantic palette, 255 open fallback) */
+float bldgOccAlive(vec4 bldgOcc){
+  float ab = floor(clamp(bldgOcc.a, 0.0, 1.0) * 255.0 + 0.5);
+  if (ab < 0.5) return 0.0;
+  if (ab >= 64.5) return 1.0;
+  if (ab >= 36.5) return 0.22;
+  float idx = ab - 1.0;
+  float q1 = floor((idx + 0.25) / 4.0);
+  float otQ = idx - q1 * 4.0;
+  float dQ = floor((q1 + 0.25) / 3.0);
+  float svcQ = q1 - dQ * 3.0;
+  return (otQ + svcQ + dQ) > 0.5 ? 0.90 : 0.26;
+}
+vec4 bldgOccRoles(vec4 bldgOcc, float kind, float hr, float occLive, float flLive, float grLive, out float semCode){
+  semCode = 0.0;
+  float ab = floor(clamp(bldgOcc.a, 0.0, 1.0) * 255.0 + 0.5);
+  if (ab >= 0.5 && ab < 36.5) {
+    float idx = ab - 1.0;
+    float q1 = floor((idx + 0.25) / 4.0);
+    float otQ = idx - q1 * 4.0;
+    float dQ = floor((q1 + 0.25) / 3.0);
+    float svcQ = q1 - dQ * 3.0;
+    float otF = otQ < 0.5 ? 0.0 : otQ < 1.5 ? 0.22 : otQ < 2.5 ? 0.52 : 0.88;
+    float svcF = svcQ < 0.5 ? 0.0 : svcQ < 1.5 ? 0.20 : 0.68;
+    float dF = dQ < 0.5 ? 0.0 : dQ < 1.5 ? 0.25 : 0.70;
+    return vec4(dF, 0.0, otF, svcF);
+  }
+  if (ab >= 64.5 && ab < 244.5) {
+    float idx = ab - 65.0;
+    float q1 = floor((idx + 0.25) / 5.0);
+    float dQ = idx - q1 * 5.0;
+    float q2 = floor((q1 + 0.25) / 4.0);
+    float mQ = q1 - q2 * 4.0;
+    float sQ = floor((q2 + 0.25) / 3.0);
+    float oQ = q2 - sQ * 3.0;
+    float dF = dQ < 0.5 ? 0.0 : dQ < 1.5 ? 0.20 : dQ < 2.5 ? 0.42 : dQ < 3.5 ? 0.66 : 0.88;
+    float mF = mQ < 0.5 ? 0.0 : mQ < 1.5 ? 0.14 : mQ < 2.5 ? 0.30 : 0.54;
+    float oF = oQ < 0.5 ? 0.0 : oQ < 1.5 ? 0.26 : 0.68;
+    float sF = sQ < 0.5 ? 0.0 : sQ < 1.5 ? 0.14 : 0.76;
+    return vec4(dF, mF, oF, sF);
+  }
+  if (ab >= 244.5 && ab < 254.5) {
+    semCode = ab - 244.0;
+    if (semCode > 2.5 && semCode < 3.5) return vec4(0.72, 0.14, 0.0, 0.04);
+    if (semCode > 7.5 && semCode < 8.5) return vec4(0.16, 0.06, 0.0, 0.06);
+    if (semCode > 8.5 && semCode < 9.5) return vec4(0.08, 0.0, 0.66, 0.26);
+    if (semCode > 9.5) return vec4(0.0, 0.0, 0.0, 0.92);
+    return vec4(0.06, 0.0, 0.0, semCode < 1.5 ? 0.24 : 0.08);
+  }
+  if (kind < 0.5) {
+    float dawn = smoothstep(3.8, 5.0, hr) * (1.0 - smoothstep(6.2, 7.2, hr));
+    float late = (1.0 - smoothstep(2.5, 4.5, hr)) + smoothstep(22.5, 23.9, hr);
+    float otWin = smoothstep(18.2, 19.6, hr) * (1.0 - smoothstep(22.2, 23.8, hr));
+    float lunchWin = smoothstep(11.6, 12.15, hr) * (1.0 - smoothstep(13.0, 13.65, hr));
+    float meetWin = smoothstep(9.0, 10.2, hr) * (1.0 - smoothstep(15.6, 17.0, hr)) * (1.0 - lunchWin * 0.65);
+    float workCore = smoothstep(6.8, 8.6, hr) * (1.0 - smoothstep(17.4, 19.2, hr));
+    float staffOnly = (1.0 - smoothstep(0.12, 0.30, flLive)) * smoothstep(0.18, 0.45, grLive);
+    float dF = clamp(workCore * mix(0.76, 0.44, lunchWin) + (1.0 - workCore) * otWin * 0.14, 0.0, 0.90) * (1.0 - staffOnly * 0.85);
+    float mF = clamp(meetWin * 0.24 * smoothstep(0.25, 0.75, occLive), 0.0, 0.45) * (1.0 - staffOnly);
+    float oF = clamp(otWin * 0.66, 0.0, 0.80) * (1.0 - staffOnly * 0.55);
+    float sF = clamp(max(max(dawn, late) * 0.78 + (1.0 - workCore) * 0.10, staffOnly * 0.86), 0.04, 0.92);
+    return vec4(dF, mF, oF, sF);
+  }
+  return vec4(0.0, 0.0, 0.0, 0.08 * (1.0 - smoothstep(5.5, 7.5, hr)));
+}
+float _intBox(vec2 p, vec2 c, vec2 hs, vec2 aa){
+  vec2 d = abs(p - c) - hs;
+  return (1.0 - smoothstep(-aa.x, aa.x, d.x)) * (1.0 - smoothstep(-aa.y, aa.y, d.y));
+}
+float _intPerson(vec2 sUv, float cw, float ch, float px, float headY, float hipY, float sc, float aaM){
+  vec2 q = vec2((sUv.x - px) * cw, (headY - sUv.y) * ch) / sc;
+  float e = max(aaM, 0.014);
+  float waist = min(0.82, (headY - hipY) * ch / sc);
+  float head = length(q * vec2(1.12, 0.90)) - 0.125;
+  float neck = max(abs(q.x) - 0.064, abs(q.y - 0.15) - 0.09);
+  float width = 0.215 - 0.055 * smoothstep(0.32, 0.67, q.y);
+  float shoulder = 0.185 + max(0.0, abs(q.x) - 0.07) * 0.45;
+  float shirt = max(abs(q.x) - width, max(shoulder - q.y, q.y - waist));
+  return 1.0 - smoothstep(-e, e, min(head, min(neck, shirt)));
+}
+float _intStride(vec2 q, float swing, float e){
+  // Local metres from the hips. Arms counter-swing, feet separate at mid-stride.
+  float leg = abs(abs(q.x) - abs(0.055 + swing * clamp(-q.y, 0.0, 0.86))) - 0.063;
+  float arm = abs(abs(q.x) - abs(0.16 - swing * (0.51 - q.y))) - 0.052;
+  return 1.0 - smoothstep(-e, e, min(max(leg, abs(q.y + 0.40) - 0.46),
+                                     max(arm, abs(q.y - 0.25) - 0.29)));
+}
+float _intChair(vec2 sUv, float cw, float ch, float px, vec2 aa){
+  float dx = abs(sUv.x - px) * cw;
+  float yRel = clamp((sUv.y - 0.27) / 0.19, 0.0, 1.0);
+  float halfW = mix(0.24, 0.19, yRel);
+  float eX = max(aa.x * cw, 0.018);
+  float back = (1.0 - smoothstep(halfW - eX, halfW + eX, dx)) * smoothstep(0.255, 0.28, sUv.y) * (1.0 - smoothstep(0.445, 0.468, sUv.y));
+  float headRest = _intBox(sUv, vec2(px, 0.495), vec2(0.115 / cw, 0.024), aa) * step(2.6, ch);
+  float stem = _intBox(sUv, vec2(px, 0.465), vec2(0.032 / cw, 0.016), aa);
+  return max(max(back, headRest), stem);
+}
 vec3 evalInteriorV2Occ(vec3 rayT, vec2 cellUv, vec2 gridDx, vec2 gridDy, vec2 cellSz, vec2 roomId, float seed, float bldH, float kind, float hr, float nightK, float lodK, vec4 bldgOcc, out float litOut){
   float hh = hr < 12.0 ? hr + 24.0 : hr;
   float rH1 = hash12(roomId * 3.17 + seed * 7.13);
   float rH2 = hash12(roomId * 7.31 + seed * 1.91);
+  float rH3 = hash12(roomId * 5.47 + seed * 13.3);
   float flH = hash11(roomId.y * 5.23 + seed * 11.7);
   float bSeed = hash11(seed * 4.41);
   float occLive = clamp(bldgOcc.r, 0.0, 1.0);
   float flLive = clamp(bldgOcc.g, 0.0, 1.0);
   float grLive = clamp(bldgOcc.b, 0.0, 1.0);
-  float aliveOpen = clamp(bldgOcc.a, 0.0, 1.0);
-  /* Typology-aware staged room & floor ignition / shutdown curves modulated by live occupancy! */
+  float aliveOpen = bldgOccAlive(bldgOcc);
+  float semCode = 0.0;
+  vec4 roles = bldgOccRoles(bldgOcc, kind, hr, occLive, flLive, grLive, semCode);
+  float deskFrac = roles.x, meetFrac = roles.y, otFrac = roles.z, svcFrac = roles.w;
+  float pantryFrac = clamp(1.0 - deskFrac - meetFrac - otFrac - svcFrac, 0.0, 0.65);
+
+  float _isRet = (kind > 1.5 && kind < 2.5) ? 1.0 : 0.0;
+  float _isHosp = (semCode > 0.5 && semCode < 1.5) ? 1.0 : 0.0;
+  float _isMosque = (semCode > 1.5 && semCode < 2.5) ? 1.0 : 0.0;
+  float _isStudy = (semCode > 2.5 && semCode < 3.5) ? 1.0 : 0.0;
+  float _isSleep = (semCode > 3.5 && semCode < 4.5) ? 1.0 : 0.0;
+  float _isDine = (semCode > 5.5 && semCode < 6.5) ? 1.0 : 0.0;
+  float _isPantryDom = (semCode > 7.5 && semCode < 8.5) ? 1.0 : 0.0;
+  float _isOffice = ((kind < 0.5 && _isHosp < 0.5 && _isMosque < 0.5) || _isStudy > 0.5 || _isPantryDom > 0.5) ? 1.0 : 0.0;
+  float duskEnv = max(nightK, smoothstep(17.05, 17.90, hh) * (1.0 - smoothstep(29.70, 30.15, hh)));
+  float _hasOcc = smoothstep(0.005, 0.04, max(occLive, max(flLive, grLive))) * aliveOpen;
+
+  /* Monotonic deterministic bay fill order (zero flicker when occLive increments smoothly). */
+  float hRoom = smoothstep(0.06, 0.94, mix(flH, rH1, 0.44));
+  float hOT = smoothstep(0.08, 0.92, mix(flH, rH1, 0.30));
+  float isLowFl = 1.0 - smoothstep(1.0, 2.5, roomId.y);
+  float isLobbyFl = 1.0 - smoothstep(0.25, 0.95, roomId.y);
+  float bayRank = mix(hRoom, rH1 * 0.68, isLowFl * smoothstep(0.18, 0.78, grLive) * 0.52);
+  float otMode = smoothstep(0.12, 0.46, otFrac) * smoothstep(0.18, 0.72, duskEnv);
+  float svcMode = smoothstep(0.32, 0.72, svcFrac) * (1.0 - smoothstep(0.22, 0.50, deskFrac + meetFrac));
+  float effRank = mix(mix(bayRank, hOT, otMode), rH1, svcMode * (1.0 - otMode * 0.85) * 0.85);
+  float occThresh = clamp(occLive * 0.82 + flLive * 0.16, 0.0, 0.96) * smoothstep(0.0, 0.04, occLive);
+  float bayOcc = step(effRank, occThresh) * _hasOcc;
+  float isMeetingBay = _isOffice * (1.0 - _isStudy) * (1.0 - isLobbyFl) * step(1.0 - clamp(meetFrac * 1.38, 0.0, 0.52), rH2);
+  float isPantryBay = _isOffice * (1.0 - _isStudy) * (1.0 - isMeetingBay) * step(1.0 - clamp(max(pantryFrac * 0.72, _isPantryDom * 0.68), 0.0, 0.44), rH3);
+  float isLobbyBay = _isOffice * isLobbyFl * step(3.9, max(cellSz.y, 0.0) + (bldH > 18.0 ? 0.5 : 0.0));
+  float isOtPocket = _isOffice * bayOcc * otMode * step(0.14, rH2);
+  float isSvcBay = _isOffice * bayOcc * svcMode * (1.0 - isOtPocket);
+  float isDeskBay = _isOffice * (1.0 - isMeetingBay) * (1.0 - isPantryBay) * (1.0 - isLobbyBay);
+
+  /* Typology-aware illumination coupled strictly to live occupancy & active interior roles. */
   float lit = 0.0;
-  vec3 lampC = vec3(1.0, 0.78, 0.48);
-  if (kind > 1.5 && kind < 2.5) {
-    /* Retail Podium / Mall / Ruko / QSR: early dusk ignition, 24h venues & busy storefronts stay warmly lit! */
-    float tOn = 17.15 + rH2 * 0.50;
-    float is24 = step(mix(0.85, 0.35, smoothstep(0.65, 0.95, grLive)), rH1);
-    float tOff = mix(21.65 + rH1 * 1.25, 29.85, is24);
-    float isOpen = step(mix(0.55, 0.06, grLive), rH1);
-    lit = isOpen * smoothstep(tOn, tOn + 0.07, hh) * (1.0 - smoothstep(tOff, tOff + 0.08, hh)) * (2.5 + 1.05 * grLive);
-    lampC = rH2 < 0.45 ? vec3(0.90, 0.96, 1.02) : rH2 < 0.78 ? vec3(1.0, 0.84, 0.56) : vec3(1.0, 0.92, 0.72);
-  } else if (kind < 0.5) {
-    /* CBD Office Tower: occupancy-driven floor clusters, overtime desks, dark when empty/CFD/evacuated! */
-    float floorOn = 17.68 + flH * 0.52 + rH2 * 0.24;
-    float isOT = step(mix(0.92, 0.72, occLive), rH1);
-    float floorOff = mix(20.50 + flH * 2.85 + rH2 * 0.45, 29.65, isOT);
-    float occTh = mix(0.76, 0.14, clamp(occLive * 0.7 + flLive * 0.3, 0.0, 1.0));
-    float occ = step(occTh + 0.14 * bSeed, mix(flH, rH1, 0.55));
-    lit = occ * smoothstep(floorOn, floorOn + 0.06, hh) * (1.0 - smoothstep(floorOff, floorOff + 0.09, hh)) * (2.15 + 0.85 * rH2);
-    lampC = rH2 < 0.62 ? vec3(0.86, 0.94, 1.02) : rH2 < 0.88 ? vec3(1.0, 0.88, 0.66) : vec3(1.0, 0.76, 0.44);
+  float overheadOn = 0.0;
+  vec3 lampC = vec3(1.0, 0.80, 0.52);
+  if (_isHosp > 0.5) {
+    float occH = step(mix(0.72, 0.12, occLive), hRoom);
+    lit = occH * (1.85 + 0.75 * occLive);
+    overheadOn = occH;
+    lampC = vec3(0.84, 0.96, 1.02);
+  } else if (_isMosque > 0.5) {
+    float occM = step(mix(0.55, 0.08, occLive), rH1);
+    lit = occM * (1.95 + 0.85 * occLive);
+    overheadOn = occM;
+    lampC = rH2 < 0.72 ? vec3(1.0, 0.84, 0.50) : vec3(0.88, 0.98, 0.90);
+  } else if (_isOffice > 0.5) {
+    float floorOn = 17.52 + flH * 0.48 + rH2 * 0.22;
+    float nightGate = smoothstep(floorOn, floorOn + 0.07, hh) * (1.0 - smoothstep(29.75, 30.10, hh));
+    float lobbyBoost = isLowFl * step(mix(0.62, 0.12, grLive), rH1) * smoothstep(0.10, 0.45, grLive);
+    /* Overtime pockets keep dimmed cool overhead so warm desk lamps & cyan monitors carry contrast; some bays keep full troffer. */
+    float fullOtOverhead = step(0.56, rH3);
+    float bayGain = isOtPocket > 0.5 ? mix(0.62, 1.85, fullOtOverhead)
+                  : isSvcBay > 0.5 ? 1.05
+                  : isMeetingBay > 0.5 ? 2.35
+                  : isPantryBay > 0.5 ? 2.20
+                  : (1.95 + 0.65 * rH2);
+    float litMask = max(bayOcc, lobbyBoost * (0.45 + 0.55 * isLobbyFl));
+    lit = litMask * nightGate * bayGain;
+    overheadOn = max(bayOcc * (isOtPocket > 0.5 ? mix(0.32, 1.0, fullOtOverhead) : (isSvcBay > 0.5 ? 0.55 : 1.0)), lobbyBoost * 0.85);
+    lampC = isPantryBay > 0.5 ? vec3(1.0, 0.82, 0.52)
+          : isLobbyBay > 0.5 ? vec3(1.0, 0.88, 0.66)
+          : isOtPocket > 0.5 ? mix(vec3(0.76, 0.86, 0.98), vec3(0.96, 0.92, 0.82), fullOtOverhead * 0.55)
+          : isSvcBay > 0.5 ? vec3(0.80, 0.90, 0.98)
+          : _isStudy > 0.5 ? vec3(0.92, 0.97, 1.02)
+          : isMeetingBay > 0.5 ? vec3(0.98, 0.94, 0.84)
+          : (rH2 < 0.62 ? vec3(0.86, 0.94, 1.02) : rH2 < 0.88 ? vec3(1.0, 0.90, 0.72) : vec3(1.0, 0.80, 0.52));
+  } else if (_isRet > 0.5) {
+    float tOn = 17.12 + rH2 * 0.48;
+    float is24 = step(mix(0.88, 0.34, smoothstep(0.62, 0.95, grLive)), rH1);
+    float tOff = mix(21.75 + rH1 * 1.25, 29.85, is24);
+    float isOpen = step(mix(0.68, 0.06, grLive), rH1);
+    lit = isOpen * smoothstep(tOn, tOn + 0.07, hh) * (1.0 - smoothstep(tOff, tOff + 0.08, hh)) * (2.35 + 1.05 * grLive);
+    overheadOn = isOpen;
+    lampC = _isDine > 0.5 ? vec3(1.0, 0.78, 0.42)
+          : (rH2 < 0.42 ? vec3(0.90, 0.96, 1.02) : rH2 < 0.78 ? vec3(1.0, 0.84, 0.56) : vec3(1.0, 0.92, 0.72));
   } else if (kind < 1.5) {
-    /* Apartment / Hotel: warm room-by-room ignition + Sahur/Subuh wake-up coupled to occLive! */
     float tOn = 17.78 + rH2 * 1.32;
     float tOff = 22.15 + rH1 * 3.40;
     float eve = smoothstep(tOn, tOn + 0.07, hh) * (1.0 - smoothstep(tOff, tOff + 0.09, hh));
     float subuh = step(mix(0.84, 0.36, occLive), rH1) * smoothstep(27.0 + rH2 * 0.85, 27.15 + rH2 * 0.85, hh) * (1.0 - smoothstep(29.75, 29.95, hh));
-    float occ = step(mix(0.72, 0.22, occLive) + 0.14 * bSeed, rH1);
-    lit = occ * max(eve, subuh * 0.82) * (2.05 + 0.60 * rH2);
-    float isTv = step(0.89, hash12(roomId * 4.7 + seed * 2.1));
+    float sleepCut = mix(1.0, 0.34, _isSleep);
+    float occ = step(mix(0.76, 0.18, occLive * sleepCut) + 0.12 * bSeed, rH1);
+    lit = occ * max(eve, subuh * 0.82) * (1.95 + 0.60 * rH2) * mix(1.0, 0.68, _isSleep);
+    overheadOn = occ;
+    float isTv = step(0.89, hash12(roomId * 4.7 + seed * 2.1)) * (1.0 - _isSleep);
     lampC = rH2 < 0.58 ? vec3(1.0, 0.74, 0.40) : rH2 < 0.86 ? vec3(1.0, 0.86, 0.62) : vec3(0.88, 0.94, 1.0);
     if (isTv > 0.5) {
       float fl = mix(0.72, 0.58 + 0.24 * sin(uTime * 3.1 + seed * 13.0) * sin(uTime * 1.3 + roomId.x), 1.0 - lodK);
       lampC = vec3(0.46, 0.70, 1.05) * fl;
     }
   } else {
-    /* Kampung / Low-rise Residential: warm evening wave + Subuh/Sahur wake-up! */
     float tOn = 17.82 + rH2 * 0.72;
     float tOff = 22.10 + rH1 * 1.85;
     float eve = smoothstep(tOn, tOn + 0.06, hh) * (1.0 - smoothstep(tOff, tOff + 0.08, hh));
     float subuh = step(mix(0.72, 0.28, occLive), rH1) * smoothstep(27.0 + rH2 * 0.75, 27.15 + rH2 * 0.75, hh) * (1.0 - smoothstep(29.55, 29.80, hh));
-    float occ = step(mix(0.62, 0.16, occLive), rH1);
-    lit = occ * max(eve, subuh * 0.88) * 2.45;
+    float sleepCut = mix(1.0, 0.36, _isSleep);
+    float occ = step(mix(0.66, 0.14, occLive * sleepCut), rH1);
+    lit = occ * max(eve, subuh * 0.88) * 2.35;
+    overheadOn = occ;
     lampC = rH2 < 0.72 ? vec3(1.0, 0.72, 0.36) : vec3(0.92, 0.96, 1.0);
   }
-  /* Dawn cutoff safety + staggered daytime storm-darkness + daytime busy interior warmth */
+
+  /* Staggered storm-darkness + daytime busy interior illumination (strictly gated by _hasOcc). */
   float stormWin = smoothstep(0.10 + bSeed * 0.36 + flH * 0.16, 0.30 + bSeed * 0.36 + flH * 0.16, uStormDark);
-  float stormOcc = kind < 0.5 ? step(mix(0.68, 0.14, occLive), mix(flH, rH1, 0.5))
-                 : kind > 1.5 && kind < 2.5 ? step(mix(0.50, 0.08, grLive), rH1)
-                 : step(mix(0.64, 0.20, occLive), rH1);
-  float _stormWinLit = stormOcc * stormWin * (kind < 0.5 ? 2.15 : (kind > 1.5 && kind < 2.5 ? 2.65 : 1.85));
-  float duskEnv = max(nightK, smoothstep(17.05, 17.90, hh) * (1.0 - smoothstep(29.70, 30.15, hh)));
-  float dayBiz = (1.0 - duskEnv) * smoothstep(0.42, 0.88, kind > 1.5 && kind < 2.5 ? grLive : occLive) * step(0.32, rH1) * (kind > 1.5 && kind < 2.5 ? 0.58 : 0.26);
-  lit = max(max(lit * duskEnv, _stormWinLit), dayBiz) * aliveOpen;
-  litOut = clamp(lit * 0.42, 0.0, 1.0);
+  float stormOcc = _isOffice > 0.5 ? bayOcc : (_isRet > 0.5 ? step(mix(0.50, 0.08, grLive), rH1) : step(mix(0.64, 0.20, occLive), rH1));
+  float _stormWinLit = stormOcc * stormWin * (_isOffice > 0.5 ? 2.15 : (_isRet > 0.5 ? 2.65 : 1.85));
+  float _bizVal = _isRet > 0.5 ? grLive : max(occLive * 0.80, flLive * 0.86);
+  float _workHr = smoothstep(6.2, 8.2, hr) * (1.0 - smoothstep(17.5, 19.2, hr));
+  float _retailHr = smoothstep(8.2, 9.8, hr) * (1.0 - smoothstep(21.2, 22.8, hr));
+  float _dayAct = (_isHosp > 0.5 || _isMosque > 0.5) ? 0.92 : (_isRet > 0.5 ? _retailHr : (_isOffice > 0.5 ? _workHr : 0.58));
+  float _dayRoomGate = _isOffice > 0.5 ? mix(0.28, 1.0, max(bayOcc, isLowFl * smoothstep(0.18, 0.65, grLive) * 0.65)) : step(0.18, rH1);
+  float _dayGain = _isRet > 0.5 ? 1.18 : (_isOffice > 0.5 ? (isMeetingBay > 0.5 ? 1.15 : 0.96) : 0.42);
+  float dayBiz = (1.0 - duskEnv) * smoothstep(0.06, 0.64, _bizVal) * _dayRoomGate * _dayAct * _dayGain;
+  lit = max(max(lit * duskEnv, _stormWinLit), dayBiz) * _hasOcc;
+  litOut = clamp(lit * 0.48, 0.0, 1.0);
+
+  /* 4-tier projection-invariant LOD derived from world meters-per-pixel & caller lodK:
+     lodNear (0-80m / close zoom): crisp desks, chairs, monitors, typing workers, meeting clusters, blind slats
+     lodMid (80-250m / diorama oblique): simplified desk/chair/worker silhouettes + monitor/lamp glow
+     lodFar (250-600m): ray-box room silhouette & blinds; 600m+ handled by macro caller. */
+  vec2 fwCell = max(abs(gridDx) + abs(gridDy), vec2(1e-4));
+  float mPerPx = max(fwCell.x * cellSz.x, fwCell.y * cellSz.y);
+  float lodNear = (1.0 - smoothstep(0.11, 0.28, mPerPx)) * (1.0 - smoothstep(0.12, 0.40, lodK));
+  float lodMid = (1.0 - smoothstep(0.26, 0.62, mPerPx)) * (1.0 - smoothstep(0.35, 0.82, lodK));
+  vec3 selfEmit = vec3(0.0);
 
   /* True 3D Ray-Box Parallax Interior Projection into 4x4 uInteriorAtlas */
-  vec3 roomRgb = vec3(0.22, 0.24, 0.27);
+  vec3 roomRgb = vec3(0.20, 0.22, 0.26);
   if (lodK < 0.98) {
+    float cw = max(cellSz.x, 1.4), ch = max(cellSz.y, 2.0);
     vec3 p = vec3(clamp(cellUv * cellSz, vec2(0.001), cellSz - vec2(0.001)), 0.06);
     float rx = abs(rayT.x) < 1e-4 ? 1e-4 : rayT.x;
     float ry = abs(rayT.y) < 1e-4 ? -1e-4 : rayT.y;
@@ -960,64 +1136,280 @@ vec3 evalInteriorV2Occ(vec3 rayT, vec2 cellUv, vec2 gridDx, vec2 gridDy, vec2 ce
     float ty = ((ry > 0.0 ? cellSz.y : 0.0) - p.y) / ry;
     float tz = 3.85 / rz;
     float tm = clamp(min(min(tx, ty), tz), 0.0, 42.0);
-    vec3 h = p + vec3(rx, ry, rz) * tm;
-    float rowIdx = kind < 0.5 ? 0.0 : (kind < 1.5 ? (rH1 < 0.5 ? 1.0 : 2.0) : (kind < 2.5 ? 3.0 : 2.0));
+    vec3 hitP = p + vec3(rx, ry, rz) * tm;
+    float rowIdx = _isOffice > 0.5 ? 0.0 : (kind < 1.5 ? (rH1 < 0.5 ? 1.0 : 2.0) : (_isRet > 0.5 ? 3.0 : 2.0));
     float colIdx = floor(fract(rH1 * 7.13 + rH2 * 3.7) * 4.0);
     vec2 subUv = vec2(0.5);
     float faceShade = 1.0;
     if (tm == tz) {
-      subUv = clamp(h.xy / cellSz, vec2(0.02), vec2(0.98));
+      subUv = clamp(hitP.xy / cellSz, vec2(0.02), vec2(0.98));
       faceShade = 1.0;
     } else if (tm == tx) {
-      subUv = vec2(clamp(h.z / 3.85, 0.04, 0.96), clamp(h.y / cellSz.y, 0.02, 0.98));
-      faceShade = 0.68;
+      subUv = vec2(clamp(hitP.z / 3.85, 0.04, 0.96), clamp(hitP.y / cellSz.y, 0.02, 0.98));
+      faceShade = 0.66;
     } else {
-      subUv = vec2(clamp(h.x / cellSz.x, 0.02, 0.98), clamp(h.z / 3.85, 0.04, 0.96));
-      faceShade = ry > 0.0 ? 1.24 : 0.44;
+      subUv = vec2(clamp(hitP.x / cellSz.x, 0.02, 0.98), clamp(hitP.z / 3.85, 0.04, 0.96));
+      faceShade = ry > 0.0 ? 1.24 : 0.42;
     }
     vec2 atlUv = (vec2(colIdx, 3.0 - rowIdx) + clamp(subUv, vec2(0.03), vec2(0.97))) * 0.25;
     #ifdef MOBILE_SHADER
       float _wallG = mix(0.68, 0.94, clamp(subUv.y, 0.0, 1.0));
-      vec3 _baseRoom = kind < 0.5 ? vec3(0.78, 0.84, 0.90) : (kind < 2.5 ? vec3(0.86, 0.80, 0.71) : vec3(0.82, 0.76, 0.68));
+      vec3 _baseRoom = _isOffice > 0.5 ? vec3(0.76, 0.82, 0.88) : (_isRet > 0.5 ? vec3(0.86, 0.80, 0.71) : vec3(0.82, 0.76, 0.68));
       roomRgb = _baseRoom * _wallG * faceShade * exp(-tm * 0.075);
     #else
-      roomRgb = textureGrad(uInteriorAtlas, atlUv, gridDx * 0.25, gridDy * 0.25).rgb * faceShade * exp(-tm * 0.075);
+      // The atlas is an elevation, not a cubemap. Never project furniture onto floors.
+      if (tm == tz) {
+        roomRgb = textureGrad(uInteriorAtlas, atlUv, gridDx * 0.25, gridDy * 0.25).rgb;
+      } else if (tm == tx) {
+        vec3 plaster = mix(vec3(0.55, 0.44, 0.32), vec3(0.52, 0.60, 0.65), _isOffice);
+        float reveal = smoothstep(0.04, 0.16, subUv.x) * (1.0 - smoothstep(0.80, 1.0, subUv.x));
+        roomRgb = plaster * (0.52 + 0.48 * reveal) * mix(0.36, 1.0, smoothstep(0.05, 0.12, subUv.y));
+      } else if (ry > 0.0) {
+        roomRgb = vec3(0.58, 0.57, 0.54);
+      } else {
+        vec3 floorMat = mix(vec3(0.38, 0.235, 0.14), vec3(0.20, 0.25, 0.29), _isOffice);
+        float edge = min(min(subUv.x, 1.0 - subUv.x), 1.0 - subUv.y);
+        float daylight = (1.0 - duskEnv) * (1.0 - subUv.y);
+        roomRgb = floorMat * (0.55 + 0.45 * smoothstep(0.0, 0.15, edge) + daylight);
+      }
+      roomRgb *= faceShade * exp(-tm * 0.075);
     #endif
-    /* Animated Behind-Glass Meso Occupant Silhouettes (office desk workers, walking figures, cafe patrons):
-       projected on an inner mid-room plane at depth ~1.45 m, driven by live occLive & uTime (0 extra draw calls!) */
-    float silChance = kind > 1.5 && kind < 2.5 ? mix(0.10, 0.82, grLive) : mix(0.06, 0.74, occLive);
-    float hasSil = step(1.0 - silChance, hash12(roomId * 5.13 + seed * 3.7)) * (1.0 - smoothstep(0.45, 0.82, lodK)) * aliveOpen;
-    if (hasSil > 0.5 && tm >= 1.15) {
-      vec3 hp = p + vec3(rx, ry, rz) * min(tm, 1.55 / rz);
-      vec2 sUv = hp.xy / cellSz;
-      float walkMode = step(0.55, rH2);
-      float sway = walkMode > 0.5
-        ? sin(uTime * (0.28 + 0.34 * rH1) + roomId.x * 3.7 + seed) * 0.22
-        : sin(uTime * (0.65 + 0.50 * rH2) + roomId.y * 5.1) * 0.035;
-      float px0 = clamp(0.24 + 0.52 * rH1 + sway, 0.14, 0.86);
-      float pyBase = walkMode > 0.5 ? 0.08 : 0.18; // standing vs seated at office desk / cafe table
-      float headY = pyBase + (walkMode > 0.5 ? 0.46 : 0.34);
-      vec2 dHead = vec2((sUv.x - px0) * cellSz.x, (sUv.y - headY) * cellSz.y);
-      float mHead = 1.0 - smoothstep(0.11, 0.17, length(dHead));
-      vec2 dTorso = vec2((sUv.x - px0) * cellSz.x / 0.23, (sUv.y - (headY - 0.34 / max(cellSz.y, 1.5))) * cellSz.y / 0.32);
-      float mTorso = (1.0 - smoothstep(0.82, 1.12, length(dTorso))) * step(pyBase - 0.04, sUv.y);
-      float silMask = clamp(max(mHead, mTorso), 0.0, 1.0) * (1.0 - smoothstep(0.45, 0.82, lodK));
-      roomRgb *= mix(1.0, 0.26, silMask);
+    /* Mute baked atlas blue monitors in empty/unoccupied office bays so vacated desks never look lit. */
+    if (_isOffice > 0.5 && bayOcc < 0.5) {
+      float lum = dot(roomRgb, vec3(0.299, 0.587, 0.114));
+      roomRgb = mix(roomRgb, vec3(lum * 0.78, lum * 0.81, lum * 0.86), 0.72);
     }
-    /* Sheer venetian blinds / upper curtain partial cover */
-    float curH = 0.14 + 0.58 * hash12(roomId * 5.7 + seed);
-    float curtain = kind > 1.5 && kind < 2.5 ? 0.0 : smoothstep(1.0 - curH - 0.04, 1.0 - curH + 0.04, cellUv.y) * step(0.42, hash12(roomId * 9.1 + seed));
-    roomRgb = mix(roomRgb, vec3(0.58, 0.56, 0.52) * (0.55 + 0.35 * litOut), curtain * 0.72);
+    /* Ceiling recessed LED troffers & meeting-room back-wall whiteboard / presentation screen. */
+    if (_isOffice > 0.5 && lodMid > 0.02) {
+      if (tm == ty && ry > 0.0 && overheadOn > 0.08 && _hasOcc > 0.05) {
+        vec2 cAa = max(fwCell * 0.9, vec2(0.012));
+        float trL = _intBox(subUv, vec2(0.28, 0.48), vec2(0.11, 0.28), cAa);
+        float trR = _intBox(subUv, vec2(0.72, 0.48), vec2(0.11, 0.28), cAa);
+        float trof = max(trL, trR) * overheadOn * lodMid;
+        roomRgb += vec3(0.55, 0.60, 0.65) * trof;
+      } else if (tm == tz && isMeetingBay > 0.5 && lodNear > 0.05) {
+        vec2 wAa = max(fwCell * 0.8, vec2(0.008));
+        float wb = _intBox(subUv, vec2(0.50, 0.58), vec2(0.26, 0.14), wAa);
+        roomRgb = mix(roomRgb, mix(vec3(0.24, 0.27, 0.30), vec3(0.92, 0.96, 1.0), bayOcc), wb * 0.82 * lodNear);
+        selfEmit += vec3(0.24, 0.30, 0.36) * wb * bayOcc * lodNear * _hasOcc;
+      }
+    }
+
+    float hitZ = hitP.z;
+    vec2 sAa = max(fwCell * 0.85, vec2(0.0045));
+    float aaM = max(mPerPx * 0.55, 0.024);
+
+    /* Office circulation behind desks, storefront circulation near glass. */
+    float zoneLoad = _isRet > 0.5 ? grLive : mix(flLive, grLive, isLobbyFl);
+    float occupied = _isOffice > 0.5 ? bayOcc : _hasOcc * step(rH3, zoneLoad) * (1.0 - _isSleep);
+    float walkerZ = _isOffice > 0.5 ? 2.42 : 1.08;
+    bool aisle = rH2 < (_isRet > 0.5 ? 0.60 : 0.18);
+    bool isWalker = occupied > 0.25 && (isSvcBay > 0.5 || aisle);
+    if (isWalker && lodMid > 0.05 && hitZ > walkerZ) {
+      vec3 hw = p + vec3(rx, ry, rz) * ((walkerZ - p.z) / rz);
+      vec2 wUv = hw.xy / cellSz;
+      float wSpd = (0.68 + 0.42 * rH1) * (isSvcBay > 0.5 ? 0.65 : 1.0);
+      float wDir = rH1 > 0.5 ? 1.0 : -1.0;
+      float distanceM = mod(uTime * wSpd + rH1 * 13.0, cw + 1.2 + 3.0 * (1.0 - zoneLoad));
+      float wx = 0.5 + wDir * ((distanceM - 0.6) / cw - 0.5);
+      float stride = sin(distanceM * 5.4);
+      float hip = 0.86 / ch;
+      float head = (1.59 + 0.09 * rH1 - 0.036 * stride * stride) / ch;
+      float wSil = max(_intPerson(wUv, cw, ch, wx, head, hip, 1.0, aaM),
+                       _intStride((wUv - vec2(wx, hip)) * vec2(cw, ch), stride * 0.28, aaM)) * lodMid;
+      if (isSvcBay > 0.5) {
+        vec2 fd = vec2((wUv.x - (wx + wDir * 0.11)) * cw, (wUv.y - 0.40) * ch);
+        float beam = exp(-dot(fd, fd) * 2.2) * lodMid;
+        selfEmit += vec3(0.58, 0.72, 0.88) * beam * 0.75;
+      }
+      roomRgb = mix(roomRgb, mix(vec3(0.025, 0.031, 0.045), vec3(0.11, 0.17, 0.19), rH1), wSil);
+    }
+
+    /* Plane 2 (z = 1.48 m): Populated Office Furniture, Empty/Occupied Chairs, Monitors, Meeting Clusters, & Non-Office Meso Life. */
+    if (lodMid > 0.02 && hitZ > 1.48) {
+      vec3 hp = p + vec3(rx, ry, rz) * ((1.48 - p.z) / rz);
+      vec2 sUv = hp.xy / cellSz;
+      float hasSil2 = 0.0;
+      float monFl = 0.78 + 0.22 * sin(uTime * 2.7 + roomId.x * 9.3) * sin(uTime * 1.1 + seed * 5.7);
+
+      if (_isOffice > 0.5 && isDeskBay > 0.5) {
+        /* Furnished desk bays: desks & ergonomic chairs ALWAYS persist even when workers leave for lunch! */
+        float isFurnished = step(bayRank, 0.88);
+        if (isFurnished > 0.5) {
+          float deskThresh = clamp(occThresh * (0.28 + 0.92 * max(deskFrac + otFrac, 0.10 * svcFrac)), 0.0, 0.96);
+          float occ1 = step(effRank, deskThresh) * bayOcc * (1.0 - isSvcBay);
+          float isTwin = step(2.65, cw);
+          hasSil2 = isTwin * step(min(0.99, effRank + 0.14), deskThresh) * bayOcc * (1.0 - isSvcBay);
+          float x0 = isTwin > 0.5 ? 0.29 : 0.48;
+          float x1 = 0.71;
+          float deskW = isTwin > 0.5 ? 0.185 : 0.30;
+          /* Desk slabs + under-desk modesty panels */
+          float slab = _intBox(sUv, vec2(x0, 0.265), vec2(deskW, 0.022), sAa);
+          float base = _intBox(sUv, vec2(x0, 0.165), vec2(deskW * 0.82, 0.082), sAa);
+          if (isTwin > 0.5) {
+            slab = max(slab, _intBox(sUv, vec2(x1, 0.265), vec2(deskW, 0.022), sAa));
+            base = max(base, _intBox(sUv, vec2(x1, 0.165), vec2(deskW * 0.82, 0.082), sAa));
+          }
+          /* Ergonomic chairs (always drawn -> visibly empty chair silhouette when worker departs!) */
+          float ch0 = _intChair(sUv, cw, ch, x0 - (isTwin > 0.5 ? 0.04 : 0.06), sAa);
+          float ch1 = isTwin > 0.5 ? _intChair(sUv, cw, ch, x1 + 0.04, sAa) : 0.0;
+          float chairM = max(ch0, ch1) * (0.55 + 0.45 * lodNear);
+          /* Monitors (dark/standby when unoccupied, bright cool-cyan glowing screen when occupied!) */
+          float mx0 = x0 + (isTwin > 0.5 ? 0.065 : 0.11);
+          float mx1 = x1 - 0.065;
+          vec2 monHs = vec2(min(0.24 / cw, 0.085), 0.056);
+          float bez0 = _intBox(sUv, vec2(mx0, 0.345), monHs + vec2(0.008, 0.010), sAa);
+          float scr0 = _intBox(sUv, vec2(mx0, 0.348), monHs, sAa);
+          float bez1 = isTwin > 0.5 ? _intBox(sUv, vec2(mx1, 0.345), monHs + vec2(0.008, 0.010), sAa) : 0.0;
+          float scr1 = isTwin > 0.5 ? _intBox(sUv, vec2(mx1, 0.348), monHs, sAa) : 0.0;
+          float standM = _intBox(sUv, vec2(mx0, 0.285), vec2(0.012, 0.022), sAa);
+          if (isTwin > 0.5) standM = max(standM, _intBox(sUv, vec2(mx1, 0.285), vec2(0.012, 0.022), sAa));
+          /* Seated typing/head-nodding workers (strictly gated by occ1 / hasSil2!) */
+          float wMask = 0.0;
+          if (occ1 > 0.5) {
+            float sway0 = sin(uTime * (0.95 + 0.55 * rH2) + roomId.y * 5.1 + seed) * 0.016 * lodNear;
+            float nod0 = sin(uTime * (2.6 + 1.4 * rH1) + roomId.x * 4.3) * 0.011 * lodNear;
+            wMask = max(wMask, _intPerson(sUv, cw, ch, x0 - (isTwin > 0.5 ? 0.04 : 0.06) + sway0, 0.535 + nod0, 0.25, 0.94, aaM));
+          }
+          if (hasSil2 > 0.5) {
+            float sway1 = sin(uTime * (0.82 + 0.48 * rH1) + roomId.y * 2.7 + 1.9) * 0.016 * lodNear;
+            float nod1 = sin(uTime * (2.3 + 1.2 * rH2) + roomId.x * 6.1) * 0.011 * lodNear;
+            wMask = max(wMask, _intPerson(sUv, cw, ch, x1 + 0.04 + sway1, 0.525 + nod1, 0.25, 0.92, aaM));
+          }
+          /* Composite furniture: empty chair stays crisp dark grey-navy against lighter wall behind it */
+          roomRgb = mix(roomRgb, vec3(0.11, 0.13, 0.16), chairM * 0.78 * lodMid);
+          roomRgb = mix(roomRgb, vec3(0.18, 0.21, 0.25), base * 0.72 * lodMid);
+          roomRgb = mix(roomRgb, mix(vec3(0.32, 0.34, 0.36), vec3(0.48, 0.46, 0.42), isOtPocket * 0.4), slab * 0.85 * lodMid);
+          roomRgb = mix(roomRgb, vec3(0.06, 0.08, 0.10), max(max(bez0, bez1), standM) * 0.88 * lodMid);
+          roomRgb = mix(roomRgb, vec3(0.08, 0.10, 0.13), wMask * 0.88 * lodMid);
+          /* Glowing cyan/ice-white monitor screens + subtle bounce on occupied desks; dimmed standby on empty desks */
+          float monFl2 = 0.78 + 0.22 * sin(uTime * 2.3 + roomId.y * 7.1 + 1.4) * sin(uTime * 1.4 + seed * 3.9);
+          float monBoost = mix(0.68, 1.38, max(duskEnv, isOtPocket));
+          vec3 monCol0 = rH3 < 0.72 ? vec3(0.38, 0.82, 1.0) : vec3(0.76, 0.92, 1.0);
+          float silOcc = 1.0 - wMask * 0.68;
+          selfEmit += monCol0 * scr0 * occ1 * monFl * monBoost * lodMid * (1.0 - wMask * 0.35);
+          selfEmit += vec3(0.46, 0.86, 1.0) * scr1 * hasSil2 * monFl2 * monBoost * lodMid * (1.0 - wMask * 0.35);
+          /* Soft ambient monitor spill around active workstation */
+          if (occ1 > 0.5) {
+            vec2 md0 = vec2((sUv.x - mx0) * cw, (sUv.y - 0.36) * ch);
+            selfEmit += vec3(0.12, 0.28, 0.42) * exp(-dot(md0, md0) * 3.2) * monFl * mix(0.25, 0.85, max(duskEnv, isOtPocket)) * lodMid * silOcc;
+          }
+          if (hasSil2 > 0.5) {
+            vec2 md1 = vec2((sUv.x - mx1) * cw, (sUv.y - 0.36) * ch);
+            selfEmit += vec3(0.12, 0.28, 0.42) * exp(-dot(md1, md1) * 3.2) * monFl2 * mix(0.25, 0.85, max(duskEnv, isOtPocket)) * lodMid * silOcc;
+          }
+          #ifndef MOBILE_SHADER
+            /* Occasional tiny standby LED on unoccupied monitors at close zoom (never on empty/blackout buildings) */
+            float stbyGate = step(0.55, rH2) * lodNear * duskEnv * _hasOcc;
+            float stby0 = _intBox(sUv, vec2(mx0 + monHs.x * 0.7, 0.296), vec2(0.008, 0.006), sAa) * (1.0 - occ1);
+            float stby1 = isTwin > 0.5 ? _intBox(sUv, vec2(mx1 - monHs.x * 0.7, 0.296), vec2(0.008, 0.006), sAa) * (1.0 - hasSil2) : 0.0;
+            selfEmit += vec3(0.95, 0.58, 0.14) * max(stby0, stby1) * 0.24 * stbyGate;
+          #endif
+          /* Warm localized overtime desk-lamp cone (classic Sudirman/SCBD late-night pocket contrast) */
+          if (isOtPocket > 0.5 && (occ1 > 0.5 || hasSil2 > 0.5)) {
+            float lx = occ1 > 0.5 ? x0 : x1;
+            vec2 ld = vec2((sUv.x - lx) * cw * 0.95, (sUv.y - 0.38) * ch * 1.15);
+            float cone = exp(-dot(ld, ld) * 1.85) * smoothstep(0.18, 0.30, sUv.y) * lodMid * silOcc;
+            selfEmit += vec3(1.0, 0.72, 0.32) * cone * 0.92;
+          }
+        }
+      } else if (_isOffice > 0.5 && isMeetingBay > 0.5) {
+        /* Conference room: wide table slab + 2-3 seated silhouettes + warm linear pendant strip */
+        float cTable = _intBox(sUv, vec2(0.50, 0.265), vec2(0.34, 0.026), sAa);
+        float cBase = _intBox(sUv, vec2(0.50, 0.16), vec2(0.20, 0.082), sAa);
+        float chairs = max(_intChair(sUv, cw, ch, 0.26, sAa), max(_intChair(sUv, cw, ch, 0.50, sAa), _intChair(sUv, cw, ch, 0.74, sAa)));
+        float mSil = 0.0;
+        if (bayOcc > 0.5) {
+          hasSil2 = 1.0;
+          float n0 = sin(uTime * 1.9 + roomId.x * 3.1) * 0.010 * lodNear;
+          float n1 = sin(uTime * 2.4 + roomId.y * 4.7 + 1.2) * 0.012 * lodNear;
+          float n2 = sin(uTime * 1.7 + roomId.x * 5.9 + 2.6) * 0.010 * lodNear;
+          mSil = max(mSil, _intPerson(sUv, cw, ch, 0.26, 0.53 + n0, 0.24, 0.92, aaM));
+          mSil = max(mSil, _intPerson(sUv, cw, ch, 0.74, 0.525 + n2, 0.24, 0.90, aaM));
+          if (rH3 < 0.72 || cw > 3.2) mSil = max(mSil, _intPerson(sUv, cw, ch, 0.50, 0.54 + n1, 0.25, 0.94, aaM));
+        }
+        roomRgb = mix(roomRgb, vec3(0.11, 0.13, 0.16), chairs * 0.72 * lodMid);
+        roomRgb = mix(roomRgb, vec3(0.20, 0.18, 0.16), cBase * 0.74 * lodMid);
+        roomRgb = mix(roomRgb, vec3(0.36, 0.30, 0.25), cTable * 0.86 * lodMid);
+        roomRgb = mix(roomRgb, vec3(0.08, 0.10, 0.13), mSil * 0.88 * lodMid);
+        float pend = _intBox(sUv, vec2(0.50, 0.78), vec2(0.24, 0.018), sAa);
+        selfEmit += vec3(1.0, 0.88, 0.64) * pend * bayOcc * mix(0.35, 0.95, duskEnv) * lodMid;
+      } else if (_isOffice > 0.5 && (isPantryBay > 0.5 || isLobbyBay > 0.5)) {
+        /* Warm pantry/breakout or double-height reception lobby */
+        float cntr = _intBox(sUv, vec2(0.50, 0.26), vec2(isLobbyBay > 0.5 ? 0.28 : 0.30, 0.055), sAa);
+        roomRgb = mix(roomRgb, vec3(0.24, 0.20, 0.17), cntr * 0.80 * lodMid);
+        if (bayOcc > 0.5 || (isLobbyBay > 0.5 && grLive > 0.18)) {
+          float p0 = _intPerson(sUv, cw, ch, 0.34 + sin(uTime * 0.7 + rH1 * 9.0) * 0.018, 0.56, 0.22, 0.94, aaM);
+          hasSil2 = step(0.42, rH2);
+          float p1 = hasSil2 * _intPerson(sUv, cw, ch, 0.64 + sin(uTime * 0.65 + rH2 * 8.0) * 0.016, 0.55, 0.22, 0.92, aaM);
+          roomRgb = mix(roomRgb, vec3(0.10, 0.10, 0.12), max(p0, p1) * 0.84 * lodMid);
+        }
+        float pLamp = max(_intBox(sUv, vec2(0.34, 0.79), vec2(0.06, 0.022), sAa), _intBox(sUv, vec2(0.66, 0.79), vec2(0.06, 0.022), sAa));
+        selfEmit += vec3(1.0, 0.76, 0.38) * pLamp * mix(0.32, 0.92, duskEnv) * lodMid * (isLobbyBay > 0.5 ? smoothstep(0.08, 0.35, grLive) : bayOcc);
+      } else if (_isOffice < 0.5 && occupied > 0.25 && !isWalker) {
+        /* Non-office (retail/cafe/hotel/apartment/hospital/mosque) live Meso occupant silhouettes */
+          float gesture = sin(uTime * (0.9 + 0.5 * rH2) + rH1 * 19.0);
+          float px0 = 0.32 + 0.09 * rH1 + 0.045 * gesture / cw;
+          float hy0 = (1.52 + 0.035 * gesture) / ch;
+          float nSil = _intPerson(sUv, cw, ch, px0, hy0, 0.84 / ch, 0.94, aaM);
+          hasSil2 = step(2.4, cw) * step(0.48 + rH1 * 0.28, zoneLoad);
+          if (hasSil2 > 0.5) {
+            float px1 = 0.67 + 0.035 * sin(uTime * 0.82 + rH2 * 13.0) / cw;
+            nSil = max(nSil, _intPerson(sUv, cw, ch, px1, 1.61 / ch, 0.84 / ch, 0.98, aaM));
+          }
+          if (_isRet > 0.5) {
+            float pendM = (1.0 - smoothstep(0.08, 0.24, abs(sUv.x - 0.5))) * (1.0 - smoothstep(0.06, 0.18, abs(sUv.y - 0.80)));
+            selfEmit += vec3(0.95, 0.68, 0.32) * pendM * lodMid * (0.28 + 0.24 * grLive);
+          }
+          roomRgb = mix(roomRgb, vec3(0.045, 0.059, 0.070), nSil * lodMid);
+      }
+      if (_isOffice < 0.5 && !aisle) {
+        float top = _intBox(sUv, vec2(0.50, 0.91 / ch), vec2(0.38, 0.045 / ch), sAa);
+        float front = _intBox(sUv, vec2(0.50, 0.44 / ch), vec2(0.35, 0.44 / ch), sAa);
+        roomRgb = mix(roomRgb, vec3(0.16, 0.095, 0.060), front * lodMid);
+        roomRgb = mix(roomRgb, vec3(0.53, 0.37, 0.21), top * lodMid);
+      }
+    }
+
+    /* Plane 3 (z = 0.92 m): Occasional standing-by-window figure looking out over Jakarta. */
+    #ifndef MOBILE_SHADER
+      float isStand = _isOffice * bayOcc * (1.0 - isSvcBay) * (1.0 - isMeetingBay) * step(0.90, hash12(roomId * 6.73 + seed * 4.19));
+      if (isStand > 0.5 && lodNear > 0.08 && hitZ > 0.92) {
+        vec3 hs = p + vec3(rx, ry, rz) * ((0.92 - p.z) / rz);
+        vec2 stUv = hs.xy / cellSz;
+        float sx = clamp(0.24 + 0.52 * rH3 + sin(uTime * 0.52 + roomId.y * 3.7) * 0.012, 0.18, 0.82);
+        float stSil = max(_intPerson(stUv, cw, ch, sx, 1.64 / ch, 0.86 / ch, 0.98, aaM),
+                          _intStride((stUv - vec2(sx, 0.86 / ch)) * vec2(cw, ch), 0.04, aaM)) * lodNear;
+        roomRgb = mix(roomRgb, vec3(0.06, 0.08, 0.11), stSil * 0.90);
+      }
+    #endif
+
+    /* Time-of-day venetian blinds / upper roller shade (more open in morning, drawn in afternoon/evening). */
+    float blindTod = _isOffice > 0.5 ? mix(0.24, 0.06, _workHr) : mix(0.30, 0.10, _workHr);
+    float curH = clamp(0.08 + blindTod + 0.44 * hash12(roomId * 5.7 + seed), 0.06, 0.74);
+    float curtain = (_isRet > 0.5 || isLobbyBay > 0.5) ? 0.0 : smoothstep(1.0 - curH - 0.035, 1.0 - curH + 0.035, cellUv.y) * step(0.44, hash12(roomId * 9.1 + seed));
+    float slat = 0.78;
+    #ifndef MOBILE_SHADER
+      float slatFw = fwCell.y * 18.0;
+      slat = mix(0.68 + 0.32 * sin(cellUv.y * 113.1), 0.84, smoothstep(0.18, 0.52, slatFw));
+    #endif
+    roomRgb = mix(roomRgb, vec3(0.56, 0.55, 0.52) * slat * (0.48 + 0.42 * litOut), curtain * 0.72);
+    selfEmit *= (1.0 - curtain * 0.78);
   }
-  /* Monsoon storm daytime office/retail ignition + realistic overcast-dimmed daytime interior */
-  float stormLit = smoothstep(0.60, 0.92, uOvercast) * (kind < 0.5 ? 0.55 : (kind > 1.5 && kind < 2.5 ? 0.65 : 0.28)) * (0.35 + 0.65 * step(0.48, rH2)) * aliveOpen;
-  litOut = max(litOut, stormLit);
-  vec3 dayInterior = roomRgb * mix(0.24, 0.44, step(0.5, kind > 1.5 && kind < 2.5 ? 1.0 : 0.0)) * (1.0 - uOvercast * 0.45);
+
+  /* Monsoon storm daytime office/retail ignition + occupancy-coupled daytime/night interior blend. */
+  float stormLit = smoothstep(0.60, 0.92, uOvercast) * (_isOffice > 0.5 ? (0.20 + 0.52 * bayOcc) : (_isRet > 0.5 ? 0.65 : 0.28)) * (0.35 + 0.65 * step(0.48, rH2)) * _hasOcc;
+  selfEmit *= _hasOcc;
+  float emitLuma = dot(selfEmit, vec3(0.299, 0.587, 0.114));
+  litOut = clamp(max(max(litOut, stormLit), emitLuma * 0.65), 0.0, 1.0);
+  /* Daytime external skylight still reveals dim unlit room & empty chairs (zero at night when empty/blackout!). */
+  float dayVis = aliveOpen < 0.01 ? (1.0 - duskEnv) : (1.0 - duskEnv * 0.92);
+  vec3 dayInterior = roomRgb * mix(0.18, mix(0.44, 0.74, _isRet), _hasOcc) * (1.0 - uOvercast * 0.38) * dayVis;
   vec3 nightInterior = roomRgb * lampC * max(lit, stormLit * 0.85);
-  return mix(dayInterior, nightInterior, clamp(litOut * 1.15, 0.0, 1.0));
+  return mix(dayInterior, nightInterior, clamp(litOut * 1.18, 0.0, 1.0)) + selfEmit;
 }
 vec3 evalInteriorV2(vec3 rayT, vec2 cellUv, vec2 gridDx, vec2 gridDy, vec2 cellSz, vec2 roomId, float seed, float bldH, float kind, float hr, float nightK, float lodK, out float litOut){
-  return evalInteriorV2Occ(rayT, cellUv, gridDx, gridDy, cellSz, roomId, seed, bldH, kind, hr, nightK, lodK, vec4(0.55, 1.0, 0.68, 1.0), litOut);
+  return evalInteriorV2Occ(rayT, cellUv, gridDx, gridDy, cellSz, roomId, seed, bldH, kind, hr, nightK, lodK, vec4(0.0), litOut);
 }
 vec3 floodLight(vec3 N, vec3 wp, vec3 alb){
   if (max(uNight, uStormDark) < 0.01) return vec3(0.0);
@@ -1579,12 +1971,30 @@ const setMeta = (g, id, hs = 0, col = -1) => { const n = g.attributes.position.c
         /* Floor baseboard & room furniture silhouettes */
         c.fillStyle = row === 0 ? '#5c6672' : '#4a3a2d';
         c.fillRect(x0, y0 + 104, S, 24);
+        const rect = (color, x, y, w, h) => {
+          c.fillStyle = color;
+          c.fillRect(x0 + x, y0 + y, w, h);
+        };
+        const oak = '#996c4c', dark = '#433631', sage = '#43665b', ivory = '#f2e7d0';
+        if (col % 2) {
+          c.save();
+          c.translate(2 * x0 + S, 0);
+          c.scale(-1, 1);
+        }
         if (row === 0) {
-          /* Office desks, monitor screens, glass partition & whiteboard */
-          c.fillStyle = 'rgba(90,110,130,0.35)'; c.fillRect(x0 + 62, y0 + 22, 4, 82);
-          c.fillStyle = '#e8eef5'; c.fillRect(x0 + 14, y0 + 34, 38, 24);
-          c.fillStyle = '#3d4550'; c.fillRect(x0 + 12, y0 + 78, 46, 26); c.fillRect(x0 + 70, y0 + 78, 46, 26);
-          c.fillStyle = '#8cc8ff'; c.fillRect(x0 + 22, y0 + 64, 18, 12); c.fillRect(x0 + 84, y0 + 64, 20, 12);
+          // Screens are drawn on the desk plane, never baked into an empty office.
+          rect('#83969c', 10, 22, 32, 82);
+          rect('#475762', 34, 22, 3, 82);
+          rect('#b8c9ca', 10, 52, 32, 19);
+          if (col < 2) {
+            rect('#74818a', 51, 32, 65, 36);
+            rect('#edf1ed', 53, 34, 61, 32);
+            for (let i = 0; i < 5; i++) rect(i % 2 ? sage : '#ba8155', 59 + i * 10, 55 - i * 3, 6, 7 + i * 3);
+          } else {
+            for (let i = 0; i < 7; i++) rect('#63717b', 51 + i * 10, 75, 9, 29);
+            rect('#56766d', 62, 31, 34, 32);
+            rect('#cda36d', 74, 41, 15, 22);
+          }
         } else if (row === 1) {
           /* Hotel headboard, warm bedside lamp glow, framed art & side curtains */
           c.fillStyle = '#6c4d35'; c.fillRect(x0 + 24, y0 + 66, 80, 38);
@@ -1598,15 +2008,49 @@ const setMeta = (g, id, hs = 0, col = -1) => { const n = g.attributes.position.c
           c.fillStyle = '#c4a47c'; for (let sy = 44; sy < 96; sy += 14) c.fillRect(x0 + 13, y0 + sy, 24, 4);
           c.fillStyle = col % 2 ? '#42525e' : '#6c4f42'; c.fillRect(x0 + 48, y0 + 74, 64, 30);
           c.fillStyle = '#9e8870'; c.fillRect(x0 + 60, y0 + 34, 28, 22);
-        } else {
-          /* Retail showcase: illuminated shelving rows + product blocks + counter */
-          c.fillStyle = '#3c444e'; c.fillRect(x0 + 10, y0 + 30, 108, 74);
-          for (let sy = 38; sy < 94; sy += 18) {
-            c.fillStyle = '#fff5dc'; c.fillRect(x0 + 14, y0 + sy, 100, 4);
-            c.fillStyle = sy % 36 === 2 ? '#d66844' : '#4a86b8'; c.fillRect(x0 + 18, y0 + sy + 4, 24, 10);
-            c.fillStyle = '#74a86c'; c.fillRect(x0 + 48, y0 + sy + 4, 28, 10);
-            c.fillStyle = '#e0b048'; c.fillRect(x0 + 82, y0 + sy + 4, 26, 10);
+        } else if (col === 0) {
+          rect(dark, 10, 27, 68, 77);
+          for (let j = 0; j < 3; j++) {
+            const y = 48 + j * 19;
+            rect(oak, 11, y, 66, 3);
+            for (let i = 0; i < 8; i++) {
+              const h = 7 + (i * 5 + j * 3) % 9;
+              rect([ivory, '#b47850', '#74958b'][Math.floor((i + j) / 3) % 3], 14 + i * 8, y - h, 6, h);
+            }
           }
+          rect(sage, 85, 33, 32, 46);
+          rect(ivory, 90, 40, 19, 3);
+        } else if (col === 1) {
+          rect(sage, 14, 24, 63, 37);
+          for (let i = 0; i < 4; i++) rect(ivory, 21, 30 + 7 * i, 44 - (i % 3) * 8, 2);
+          rect('#71675d', 65, 62, 39, 19);
+          rect(dark, 69, 66, 31, 12);
+          rect(oak, 8, 81, 112, 23);
+          for (let i = 0; i < 12; i++) rect(dark, 12 + i * 9, 84, 2, 20);
+        } else if (col === 2) {
+          rect(dark, 16, 37, 96, 3);
+          for (let i = 0; i < 7; i++) {
+            const x = 21 + i * 13;
+            rect(oak, x + 4, 39, 2, 8);
+            rect([sage, '#bda284', '#93563f', ivory][i % 4], x, 46, 12, 30 + i % 3 * 6);
+          }
+        } else {
+          rect('#b57a54', 27, 24, 76, 80);
+          rect(ivory, 38, 34, 54, 37);
+          rect('#596d6b', 42, 38, 46, 29);
+          rect(oak, 16, 83, 96, 21);
+        }
+        if (col % 2) c.restore();
+        if (col > 0) {
+          const x = col === 2 ? 16 : 110;
+          rect(dark, x - 2, 53, 3, 44);
+          for (let i = 0; i < 6; i++) {
+            c.fillStyle = i % 2 ? sage : '#648775';
+            c.beginPath();
+            c.ellipse(x0 + x + (i % 2 ? 5 : -5), y0 + 52 + 5 * i, 5, 12, i % 2 ? 0.65 : -0.65, 0, 2 * Math.PI);
+            c.fill();
+          }
+          rect('#81533b', x - 8, 84, 16, 20);
         }
         /* Subtle depth vignette per room cell */
         c.strokeStyle = 'rgba(20,24,30,0.34)'; c.lineWidth = 4; c.strokeRect(x0 + 2, y0 + 2, S - 4, S - 4);

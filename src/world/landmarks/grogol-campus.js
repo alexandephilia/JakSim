@@ -1,14 +1,27 @@
+import { parkVehicle } from '../../sim/parked-cars.js';
 import { civicKit } from './civic-kit.js';
 import { createJakartaUrbanProps } from './jakarta-urban-props.js';
 import * as GP from './grogol-campus-plan.js';
 
-/* A row of parked motorbikes */
+const MOTO_RGB = [
+  [0.485, 0.521, 0.558],
+  [0.014, 0.017, 0.021],
+  [0.738, 0.753, 0.761],
+  [0.195, 0.014, 0.016],
+];
+
+/* A row of parked motorbikes (nose faces +f.v, wheels grounded at y = 0.20) */
 export function streetKit(ctx) {
-  const { LMK, box } = ctx, { frame } = ctx.LK, { carMats, iron } = civicKit(ctx), site = (m, g) => LMK.put(m, g, -1);
-  return { moto: (x, z, a, n) => { for (let i = 0; i < n; i++) {
-    const f = frame(x, z, a), u = i * 0.85, p = carMats[(i * 3) % 4];
-    site(iron, box(f, u, 0.6, 0.2, 0.12, 0.55, 0.5)); site(iron, box(f, u, -0.6, 0.2, 0.12, 0.55, 0.5)); site(p, box(f, u, 0.05, 0.5, 0.34, 0.4, 1.15)); site(iron, box(f, u, -0.2, 0.9, 0.3, 0.12, 0.7)); site(iron, box(f, u, 0.5, 0.85, 0.65, 0.3, 0.1));
-  } } };
+  const { frame } = ctx.LK;
+  return {
+    moto: (x, z, a, n, y = 0.2) => {
+      const f = frame(x, z, a), ry = -a - Math.PI / 2;
+      for (let i = 0; i < n; i++) {
+        const [mx, mz] = f.P(i * 0.85, 0);
+        parkVehicle(ctx, mx, mz, ry, y, 'moto', MOTO_RGB[(i * 3) % 4]);
+      }
+    },
+  };
 }
 
 export function initGrogolCampus(ctx) {

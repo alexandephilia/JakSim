@@ -5,6 +5,7 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { animate, press } from 'motion';
 import { bindHudPanels, bindSegments } from './hud-panels.js';
+import { bindWeatherHorizon } from './weather-horizon.js';
 import { createCurveSelector, JAKARTA_SCHEDULE_MODES } from './curve-selector.js';
 import { createAnalyticalPicker } from '../core/analytical-picker.js';
 import {
@@ -22,6 +23,8 @@ import { rdtrLabel } from '../world/buildings/rdtr-zoning.js';
 import { FIDELITY_TIER_NAME } from '../world/buildings/evidence-codes.js';
 import { getTenantRecord } from '../world/buildings/tenant-registry.js';
 import { lookupRealWorldLogoForSlot } from '../world/arch/realworld-registry.js';
+import { GOAL_NAMES, WAIT_REASON_NAMES } from '../sim/citizen-ledger.js';
+import { STOP_REASON_NAMES } from '../sim/vehicle-ledger.js';
 
 export function intersectPickMesh(ray, m, hits) {
   const g = m.geometry;
@@ -46,6 +49,759 @@ export function intersectPickMesh(ray, m, hits) {
 const RES_REASON_LABEL = ['', 'heuristik distrik', 'RDTR', 'RDTR + ukuran', 'ukuran mengoreksi RDTR', 'gang mengoreksi RDTR'];
 const TENANT_PROV_LABEL = ['', 'terverifikasi', 'data nama tempat', 'simulasi'];
 const _tipTenant = {};
+
+const _ARCH_LABELS = [
+  'Commuter', 'Office worker', 'Student', 'Shopper', 'Resident',
+  'Jogger', 'Nightlife', 'Vendor', 'Staff',
+];
+const _LOC_MODE_LABELS = [
+  'Indoors', 'Walking', 'TransJakarta', 'Rail', 'Ride-hail',
+  'Evacuating', 'Sheltering', 'Private vehicle', 'Mikrotrans',
+];
+const _HEALTH_LABELS = ['', 'Injured', 'Incapacitated', 'Casualty'];
+const _GOAL_LABELS = {
+  REST_HOME: 'Rest at home',
+  WORK_SHIFT: 'Work shift',
+  STUDY_CLASS: 'Study / class',
+  DINE_LUNCH: 'Dining',
+  SHOP_MALL: 'Shopping',
+  PRAY_MOSQUE: 'Prayer',
+  PARK_LEISURE: 'Park / leisure',
+  WALK_PET: 'Walking pet',
+  HOTEL_STAY: 'Hotel stay',
+  ESCORT_SD: 'School escort',
+  NIGHTLIFE: 'Nightlife',
+  EVACUATE: 'Evacuating',
+  SHELTER_RAIN: 'Sheltering from rain',
+};
+const _SURFACE_LABELS = {
+  sidewalk: 'Sidewalk',
+  jpo: 'JPO Skybridge',
+  jpo_stair: 'JPO Stair',
+  crosswalk: 'Crosswalk',
+  alley: 'Alley / Gang',
+  halte_deck: 'Halte Deck',
+  curb_stop: 'Curb Bus Stop',
+  rail_platform: 'Rail Platform',
+  rail_stair: 'Rail Stair',
+  ramp: 'Access Ramp',
+  open_space: 'Open Space',
+  indoor: 'Indoors',
+  vehicle: 'Inside Vehicle',
+};
+const _PED_STATE_LABELS = {
+  walk: 'Walking',
+  pause: 'Paused',
+  cross_xw: 'Crossing street',
+  wait_xw: 'Waiting at crosswalk',
+  to_seat: 'Walking to seat',
+  from_seat: 'Leaving seat',
+  sit_bench: 'Seated',
+  hail_book: 'Booking ride-hail',
+  hail_wave: 'Waiting for ride-hail',
+  hail_board: 'Boarding ride-hail',
+  in_vehicle: 'In ride-hail',
+  to_portal: 'Entering building',
+  inside_portal: 'Inside building',
+  from_portal: 'Exiting building',
+  to_parked_veh: 'Walking to parked vehicle',
+  driving_private: 'Driving private vehicle',
+  from_parked_veh: 'Exiting parked vehicle',
+  open_activity: 'Outdoor activity',
+  waiter_serve: 'Serving table',
+  interact_post: 'At duty post',
+  interact_atm: 'At ATM / kiosk',
+  tj_ramp_in: 'Entering halte ramp',
+  tj_ramp_out: 'Exiting halte ramp',
+  to_gate: 'Walking to turnstile',
+  tap_gate: 'Tapping in',
+  tap_exit_gate: 'Tapping out',
+  to_skydeck: 'Heading to skydeck',
+  skydeck_view: 'Viewing on skydeck',
+  to_door: 'Walking to bus door',
+  queue_door: 'Queueing for bus',
+  board_bus: 'Boarding bus',
+  riding_tj: 'Riding TransJakarta',
+  alight_bus: 'Alighting bus',
+  rail_stair_in: 'Entering station stair',
+  rail_stair_out: 'Exiting station stair',
+  rail_tap_in: 'Tapping in (rail)',
+  rail_tap_out: 'Tapping out (rail)',
+  rail_wait: 'Waiting for train',
+  rail_board: 'Boarding train',
+  riding_rail: 'Riding train',
+  rail_alight: 'Alighting train',
+  casualty: 'Incapacitated',
+};
+const _WAIT_CODE_LABELS = {
+  NONE: '',
+  CROSSWALK_SIGNAL: 'Waiting for crosswalk signal',
+  CROSSWALK_GAP: 'Waiting for traffic gap',
+  QUEUE_COUNTER: 'Queueing at venue',
+  TRANSIT_ARRIVAL: 'Waiting for transit',
+  RIDE_HAIL_PICKUP: 'Waiting for ride-hail',
+  SOCIAL_CHAT: 'Socializing',
+  DOG_SNIFF: 'Walking dog',
+  WORK_DUTY_POST: 'On duty post',
+  SEATED_DINING: 'Seated dining',
+  SEATED_REST: 'Seated / resting',
+  RAIN_SHELTER: 'Sheltering from rain',
+  NAV_BLOCKED: 'Blocked',
+  INJURED: 'Injured',
+};
+const _ROLE_LABELS = [
+  'None', 'Desk', 'Meeting', 'Pantry', 'Overtime', 'Cleaning', 'Security',
+  'Shop', 'Dine', 'Rest', 'Sleep', 'Prayer', 'Study', 'Patient',
+];
+const _ROLE_KEY_TO_LABEL = {
+  desk: 'Desk',
+  meeting: 'Meeting',
+  pantry: 'Pantry',
+  overtime: 'Overtime',
+  cleaning: 'Cleaning',
+  security: 'Security',
+  shop: 'Shop',
+  dine: 'Dine',
+  rest: 'Rest',
+  sleep: 'Sleep',
+  prayer: 'Prayer',
+  study: 'Study',
+  patient: 'Patient',
+};
+const _SUMMARY_META_KEYS = new Set([
+  'total', 'capacity', 'affId', 'osmId', 'zones', 'occupancy', 'byZone',
+  'roles', 'roleCounts', 'counts', 'entries', 'kind', 'name',
+]);
+const _STOP_LABELS = {
+  moving: 'Moving',
+  red_signal: 'Red signal',
+  vehicle_ahead: 'Vehicle ahead',
+  junction_box_hold: 'Junction clearance',
+  crosswalk_pedestrian: 'Pedestrian yield',
+  rail_crossing: 'Rail crossing',
+  narrow_alley_yield: 'Narrow alley yield',
+  parking_maneuver: 'Parking maneuver',
+  ride_hail_boarding: 'Ride-hail boarding',
+  road_incident: 'Road incident',
+  disaster_hazard: 'Disaster hazard',
+  downstream_spillback: 'Downstream spillback',
+  deadlock_yield: 'Deadlock yield',
+  bus_dwell: 'Bus dwell',
+  unknown: 'UNKNOWN (BUG)',
+};
+const _VEH_TYPE_LABELS = {
+  car: 'Car',
+  moto: 'Motorcycle',
+  motoOjol: 'Ojol (Moto)',
+  ojol: 'Ojol (Moto)',
+  hatch: 'Hatchback',
+  suv: 'SUV',
+  sedan: 'Sedan',
+  mpvLux: 'MPV',
+  evMicro: 'Micro EV',
+  pickup: 'Pickup',
+  taxi: 'Taxi',
+  mikro: 'Mikrotrans',
+  bajaj: 'Bajaj',
+  vanCommuter: 'Commuter van',
+  box: 'Box truck',
+  truck: 'Truck',
+  container: 'Container truck',
+  semiCab: 'Container truck',
+  bus: 'Bus',
+  transjakarta: 'TransJakarta',
+  ambulance: 'Ambulance',
+  patwal: 'Patwal',
+};
+const _TJ_STATES = new Set([
+  'tj_ramp_in', 'tj_ramp_out', 'to_gate', 'tap_gate', 'tap_exit_gate',
+  'to_skydeck', 'skydeck_view', 'to_door', 'queue_door', 'board_bus',
+  'riding_tj', 'alight_bus',
+]);
+const _RAIL_STATES = new Set([
+  'rail_stair_in', 'rail_stair_out', 'rail_tap_in', 'rail_tap_out',
+  'rail_wait', 'rail_board', 'riding_rail', 'rail_alight',
+]);
+const _HIDDEN_PED_STATES = new Set([
+  'inside_portal', 'in_vehicle', 'driving_private', 'riding_tj', 'riding_rail',
+]);
+
+function _cleanVisible(v) {
+  return String(v ?? '').replace(/\u2014|--+/g, ' · ').replace(/\s{2,}/g, ' ').trim();
+}
+function _humanizeToken(raw) {
+  const s = _cleanVisible(raw);
+  if (!s) return '';
+  if (!s.includes('_') && /[a-z]/.test(s) && /[A-Z]/.test(s)) return s;
+  const low = s.replace(/_/g, ' ').toLowerCase();
+  return low.charAt(0).toUpperCase() + low.slice(1);
+}
+function _affLabel(ctx, affId) {
+  if (!Number.isFinite(affId) || affId < 0) return '';
+  const aff = ctx?.CITY_INTEL?.items?.[affId];
+  if (!aff) return '';
+  if (aff.name) return _cleanVisible(aff.name);
+  if (aff.kind) return _humanizeToken(aff.kind);
+  return '';
+}
+function _deckLabel(ctx, deckId) {
+  if (typeof deckId === 'string' && deckId.trim()) return _cleanVisible(deckId);
+  if (!Number.isFinite(deckId) || deckId < 0) return '';
+  const dk = ctx?.WORLD_ANCHORS?.halteDecks?.[deckId];
+  if (dk?.name) return _cleanVisible(dk.name);
+  if (dk?.label) return _cleanVisible(dk.label);
+  return `Deck #${Math.round(deckId)}`;
+}
+function _formatWaitReason(raw) {
+  if (raw == null || raw === false) return '';
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw) || raw <= 0) return '';
+    const key = WAIT_REASON_NAMES[raw];
+    return key ? (_WAIT_CODE_LABELS[key] ?? _humanizeToken(key)) : `Wait #${raw}`;
+  }
+  const s = _cleanVisible(raw);
+  if (!s || s === '0') return '';
+  const up = s.toUpperCase();
+  if (up === 'NONE') return '';
+  if (Object.prototype.hasOwnProperty.call(_WAIT_CODE_LABELS, up)) return _WAIT_CODE_LABELS[up];
+  if (/^[A-Z0-9_]+$/.test(s)) return _humanizeToken(s);
+  return s;
+}
+function _formatGoal(raw) {
+  if (raw == null) return '';
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw) || raw < 0) return '';
+    const key = GOAL_NAMES[raw];
+    return key ? (_GOAL_LABELS[key] || _humanizeToken(key)) : '';
+  }
+  const s = _cleanVisible(raw);
+  if (!s) return '';
+  const up = s.toUpperCase().replace(/^GOAL_/, '');
+  return _GOAL_LABELS[up] || (/^[A-Z0-9_]+$/.test(s) ? _humanizeToken(s) : s);
+}
+function _formatRole(raw) {
+  if (raw == null || raw === false) return '';
+  if (typeof raw === 'number') {
+    const idx = Math.round(raw);
+    return idx > 0 && idx < _ROLE_LABELS.length ? _ROLE_LABELS[idx] : '';
+  }
+  const s = _cleanVisible(raw);
+  if (!s) return '';
+  const norm = s.toLowerCase().replace(/^role_/, '');
+  if (norm === 'none' || norm === '0') return '';
+  return _ROLE_KEY_TO_LABEL[norm] || _humanizeToken(norm);
+}
+function _inferSurfaceKind(p, locMode) {
+  if (p?.surfaceKind) return String(p.surfaceKind);
+  const st = p?.st || '';
+  if (st === 'inside_portal' || locMode === 0) return 'indoor';
+  if (st === 'riding_tj' || st === 'riding_rail' || st === 'in_vehicle' || st === 'driving_private') return 'vehicle';
+  if (st === 'tj_ramp_in' || st === 'tj_ramp_out') return 'ramp';
+  if (st === 'rail_stair_in' || st === 'rail_stair_out') return 'rail_stair';
+  if (_RAIL_STATES.has(st)) return 'rail_platform';
+  if (_TJ_STATES.has(st) || p?.onDeck) return 'halte_deck';
+  if (st === 'open_activity') return 'open_space';
+  if (st === 'cross_xw' || st === 'wait_xw') return 'crosswalk';
+  const sk = p?.seg?.kind;
+  if (sk) return String(sk);
+  return p ? 'sidewalk' : '';
+}
+function _readNeeds(causal, led, cid) {
+  const keys = [
+    ['hunger', 'Hunger'],
+    ['energy', 'Energy'],
+    ['work', 'Work'],
+    ['social', 'Social'],
+    ['comfort', 'Comfort'],
+  ];
+  const src = causal?.needs && typeof causal.needs === 'object' ? causal.needs : null;
+  const raw = [];
+  let hasAny = false;
+  let maxVal = -1;
+  let hasFrac = false;
+  for (let i = 0; i < keys.length; i++) {
+    const [k, label] = keys[i];
+    const capK = 'need' + label;
+    let v = src && Number.isFinite(src[k]) ? src[k]
+      : (src && Number.isFinite(src[capK]) ? src[capK] : (Number.isFinite(causal?.[capK]) ? causal[capK] : NaN));
+    let known255 = false;
+    if (!Number.isFinite(v) && led && cid >= 0 && led[capK] && cid < led[capK].length) {
+      v = led[capK][cid];
+      known255 = true;
+    }
+    if (Number.isFinite(v)) {
+      hasAny = true;
+      if (!known255) {
+        if (v > maxVal) maxVal = v;
+        if (v > 0 && v < 1) hasFrac = true;
+      }
+    }
+    raw.push({ label, v, known255 });
+  }
+  if (!hasAny && led?.needsPacked && cid >= 0 && cid < led.needsPacked.length) {
+    const np = led.needsPacked[cid] >>> 0;
+    return [
+      { label: 'Hunger', pct: Math.round(((np >>> 8) & 255) / 2.55) },
+      { label: 'Energy', pct: Math.round((np & 255) / 2.55) },
+      { label: 'Work', pct: Math.round(((np >>> 16) & 255) / 2.55) },
+      { label: 'Social', pct: Math.round(((np >>> 24) & 255) / 2.55) },
+    ];
+  }
+  if (!hasAny) return [];
+  const scale255 = causal?.needsScale === 255 || maxVal > 100;
+  const scale01 = !scale255 && (causal?.needsScale === 1 || (maxVal <= 1 && hasFrac));
+  const out = [];
+  for (let i = 0; i < raw.length; i++) {
+    const it = raw[i];
+    if (!Number.isFinite(it.v)) continue;
+    const pct = (it.known255 || scale255) ? Math.round(Math.max(0, Math.min(255, it.v)) / 2.55)
+      : scale01 ? Math.round(Math.max(0, Math.min(1, it.v)) * 100)
+      : Math.round(Math.max(0, Math.min(100, it.v)));
+    out.push({ label: it.label, pct });
+  }
+  return out;
+}
+
+export function formatInteriorRoles(summary, fallbackCounts = null) {
+  const out = [];
+  const pushRole = (label, count) => {
+    const n = Math.round(Number(count) || 0);
+    if (!label || n <= 0) return;
+    out.push({ label, count: n });
+  };
+  const readIndexed = arr => {
+    if (!arr || typeof arr.length !== 'number') return false;
+    let found = false;
+    for (let i = 1; i < arr.length && i < _ROLE_LABELS.length; i++) {
+      const n = Number(arr[i]) || 0;
+      if (n > 0) { pushRole(_ROLE_LABELS[i], n); found = true; }
+    }
+    return found;
+  };
+  if (Array.isArray(summary)) {
+    for (let i = 0; i < summary.length; i++) {
+      const it = summary[i];
+      if (!it) continue;
+      if (Array.isArray(it)) pushRole(_formatRole(it[0]) || _cleanVisible(it[0]), it[1]);
+      else if (typeof it === 'object') pushRole(it.label ? _cleanVisible(it.label) : _formatRole(it.role), it.count ?? it.value);
+    }
+  } else if (summary && typeof summary === 'object') {
+    if (Array.isArray(summary.entries)) {
+      for (let i = 0; i < summary.entries.length; i++) {
+        const it = summary.entries[i];
+        if (!it) continue;
+        if (Array.isArray(it)) pushRole(_formatRole(it[0]) || _cleanVisible(it[0]), it[1]);
+        else if (typeof it === 'object') pushRole(it.label ? _cleanVisible(it.label) : _formatRole(it.role), it.count ?? it.value);
+      }
+    } else if (summary.roles && typeof summary.roles === 'object') {
+      if (Array.isArray(summary.roles) || ArrayBuffer.isView(summary.roles)) readIndexed(summary.roles);
+      else {
+        for (const [k, v] of Object.entries(summary.roles)) {
+          if (_SUMMARY_META_KEYS.has(k)) continue;
+          pushRole(_formatRole(k) || _humanizeToken(k), v);
+        }
+      }
+    } else if (summary.roleCounts || summary.counts) {
+      readIndexed(summary.roleCounts || summary.counts);
+    } else if (ArrayBuffer.isView(summary)) {
+      readIndexed(summary);
+    } else {
+      for (const [k, v] of Object.entries(summary)) {
+        if (_SUMMARY_META_KEYS.has(k) || typeof v !== 'number') continue;
+        pushRole(_formatRole(k) || _humanizeToken(k), v);
+      }
+    }
+  }
+  if (!out.length && fallbackCounts) readIndexed(fallbackCounts);
+  return out;
+}
+
+export function buildBuildingOccupancyModel(ctx, osmId) {
+  const intel = ctx?.CITY_INTEL;
+  if (!intel || osmId == null || !intel.byOsmId) return null;
+  let affId = intel.byOsmId.has(osmId) ? intel.byOsmId.get(osmId) : -1;
+  if (affId < 0) {
+    const asStr = String(osmId);
+    if (intel.byOsmId.has(asStr)) affId = intel.byOsmId.get(asStr);
+  }
+  if (affId < 0 || !intel.items) return null;
+  const aff = intel.items[affId];
+  if (!aff) return null;
+  const summary = typeof ctx?.citizenLedger?.getBuildingActivitySummary === 'function'
+    ? ctx.citizenLedger.getBuildingActivitySummary(affId)
+    : null;
+  const sem = typeof intel.getSemanticObject === 'function' ? intel.getSemanticObject(aff) : null;
+  const occState = sem?.occupancyState;
+  const occ = Math.max(0, Math.round(
+    occState?.total ?? (intel._liveAuthoritativeOccupancy ? (intel.affTotalOcc?.[affId] | 0) : aff.occCount) ?? 0
+  ));
+  const cap = Math.max(0, Math.round(Math.max(
+    Number.isFinite(sem?.capacity) ? sem.capacity : 0,
+    Number.isFinite(aff.capacity) ? aff.capacity : 0,
+    Number.isFinite(aff.expectedLiveCap) ? aff.expectedLiveCap : 0,
+    Number.isFinite(summary?.capacity) ? summary.capacity : 0,
+    Number.isFinite(summary?.expectedLiveCap) ? summary.expectedLiveCap : 0
+  )));
+  const zones = [
+    ['Ground public', Math.max(0, Math.round(occState?.groundPublic ?? aff._zone0 ?? 0))],
+    ['Mid work/study', Math.max(0, Math.round(occState?.midWorkStudy ?? aff._zone1 ?? 0))],
+    ['Upper res/hotel', Math.max(0, Math.round(occState?.upperResGuest ?? aff._zone2 ?? 0))],
+    ['Staff on duty', Math.max(0, Math.round(occState?.staffDuty ?? aff._zone3 ?? 0))],
+  ];
+  const roles = formatInteriorRoles(summary, aff._roleCounts || null);
+  let status = '';
+  let statusAlert = false;
+  if (aff.destroyed) { status = 'Destroyed'; statusAlert = true; }
+  else if (aff.burning) { status = 'Burning'; statusAlert = true; }
+  else if (aff.contaminated) { status = 'Contaminated'; statusAlert = true; }
+  else if ((sem && sem.availability === false) || summary?.isClosed || aff.isClosed) { status = 'Closed'; }
+  return { affId, occ, cap, zones, roles, status, statusAlert };
+}
+
+export function formatStopEvidence(reasonCode, ev, v = null) {
+  let raw = '';
+  if (typeof reasonCode === 'string') raw = reasonCode;
+  else if (typeof ev?.reason === 'string' && ev.reason) raw = ev.reason;
+  else if (typeof reasonCode === 'number' && reasonCode >= 0 && reasonCode < STOP_REASON_NAMES.length) raw = STOP_REASON_NAMES[reasonCode] || '';
+  const norm = raw.toLowerCase().replace(/^stop_/, '').trim();
+  const noteStr = typeof ev?.note === 'string' ? _cleanVisible(ev.note) : '';
+  const noteLow = noteStr.toLowerCase();
+  const isBusDwell = norm === 'bus_dwell' || (!norm && (v?.dwell || 0) > 0);
+  const isDisaster = norm === 'disaster' || norm === 'disaster_hazard' || (!norm && !!v?._wreck);
+  const isUnknown = norm === 'unknown'
+    || norm.includes('unknown')
+    || noteLow === 'unattributed_stop'
+    || (typeof reasonCode === 'number' && reasonCode > 0 && !norm && !isBusDwell && !isDisaster);
+  const label = isUnknown ? 'UNKNOWN (BUG)'
+    : isBusDwell ? 'Bus dwell'
+    : isDisaster ? 'Disaster hazard'
+    : (_STOP_LABELS[norm] || (norm ? _humanizeToken(norm) : 'Stopped'));
+  const parts = [];
+  if (ev && typeof ev === 'object') {
+    if (Number.isFinite(ev.blockerId) && ev.blockerId >= 0) {
+      const prefix = (norm === 'narrow_alley_yield' || norm === 'junction_box_hold' || norm === 'deadlock_yield')
+        ? 'Yielding to' : 'Vehicle ahead';
+      parts.push(`${prefix} #${ev.blockerId}`);
+    }
+    if ((Number.isFinite(ev.signalId) && ev.signalId >= 0) || (typeof ev.signalId === 'string' && ev.signalId)) {
+      const ph = ev.phase ? _cleanVisible(ev.phase) : '';
+      parts.push(ph && ph.toLowerCase() !== 'red' ? `Signal #${ev.signalId} (${ph})` : `Red signal #${ev.signalId}`);
+    }
+    if (Number.isFinite(ev.pedId) && ev.pedId >= 0) parts.push(`Pedestrian #${ev.pedId}`);
+    if (!isBusDwell && Number.isFinite(ev.outEdgeId) && ev.outEdgeId >= 0) {
+      if (norm === 'downstream_spillback') parts.push(`Downstream spillback · edge #${ev.outEdgeId}`);
+      else if (norm === 'junction_box_hold') parts.push(`Exit edge #${ev.outEdgeId}`);
+      if (Number.isFinite(ev.freeM) && ev.freeM >= 0) parts.push(`${ev.freeM.toFixed(1)} m free`);
+    }
+    if (Number.isFinite(ev.bayIdx) && ev.bayIdx >= 0) parts.push(`Parking bay #${ev.bayIdx}`);
+    if (Number.isFinite(ev.junctionId) && ev.junctionId >= 0) parts.push(`Junction #${ev.junctionId}`);
+    if ((Number.isFinite(ev.incidentId) && ev.incidentId >= 0) || (typeof ev.incidentId === 'string' && ev.incidentId)) {
+      parts.push(`Incident #${ev.incidentId}`);
+    }
+    if (Number.isFinite(ev.edgeId) && ev.edgeId >= 0 && isBusDwell) {
+      parts.push(Number.isFinite(ev.stopS) && ev.stopS >= 0 ? `Edge #${ev.edgeId} · s ${ev.stopS.toFixed(0)} m` : `Edge #${ev.edgeId}`);
+    }
+    if (Number.isFinite(ev.distM) && ev.distM >= 0 && !(isBusDwell && ev.distM === 0)) parts.push(`${ev.distM.toFixed(1)} m`);
+    if (noteStr && !(isUnknown && noteLow === 'unattributed_stop') && noteLow !== norm && !(isBusDwell && noteLow === 'bus_dwell')) {
+      parts.push(/^[a-z0-9_]+$/i.test(noteStr) ? _humanizeToken(noteStr) : noteStr);
+    }
+  } else if (isBusDwell && v?.e && Number.isFinite(v.e.i)) {
+    parts.push(`Bus dwell · edge #${v.e.i}`);
+  } else if (isUnknown) {
+    parts.push('Unattributed stop');
+  }
+  return { label, norm, isUnknown, detail: parts.join(' · ') };
+}
+
+export function buildCitizenInspectorModel(ctx, { cid = -1, pedId = -1, ped = null } = {}) {
+  const led = ctx?.citizenLedger || null;
+  const p = ped || null;
+  const effCid = (Number.isFinite(cid) && cid >= 0) ? cid : ((p && Number.isFinite(p.citizenId) && p.citizenId >= 0) ? p.citizenId : -1);
+  const effPedId = (p && Number.isFinite(p.id) && p.id >= 0) ? p.id : ((Number.isFinite(pedId) && pedId >= 0) ? pedId : -1);
+  const causal = (effCid >= 0 && typeof led?.getCitizenCausalState === 'function')
+    ? (led.getCitizenCausalState(effCid, {}, ctx?.vehicleLedger || null) || null)
+    : null;
+  const archRaw = causal?.archetype ?? causal?.arch ?? p?.archetype ?? p?.arch ?? (effCid >= 0 ? led?.arch?.[effCid] : undefined);
+  const roleLabel = typeof archRaw === 'string' && archRaw
+    ? _humanizeToken(archRaw)
+    : (_ARCH_LABELS[archRaw] || (p?.role && p.role !== 'citizen' ? _humanizeToken(p.role) : 'Citizen'));
+  const locMode = causal?.locMode ?? p?.locMode ?? (effCid >= 0 ? led?.locMode?.[effCid] : undefined);
+  const health = causal?.healthState ?? p?.healthState ?? (effCid >= 0 ? led?.healthState?.[effCid] : 0) ?? 0;
+  const goalText = _formatGoal(causal?.goal ?? causal?.activity ?? causal?.goalCode ?? p?.goalCode ?? (effCid >= 0 ? led?.goalCode?.[effCid] : undefined));
+  const destAffId = causal?.destAffId ?? p?.destAffId ?? (effCid >= 0 ? led?.destAffId?.[effCid] : -1) ?? -1;
+  const insideAffId = causal?.insideAffId ?? p?.insideAffId ?? (effCid >= 0 ? led?.insideAffId?.[effCid] : -1) ?? -1;
+  const destName = _affLabel(ctx, destAffId) || (causal?.destName ? _cleanVisible(causal.destName) : '') || (p?.destKind ? _humanizeToken(p.destKind) : '');
+  const insideName = _affLabel(ctx, insideAffId) || (causal?.insideName ? _cleanVisible(causal.insideName) : '');
+
+  const stRaw = p?.st || causal?.state || (locMode === 0 ? 'inside_portal' : '');
+  const stateLabel = _PED_STATE_LABELS[stRaw] || _humanizeToken(stRaw) || 'Idle';
+  const spd = p ? (Number.isFinite(p.speed) && p.speed > 0 ? p.speed : ((p.mv || 0) > 0.05 ? (p.v || 1.2) * p.mv : 0)) : 0;
+  const stateText = spd > 0.15 && (stRaw === 'walk' || stRaw === 'cross_xw' || stRaw === 'to_portal' || stRaw === 'from_portal')
+    ? `${stateLabel} · ${spd.toFixed(1)} m/s`
+    : stateLabel;
+
+  const surfKind = causal?.surfaceKind || _inferSurfaceKind(p, locMode);
+  const surfLabel = _SURFACE_LABELS[surfKind] || _humanizeToken(surfKind) || 'Ground';
+  const rawSurfId = p?.surfaceId ?? causal?.surfaceId;
+  const surfId = (rawSurfId != null && rawSurfId !== '' && rawSurfId !== -1) ? rawSurfId
+    : (p?.deckId >= 0 ? `deck ${p.deckId}` : (p?.railStation?.id ?? (Number.isFinite(p?.seg?.id) ? p.seg.id : null)));
+  const surfaceText = surfId != null
+    ? `${surfLabel} · ${typeof surfId === 'number' ? '#' + surfId : _cleanVisible(surfId)}`
+    : surfLabel;
+  const elevY = Number.isFinite(p?.y) ? p.y : (Number.isFinite(causal?.y) ? causal.y : NaN);
+
+  const inTj = !!p && (_TJ_STATES.has(p.st) || p.deckId >= 0 || p.onDeck);
+  const inRail = !!p && (_RAIL_STATES.has(p.st) || !!p.railStation);
+  let tjDiag = null;
+  if (inTj && typeof ctx?.tjNpcCtrl?.getCommuterDiagnostics === 'function') {
+    const d = ctx.tjNpcCtrl.getCommuterDiagnostics(p, {});
+    if (d && (d.halteName || (Number.isFinite(d.deckId) && d.deckId >= 0) || d.state || Number.isFinite(d.waitingSec))) tjDiag = d;
+  }
+  let railDiag = null;
+  if (!tjDiag && inRail && typeof ctx?.railStationCtrl?.getRailCommuterDiagnostics === 'function') {
+    const d = ctx.railStationCtrl.getRailCommuterDiagnostics(p, {});
+    if (d && (d.stationName || d.halteName || d.stationId || d.state || Number.isFinite(d.waitingSec))) railDiag = d;
+  }
+  const tDiag = tjDiag || railDiag;
+
+  const be = p?.blockEvidence || causal?.blockEvidence || null;
+  let blocked = null;
+  if (be && typeof be === 'object') {
+    const progM = Number.isFinite(be.progressM) ? be.progressM : (Number.isFinite(be.progress) ? be.progress : NaN);
+    const stuckS = Number.isFinite(be.stuckSec) ? be.stuckSec : (Number.isFinite(be.stuckS) ? be.stuckS : (Number.isFinite(be.elapsedSec) ? be.elapsedSec : NaN));
+    const progText = Number.isFinite(progM) && Number.isFinite(stuckS)
+      ? `${progM.toFixed(2)} m / ${stuckS.toFixed(1)} s`
+      : Number.isFinite(stuckS) ? `${stuckS.toFixed(1)} s stalled`
+      : Number.isFinite(progM) ? `${progM.toFixed(2)} m` : '';
+    blocked = {
+      obstacle: be.obstacle ? _cleanVisible(be.obstacle) : 'Unknown obstacle',
+      progress: progText,
+      recovery: be.recovery ? _cleanVisible(be.recovery) : (be.action ? _cleanVisible(be.action) : 'Replanning'),
+    };
+  }
+
+  const waitText = _formatWaitReason(p?.waitReason) || _formatWaitReason(p?.waitReasonCode) || _formatWaitReason(causal?.waitReason);
+  const subParts = [roleLabel];
+  if (goalText) subParts.push(goalText);
+  if (effCid >= 0 && effPedId >= 0) subParts.push(`Slot ${effPedId}`);
+  if (health > 0 && _HEALTH_LABELS[health]) subParts.push(_HEALTH_LABELS[health]);
+
+  const rows = [];
+  if (goalText || destName) {
+    rows.push(['Activity / Goal', destName ? (goalText ? `${goalText} · ${destName}` : destName) : goalText, false, true]);
+  }
+  rows.push(['Surface', surfaceText]);
+  if (Number.isFinite(elevY)) rows.push(['Elevation', `${elevY.toFixed(2)} m`, true]);
+  rows.push(['State', stateText]);
+  if (waitText && !(blocked && waitText.toLowerCase() === 'blocked')) {
+    rows.push(['Why stopped', waitText, false, true]);
+  }
+  if (!p) {
+    rows.push(['Tracking', insideName ? `Indoors · ${insideName}` : (locMode === 0 ? 'Indoors' : 'Macro ledger')]);
+  }
+
+  const transitRows = [];
+  if (tDiag) {
+    const isRail = !!railDiag && !tjDiag;
+    const stopLbl = isRail ? 'Station' : (tDiag.isCurbStop ? 'Curb stop' : 'Halte');
+    const stopName = tDiag.halteName || tDiag.stationName || (Number.isFinite(tDiag.deckId) && tDiag.deckId >= 0 ? _deckLabel(ctx, tDiag.deckId) : '') || (tDiag.stationId ? _cleanVisible(tDiag.stationId) : '');
+    if (stopName) transitRows.push([stopLbl, _cleanVisible(stopName)]);
+    const qLen = Number(tDiag.queueLen);
+    const qRank = Number(tDiag.queueRank);
+    if (Number.isFinite(qLen) && qLen > 0) {
+      const rankDisp = Number.isFinite(qRank) && qRank > 0 ? Math.min(qLen, Math.round(qRank)) : null;
+      transitRows.push(['Queue', rankDisp != null ? `${rankDisp} of ${Math.round(qLen)}` : `${Math.round(qLen)} waiting`, true]);
+    }
+    const isWaitSt = tDiag.state === 'queue_door' || tDiag.state === 'to_door' || tDiag.state === 'to_gate'
+      || tDiag.state === 'tap_gate' || tDiag.state === 'tj_ramp_in' || tDiag.state === 'rail_wait'
+      || tDiag.state === 'rail_stair_in' || tDiag.state === 'rail_tap_in';
+    const wSec = Number(tDiag.waitingSec);
+    if (Number.isFinite(wSec) && wSec >= 0 && (wSec > 0 || isWaitSt)) transitRows.push(['Waiting', `${Math.round(wSec)} s`, true]);
+    const eSec = Number(tDiag.expectedWaitSec);
+    if (Number.isFinite(eSec) && eSec >= 0 && (eSec > 0 || isWaitSt)) transitRows.push(['Expected wait', `${Math.round(eSec)} s`, true]);
+    if (tDiag.nextAction) {
+      const naRaw = _cleanVisible(tDiag.nextAction);
+      const naTxt = (naRaw.includes('_') || /^[A-Z0-9_]+$/.test(naRaw)) ? _humanizeToken(naRaw) : naRaw;
+      if (naTxt) transitRows.push(['Next action', naTxt, false, true]);
+    }
+    if (tDiag.reason) {
+      const rTxt = _formatWaitReason(tDiag.reason);
+      if (rTxt && rTxt !== waitText) transitRows.push(['Transit status', rTxt, false, true]);
+    }
+  }
+
+  const needs = _readNeeds(causal, led, effCid);
+  const tripRows = [];
+  const modeRaw = causal?.mode ?? causal?.tripMode ?? p?.tripMode;
+  const modeText = typeof modeRaw === 'string' && modeRaw && modeRaw !== 'indoor'
+    ? ({ transit_tj: 'TransJakarta', transit_rail: 'Rail', walk: 'Walking', private_veh: 'Private vehicle', ride_hail: 'Ride-hail', mikro: 'Mikrotrans' }[modeRaw] || _humanizeToken(modeRaw))
+    : (Number.isFinite(locMode) && locMode > 0 ? (_LOC_MODE_LABELS[locMode] || '') : '');
+  if (modeText) tripRows.push(['Mode', modeText]);
+
+  const tp = p?.transitPlan || causal?.transitPlan || null;
+  let bDeck = tp ? (tp.boardDeckName ?? tp.boardDeck ?? tp.boardDeckId) : undefined;
+  let aDeck = tp ? (tp.alightDeckName ?? tp.alightDeck ?? tp.alightDeckId) : undefined;
+  if ((bDeck == null || bDeck === -1) && effCid >= 0 && led?.planBoardDeckId && effCid < led.planBoardDeckId.length) {
+    const d0 = led.planBoardDeckId[effCid];
+    if (d0 >= 0) bDeck = d0;
+  }
+  if ((aDeck == null || aDeck === -1) && effCid >= 0 && led?.planAlightDeckId && effCid < led.planAlightDeckId.length) {
+    const d1 = led.planAlightDeckId[effCid];
+    if (d1 >= 0) aDeck = d1;
+  }
+  if ((bDeck == null || bDeck === -1) && p && (p.tjOriginDeck >= 0 || p.tjDestDeckId >= 0)) {
+    if (p.tjOriginDeck >= 0) bDeck = p.tjOriginDeck;
+    if (p.tjDestDeckId >= 0) aDeck = p.tjDestDeckId;
+  }
+  const bLbl = _deckLabel(ctx, bDeck);
+  const aLbl = _deckLabel(ctx, aDeck);
+  if (bLbl || aLbl) {
+    tripRows.push(['Transit plan', `${bLbl || '?'} -> ${aLbl || '?'}`, false, true]);
+  }
+
+  const ownerVehId = [
+    causal?.ownerVehId,
+    effCid >= 0 ? led?.ownerVehId?.[effCid] : -1,
+    p?.ownerVehId,
+    p?._driveVehUid,
+  ].find(x => Number.isFinite(x) && x >= 0);
+  if (ownerVehId != null) {
+    const vTag = p?.st === 'driving_private' ? ' · driving' : '';
+    tripRows.push(['Vehicle', `#${ownerVehId}${vTag}`, true]);
+  }
+
+  const roleCode = causal?.interiorRole ?? p?.interiorRole ?? (effCid >= 0 ? led?.interiorRole?.[effCid] : undefined);
+  const intRoleText = _formatRole(roleCode);
+  if (intRoleText || locMode === 0 || stRaw === 'inside_portal' || insideAffId >= 0) {
+    if (intRoleText) tripRows.push(['Interior role', insideName ? `${intRoleText} · ${insideName}` : intRoleText, false, Boolean(insideName)]);
+  }
+
+  return {
+    title: effCid >= 0 ? `Citizen #${effCid}` : `Citizen #${Math.max(0, effPedId)}`,
+    subtitle: subParts.join(' · '),
+    alert: Boolean(blocked),
+    rows,
+    transitRows,
+    blocked,
+    needs,
+    tripRows,
+  };
+}
+
+export function buildVehicleInspectorModel(ctx, { uid = -1, vid = -1, veh = null } = {}) {
+  const v = veh || null;
+  const effUid = (v && Number.isFinite(v.uid) && v.uid >= 0) ? v.uid : ((Number.isFinite(uid) && uid >= 0) ? uid : -1);
+  const effVid = (v && Number.isFinite(v._ledgerVid) && v._ledgerVid >= 0) ? v._ledgerVid : ((Number.isFinite(vid) && vid >= 0) ? vid : -1);
+  const vLed = ctx?.vehicleLedger || null;
+  const causal = (effVid >= 0 && typeof vLed?.getVehicleCausalState === 'function')
+    ? (vLed.getVehicleCausalState(effVid, {}) || null)
+    : null;
+  const rawType = v?.sub || v?.type || causal?.sub || causal?.type || causal?.kind || 'car';
+  const typeLabel = _VEH_TYPE_LABELS[rawType] || _humanizeToken(rawType);
+  const subParts = [typeLabel];
+  if (effVid >= 0) subParts.push(`Ledger #${effVid}`);
+  if (v?._wreck || causal?.wrecked || causal?.state === 8) subParts.push('Wrecked');
+  else if (!v) subParts.push(causal ? (causal.state === 0 ? 'Parked' : 'Offscreen') : 'Despawned');
+
+  const speedMs = v ? (Number.isFinite(v.v) ? v.v : 0) : (Number.isFinite(causal?.speed) ? causal.speed : NaN);
+  const ledgerPax = causal ? ((Number.isFinite(causal.pax0) && causal.pax0 >= 0 ? 1 : 0) + (Number.isFinite(causal.pax1) && causal.pax1 >= 0 ? 1 : 0)) : 0;
+  const pax = v
+    ? (v.passengers && typeof v.passengers.size === 'number' ? v.passengers.size : (v.carryingPax ? 1 : 0))
+    : (Number.isFinite(causal?.passengers) ? causal.passengers : ledgerPax);
+
+  const ownerCid = [
+    causal?.ownerCitizenId,
+    v?.ownerCitizenId,
+    v?._driverCid,
+    v?._privateDriver?.citizenId,
+    effVid >= 0 ? vLed?.ownerCitizenId?.[effVid] : -1,
+  ].find(x => Number.isFinite(x) && x >= 0);
+  let ownerText = '';
+  if (ownerCid != null) ownerText = `Citizen #${ownerCid}`;
+  else if (rawType === 'bus' || rawType === 'transjakarta' || rawType === 'mikro') ownerText = 'Public transit';
+  else if (rawType === 'motoOjol' || rawType === 'ojol' || rawType === 'taxi' || rawType === 'bajaj') ownerText = 'Fleet / ride-hail';
+  else if (rawType === 'ambulance' || rawType === 'patwal') ownerText = 'Emergency service';
+  else ownerText = 'Ambient';
+
+  const actRaw = v?._tripActivity || causal?.activity || causal?.purpose || causal?.goal
+    || (v?.hailReq ? `Ride-hail (${v.hailReq.state || 'active'})` : '')
+    || ((v?.dwell || 0) > 0 ? 'Bus stop dwell' : '')
+    || (v?.portal ? 'Parking maneuver' : '')
+    || (v?._emergency ? `Emergency (${v._emergency.phase || 'active'})` : '');
+  const actText = actRaw ? (_formatGoal(actRaw) || (/^[a-z0-9_]+$/i.test(actRaw) ? _humanizeToken(actRaw) : _cleanVisible(actRaw))) : '';
+
+  const destAffId = v?.dest?.affId ?? v?._privateDriver?.dest?.id ?? causal?.destAffId ?? -1;
+  let destText = _affLabel(ctx, destAffId)
+    || (v?.dest?.name ? _cleanVisible(v.dest.name) : '')
+    || (typeof causal?.destName === 'string' && causal.destName ? _cleanVisible(causal.destName) : '')
+    || (typeof causal?.dest === 'string' && causal.dest ? _cleanVisible(causal.dest) : '');
+  const dObj = v?.dest || v?._privateDriver?.dest || (Number.isFinite(causal?.destX) && Number.isFinite(causal?.destZ) ? { x: causal.destX, z: causal.destZ } : null);
+  if (!destText && dObj && Number.isFinite(dObj.x) && Number.isFinite(dObj.z)) {
+    const vx = v?.hasRp && Number.isFinite(v.rpx) ? v.rpx : (v?.e?.midX ?? NaN);
+    const vz = v?.hasRp && Number.isFinite(v.rpz) ? v.rpz : (v?.e?.midZ ?? NaN);
+    destText = Number.isFinite(vx) && Number.isFinite(vz)
+      ? `${Math.round(Math.hypot(dObj.x - vx, dObj.z - vz))} m away`
+      : `${Math.round(dObj.x)}, ${Math.round(dObj.z)} m`;
+  }
+
+  const simT = ctx?.state?.simT;
+  const waitSec = v && Number.isFinite(simT) && v.waitingSince > 0 && simT >= v.waitingSince
+    ? (simT - v.waitingSince)
+    : (Number.isFinite(v?._stopHoldSec) && v._stopHoldSec > 0 ? v._stopHoldSec : 0);
+
+  const isStopped = (v && (speedMs < 0.25 || Boolean(v.stopReason) || Boolean(v._wreck) || (v.dwell || 0) > 0))
+    || (!v && Boolean(causal?.stopReason));
+  let stopInfo = null;
+  let unknownAlert = null;
+  if (isStopped) {
+    const reasonCode = v ? (v.stopReason ?? 0) : (causal?.stopReason ?? 0);
+    const ev = v ? v.stopEvidence : causal?.stopEvidence;
+    const fmtStop = formatStopEvidence(reasonCode, ev, v);
+    const stalledNoCode = fmtStop.norm === '' && !fmtStop.isUnknown && waitSec > 0.5 && !(v?.dwell > 0) && !v?._wreck;
+    if (fmtStop.isUnknown || stalledNoCode) {
+      const locText = v?.e && Number.isFinite(v.e.i)
+        ? `Edge #${v.e.i} · s ${(v.s || 0).toFixed(0)} m`
+        : '';
+      unknownAlert = {
+        label: 'UNKNOWN (BUG)',
+        detail: fmtStop.detail || 'Unattributed stop (no causal blocker)',
+        waitSec,
+        locText,
+      };
+    } else {
+      stopInfo = { label: fmtStop.label, detail: fmtStop.detail, waitSec };
+    }
+  }
+
+  const rows = [];
+  if (Number.isFinite(speedMs)) rows.push(['Speed', `${(speedMs * 3.6).toFixed(1)} km/h`, true]);
+  rows.push(['Passengers', String(pax), true]);
+  rows.push(['Owner', ownerText]);
+  if (actText) rows.push(['Activity', actText]);
+  if (destText) rows.push(['Destination', destText, false, true]);
+  const roadName = v?.e?.r?.n || v?.e?.r?.name;
+  if (roadName || (v?.e && Number.isFinite(v.e.i))) {
+    const laneTxt = Number.isFinite(v.lane) ? ` · lane ${v.lane + 1}` : '';
+    rows.push(['Road', (roadName ? _cleanVisible(roadName) : `Edge #${v.e.i}`) + laneTxt, false, true]);
+  } else if (Number.isFinite(causal?.bayIdx) && causal.bayIdx >= 0) {
+    rows.push(['Parking', `Bay #${causal.bayIdx}`, true]);
+  }
+  if (!isStopped && v) {
+    rows.push(['Status', 'Moving']);
+  } else if (stopInfo) {
+    rows.push(['Stop reason', stopInfo.label]);
+    if (stopInfo.waitSec >= 0.2) rows.push(['Stopped for', `${stopInfo.waitSec.toFixed(1)} s`, true]);
+    if (stopInfo.detail) rows.push(['Evidence', stopInfo.detail, false, true]);
+  }
+
+  return {
+    title: effUid >= 0 ? `Vehicle #${effUid}` : `Vehicle #${Math.max(0, effVid)}`,
+    subtitle: subParts.join(' · '),
+    alert: Boolean(unknownAlert),
+    rows,
+    unknownAlert,
+  };
+}
 
 export function initCameraPickingHud(ctx) {
   const {
@@ -300,7 +1056,7 @@ canvas.addEventListener('pointerdown', e => {
 canvas.addEventListener('pointermove', e => {
   MOUSE.x = e.clientX; MOUSE.y = e.clientY; MOUSE.dirty = true; MOUSE.in = !ctx.disasterTap; MOUSE.type = e.pointerType;
   /* Jika user sengaja menggeser kursor cukup jauh setelah klik fokus tilt-shift, lepas kunci klik supaya live hover kembali mengalir mulus */
-  if (ptrs.size === 0 && (focus.lockF >= 0 || focus.lockWorld || focus.lockY !== null) && ctx.state.pinnedF < 0) {
+  if (ptrs.size === 0 && (focus.lockF >= 0 || focus.lockWorld || focus.lockY !== null) && ctx.state.pinnedF < 0 && !_pinnedEntity) {
     if (Math.hypot(e.clientX - focus.lockMouseX, e.clientY - focus.lockMouseY) > 26) clearFocusLock();
   }
   if (!ptrs.has(e.pointerId)) return; const p = ptrs.get(e.pointerId), dx = e.clientX - p[0], dy = e.clientY - p[1]; ptrs.set(e.pointerId, [e.clientX, e.clientY]);
@@ -437,21 +1193,226 @@ const pickAt = (sx, sy) => (pickAll(sx, sy)[0] || { id: -1 }).id;
 // hover stabil: permukaan yang bertumpuk (taman di atas rumput, ribbon di simpang) tidak boleh saling rebut tiap piksel
 const PRI = { b: 3, m: 3, hi: 2, l: 2, w: 1, r: 1, a: 0 };
 let candF = -2; ctx.state.candN = 0;
+let _hoverEntity = null, _pinnedEntity = null, _activeEntity = null, _activeEntityAlert = false, _tipRefreshT = 0;
+const _entProj = [0, 0, 0], _entPos = { ok: false, x: 0, y: 0, z: 0, r: 0.7, headH: 2.0 }, _entFocusV = new THREE.Vector3();
+const _entHit = { kind: '', id: -1, pedId: -1, uid: -1, vid: -1, ref: null, x: 0, y: 0, z: 0, distPx: 0, rayT: 0, ndcZ: 0 };
+function _projectInto(x, y, z, out) {
+  const vpW = Math.max(1, innerWidth), vpH = Math.max(1, innerHeight);
+  _projV.set(x, y, z).project(ctx.state.cam);
+  out[0] = (_projV.x + 1) * 0.5 * vpW;
+  out[1] = (1 - _projV.y) * 0.5 * vpH;
+  out[2] = _projV.z;
+  return _projV.z < 1 && (REV_Z ? _projV.z > 0 : _projV.z > -1);
+}
+function _vehFootprintHalf(v) {
+  const t = v?.sub || v?.type || '';
+  if (t === 'bus' || t === 'transjakarta' || t === 'container' || t === 'semiCab' || t === 'truck') return 5.5;
+  if (t === 'box' || t === 'vanCommuter') return 3.2;
+  if (t === 'moto' || t === 'motoOjol' || t === 'ojol' || t === 'bajaj') return 1.25;
+  return 2.35;
+}
+function _resolvePedRef(ent) {
+  if (!ent) return null;
+  const cid = Number.isFinite(ent.cid) ? ent.cid : -1;
+  const pedId = Number.isFinite(ent.pedId) ? ent.pedId : -1;
+  const ref = ent.ref;
+  if (ref && ref.active && (cid < 0 || ref.citizenId === cid) && (pedId < 0 || ref.id === pedId)) return ref;
+  const getById = typeof window !== 'undefined' && typeof window.__getPedById === 'function' ? window.__getPedById : null;
+  if (getById && cid >= 0) {
+    const p = getById(cid);
+    if (p && p.active && p.citizenId === cid) { ent.ref = p; ent.pedId = p.id ?? pedId; return p; }
+  }
+  const peds = ctx.PEDS;
+  if (peds && peds.length) {
+    if (cid >= 0) {
+      for (let i = 0; i < peds.length; i++) {
+        const p = peds[i];
+        if (p && p.active && p.citizenId === cid) { ent.ref = p; ent.pedId = p.id ?? pedId; return p; }
+      }
+    } else if (pedId >= 0) {
+      for (let i = 0; i < peds.length; i++) {
+        const p = peds[i];
+        if (p && p.active && p.id === pedId) { ent.ref = p; if (p.citizenId >= 0) ent.cid = p.citizenId; return p; }
+      }
+    }
+  }
+  if (getById && pedId >= 0) {
+    const p = getById(pedId);
+    if (p && p.active && (cid < 0 || p.citizenId === cid) && p.id === pedId) { ent.ref = p; return p; }
+  }
+  return null;
+}
+function _resolveVehRef(ent) {
+  if (!ent) return null;
+  const uid = Number.isFinite(ent.uid) ? ent.uid : -1;
+  const ref = ent.ref;
+  const vehs = ctx.VEH;
+  if (ref && ref.uid === uid && vehs && ref._vehIdx >= 0 && vehs[ref._vehIdx] === ref) return ref;
+  if (uid >= 0) {
+    const byWin = typeof window !== 'undefined' && typeof window.__getVehByUid === 'function' ? window.__getVehByUid(uid) : null;
+    if (byWin) { ent.ref = byWin; if (byWin._ledgerVid >= 0) ent.vid = byWin._ledgerVid; return byWin; }
+    const byBridge = ctx.tripBridge?.getVehicleByUid?.(uid) || null;
+    if (byBridge) { ent.ref = byBridge; if (byBridge._ledgerVid >= 0) ent.vid = byBridge._ledgerVid; return byBridge; }
+    if (vehs && vehs.length) {
+      for (let i = 0; i < vehs.length; i++) {
+        const v = vehs[i];
+        if (v && v.uid === uid) { ent.ref = v; if (v._ledgerVid >= 0) ent.vid = v._ledgerVid; return v; }
+      }
+    }
+  }
+  return null;
+}
+function _resolveEntityPos(ent, out) {
+  out.ok = false;
+  if (!ent) return false;
+  if (ent.kind === 'citizen') {
+    const p = _resolvePedRef(ent);
+    if (p && !_HIDDEN_PED_STATES.has(p.st) && Number.isFinite(p.x) && Number.isFinite(p.z)) {
+      out.ok = true; out.x = p.x; out.y = Number.isFinite(p.y) ? p.y : 0.24; out.z = p.z; out.r = 0.68; out.headH = 1.95;
+      return true;
+    }
+    return false;
+  }
+  if (ent.kind === 'vehicle') {
+    const v = _resolveVehRef(ent);
+    if (v && v.hasRp && Number.isFinite(v.rpx) && Number.isFinite(v.rpz)) {
+      const half = _vehFootprintHalf(v);
+      out.ok = true; out.x = v.rpx; out.y = Number.isFinite(v._sY) ? v._sY : 0.24; out.z = v.rpz;
+      out.r = Math.max(1.15, half * 0.92);
+      out.headH = half >= 4.0 ? 3.4 : (half <= 1.3 ? 1.7 : 2.1);
+      return true;
+    }
+  }
+  return false;
+}
+function _sameEntity(a, b) {
+  if (!a || !b || a.kind !== b.kind) return false;
+  if (a.kind === 'citizen') return a.cid >= 0 && b.cid >= 0 ? a.cid === b.cid : a.pedId === b.pedId;
+  return a.uid >= 0 && b.uid >= 0 ? a.uid === b.uid : a.vid === b.vid;
+}
+function _entityTargetKey(ent) {
+  if (!ent) return '';
+  if (ent.kind === 'citizen') return ent.cid >= 0 ? `c:${ent.cid}` : `cs:${ent.pedId}`;
+  return ent.uid >= 0 ? `v:${ent.uid}` : `vl:${ent.vid}`;
+}
+function pickEntityAt(sx, sy, featureHits, isClick) {
+  const vpW = Math.max(1, innerWidth), vpH = Math.max(1, innerHeight);
+  const vh = viewH(CAM.cur.zoom);
+  const ppm = vpH / Math.max(1, vh);
+  if (ppm < (isClick ? 0.65 : 1.35)) return null;
+  const maxR = vh * 1.45 + 160;
+  const camX = CAM.cur.x, camZ = CAM.cur.z;
+  const ro = ray.ray.origin, rd = ray.ray.direction;
+  let occD = Infinity;
+  if (featureHits && featureHits.length) {
+    for (let i = 0; i < featureHits.length; i++) {
+      const h = featureHits[i];
+      const k = FT[h.id]?.kind;
+      if (k === 'b' || k === 'm') { if (h.d < occD) occD = h.d; }
+    }
+  }
+  const padClick = isClick ? 4 : 0;
+  const pedR = Math.min(28, Math.max(9, ppm * 1.25 + 6 + padClick));
+  let bestScore = Infinity;
+  let found = false;
+
+  const peds = ctx.PEDS;
+  if (peds && peds.length) {
+    for (let i = 0; i < peds.length; i++) {
+      const p = peds[i];
+      if (!p || !p.active || _HIDDEN_PED_STATES.has(p.st)) continue;
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
+      if (Math.abs(p.x - camX) > maxR || Math.abs(p.z - camZ) > maxR) continue;
+      const py = (Number.isFinite(p.y) ? p.y : 0.24) + 0.9;
+      if (!_projectInto(p.x, py, p.z, _entProj)) continue;
+      const dpx = Math.hypot(_entProj[0] - sx, _entProj[1] - sy);
+      if (dpx > pedR) continue;
+      const rayT = (p.x - ro.x) * rd.x + (py - ro.y) * rd.y + (p.z - ro.z) * rd.z;
+      if (occD < Infinity && rayT > occD + 3.5) continue;
+      const score = dpx;
+      if (score < bestScore) {
+        bestScore = score;
+        found = true;
+        _entHit.kind = 'citizen';
+        _entHit.id = Number.isFinite(p.citizenId) ? p.citizenId : -1;
+        _entHit.pedId = Number.isFinite(p.id) ? p.id : i;
+        _entHit.uid = -1; _entHit.vid = -1; _entHit.ref = p;
+        _entHit.x = p.x; _entHit.y = Number.isFinite(p.y) ? p.y : 0.24; _entHit.z = p.z;
+        _entHit.distPx = dpx; _entHit.rayT = rayT; _entHit.ndcZ = _entProj[2];
+      }
+    }
+  }
+
+  const vehs = ctx.VEH;
+  if (vehs && vehs.length) {
+    for (let i = 0; i < vehs.length; i++) {
+      const v = vehs[i];
+      if (!v || !v.hasRp || !Number.isFinite(v.rpx) || !Number.isFinite(v.rpz)) continue;
+      if (Math.abs(v.rpx - camX) > maxR || Math.abs(v.rpz - camZ) > maxR) continue;
+      const half = _vehFootprintHalf(v);
+      const vy = (Number.isFinite(v._sY) ? v._sY : 0.24) + (half >= 4.0 ? 1.45 : 0.8);
+      if (!_projectInto(v.rpx, vy, v.rpz, _entProj)) continue;
+      const vehR = Math.min(36, Math.max(11, ppm * half * 0.72 + 7 + padClick));
+      const dpx = Math.hypot(_entProj[0] - sx, _entProj[1] - sy);
+      if (dpx > vehR) continue;
+      const rayT = (v.rpx - ro.x) * rd.x + (vy - ro.y) * rd.y + (v.rpz - ro.z) * rd.z;
+      if (occD < Infinity && rayT > occD + half + 2.5) continue;
+      const score = dpx + 3.5;
+      if (score < bestScore) {
+        bestScore = score;
+        found = true;
+        _entHit.kind = 'vehicle';
+        _entHit.id = -1; _entHit.pedId = -1;
+        _entHit.uid = Number.isFinite(v.uid) ? v.uid : -1;
+        _entHit.vid = Number.isFinite(v._ledgerVid) ? v._ledgerVid : -1;
+        _entHit.ref = v;
+        _entHit.x = v.rpx; _entHit.y = Number.isFinite(v._sY) ? v._sY : 0.24; _entHit.z = v.rpz;
+        _entHit.distPx = dpx; _entHit.rayT = rayT; _entHit.ndcZ = _entProj[2];
+      }
+    }
+  }
+  return found ? _entHit : null;
+}
 function resolveHover() {
   /* Hentikan raycasting CPU 30 Hz sepenuhnya saat Mode Pilih gedung nonaktif! */
   if (!HOVER_ON || ctx.disasterTap) {
     if (ctx.disasterTap) setHover(-1);
+    if (_hoverEntity) { _hoverEntity = null; if (!_pinnedEntity) _hideEntityTip(); }
     if (ctx.state.rawHoverF >= 0) ctx.state.rawHoverF = -1;
     ctx.state.candN = 0;
     return false;
   }
-  const hs = MOUSE.in ? pickAll(MOUSE.x, MOUSE.y) : []; let want = -1;
+  const hs = MOUSE.in ? pickAll(MOUSE.x, MOUSE.y) : [];
+  if (MOUSE.in && !_pinnedEntity && ctx.state.pinnedF < 0) {
+    const eHit = pickEntityAt(MOUSE.x, MOUSE.y, hs, false);
+    if (eHit) {
+      if (!_sameEntity(_hoverEntity, { kind: eHit.kind, cid: eHit.id, pedId: eHit.pedId, uid: eHit.uid, vid: eHit.vid })) {
+        _hoverEntity = { kind: eHit.kind, cid: eHit.id, pedId: eHit.pedId, uid: eHit.uid, vid: eHit.vid, ref: eHit.ref };
+      } else {
+        _hoverEntity.ref = eHit.ref;
+      }
+      ctx.state.rawHoverF = -1; ctx.state.hoverF = -1; ctx.state.candN = 0;
+      canvas.classList.add('pick');
+      showEntityTip(_hoverEntity, false);
+      return false;
+    }
+  }
+  const hadHoverEnt = !!_hoverEntity;
+  if (_hoverEntity) {
+    _hoverEntity = null;
+    if (!_pinnedEntity) { _activeEntity = null; _activeEntityAlert = false; ctx.state.inspectedEntity = null; }
+  }
+  let want = -1;
   if (hs.length) { const d0 = hs[0].d, near = hs.filter(h => h.d < d0 + 3);
     if (ctx.state.rawHoverF >= 0 && near.some(h => h.id === ctx.state.rawHoverF)) want = ctx.state.rawHoverF;
     else want = near.reduce((b, h) => (PRI[FT[h.id].kind] ?? 0) > (PRI[FT[b.id].kind] ?? 0) ? h : b, near[0]).id; }
-  if (want === ctx.state.rawHoverF) { ctx.state.candN = 0; return false; }
+  if (want === ctx.state.rawHoverF) {
+    ctx.state.candN = 0;
+    if (hadHoverEnt && want < 0 && !_pinnedEntity && ctx.state.pinnedF < 0) { canvas.classList.remove('pick'); showTip(-1); }
+    return false;
+  }
   if (want === candF) ctx.state.candN++; else { candF = want; ctx.state.candN = 1; }
-  if (ctx.state.candN >= (want < 0 ? 3 : 2)) { ctx.state.rawHoverF = want; setHover(want); ctx.state.candN = 0; return false; }
+  if (ctx.state.candN >= (want < 0 ? (hadHoverEnt ? 1 : 3) : (hadHoverEnt ? 1 : 2))) { ctx.state.rawHoverF = want; setHover(want); ctx.state.candN = 0; return false; }
   return true; }
 const project = (x, y, z) => { const vpW = Math.max(1, innerWidth), vpH = Math.max(1, innerHeight); const v = _projV.set(x, y, z).project(ctx.state.cam); return [(v.x + 1) / 2 * vpW, (1 - v.y) / 2 * vpH, v.z]; };
 const safeGet = (k, fb = null) => { try { return localStorage.getItem(k); } catch (_) { return fb; } };
@@ -479,6 +1440,8 @@ const ICON = {
   w: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 7c2-2 3-2 5 0s3 2 5 0 3-2 4 0M2 12c2-2 3-2 5 0s3 2 5 0 3-2 4 0"/></svg>',
   hi: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="9" cy="9" r="6.5"/><circle cx="9" cy="9" r="3"/></svg>',
   t: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 2v14M3 6l6 4 6-4"/></svg>',
+  citizen: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="5.5" r="2.7"/><path d="M4.2 15.5a4.8 4.8 0 0 1 9.6 0"/></svg>',
+  vehicle: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 11.5v-2l1.8-3.6A1.3 1.3 0 0 1 5.5 5.2h7a1.3 1.3 0 0 1 1.2.7l1.8 3.6v2"/><path d="M2.5 11.5h13M4.5 11.5v2.2M13.5 11.5v2.2"/><circle cx="5.2" cy="9.2" r=".7" fill="currentColor" stroke="none"/><circle cx="12.8" cy="9.2" r=".7" fill="currentColor" stroke="none"/></svg>',
 };
 const BTYPE = { government_office: 'Kantor pemerintahan', school: 'Sekolah', commercial: 'Komersial', house: 'Rumah', roof: 'Atap / kanopi', mosque: 'Masjid', office: 'Perkantoran', bank: 'Bank', apartments: 'Apartemen', power_substation: 'Gardu listrik', hospital: 'Rumah sakit', embassy: 'Kedutaan', residential: 'Hunian', transportation: 'Transportasi', hotel: 'Hotel', church: 'Gereja', kindergarten: 'TK', retail: 'Ritel', parking: 'Gedung parkir', government: 'Pemerintahan', clinic: 'Klinik', train_station: 'Stasiun', cathedral: 'Katedral' };
 const titleCase = s => String(s).replace(/(^|[\s/(·-])(\p{Ll})/gu, (_, a, b) => a + b.toUpperCase());
@@ -491,6 +1454,174 @@ function makeSvgNode(svgStr, size) {
   return node;
 }
 const _tmpTipParcel = {};
+const _tipDom = { targetKey: '', sig: '', icoEl: null, nm: null, cl: null, body: null, iconKey: '' };
+if (typeof document !== 'undefined' && document.head && !document.getElementById('causalInspectorCss')) {
+  const st = document.createElement('style');
+  st.id = 'causalInspectorCss';
+  st.textContent = [
+    '#tip .ci-body{display:block}',
+    '#tip .cell.ci-full{flex:1 0 100%}',
+    '#tip dd.ci-mono{font-family:var(--mono);font-variant-numeric:tabular-nums}',
+    '#tip .ci-sec{margin-top:8px;padding-top:6px;border-top:1px solid var(--line)}',
+    '#tip .ci-sec-t{font:700 10px/1.15 var(--sans);letter-spacing:.05em;text-transform:uppercase;color:var(--faint);margin-bottom:5px}',
+    '#tip .ci-sec dl{border-top:0;padding-top:0}',
+    '#tip .ci-alert{margin-top:8px;padding:7px 9px;border-radius:var(--r-in);background:rgba(248,113,113,.13)}',
+    '#tip .ci-alert-t{font:700 11px/1.2 var(--sans);color:#f87171;margin-bottom:4px;letter-spacing:.02em}',
+    '#tip .ci-alert dl{border-top:0;padding-top:0;gap:4px 12px}',
+    '#tip .ci-alert dt{color:rgba(246,247,242,.66)}',
+    '#tip .ci-needs{display:grid;grid-template-columns:56px 1fr 32px;align-items:center;gap:4px 8px}',
+    '#tip .ci-nl{font:400 11px/1.2 var(--sans);color:var(--dim)}',
+    '#tip .ci-nb{height:3px;border-radius:2px;background:rgba(246,247,242,.12);overflow:hidden}',
+    '#tip .ci-nf{height:100%;border-radius:2px;background:var(--lime)}',
+    '#tip .ci-nv{font:400 10px/1.2 var(--mono);font-variant-numeric:tabular-nums;color:var(--ink);text-align:right}',
+    '#tip .ci-occ-hd{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:5px}',
+    '#tip .ci-occ-val{font:700 13.5px/1.15 var(--mono);font-variant-numeric:tabular-nums;color:var(--ink)}',
+    '#tip .ci-occ-st{font:400 11px/1.2 var(--sans);color:var(--dim)}',
+    '#tip .ci-occ-st.is-alert{font-weight:700;color:#f87171}',
+    '#tip .ci-zones{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px}',
+    '#tip .ci-z{display:flex;justify-content:space-between;gap:6px;font:400 11px/1.25 var(--sans);color:var(--dim)}',
+    '#tip .ci-z b{font:700 11px/1.25 var(--mono);font-variant-numeric:tabular-nums;color:var(--ink)}',
+    '#tip .ci-sub-t{font:700 10px/1.15 var(--sans);letter-spacing:.04em;text-transform:uppercase;color:var(--faint);margin:7px 0 4px}',
+    '#tip .ci-roles{display:flex;flex-wrap:wrap;gap:3px 12px;font:400 11.5px/1.3 var(--sans);color:var(--dim)}',
+    '#tip .ci-roles b{font:700 11.5px/1.3 var(--mono);font-variant-numeric:tabular-nums;color:var(--ink)}',
+  ].join('');
+  document.head.appendChild(st);
+}
+function _buildDl(rows) {
+  const dl = document.createElement('dl');
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const cell = document.createElement('div');
+    cell.className = row[3] ? 'cell ci-full' : 'cell';
+    const dt = document.createElement('dt'); dt.textContent = String(row[0] ?? '');
+    const dd = document.createElement('dd'); dd.textContent = String(row[1] ?? '');
+    if (row[2]) dd.className = 'ci-mono';
+    cell.append(dt, dd);
+    dl.appendChild(cell);
+  }
+  return dl;
+}
+function _mountTipShell(container, targetKey, sig, icoSvg, iconColor, title, subtitle, fillBody) {
+  if (container === tip && _tipDom.targetKey === targetKey && _tipDom.sig === sig && _tipDom.body && container.contains(_tipDom.body)) {
+    return false;
+  }
+  if (container === tip && _tipDom.targetKey === targetKey && _tipDom.body && container.contains(_tipDom.body)) {
+    _tipDom.nm.textContent = title;
+    _tipDom.cl.textContent = subtitle;
+    _tipDom.icoEl.style.color = iconColor;
+    if (_tipDom.iconKey !== icoSvg) {
+      _tipDom.icoEl.textContent = '';
+      _tipDom.icoEl.appendChild(makeSvgNode(icoSvg, 22));
+      _tipDom.iconKey = icoSvg;
+    }
+    const prevScroll = container.scrollTop;
+    _tipDom.body.textContent = '';
+    fillBody(_tipDom.body);
+    container.scrollTop = prevScroll;
+    _tipDom.sig = sig;
+    return true;
+  }
+  container.textContent = '';
+  const hd = document.createElement('div'); hd.className = 'hd';
+  const icoEl = document.createElement('div'); icoEl.className = 'ico';
+  icoEl.style.color = iconColor;
+  icoEl.appendChild(makeSvgNode(icoSvg, 22));
+  const titleWrap = document.createElement('div');
+  const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = title;
+  const cl = document.createElement('div'); cl.className = 'cl'; cl.textContent = subtitle;
+  titleWrap.append(nm, cl);
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'tip-close';
+  closeBtn.setAttribute('aria-label', 'Close details');
+  closeBtn.textContent = '×';
+  closeBtn.addEventListener('click', ev => { ev.stopPropagation(); unpin(); });
+  hd.append(icoEl, titleWrap, closeBtn);
+  const body = document.createElement('div'); body.className = 'ci-body';
+  fillBody(body);
+  container.append(hd, body);
+  container.scrollTop = 0;
+  if (container === tip) {
+    _tipDom.targetKey = targetKey;
+    _tipDom.sig = sig;
+    _tipDom.icoEl = icoEl;
+    _tipDom.nm = nm;
+    _tipDom.cl = cl;
+    _tipDom.body = body;
+    _tipDom.iconKey = icoSvg;
+  }
+  return true;
+}
+function _appendSection(parent, heading) {
+  const sec = document.createElement('div');
+  sec.className = 'ci-sec';
+  const t = document.createElement('div');
+  t.className = 'ci-sec-t';
+  t.textContent = heading;
+  sec.appendChild(t);
+  parent.appendChild(sec);
+  return sec;
+}
+function renderEntityTipDOM(container, ent) {
+  const targetKey = _entityTargetKey(ent);
+  if (ent.kind === 'citizen') {
+    const p = _resolvePedRef(ent);
+    const m = buildCitizenInspectorModel(ctx, { cid: ent.cid, pedId: ent.pedId, ped: p });
+    _activeEntityAlert = m.alert;
+    const sig = JSON.stringify(m);
+    const changed = _mountTipShell(container, targetKey, sig, ICON.citizen, m.alert ? '#f87171' : 'var(--lime)', m.title, m.subtitle, body => {
+      if (m.rows.length) body.appendChild(_buildDl(m.rows));
+      if (m.blocked) {
+        const box = document.createElement('div'); box.className = 'ci-alert';
+        const ht = document.createElement('div'); ht.className = 'ci-alert-t'; ht.textContent = 'Blocked';
+        const bRows = [['Obstacle', m.blocked.obstacle, false, true]];
+        if (m.blocked.progress) bRows.push(['Progress', m.blocked.progress, true]);
+        bRows.push(['Recovery', m.blocked.recovery, false, true]);
+        box.append(ht, _buildDl(bRows));
+        body.appendChild(box);
+      }
+      if (m.transitRows.length) {
+        const sec = _appendSection(body, 'Transit');
+        sec.appendChild(_buildDl(m.transitRows));
+      }
+      if (m.needs.length) {
+        const sec = _appendSection(body, 'Needs');
+        const grid = document.createElement('div'); grid.className = 'ci-needs';
+        for (let i = 0; i < m.needs.length; i++) {
+          const n = m.needs[i];
+          const lbl = document.createElement('span'); lbl.className = 'ci-nl'; lbl.textContent = n.label;
+          const bar = document.createElement('div'); bar.className = 'ci-nb';
+          const fill = document.createElement('div'); fill.className = 'ci-nf'; fill.style.width = `${n.pct}%`;
+          bar.appendChild(fill);
+          const val = document.createElement('span'); val.className = 'ci-nv'; val.textContent = `${n.pct}%`;
+          grid.append(lbl, bar, val);
+        }
+        sec.appendChild(grid);
+      }
+      if (m.tripRows.length) {
+        const sec = _appendSection(body, 'Trip plan');
+        sec.appendChild(_buildDl(m.tripRows));
+      }
+    });
+    return changed;
+  }
+  const v = _resolveVehRef(ent);
+  const m = buildVehicleInspectorModel(ctx, { uid: ent.uid, vid: ent.vid, veh: v });
+  _activeEntityAlert = m.alert;
+  const sig = JSON.stringify(m);
+  return _mountTipShell(container, targetKey, sig, ICON.vehicle, m.alert ? '#f87171' : 'var(--lime)', m.title, m.subtitle, body => {
+    if (m.rows.length) body.appendChild(_buildDl(m.rows));
+    if (m.unknownAlert) {
+      const box = document.createElement('div'); box.className = 'ci-alert';
+      const ht = document.createElement('div'); ht.className = 'ci-alert-t'; ht.textContent = m.unknownAlert.label;
+      const aRows = [['Stop reason', m.unknownAlert.detail, false, true]];
+      if (m.unknownAlert.waitSec >= 0.2) aRows.push(['Stopped for', `${m.unknownAlert.waitSec.toFixed(1)} s`, true]);
+      if (m.unknownAlert.locText) aRows.push(['Location', m.unknownAlert.locText, true]);
+      box.append(ht, _buildDl(aRows));
+      body.appendChild(box);
+    }
+  });
+}
 function renderTipDOM(container, fi) {
   const F = FT[fi], r = F.rec, rows = []; let ico = ICON[F.kind] || ICON.b, cls = '', name = r.n;
   if (F.kind === 'b') {
@@ -505,6 +1636,7 @@ function renderTipDOM(container, fi) {
     else if (!name && pr?.placeName && !r.retail?.interior) name = pr.placeName;
     else if (!name && pr?.roadName) name = `${cls} · ${pr.roadName}`;
     rows.push(['Kawasan', distLabel]);
+    if (r.id) rows.push(['OSM ID', String(r.id), true]);
     if (r.retail) {
       const {directory, chains, source, street, format, interior} = r.retail;
       const other = chains.filter(chain => !directory?.some(item => item.chain === chain));
@@ -567,38 +1699,115 @@ function renderTipDOM(container, fi) {
   else if (F.kind === 'm') { cls = { monument: 'Monumen', memorial: 'Memorial' }[r.t] || 'Monumen'; ico = ICON.t; }
 
   cls = titleCase(cls);
-  container.textContent = '';
-  const hd = document.createElement('div'); hd.className = 'hd';
-  const icoEl = document.createElement('div'); icoEl.className = 'ico'; icoEl.appendChild(makeSvgNode(ico, 22));
-  const titleWrap = document.createElement('div');
-  const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = name || (cls + ' tanpa nama');
-  const cl = document.createElement('div'); cl.className = 'cl'; cl.textContent = cls;
-  titleWrap.append(nm, cl);
-  const closeBtn = document.createElement('button');
-  closeBtn.type = 'button';
-  closeBtn.className = 'tip-close';
-  closeBtn.setAttribute('aria-label', 'Close details');
-  closeBtn.textContent = '×';
-  closeBtn.addEventListener('click', ev => { ev.stopPropagation(); unpin(); });
-  hd.append(icoEl, titleWrap, closeBtn);
-  container.appendChild(hd);
-
-  const dl = document.createElement('dl');
-  for (const [k, v] of rows) {
-    const cell = document.createElement('div');
-    const valStr = String(v ?? '');
-    cell.className = 'cell';
-    const dt = document.createElement('dt'); dt.textContent = String(k ?? '');
-    const dd = document.createElement('dd'); dd.textContent = valStr;
-    cell.append(dt, dd);
-    dl.appendChild(cell);
-  }
-  container.appendChild(dl);
+  const occModel = F.kind === 'b' ? buildBuildingOccupancyModel(ctx, r.id) : null;
+  const titleStr = name || (cls + ' tanpa nama');
+  const sig = JSON.stringify([titleStr, cls, ico, rows, occModel]);
+  return _mountTipShell(container, 'f:' + fi, sig, ico, '#64c494', titleStr, cls, body => {
+    body.appendChild(_buildDl(rows));
+    if (occModel) {
+      const sec = _appendSection(body, 'Live occupancy');
+      const hdRow = document.createElement('div'); hdRow.className = 'ci-occ-hd';
+      const valEl = document.createElement('div'); valEl.className = 'ci-occ-val';
+      valEl.textContent = `${occModel.occ} / ${occModel.cap}`;
+      const stEl = document.createElement('div');
+      stEl.className = occModel.statusAlert ? 'ci-occ-st is-alert' : 'ci-occ-st';
+      const pctTxt = occModel.cap > 0 ? `${Math.min(100, Math.round(occModel.occ / occModel.cap * 100))}%` : '';
+      stEl.textContent = occModel.status ? (pctTxt ? `${occModel.status} · ${pctTxt}` : occModel.status) : pctTxt;
+      hdRow.append(valEl, stEl);
+      sec.appendChild(hdRow);
+      const zGrid = document.createElement('div'); zGrid.className = 'ci-zones';
+      for (let i = 0; i < occModel.zones.length; i++) {
+        const [zl, zv] = occModel.zones[i];
+        const zEl = document.createElement('div'); zEl.className = 'ci-z';
+        const zk = document.createElement('span'); zk.textContent = zl;
+        const zn = document.createElement('b'); zn.textContent = String(zv);
+        zEl.append(zk, zn);
+        zGrid.appendChild(zEl);
+      }
+      sec.appendChild(zGrid);
+      if (occModel.roles.length) {
+        const rt = document.createElement('div'); rt.className = 'ci-sub-t'; rt.textContent = 'Interior roles';
+        const rWrap = document.createElement('div'); rWrap.className = 'ci-roles';
+        for (let i = 0; i < occModel.roles.length; i++) {
+          const item = occModel.roles[i];
+          const sp = document.createElement('span');
+          const rk = document.createTextNode(`${item.label}: `);
+          const rv = document.createElement('b'); rv.textContent = String(item.count);
+          sp.append(rk, rv);
+          rWrap.appendChild(sp);
+        }
+        sec.append(rt, rWrap);
+      }
+    }
+  });
 }
 const tip = $('#tip'), tipwrap = $('#tipwrap'); ctx.state.tipF = -1; ctx.state.tipPos = [0, 0]; ctx.state.tipW = 352; ctx.state.tipH = 190;
 tip.inert = true;
+function _hideEntityTip() {
+  _activeEntity = null;
+  _activeEntityAlert = false;
+  ctx.state.inspectedEntity = null;
+  if (ctx.state.tipF < 0) {
+    tip.inert = true;
+    tip.classList.remove('pinned');
+    tipwrap.classList.remove('show-info');
+  }
+}
+function _positionEntityTip(ent, pinned, snap, dt) {
+  const vpW = Math.max(1, innerWidth), vpH = Math.max(1, innerHeight);
+  const tipW = ctx.state.tipW || 280, tipH = ctx.state.tipH || 180;
+  let tx, ty;
+  if (vpW <= 640) {
+    tx = Math.max(12, (vpW - tipW) * 0.5);
+    ty = Math.max(76, Math.min(92, vpH - tipH - 84));
+  } else if (pinned && _resolveEntityPos(ent, _entPos) && _projectInto(_entPos.x, _entPos.y + _entPos.headH, _entPos.z, _entProj)) {
+    tx = _entProj[0] + 18;
+    ty = _entProj[1] - 20;
+    tx = Math.max(12, Math.min(tx, vpW - tipW - 12));
+    ty = Math.max(110, Math.min(ty, vpH - tipH - 12));
+  } else if (!pinned && MOUSE.in) {
+    tx = Math.max(12, Math.min(MOUSE.x + 18, vpW - tipW - 12));
+    ty = Math.max(110, Math.min(MOUSE.y + 16, vpH - tipH - 12));
+  } else {
+    const curX = ctx.state.tipPos[0] > 0 ? ctx.state.tipPos[0] : vpW - tipW - 24;
+    const curY = ctx.state.tipPos[1] > 0 ? ctx.state.tipPos[1] : 110;
+    tx = Math.max(12, Math.min(curX, vpW - tipW - 12));
+    ty = Math.max(110, Math.min(curY, vpH - tipH - 12));
+  }
+  const tipA = (snap || REDUCED) ? 1 : 1 - Math.exp(-18 * dt);
+  ctx.state.tipPos[0] += (tx - ctx.state.tipPos[0]) * tipA;
+  ctx.state.tipPos[1] += (ty - ctx.state.tipPos[1]) * tipA;
+  tipwrap.style.transform = `translate(${ctx.state.tipPos[0].toFixed(1)}px,${ctx.state.tipPos[1].toFixed(1)}px)`;
+}
+function showEntityTip(ent, pinned) {
+  if (!ent) { _hideEntityTip(); return; }
+  const wasOpen = tipwrap.classList.contains('show-info');
+  ctx.state.tipF = -1;
+  _activeEntity = ent;
+  ctx.state.inspectedEntity = ent.kind === 'citizen'
+    ? { kind: 'citizen', cid: ent.cid, pedId: ent.pedId, pinned }
+    : { kind: 'vehicle', uid: ent.uid, vid: ent.vid, pinned };
+  const changed = renderEntityTipDOM(tip, ent);
+  tip.inert = !pinned;
+  tip.classList.toggle('pinned', pinned);
+  tipwrap.classList.add('show-info');
+  if (changed || !wasOpen) {
+    ctx.state.tipW = tip.offsetWidth || 280;
+    ctx.state.tipH = tip.offsetHeight || 180;
+  }
+  _positionEntityTip(ent, pinned, !wasOpen, 0.016);
+}
 function showTip(fi) {
-  if (fi === ctx.state.tipF) return;
+  if (fi >= 0) {
+    _pinnedEntity = null;
+    _hoverEntity = null;
+    _activeEntity = null;
+    _activeEntityAlert = false;
+    ctx.state.inspectedEntity = null;
+  } else if (_activeEntity) {
+    return;
+  }
+  if (fi === ctx.state.tipF && (fi < 0 || _tipDom.targetKey === 'f:' + fi)) return;
   ctx.state.tipF = fi;
   tip.inert = fi < 0;
   tipwrap.classList.toggle('show-info', fi >= 0);
@@ -614,7 +1823,7 @@ let hovT = 0, hov2 = 0;
 ctx.state.hovChanges = 0;
 let HOVER_ON = safeGet('dio.hover') === '1'; /* default nonaktif */
 document.addEventListener('dragstart', e => e.preventDefault()); document.addEventListener('selectstart', e => { if (!e.target.closest || !e.target.closest('input,textarea')) e.preventDefault(); });
-function setHover(fi) { if (!HOVER_ON) fi = -1; if (fi === ctx.state.hoverF) return; ctx.state.hovChanges++; if (ctx.state.hoverF >= 0) { U.uHoverId2.value = ctx.state.hoverF; hov2 = U.uHoverAmt.value; } ctx.state.hoverF = fi; hovT = 0; canvas.classList.toggle('pick', fi >= 0); if (ctx.state.pinnedF < 0) showTip(fi); }
+function setHover(fi) { if (!HOVER_ON) fi = -1; if (fi === ctx.state.hoverF) return; ctx.state.hovChanges++; if (ctx.state.hoverF >= 0) { U.uHoverId2.value = ctx.state.hoverF; hov2 = U.uHoverAmt.value; } ctx.state.hoverF = fi; hovT = 0; canvas.classList.toggle('pick', fi >= 0 || !!_hoverEntity); if (ctx.state.pinnedF < 0 && !_pinnedEntity && !_hoverEntity) showTip(fi); }
 /* ---------- hover = garis tepi vektor (LineSegments2), bukan tint permukaan ----------
    Kenapa: tint di shader ikut ke-modulasi shadow map + GTAO + tilt-shift, jadi warnanya "berdenyut" tiap bayangan pohon/awan lewat.
    Outline terpisah: lebar konstan dalam piksel, tidak menerima bayangan, tidak masuk GBuffer AO.
@@ -691,17 +1900,97 @@ function setOutline(fi) {
   if (fi >= 0) { const S = outlineSegs(fi); if (S.length) { for (const l of [nx.front, nx.back]) { l.geometry.dispose(); l.geometry = new LineSegmentsGeometry().setPositions(S); } } else nx.fi = -1; }
   prev.fi = -1;
 }
-function stepOutline(dt) { const sp = REDUCED ? 99 : 9;
+const _entColAlert = new THREE.Color('#f87171');
+const _entRing = (() => {
+  const segs = 24, pos = [];
+  for (let i = 0; i < segs; i++) {
+    const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
+    pos.push(Math.cos(a0), 0, Math.sin(a0), Math.cos(a1), 0, Math.sin(a1));
+  }
+  const mk = (depth, op, order) => {
+    const m = new LineMaterial({ color: OUTLINE_COL, linewidth: depth ? 2.4 : 1.4, transparent: true, opacity: 0, depthTest: depth, depthWrite: false, worldUnits: false });
+    m.fog = false; m.toneMapped = false; m.resolution.set(Math.max(1, innerWidth), Math.max(1, innerHeight));
+    if (REV_Z) {
+      m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('float nearEstimate = - 0.5 * b / a;', 'float nearEstimate = -0.5 * b / (a + 1.0);'); };
+    }
+    const g = new LineSegmentsGeometry().setPositions(pos);
+    const l = new LineSegments2(g, m);
+    l.frustumCulled = false; l.layers.set(1); l.renderOrder = order; l.visible = false; l.userData.op = op; l.userData.dyn = true;
+    scene.add(l);
+    return l;
+  };
+  return { front: mk(true, 1, 20), back: mk(false, 0.24, 19), a: 0 };
+})();
+function stepOutline(dt) { const sp = REDUCED ? 99 : 9, night = U.uNight.value;
   for (let i = 0; i < 2; i++) { const o = OL[i], goal = i === olCur && o.fi >= 0 ? 1 : 0; o.a += (goal - o.a) * Math.min(1, dt * sp); if (o.a < 0.004 && goal === 0) o.a = 0;
-    const e = o.a * o.a * (3 - 2 * o.a), night = U.uNight.value;
-    for (const l of [o.front, o.back]) { l.visible = e > 0; l.material.opacity = e * l.userData.op * (l === o.back ? 1 : 0.92 + 0.08 * night); } } }
+    const e = o.a * o.a * (3 - 2 * o.a);
+    for (const l of [o.front, o.back]) { l.visible = e > 0; l.material.opacity = e * l.userData.op * (l === o.back ? 1 : 0.92 + 0.08 * night); } }
+  const ringEnt = _pinnedEntity || _hoverEntity;
+  const hasPos = _resolveEntityPos(ringEnt, _entPos);
+  const rGoal = hasPos ? 1 : 0;
+  _entRing.a += (rGoal - _entRing.a) * Math.min(1, dt * sp);
+  if (_entRing.a < 0.004 && rGoal === 0) _entRing.a = 0;
+  const re = _entRing.a * _entRing.a * (3 - 2 * _entRing.a);
+  const rCol = _activeEntityAlert ? _entColAlert : OUTLINE_COL;
+  for (const l of [_entRing.front, _entRing.back]) {
+    l.visible = re > 0;
+    if (re > 0) {
+      if (hasPos) { l.position.set(_entPos.x, _entPos.y + 0.14, _entPos.z); l.scale.set(_entPos.r, 1, _entPos.r); }
+      l.material.color.copy(rCol);
+      l.material.opacity = re * l.userData.op * (l === _entRing.back ? 1 : 0.92 + 0.08 * night);
+    }
+  }
+  if (_activeEntity && ctx.state.tipF < 0 && tipwrap.classList.contains('show-info')) {
+    _positionEntityTip(_activeEntity, Boolean(_pinnedEntity), false, dt);
+  }
+  if (_pinnedEntity || (ctx.state.pinnedF >= 0 && FT[ctx.state.pinnedF]?.kind === 'b')) {
+    _tipRefreshT += dt;
+    if (_tipRefreshT >= 0.25) {
+      _tipRefreshT = 0;
+      if (_pinnedEntity) {
+        if (renderEntityTipDOM(tip, _pinnedEntity)) {
+          ctx.state.tipW = tip.offsetWidth || 280;
+          ctx.state.tipH = tip.offsetHeight || 180;
+        }
+      } else if (renderTipDOM(tip, ctx.state.pinnedF)) {
+        ctx.state.tipW = tip.offsetWidth || 280;
+        ctx.state.tipH = tip.offsetHeight || 180;
+      }
+    }
+  } else {
+    _tipRefreshT = 0;
+  }
+}
 function focusOn(fi) { const F = FT[fi]; CAM.goal.x = F.c[0]; CAM.goal.z = F.c[1]; if (CAM.goal.zoom < 1.8) CAM.goal.zoom = 2.2; clampT(); }
 function onClick(sx, sy) {
   /* 1) Klik interaktif pada awan (part/carve burst & picu kilat lokal di awan badai) — terpisah bersih dari klik gedung! */
   if (ctx.onCloudClick?.(sx, sy)) return;
+  if (ctx.onSimInspectorClick?.(sx, sy)) return;
   /* 2) Interactive Tilt-Shift Click-to-Focus: SELALU aktif (bahkan saat Mode Pilih gedung nonaktif!) -> rack-focus 3D langsung ke gedung/titik yang diklik! */
   const vpH = Math.max(1, innerHeight);
   const hs = pickAll(sx, sy);
+  if (HOVER_ON) {
+    const eHit = pickEntityAt(sx, sy, hs, true);
+    if (eHit) {
+      ctx.audio?.playFeatureClick?.(null, sx);
+      focus.lockF = -1;
+      focus.lockWorld = _entFocusV.set(eHit.x, eHit.y, eHit.z);
+      focus.lockY = THREE.MathUtils.clamp(1 - sy / vpH, 0.08, 0.92);
+      focus.lockMouseX = sx;
+      focus.lockMouseY = sy;
+      focus.lockTimer = MOUSE.type === 'touch' ? 4.5 : 0;
+      focus.clickPulse = 1.0;
+      focus.goal = _projectInto(eHit.x, eHit.y + 0.9, eHit.z, _entProj) && Number.isFinite(_entProj[1])
+        ? THREE.MathUtils.clamp(1 - _entProj[1] / vpH, 0.08, 0.92)
+        : focus.lockY;
+      ctx.state.pinnedF = -1; ctx.state.hoverF = -1; ctx.state.rawHoverF = -1;
+      setOutline(-1);
+      _hoverEntity = null;
+      _pinnedEntity = { kind: eHit.kind, cid: eHit.id, pedId: eHit.pedId, uid: eHit.uid, vid: eHit.vid, ref: eHit.ref };
+      showEntityTip(_pinnedEntity, true);
+      return;
+    }
+  }
   const fi = hs.length ? hs.reduce((b, h) => (PRI[FT[h.id].kind] ?? 0) > (PRI[FT[b.id].kind] ?? 0) && h.d < hs[0].d + 3 ? h : b, hs[0]).id : -1;
   ctx.audio?.playFeatureClick?.(fi >= 0 ? FT[fi] : null, sx);
   const fk = fi >= 0 ? FT[fi].kind : '';
@@ -740,11 +2029,19 @@ function onClick(sx, sy) {
     isTyping: _isTxtIn,
   });
   const hb = $('#hovb');
+  if (hb && !hb.dataset.ciTitle) {
+    hb.title = 'Inspect buildings, citizens & vehicles: hover or click (H)';
+    hb.dataset.ciTitle = '1';
+  }
   const setHov = on => {
     HOVER_ON = on;
     hb.setAttribute('aria-pressed', on);
     safeSet('dio.hover', on ? '1' : '0');
-    if (!on) { setHover(-1); unpin(); setOutline(-1); }
+    if (!on) {
+      _hoverEntity = null;
+      if (!_pinnedEntity) _hideEntityTip();
+      setHover(-1); unpin(); setOutline(-1);
+    }
   };
   setHov(HOVER_ON);
   const scope = ctx.resources.getScope('hud-panels');
@@ -756,8 +2053,14 @@ function onClick(sx, sy) {
 }
 function unpin(keepTiltLock = false) {
   if (!keepTiltLock) clearFocusLock();
-  if (ctx.state.pinnedF < 0) return;
-  ctx.state.pinnedF = -1; ctx.state.tipF = -2; showTip(ctx.state.hoverF);
+  if (ctx.state.pinnedF < 0 && !_pinnedEntity) return;
+  ctx.state.pinnedF = -1;
+  _pinnedEntity = null;
+  _activeEntity = null;
+  _activeEntityAlert = false;
+  ctx.state.inspectedEntity = null;
+  if (_hoverEntity) { showEntityTip(_hoverEntity, false); return; }
+  ctx.state.tipF = -2; showTip(ctx.state.hoverF);
 }
 
 /* ---------- LABEL KAWASAN: flat map text saat zoom out saja (NOL tooltip/chip kotak saat zoom in!) ----------
@@ -905,7 +2208,13 @@ function updateLabels() {
   const vMacro = LABELS_ON ? 1 - ss(z, T.macroOut0, T.macroOut1) : 0;
   layoutTier(MACROS, vMacro, vpW, vpH, true);
 }
-addEventListener('resize', () => { for (const M of MACROS) M.w = 0; _lblKey = ''; });
+addEventListener('resize', () => {
+  for (const M of MACROS) M.w = 0;
+  _lblKey = '';
+  const rw = Math.max(1, innerWidth), rh = Math.max(1, innerHeight);
+  _entRing.front.material.resolution.set(rw, rh);
+  _entRing.back.material.resolution.set(rw, rh);
+});
 
 /* ---------- minimap ---------- */
 /* Tinggi minimap disamakan presisi dengan tinggi menu dock kiri (expanded) agar sejajar rapi di dasar layar */
@@ -962,7 +2271,7 @@ function updateHUD() {
 $('#compass').addEventListener('click', () => { ctx.audio?.playUiTick?.('rot'); CAM.goal.yaw = Math.round((CAM.goal.yaw - Math.PI / 4) / (Math.PI * 2)) * Math.PI * 2 + Math.PI / 4; });
 
 /* ---------- dok kontrol ---------- */
-bindSegments(ctx, '#wx', v => setWxMode(v));
+bindWeatherHorizon(ctx, v => setWxMode(v));
 function setDayMode(v) {
   v = +v; CITY_SCHED.dayMode = v;
   /* Otomatis geser jam ke momen ikonik jika user memilih Weekday (07:00) / Jumat / CFD agar langsung terlihat hidup! */
@@ -1025,8 +2334,9 @@ CITY_SCHED.dayMode = 1; CITY_SCHED.eventMode = 'none'; CITY_SCHED.update(ENV.hou
   }
   const cityPane = $('#dockCity');
   if (cityPane) {
-    ctx.resources.getScope('hud-panels').trackListener(cityPane, 'click', () => {
-      ctx.warmHudSheet?.($('#dock'), 'city', 140);
+    ctx.resources.getScope('hud-panels').trackListener(cityPane, 'click', e => {
+      if (cityPane.hidden || e?.target?.closest?.('#disaster-btn, #wx')) return;
+      ctx.warmHudSheet?.($('#dock'), 'city', 80);
     });
   }
 }
@@ -1090,7 +2400,7 @@ const updatePhaseUI = h => {
     }
   }
 };
-timeEl.addEventListener('input', () => { ENV.realtime = false; $('#live')?.setAttribute('aria-pressed', 'false'); ENV.hour = +timeEl.value; CITY_SCHED.scrubBurst = 2.5; CITY_SCHED.update(ENV.hour); ctx.audio?.playUiTick?.('time', ENV.hour); });
+timeEl.addEventListener('input', () => { ENV.realtime = false; $('#live')?.setAttribute('aria-pressed', 'false'); const prevH = Number.isFinite(ENV.hour) ? ENV.hour : 0; const nextH = +timeEl.value; const rawDh = (((nextH - prevH) % 24) + 24) % 24; const dh = Math.min(rawDh, 24 - rawDh); ENV.hour = nextH; if (dh >= 0.15 - 1e-9) CITY_SCHED.scrubBurst = 2.5; CITY_SCHED.update(ENV.hour); ctx.audio?.playUiTick?.('time', ENV.hour); });
 $('#play').addEventListener('click', e => { ctx.audio?.playUiTick?.('btn'); ctx.state.PLAY = !ctx.state.PLAY; if (ctx.state.PLAY) { ENV.realtime = false; $('#live')?.setAttribute('aria-pressed', 'false'); } e.currentTarget.setAttribute('aria-pressed', ctx.state.PLAY); });
 $('#live')?.addEventListener('click', e => { ctx.audio?.playUiTick?.('btn'); const on = !ENV.realtime; ENV.realtime = on; if (on) { ctx.state.PLAY = false; $('#play')?.setAttribute('aria-pressed', 'false'); ENV.hour = getWibHour(); timeEl.value = ENV.hour; } e.currentTarget.setAttribute('aria-pressed', on); });
 $('#rl').addEventListener('click', () => { ctx.audio?.playUiTick?.('rot'); rotate(-1); }); $('#rr').addEventListener('click', () => { ctx.audio?.playUiTick?.('rot'); rotate(1); });
@@ -1210,6 +2520,71 @@ const _applyHashCam = () => {
 };
 addEventListener('hashchange', _applyHashCam);
 _applyHashCam();
+
+window.__inspectCitizen = (idOrPed, opts = null) => {
+  let ent = null;
+  if (idOrPed && typeof idOrPed === 'object') {
+    ent = { kind: 'citizen', cid: Number.isFinite(idOrPed.citizenId) ? idOrPed.citizenId : -1, pedId: Number.isFinite(idOrPed.id) ? idOrPed.id : -1, ref: idOrPed };
+  } else if (Number.isFinite(idOrPed) && idOrPed >= 0) {
+    const id = Math.round(idOrPed);
+    const probe = typeof window !== 'undefined' && typeof window.__getPedById === 'function' ? window.__getPedById(id) : null;
+    if (probe && probe.citizenId === id) ent = { kind: 'citizen', cid: id, pedId: probe.id ?? -1, ref: probe };
+    else if (ctx.citizenLedger && id < ctx.citizenLedger.count) ent = { kind: 'citizen', cid: id, pedId: ctx.citizenLedger.activeSlot?.[id] ?? -1, ref: null };
+    else if (probe) ent = { kind: 'citizen', cid: probe.citizenId ?? -1, pedId: probe.id ?? id, ref: probe };
+    else ent = { kind: 'citizen', cid: -1, pedId: id, ref: null };
+  }
+  if (!ent) return false;
+  const live = _resolvePedRef(ent);
+  if (!live && !(ent.cid >= 0 && ctx.citizenLedger && ent.cid < ctx.citizenLedger.count)) return false;
+  ctx.state.pinnedF = -1; ctx.state.hoverF = -1; ctx.state.rawHoverF = -1; setOutline(-1);
+  _hoverEntity = null; _pinnedEntity = ent;
+  if (opts?.focus && _resolveEntityPos(ent, _entPos)) {
+    CAM.goal.x = _entPos.x; CAM.goal.z = _entPos.z;
+    if (CAM.goal.zoom < 8) CAM.goal.zoom = 10;
+    clampT();
+  }
+  showEntityTip(ent, true);
+  return true;
+};
+window.__inspectVehicle = (uidOrVeh, opts = null) => {
+  let ent = null;
+  if (uidOrVeh && typeof uidOrVeh === 'object') {
+    ent = {
+      kind: 'vehicle',
+      uid: Number.isFinite(uidOrVeh.uid) ? uidOrVeh.uid : -1,
+      vid: Number.isFinite(uidOrVeh._ledgerVid) ? uidOrVeh._ledgerVid : (Number.isFinite(uidOrVeh.vid) ? uidOrVeh.vid : -1),
+      ref: Number.isFinite(uidOrVeh.uid) && 'type' in uidOrVeh ? uidOrVeh : null,
+    };
+  } else if (Number.isFinite(uidOrVeh) && uidOrVeh >= 0) {
+    ent = { kind: 'vehicle', uid: Math.round(uidOrVeh), vid: -1, ref: null };
+  }
+  if (!ent) return false;
+  const live = _resolveVehRef(ent);
+  if (!live && !(ent.vid >= 0 && ctx.vehicleLedger)) return false;
+  ctx.state.pinnedF = -1; ctx.state.hoverF = -1; ctx.state.rawHoverF = -1; setOutline(-1);
+  _hoverEntity = null; _pinnedEntity = ent;
+  if (opts?.focus && _resolveEntityPos(ent, _entPos)) {
+    CAM.goal.x = _entPos.x; CAM.goal.z = _entPos.z;
+    if (CAM.goal.zoom < 6) CAM.goal.zoom = 8;
+    clampT();
+  }
+  showEntityTip(ent, true);
+  return true;
+};
+window.__inspectBuilding = (osmIdOrFi, opts = null) => {
+  let fi = -1;
+  if (typeof osmIdOrFi === 'number' && Number.isFinite(osmIdOrFi) && osmIdOrFi >= 0 && osmIdOrFi < FT.length) {
+    fi = Math.round(osmIdOrFi);
+  } else if (osmIdOrFi != null) {
+    const target = String(osmIdOrFi);
+    fi = FT.findIndex(F => F?.rec?.id != null && String(F.rec.id) === target);
+  }
+  if (fi < 0) return -1;
+  ctx.state.pinnedF = fi; ctx.state.tipF = -2; showTip(fi);
+  if (!opts || opts.focus !== false) focusOn(fi);
+  return fi;
+};
+window.__unpinInspector = () => unpin();
 
   Object.assign(ctx, {
     CAM, CEL, D, MOUSE, OL, PITCH, _tgtV, applyCamera, clockEl, drawMini, fmt, focus, groundAt, groundPlane, ndc, phaseEl, phaseOf, project, ptrs, ray, rebuildPickIndex, resolveHover, setCel, setOutline, setProj, showTip, stepOutline, timeEl, tip, tipwrap, toggleCel, toggleGray, toggleWireframe, unpin, updateHUD, updateLabels, updatePhaseUI, viewH

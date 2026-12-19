@@ -382,17 +382,28 @@ async function snapshot(node, rect, css, ratio, choicePulse = false) {
   copy.querySelectorAll('[inert]').forEach(el => el.removeAttribute('inert'));
   const slider = copy.querySelector('#time');
   if (slider) slider.setAttribute('value',node.querySelector('#time').value);
-  const map = copy.querySelector('canvas');
-  if (map) {
+  const liveCanvases = node.querySelectorAll ? [...node.querySelectorAll('canvas')] : [];
+  const copyCanvases = copy.querySelectorAll ? [...copy.querySelectorAll('canvas')] : [];
+  for (let i = 0; i < copyCanvases.length && i < liveCanvases.length; i++) {
+    const dst = copyCanvases[i], live = liveCanvases[i];
+    if (!live || !dst || live.width <= 0 || live.height <= 0) continue;
     const img = new Image();
-    img.src = node.querySelector('canvas').toDataURL();
-    const liveMap = node.querySelector('canvas');
-    img.width = liveMap.clientWidth;
-    img.height = liveMap.clientHeight;
-    img.style.cssText = map.style.cssText;
+    img.src = live.toDataURL();
+    img.width = live.clientWidth || live.width;
+    img.height = live.clientHeight || live.height;
+    img.style.cssText = dst.style.cssText;
     img.style.display = 'block';
-    img.style.borderRadius = '7px';
-    map.replaceWith(img);
+    if (dst.id === 'wxCv') {
+      img.style.position = 'absolute';
+      img.style.inset = '0';
+      img.style.width = '100%';
+      img.style.height = '100%';
+      img.style.pointerEvents = 'none';
+      img.style.borderRadius = '9px';
+    } else {
+      img.style.borderRadius = '7px';
+    }
+    dst.replaceWith(img);
   }
   // Lock exact live computed typography (Bricolage Grotesque / Instrument Sans / JetBrains Mono,
   // optical sizing, weight, line-height, letter-spacing) directly onto every text-bearing element
@@ -505,19 +516,99 @@ export function createLiquidReveal(ctx,scope,dock,mini,initialFold) {
   let show=1, open=Number(!initialFold), goalShow=show, goalOpen=open;
   let rowsOnly=false, rowMaterial, visibilityMaterial, sheet=null, choice=null, choicePoint=null, from=null;
   let clipTop=0, sweepDir=1, targetCacheKey=null;
-  let holdPanel=null, warmTimer=0;
+  const hasClass=(el,cls)=>Boolean(el?.classList?.contains?.(cls));
+  let holdPanel=null, warmTimer=0, paintRaf=0, pendingWarm=null, cacheEpoch=0;
+  let paintedLive=false, hasDrawnFirst=false, fontWarmRetries=0;
   const snapCache=new Map();
   let version=0, pending=false, failed=false, watchdog=0, panels=[];
   let previousRow, rowMs;
   let start=0, fromShow, fromOpen, duration, ratio, bufW, bufH, tri, uniforms;
   const viewport=new THREE.Vector4(), scissor=new THREE.Vector4();
   const camera=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+  function clearCache() {
+    cacheEpoch++;
+    snapCache.clear();
+  }
+  function cancelPaintWatch() {
+    if (paintRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(paintRaf);
+    paintRaf = 0;
+    paintedLive = false;
+    hasDrawnFirst = false;
+  }
+  function inferDockCacheKey(node) {
+    if (!node || node !== dock) return null;
+    if (hasClass(node, 'disaster-open')) {
+      const disEl = node.querySelector?.('#disaster-panel');
+      if (!disEl || disEl.hidden) return null;
+      const view = disEl.getAttribute?.('data-view');
+      if (!view || view === 'categories') return 'dis:categories';
+      const sizesEl = node.querySelector?.('#disaster-sizes');
+      const fam = sizesEl?.getAttribute?.('data-family') || 'meteor';
+      const cat = fam === 'alien' ? 'scifi' : 'realistic';
+      const sz = sizesEl?.querySelector?.('[data-size][aria-pressed="true"]')?.dataset?.size || 'none';
+      return `dis:${cat}:${fam}:${sz}`;
+    }
+    const cityEl = node.querySelector?.('#dockCity');
+    const disEl = node.querySelector?.('#disaster-panel');
+    if (cityEl?.hidden || (disEl && !disEl.hidden)) return null;
+    return 'city';
+  }
+  function matchesDockState(node, key) {
+    if (!key || node !== dock) return true;
+    const hasDockDom = Boolean(
+      node.querySelector?.('#dockCity') ||
+      node.querySelector?.('#disaster-panel') ||
+      node.classList?.contains
+    );
+    if (!hasDockDom) return true;
+    const disOpen = hasClass(node, 'disaster-open');
+    if (key === 'city') {
+      if (disOpen) return false;
+      const cityEl = node.querySelector?.('#dockCity');
+      const disEl = node.querySelector?.('#disaster-panel');
+      return !cityEl?.hidden && !(disEl && !disEl.hidden);
+    }
+    if (key.startsWith('dis:')) {
+      if (!disOpen) return false;
+      const disEl = node.querySelector?.('#disaster-panel');
+      if (disEl?.hidden) return false;
+      if (disEl) {
+        const view = disEl.getAttribute?.('data-view');
+        if (key === 'dis:categories') return !view || view === 'categories';
+        if (view && view !== 'family') return false;
+        const parts = key.split(':');
+        const sizesEl = node.querySelector?.('#disaster-sizes');
+        if (sizesEl) {
+          const fam = sizesEl.getAttribute?.('data-family');
+          if (parts[2] && fam && fam !== parts[2]) return false;
+          if (parts[3]) {
+            const pressed = sizesEl.querySelector?.('[data-size][aria-pressed="true"]')?.dataset?.size || 'none';
+            if (pressed !== parts[3]) return false;
+          }
+        }
+      }
+      return true;
+    }
+    return true;
+  }
+  function scheduleSettledWarm(delayMs = 90) {
+    if (scope.disposed || !goalShow || !goalOpen || hasClass(dock, 'collapsed')) return;
+    const queued = pendingWarm;
+    pendingWarm = null;
+    const node = queued?.node || dock;
+    const key = node === dock ? (inferDockCacheKey(dock) || queued?.cacheKey || 'city') : queued?.cacheKey;
+    if (key && matchesDockState(node, key)) ctx.warmHudSheet?.(node, key, delayMs);
+  }
   // Warm inlined HUD faces immediately on init so Bricolage Grotesque is ready before the first click.
-  const onFontsReady = () => { snapCache.clear(); ctx.warmHudSheet?.(dock, 'city', 60); };
+  const onFontsReady = () => {
+    clearCache();
+    fontWarmRetries = 0;
+    if (!scope.disposed) ctx.warmHudSheet?.(dock, inferDockCacheKey(dock) || 'city', 60);
+  };
   fontReadyListeners.add(onFontsReady);
   embedHudFonts();
   if (document.fonts?.ready?.then) document.fonts.ready.then(() => { if (!scope.disposed) embedHudFonts(); });
-  scope.trackCleanup(()=>{ clearTimeout(warmTimer); fontReadyListeners.delete(onFontsReady); });
+  scope.trackCleanup(()=>{ clearTimeout(warmTimer); warmTimer=0; pendingWarm=null; cancelPaintWatch(); fontReadyListeners.delete(onFontsReady); });
 
   function clearHold() {
     if (!holdPanel) return;
@@ -532,6 +623,9 @@ export function createLiquidReveal(ctx,scope,dock,mini,initialFold) {
   function stop() {
     version++;
     clearTimeout(watchdog);
+    clearTimeout(warmTimer);
+    warmTimer=0;
+    cancelPaintWatch();
     clearHold();
     ctx.renderHudLiquid=undefined;
     pending=false;
@@ -566,7 +660,13 @@ export function createLiquidReveal(ctx,scope,dock,mini,initialFold) {
   };
   scope.trackListener(dock,'focusin',exposeOnFocus);
   scope.trackListener(mini,'focusin',exposeOnFocus);
-  scope.trackListener(window,'resize',()=>{ snapCache.clear(); stop(); });
+  scope.trackListener(window,'resize',()=>{
+    clearCache();
+    stop();
+    if (!scope.disposed && goalShow && goalOpen) {
+      ctx.warmHudSheet?.(dock, inferDockCacheKey(dock) || 'city', 180);
+    }
+  });
   scope.trackListener(reduced,'change',stop);
   scope.trackListener(document,'visibilitychange',stop);
   scope.trackListener(renderer?.domElement,'webglcontextlost',stop);
@@ -609,6 +709,8 @@ export function createLiquidReveal(ctx,scope,dock,mini,initialFold) {
 
   function cacheKeyFor(node, key, rect, r) {
     if (!key) return null;
+    if (node === dock && hasClass(node, 'collapsed')) return null;
+    if (!matchesDockState(node, key)) return null;
     // Body-only transitions keep #timecard live in DOM, so #clock ticks never invalidate
     // the cached body bitmap (keying strictly on body state + size + ratio)!
     let stateSig = '';
@@ -638,8 +740,8 @@ export function createLiquidReveal(ctx,scope,dock,mini,initialFold) {
     const root = document.documentElement;
     return !root?.classList?.contains || root.classList.contains('fonts-ok');
   }
-  function cachePut(k, bmp) {
-    if (!k || !bmp) return;
+  function cachePut(k, bmp, epoch = cacheEpoch) {
+    if (!k || !bmp || epoch !== cacheEpoch) return;
     // Never cache a fallback-face or pre-fonts-ok bitmap: it would replay the wrong font on later switches.
     if (hudFontsConfigured() && (!bmp._fonted || !pageFontsReady())) return;
     if (snapCache.size >= 24) snapCache.delete(snapCache.keys().next().value);
@@ -671,16 +773,18 @@ export function createLiquidReveal(ctx,scope,dock,mini,initialFold) {
     });
     if (!items.length || items.some(i=>!i.box)) return stop();
     const snapRatio=snapRatioFor(isBody);
+    const epoch=cacheEpoch;
     const [old,...images]=await Promise.all([outgoing?.image ?? null,
       ...items.map(p=>{
         const ck=p.node===sheet && !choice ? cacheKeyFor(p.node,targetCacheKey,p.rect,snapRatio) : null;
         if(ck && snapCache.has(ck)) return snapCache.get(ck);
-        return snapshot(p.node,p.rect,css,snapRatio,!!choice).then(bmp=>{ cachePut(ck,bmp); return bmp; });
+        return snapshot(p.node,p.rect,css,snapRatio,!!choice).then(bmp=>{ cachePut(ck,bmp,epoch); return bmp; });
       })]);
     if(token!==version) return;
     // A fallback-face snapshot would visibly swap the type mid-sweep. Hand straight
     // back to the live DOM (which already renders Bricolage Grotesque) instead.
     if (hudFontsConfigured() && [old, ...images].some(b => b && b._fonted === false)) return stop();
+    if (paintedLive && !holdPanel) return stop();
     if(!tri) init();
     // Both gestures composite display-encoded snapshots rather than scene light.
     const accent=getComputedStyle(sheet || dock).getPropertyValue('--lime').trim() || '#c9f23b';
@@ -784,6 +888,7 @@ export function createLiquidReveal(ctx,scope,dock,mini,initialFold) {
     if (!panels.length) return;
     const now=performance.now();
     const first=start===null;
+    if (first && paintedLive) return stop();
     const local=rowsOnly || !!sheet;
     if (first) {
       start=now;
@@ -800,7 +905,12 @@ export function createLiquidReveal(ctx,scope,dock,mini,initialFold) {
       previousRow=now;
     }
     const t=Math.min(1,(local?rowMs:now-start)/duration);
-    if (t>=1) return stop();
+    if (t>=1) {
+      const canWarm=Boolean(goalShow && goalOpen && (!sheet || sheet===dock));
+      stop();
+      if (canWarm) scheduleSettledWarm(90);
+      return;
+    }
     // Slight acceleration into the roll, then a longer settling shoulder.
     const k=t*t*(3.-2.*t)+.85*t*t*(1.-t)*(1.-t);
     show=fromShow+(goalShow-fromShow)*k;
@@ -846,6 +956,7 @@ export function createLiquidReveal(ctx,scope,dock,mini,initialFold) {
       }
       // Keep the live sheet visible until its first GPU frame succeeds.
       // For clipTop body sweeps, keep the top live DOM intact via .liquid-body clip-path!
+      if (first) hasDrawnFirst=true;
       if (first && sheet) {
         if (clipTop > .5) {
           sheet.style?.setProperty?.('--liquid-clip-y', Math.round(clipTop) + 'px');
@@ -882,64 +993,103 @@ export function createLiquidReveal(ctx,scope,dock,mini,initialFold) {
 
   // A temporary sheet occupies the dock's slot. Share the compositor and
   // cancellation token, never race two owners of the final framebuffer.
-  const available=()=>!failed && !reduced.matches && !document.hidden && renderer?.isWebGLRenderer &&
+  const available=()=>!failed && !reduced.matches && !document.hidden && !ctx.state?.__warming &&
+    !ctx.renderBackend?.isExclusive?.() && renderer?.isWebGLRenderer &&
     !renderer.getContext().isContextLost();
   // Pre-warm a body snapshot in the background so captureHudSheet returns syncBitmap
   // immediately at click time (0-frame flash race elimination).
   ctx.warmHudSheet=(node, cacheKey='city', delayMs=160)=>{
-    clearTimeout(warmTimer);
     if (!node || !available()) return;
+    if (!matchesDockState(node, cacheKey)) return;
+    clearTimeout(warmTimer);
     warmTimer=setTimeout(()=>{
-      if (scope.disposed || pending || panels.length || !node.offsetWidth || node.classList.contains('collapsed')) return;
-      if (hudFontsConfigured() && (!hudFontCss || !pageFontsReady())) return;
+      warmTimer=0;
+      if (scope.disposed || !available() || !node.offsetWidth || hasClass(node, 'collapsed')) return;
+      if (pending || panels.length) {
+        if (matchesDockState(node, cacheKey)) pendingWarm={node,cacheKey};
+        return;
+      }
+      if (!matchesDockState(node, cacheKey)) return;
+      if (node === dock) {
+        const bg=node.querySelector?.('#dockBg');
+        if (bg && !bg.style?.clipPath) {
+          if (fontWarmRetries++ < 12) ctx.warmHudSheet?.(node, cacheKey, 120);
+          return;
+        }
+      }
+      if (hudFontsConfigured() && (!hudFontCss || !pageFontsReady())) {
+        if (fontWarmRetries++ < 12) ctx.warmHudSheet?.(node, cacheKey, 180);
+        return;
+      }
+      fontWarmRetries=0;
       const rect=node.getBoundingClientRect();
       const snapRatio=snapRatioFor(true);
       const ck=cacheKeyFor(node,cacheKey,rect,snapRatio);
       if (!ck || snapCache.has(ck)) return;
-      snapshot(node,rect,panelStyles(),snapRatio).then(bmp=>cachePut(ck,bmp)).catch(()=>{});
+      const epoch=cacheEpoch;
+      snapshot(node,rect,panelStyles(),snapRatio).then(bmp=>cachePut(ck,bmp,epoch)).catch(()=>{});
     }, delayMs);
   };
   // Freeze what is on screen now, before the caller changes the DOM; pass
   // the result to revealHudSheet so the new items sweep over it with zero race.
   ctx.captureHudSheet=(node, cacheKey=null)=>{
     if(!node?.offsetWidth || !available()) return null;
-    const rect=node.getBoundingClientRect();
-    // If a sheet transition is already live on this exact node, reuse its active
-    // decoded canvas synchronously so rapid clicks never capture a hidden/stale DOM!
-    if(panels.length && sheet===node && panels[0]?.panel?.image) {
-      const bmp = panels[0].panel.image;
-      return {rect, image:Promise.resolve(bmp), syncBitmap:bmp};
-    }
+    if(node===dock && (!goalShow || (hasClass(node,'collapsed') && !panels.length))) return null;
     if(holdPanel && sheet===node && holdPanel.panel?.image) {
       const bmp = holdPanel.panel.image;
-      return {rect, image:Promise.resolve(bmp), syncBitmap:bmp};
+      return {rect:holdPanel.rect, image:Promise.resolve(bmp), syncBitmap:bmp};
     }
+    // If a sheet transition is already live on this exact node, reuse the visible
+    // side synchronously with its captured rect so rapid reversals never snap forward.
+    if(panels.length && sheet===node && panels[0]?.panel?.image) {
+      const usePrev = !rowsOnly && show < 0.5 && panels[0].prev?.image;
+      const bmp = usePrev ? panels[0].prev.image : panels[0].panel.image;
+      const snapRect = usePrev ? (panels[0].from || panels[0].rect) : panels[0].rect;
+      return {rect:snapRect, image:Promise.resolve(bmp), syncBitmap:bmp};
+    }
+    const rect=node.getBoundingClientRect();
     const snapRatio=snapRatioFor(true);
     const ck=cacheKeyFor(node,cacheKey,rect,snapRatio);
     if(ck && snapCache.has(ck)) {
       const bmp = snapCache.get(ck);
       return {rect, image:Promise.resolve(bmp), syncBitmap:bmp};
     }
-    const image=snapshot(node,rect,panelStyles(),snapRatio).then(bmp=>{ cachePut(ck,bmp); return bmp; });
+    const epoch=cacheEpoch;
+    const image=snapshot(node,rect,panelStyles(),snapRatio).then(bmp=>{ cachePut(ck,bmp,epoch); return bmp; });
     image.catch(()=>{});
     return {rect,image,syncBitmap:null};
   };
   ctx.revealHudSheet=(node,pressed=null,point=null,outgoing=null,opts=null)=>{
+    pendingWarm=null;
     if(sheet) stop();
     if(!node || !available()) return;
     if(pending || panels.length) stop();
+    const nextClipTop=Math.max(0,Math.round(Number(opts?.clipTop)||0));
+    const nextCacheKey=opts?.cacheKey||null;
+    if(node===dock && nextClipTop>.5 && (!goalShow || hasClass(dock,'collapsed'))) return;
+    const curRect=node.getBoundingClientRect();
+    if(!pressed && nextClipTop>.5 && outgoing?.syncBitmap && nextCacheKey) {
+      const targetCk=cacheKeyFor(node,nextCacheKey,curRect,snapRatioFor(true));
+      if(targetCk && snapCache.get(targetCk)===outgoing.syncBitmap) return;
+    }
     sheet=node;
     choice=pressed;
     choicePoint=point;
     from=pressed?null:outgoing;
-    clipTop=Math.max(0,Math.round(Number(opts?.clipTop)||0));
+    clipTop=nextClipTop;
     sweepDir=opts?.dir===-1?-1:1;
-    targetCacheKey=opts?.cacheKey||null;
+    targetCacheKey=nextCacheKey;
     rowsOnly=!!choice;
     show=0;
     // Synchronously lock the outgoing bitmap onto GPU before the browser paints a single
     // frame of the mutated DOM (eliminates the 1-3 frame flash/jump race condition!).
-    if (!pressed && clipTop > .5 && outgoing?.syncBitmap && outgoing.rect) {
+    const sameBounds=Boolean(
+      outgoing?.rect &&
+      Math.abs(outgoing.rect.top-curRect.top)<=2 &&
+      Math.abs(outgoing.rect.width-curRect.width)<=2 &&
+      Math.abs(outgoing.rect.height-curRect.height)<=2
+    );
+    if (!pressed && clipTop > .5 && outgoing?.syncBitmap && sameBounds) {
       ratio=renderer.getPixelRatio();
       bufW=renderer.domElement.width;
       bufH=renderer.domElement.height;
@@ -961,6 +1111,15 @@ export function createLiquidReveal(ctx,scope,dock,mini,initialFold) {
       }
     }
     begin();
+    // On a cold outgoing cache, never yank the screen backward if the browser already
+    // painted the live destination DOM before the first GPU frame succeeded.
+    if (pending && !pressed && clipTop > .5 && !holdPanel && typeof requestAnimationFrame === 'function') {
+      const watchToken=version;
+      paintRaf=requestAnimationFrame(()=>{
+        paintRaf=0;
+        if (watchToken===version && !hasDrawnFirst && !holdPanel) paintedLive=true;
+      });
+    }
   };
 
   return (visible,expanded,intro=false)=>{

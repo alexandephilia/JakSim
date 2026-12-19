@@ -41,9 +41,10 @@ function prepNonIndexed(geo) {
  * and 45-degree diorama camera angles with zero visor self-occlusion!
  */
 function makeLensDisk(radius, code, x, y, z, rotY = 0) {
-  const g = new THREE.SphereGeometry(radius, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62);
+  /* Strict forward-convex hemisphere cap (0.46*PI < 0.50*PI) so rim NEVER bends into -Z housing face! */
+  const g = new THREE.SphereGeometry(radius, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.46);
   g.rotateX(Math.PI * 0.5);
-  g.scale(1.0, 1.0, 0.58);
+  g.scale(1.0, 1.0, 0.56);
   if (rotY) g.rotateY(rotY);
   g.translate(x, y, z);
   const ni = g.index ? g.toNonIndexed() : g;
@@ -58,10 +59,10 @@ function makeLensDisk(radius, code, x, y, z, rotY = 0) {
 
 function makeVisorHood(radius, depth, x, y, z, rotY = 0) {
   /* Crisp upper brow sun visor (topi lampu APILL) arched over +Y top of lens (-PI/2 maps +Z arc -> +Y top!) */
-  const g = new THREE.CylinderGeometry(radius * 1.12, radius * 1.08, depth * 0.65, 8, 1, true, -Math.PI * 0.42, Math.PI * 0.84);
+  const g = new THREE.CylinderGeometry(radius * 1.16, radius * 1.12, depth * 0.65, 8, 1, true, -Math.PI * 0.42, Math.PI * 0.84);
   g.rotateX(-Math.PI * 0.5);
   if (rotY) g.rotateY(rotY);
-  g.translate(x, y + radius * 0.06, z + depth * 0.08);
+  g.translate(x, y + radius * 0.06, z + depth * 0.10);
   return prepNonIndexed(g);
 }
 
@@ -70,20 +71,22 @@ function makeVisorHood(radius, depth, x, y, z, rotY = 0) {
  *   +Z = facing oncoming traffic (drivers look into -Z, lenses face +Z!)
  *   +X = extending RIGHT from the LEFT sidewalk curb across the incoming Indonesian LHT lanes!
  *   +Y = Up (y = 0 is sidewalk surface; pedestal embeds to -0.15 m).
+ * All sub-volumes are strictly disjoint (zero coplanar faces, zero interpenetrating sleeves/backplates/lenses).
  */
-function buildCantileverApillGeos() {
+export function buildCantileverApillGeos() {
   const steel = [];
   const dark = [];
   const accent = [];
   const lenses = [];
 
-  /* 1) Grounded concrete/steel pedestal (-0.15..0.55 m) + yellow-black bumper collar */
-  dark.push(prepNonIndexed(new THREE.BoxGeometry(0.56, 0.70, 0.56).translate(0, 0.20, 0)));
-  accent.push(prepNonIndexed(new THREE.BoxGeometry(0.59, 0.28, 0.59).translate(0, 0.34, 0)));
+  /* 1) Grounded concrete/steel pedestal split into 3 vertically disjoint bands (-0.15..0.55 m, zero sleeve overlap) */
+  dark.push(prepNonIndexed(new THREE.BoxGeometry(0.56, 0.35, 0.56).translate(0, 0.025, 0)));     // y in [-0.15, +0.20]
+  accent.push(prepNonIndexed(new THREE.BoxGeometry(0.58, 0.26, 0.58).translate(0, 0.335, 0)));  // y in [+0.205, +0.465]
+  dark.push(prepNonIndexed(new THREE.BoxGeometry(0.56, 0.08, 0.56).translate(0, 0.51, 0)));     // y in [+0.47, +0.55]
 
   /* 2) Galvanized tapered vertical mast (0.55..6.10 m) + top cap + cantilever arm (+X: 0..4.35 m at y=5.82 m) */
   steel.push(prepNonIndexed(new THREE.CylinderGeometry(0.10, 0.14, 5.55, 8).translate(0, 3.325, 0)));
-  steel.push(prepNonIndexed(new THREE.BoxGeometry(0.32, 0.10, 0.32).translate(0, 6.12, 0)));
+  steel.push(prepNonIndexed(new THREE.BoxGeometry(0.32, 0.10, 0.32).translate(0, 6.15, 0)));
   steel.push(prepNonIndexed(new THREE.BoxGeometry(4.45, 0.15, 0.15).translate(2.15, 5.82, 0)));
   /* Diagonal gusset brace supporting cantilever arm */
   const brace = new THREE.BoxGeometry(1.55, 0.09, 0.09);
@@ -91,35 +94,33 @@ function buildCantileverApillGeos() {
   brace.translate(0.62, 5.34, 0);
   steel.push(prepNonIndexed(brace));
   /* Mounting brackets for overhead head */
-  steel.push(prepNonIndexed(new THREE.BoxGeometry(0.08, 0.30, 0.22).translate(3.05, 5.66, 0.08)));
-  steel.push(prepNonIndexed(new THREE.BoxGeometry(0.08, 0.30, 0.22).translate(3.85, 5.66, 0.08)));
+  steel.push(prepNonIndexed(new THREE.BoxGeometry(0.08, 0.24, 0.18).translate(3.05, 5.76, 0.08)));
+  steel.push(prepNonIndexed(new THREE.BoxGeometry(0.08, 0.24, 0.18).translate(3.85, 5.76, 0.08)));
 
   /* 3) Overhead Horizontal 3-Aspect Signal Housing (x=3.45 m over lanes, y=5.46 m, facing +Z!)
-        Standard Indonesian horizontal order (left-to-right facing driver): RED (-0.34), YELLOW (0), GREEN (+0.34) */
+        Backplate z in [-0.065, -0.025], Housing z in [-0.01, +0.29], Lenses z >= +0.314 (ZERO coplanar contact!) */
+  accent.push(prepNonIndexed(new THREE.BoxGeometry(1.24, 0.48, 0.04).translate(3.45, 5.46, -0.045)));
   dark.push(prepNonIndexed(new THREE.BoxGeometry(1.14, 0.40, 0.30).translate(3.45, 5.46, 0.14)));
-  /* High-contrast Dishub backplate border */
-  accent.push(prepNonIndexed(new THREE.BoxGeometry(1.24, 0.48, 0.04).translate(3.45, 5.46, 0.01)));
   const ohSlots = [
     { dx: -0.34, code: 0.10 }, // Red
     { dx:  0.00, code: 0.50 }, // Yellow
     { dx:  0.34, code: 0.90 }, // Green
   ];
   for (const s of ohSlots) {
-    dark.push(makeVisorHood(0.15, 0.18, 3.45 + s.dx, 5.46, 0.34));
-    lenses.push(makeLensDisk(0.145, s.code, 3.45 + s.dx, 5.46, 0.29));
+    dark.push(makeVisorHood(0.15, 0.18, 3.45 + s.dx, 5.46, 0.36));
+    lenses.push(makeLensDisk(0.142, s.code, 3.45 + s.dx, 5.46, 0.314));
   }
 
-  /* 4) Roadside Vertical 3-Aspect Repeater Housing (on main mast at y=3.05 m, facing +Z!)
-        Standard vertical order: RED top (+0.32), YELLOW middle (0), GREEN bottom (-0.32) */
-  dark.push(prepNonIndexed(new THREE.BoxGeometry(0.38, 1.08, 0.28).translate(0.0, 3.05, 0.22)));
+  /* 4) Roadside Vertical 3-Aspect Repeater Housing (on mast at y=3.05 m, z in [+0.14, +0.42], clearing mast r=0.12!) */
+  dark.push(prepNonIndexed(new THREE.BoxGeometry(0.38, 1.08, 0.28).translate(0.0, 3.05, 0.28)));
   const rvSlots = [
     { dy:  0.33, code: 0.10 }, // Red top
     { dy:  0.00, code: 0.50 }, // Yellow mid
     { dy: -0.33, code: 0.90 }, // Green bot
   ];
   for (const s of rvSlots) {
-    dark.push(makeVisorHood(0.13, 0.16, 0.0, 3.05 + s.dy, 0.40));
-    lenses.push(makeLensDisk(0.125, s.code, 0.0, 3.05 + s.dy, 0.36));
+    dark.push(makeVisorHood(0.13, 0.16, 0.0, 3.05 + s.dy, 0.47));
+    lenses.push(makeLensDisk(0.122, s.code, 0.0, 3.05 + s.dy, 0.444));
   }
 
   return {
@@ -130,27 +131,29 @@ function buildCantileverApillGeos() {
   };
 }
 
-function buildStraightApillGeos() {
+export function buildStraightApillGeos() {
   const steel = [];
   const dark = [];
   const accent = [];
   const lenses = [];
 
-  dark.push(prepNonIndexed(new THREE.BoxGeometry(0.46, 0.60, 0.46).translate(0, 0.15, 0)));
-  accent.push(prepNonIndexed(new THREE.BoxGeometry(0.49, 0.24, 0.49).translate(0, 0.28, 0)));
-  steel.push(prepNonIndexed(new THREE.CylinderGeometry(0.08, 0.105, 3.55, 7).translate(0, 2.22, 0)));
+  /* Vertically disjoint 3-band pedestal (-0.15..0.45 m) */
+  dark.push(prepNonIndexed(new THREE.BoxGeometry(0.46, 0.31, 0.46).translate(0, 0.005, 0)));     // y in [-0.15, +0.16]
+  accent.push(prepNonIndexed(new THREE.BoxGeometry(0.48, 0.22, 0.48).translate(0, 0.275, 0)));  // y in [+0.165, +0.385]
+  dark.push(prepNonIndexed(new THREE.BoxGeometry(0.46, 0.06, 0.46).translate(0, 0.42, 0)));     // y in [+0.39, +0.45]
+  steel.push(prepNonIndexed(new THREE.CylinderGeometry(0.08, 0.105, 3.55, 7).translate(0, 2.23, 0)));
 
-  /* Vertical 3-aspect head at y=3.30 m facing +Z */
-  dark.push(prepNonIndexed(new THREE.BoxGeometry(0.36, 1.04, 0.28).translate(0, 3.30, 0.18)));
-  accent.push(prepNonIndexed(new THREE.BoxGeometry(0.44, 1.12, 0.04).translate(0, 3.30, 0.05)));
+  /* Vertical 3-aspect head at y=3.30 m facing +Z: backplate [+0.095..+0.135], housing [+0.15..+0.43], lenses >= +0.454 */
+  accent.push(prepNonIndexed(new THREE.BoxGeometry(0.44, 1.12, 0.04).translate(0, 3.30, 0.115)));
+  dark.push(prepNonIndexed(new THREE.BoxGeometry(0.36, 1.04, 0.28).translate(0, 3.30, 0.29)));
   const slots = [
     { dy:  0.32, code: 0.10 }, // Red top
     { dy:  0.00, code: 0.50 }, // Yellow mid
     { dy: -0.32, code: 0.90 }, // Green bot
   ];
   for (const s of slots) {
-    dark.push(makeVisorHood(0.115, 0.19, 0, 3.30 + s.dy, 0.38));
-    lenses.push(makeLensDisk(0.105, s.code, 0, 3.30 + s.dy, 0.332));
+    dark.push(makeVisorHood(0.115, 0.18, 0, 3.30 + s.dy, 0.48));
+    lenses.push(makeLensDisk(0.105, s.code, 0, 3.30 + s.dy, 0.454));
   }
 
   return {
@@ -161,7 +164,7 @@ function buildStraightApillGeos() {
   };
 }
 
-function buildPedestrianApillGeos() {
+export function buildPedestrianApillGeos() {
   const steel = [];
   const dark = [];
   const accent = [];
@@ -169,16 +172,16 @@ function buildPedestrianApillGeos() {
 
   /* Compact pedestrian Pelican post (y = -0.15..2.85 m) + yellow push-button call box + 2-aspect head */
   dark.push(prepNonIndexed(new THREE.BoxGeometry(0.32, 0.45, 0.32).translate(0, 0.08, 0)));
-  steel.push(prepNonIndexed(new THREE.CylinderGeometry(0.055, 0.068, 2.60, 6).translate(0, 1.55, 0)));
-  /* Yellow Dishub pedestrian push-button box at y = 1.15 m */
-  accent.push(prepNonIndexed(new THREE.BoxGeometry(0.16, 0.26, 0.12).translate(0, 1.15, 0.10)));
+  steel.push(prepNonIndexed(new THREE.CylinderGeometry(0.055, 0.068, 2.55, 6).translate(0, 1.58, 0)));
+  /* Yellow Dishub pedestrian push-button box at y = 1.15 m, strictly clear of mast (r <= 0.068) */
+  accent.push(prepNonIndexed(new THREE.BoxGeometry(0.16, 0.26, 0.12).translate(0, 1.15, 0.14)));
 
-  /* 2-aspect pedestrian housing at y = 2.45 m facing +Z (across zebra crossing!) */
-  dark.push(prepNonIndexed(new THREE.BoxGeometry(0.28, 0.62, 0.22).translate(0, 2.45, 0.12)));
-  dark.push(makeVisorHood(0.095, 0.15, 0, 2.59, 0.28));
-  dark.push(makeVisorHood(0.095, 0.15, 0, 2.31, 0.28));
-  lenses.push(makeLensDisk(0.088, 0.10, 0, 2.59, 0.24)); // Ped Red top
-  lenses.push(makeLensDisk(0.088, 0.90, 0, 2.31, 0.24)); // Ped Green bottom
+  /* 2-aspect pedestrian housing at y = 2.45 m facing +Z: housing [+0.075..+0.295], lenses >= +0.319 */
+  dark.push(prepNonIndexed(new THREE.BoxGeometry(0.28, 0.62, 0.22).translate(0, 2.45, 0.185)));
+  dark.push(makeVisorHood(0.095, 0.15, 0, 2.59, 0.345));
+  dark.push(makeVisorHood(0.095, 0.15, 0, 2.31, 0.345));
+  lenses.push(makeLensDisk(0.086, 0.10, 0, 2.59, 0.319)); // Ped Red top
+  lenses.push(makeLensDisk(0.086, 0.90, 0, 2.31, 0.319)); // Ped Green bottom
 
   return {
     steelGeo: mergeGeometries(steel),
@@ -199,6 +202,7 @@ export function buildUnifiedApillSystem({
   junctionController,
   roadNear,
   nearSigXw,
+  inBld,
   groundAt,
 }) {
   const steelMat = new THREE.MeshStandardMaterial({ color: 0x9aa2aa, roughness: 0.38, metalness: 0.68 });
@@ -212,8 +216,15 @@ export function buildUnifiedApillSystem({
     m.onBeforeCompile = sh => { installCraterShader(ctx, sh); installDamageShader(ctx, sh); };
   }
 
-  /* Single shared `'sig'` shader patch (ZERO new patch() keys!) driving all active R/Y/G lenses citywide */
-  const lensMat = patch(new THREE.MeshStandardMaterial({ color: 0x16181a, roughness: 0.22, metalness: 0.08 }), 'sig', sh => {
+  /* Single shared `'sig'` shader patch (ZERO new patch() keys!) with slope-free polygonOffset for zero Z-flicker */
+  const lensMat = patch(new THREE.MeshStandardMaterial({
+    color: 0x16181a,
+    roughness: 0.22,
+    metalness: 0.08,
+    polygonOffset: true,
+    polygonOffsetFactor: 0,
+    polygonOffsetUnits: -2.0,
+  }), 'sig', sh => {
     sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute float aLensCode;\nvarying float vSigY;\nvarying vec3 vSigCol;');
     sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>\nvSigY = aLensCode;\n#ifdef USE_INSTANCING_COLOR\nvSigCol = instanceColor;\n#else\nvSigCol = vec3(1.0, 0.0, 0.0);\n#endif');
     sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying float vSigY;\nvarying vec3 vSigCol;');
@@ -242,6 +253,7 @@ export function buildUnifiedApillSystem({
     return (typeof v === 'number' && Number.isFinite(v)) ? v : 0.26;
   };
   const usedPositions = [];
+  const cantHeadPositions = [];
   const tooClose = (x, z, minD = 3.2) => {
     for (let i = 0; i < usedPositions.length; i++) {
       const p = usedPositions[i];
@@ -249,6 +261,14 @@ export function buildUnifiedApillSystem({
     }
     return false;
   };
+  const cantHeadTooClose = (hx, hz, minD = 2.75) => {
+    for (let i = 0; i < cantHeadPositions.length; i++) {
+      const h = cantHeadPositions[i];
+      if (Math.hypot(h[0] - hx, h[1] - hz) < minD) return true;
+    }
+    return false;
+  };
+  const cantHeadXY = (px, pz, yaw) => [px + Math.cos(yaw) * 3.45, pz - Math.sin(yaw) * 3.45];
 
   /* Exact Simpang Harmoni open asphalt junction polygon (mirrors roads.js polyApron + 2 m curb margin)
      so ZERO vehicle APILL gantries, pedestrian signal posts, or controller cabinets can spawn on open asphalt! */
@@ -267,7 +287,7 @@ export function buildUnifiedApillSystem({
     return inside;
   };
 
-  /* Helper: find a guaranteed carriageway-free, crosswalk-free, low-deck-free sidewalk spot near (ix, iz) */
+  /* Helper: find a guaranteed carriageway-free, building-free, crosswalk-free, low-deck-free sidewalk spot near (ix, iz) */
   const solveSafeCurbSpot = (ix, iz, leftNx, leftNz, tx, tz, baseOff) => {
     /* Exclude Tomang roundabout underpass plaza (-3485, -456) r < 52 m */
     if (Math.hypot(ix + 3485, iz + 456) < 52) return null;
@@ -277,6 +297,7 @@ export function buildUnifiedApillSystem({
       if (Math.hypot(px + 3485, pz + 456) < 52) return false;
       if (inHarmoniOpenJunction(px, pz)) return false;
       if (roadNear && roadNear(px, pz, -1, padRoad)) return false;
+      if (inBld && inBld(px, pz, 0.75)) return false;
       if (nearSigXw && nearSigXw(px, pz, 2.2)) return false;
       const ed = typeof window !== 'undefined' ? window.__elevDeckAt?.(px, pz, 2.6) : null;
       if (ed && ed.deckY < 6.8) return false;
@@ -288,21 +309,22 @@ export function buildUnifiedApillSystem({
       for (const out of [baseOff, baseOff + 1.2, baseOff + 2.5, baseOff + 4.0]) {
         const px = ix + leftNx * out - tx * back;
         const pz = iz + leftNz * out - tz * back;
-        if (isSpotSafe(px, pz, 0.25)) return [px, pz];
+        if (isSpotSafe(px, pz, 0.25)) return { x: px, z: pz, side: 'left' };
       }
     }
-    /* 2) Opposite (right) curb fallback for narrow one-way canyons where left side is canal/building */
+    /* 2) Opposite (right) curb fallback for narrow one-way canyons where left side is canal/building
+          (marked side:'right' so it uses a Tiang Lurus straight post instead of a backward cantilever arm!) */
     for (const out of [baseOff + 0.5, baseOff + 2.0, baseOff + 3.8]) {
       const px = ix - leftNx * out;
       const pz = iz - leftNz * out;
-      if (isSpotSafe(px, pz, 0.20)) return [px, pz];
+      if (isSpotSafe(px, pz, 0.20)) return { x: px, z: pz, side: 'right' };
     }
-    /* 3) Radial sidewalk search fallback */
+    /* 3) Radial sidewalk search fallback (straight post only so boom never juts into buildings) */
     for (const rad of [4.8, 7.2, 9.8, 12.4]) {
       for (let k = 0; k < 8; k++) {
         const a = k * Math.PI * 0.25 + 0.39;
         const px = ix + Math.cos(a) * rad, pz = iz + Math.sin(a) * rad;
-        if (isSpotSafe(px, pz, 0.15)) return [px, pz];
+        if (isSpotSafe(px, pz, 0.15)) return { x: px, z: pz, side: 'radial' };
       }
     }
     return null;
@@ -318,13 +340,12 @@ export function buildUnifiedApillSystem({
       if (arm.isToll) continue;
       const tx = arm.stopTx, tz = arm.stopTz;
       /* Indonesian LHT left-hand normal pointing to LEFT sidewalk curb relative to travel (tx, tz):
-         If heading North (0, -1), left = West (-1, 0) = (tz, -tx) = (-1, 0)! Verify:
-         (tx, tz) = (1, 0) East -> left = North (0, -1) = (tz, -tx) = (0, -1)! Exact! */
+         If heading North (0, -1), left = West (-1, 0) = (tz, -tx) = (-1, 0)! */
       const leftNx = tz, leftNz = -tx;
-      const halfW = (arm.isOneway ? arm.roadWidth * 0.5 : arm.roadWidth * 0.5) + 0.95;
+      const halfW = arm.roadWidth * 0.5 + 0.95;
       const spot = solveSafeCurbSpot(arm.stopX, arm.stopZ, leftNx, leftNz, tx, tz, halfW);
       if (!spot) continue;
-      const [px, pz] = spot;
+      const px = spot.x, pz = spot.z;
       if (tooClose(px, pz, 3.0)) {
         /* Nearby sibling lane already has a shared pole for this arm -> bind arm cleanly */
         arm.apillBound = true;
@@ -333,13 +354,19 @@ export function buildUnifiedApillSystem({
       usedPositions.push([px, pz]);
       const py = sampleGroundY(px, pz);
 
-      /* Rotate local +Z toward oncoming traffic (-tx, -tz):
-         Three.js rotateY(yaw) maps (0,0,1) -> (sin(yaw), 0, cos(yaw)) = (-tx, 0, -tz) -> yaw = atan2(-tx, -tz)!
-         Verify: heading North (tx=0, tz=-1) -> oncoming faces South (0, +1) -> yaw = 0 -> local +Z = (0, +1) South,
-         and local +X = (+1, 0) East (reaching from West left curb RIGHT over the incoming northbound lanes!). PERFECT! */
+      /* Rotate local +Z toward oncoming traffic (-tx, -tz): yaw = atan2(-tx, -tz). */
       const yaw = Math.atan2(-tx, -tz);
-      const isCantilever = arm.roadWidth >= 7.2 || arm.priority >= 4;
-      const rec = { x: px, y: py, z: pz, yaw, junctionId: j.id, armIdx: ai, kind: 'veh', isCantilever };
+      let isCantilever = spot.side === 'left' && (arm.roadWidth >= 7.2 || arm.priority >= 4);
+      if (isCantilever) {
+        const [hx, hz] = cantHeadXY(px, pz, yaw);
+        if ((inBld && inBld(hx, hz, 0.45)) || cantHeadTooClose(hx, hz, 2.75)) {
+          /* Downgrade to straight post if overhead cantilever head would clip a facade or clash with another boom! */
+          isCantilever = false;
+        } else {
+          cantHeadPositions.push([hx, hz]);
+        }
+      }
+      const rec = { x: px, y: py, z: pz, yaw, junctionId: j.id, armIdx: ai, kind: 'veh', isCantilever, side: spot.side };
       if (isCantilever) cantPlacements.push(rec);
       else strPlacements.push(rec);
       arm.apillBound = true;
@@ -347,7 +374,7 @@ export function buildUnifiedApillSystem({
       if (!cabinetPlaced) {
         const cabX = px + leftNx * 0.95 - tx * 0.85;
         const cabZ = pz + leftNz * 0.95 - tz * 0.85;
-        if (!inHarmoniOpenJunction(cabX, cabZ) && (!roadNear || !roadNear(cabX, cabZ, -1, 0.20))) {
+        if (!inHarmoniOpenJunction(cabX, cabZ) && (!roadNear || !roadNear(cabX, cabZ, -1, 0.20)) && (!inBld || !inBld(cabX, cabZ, 0.55))) {
           cabinetSpots.push({ x: cabX, y: py, z: cabZ, yaw });
           cabinetPlaced = true;
         }
@@ -374,6 +401,7 @@ export function buildUnifiedApillSystem({
           if (Math.hypot(ex + 3485, ez + 456) < 52) continue;
           if (inHarmoniOpenJunction(ex, ez)) continue;
           if (roadNear && roadNear(ex, ez, -1, 0.15)) continue;
+          if (inBld && inBld(ex, ez, 0.55)) continue;
           if (tooClose(ex, ez, 2.4)) continue;
           const ed = typeof window !== 'undefined' ? window.__elevDeckAt?.(ex, ez, 2.2) : null;
           if (ed && ed.deckY < 4.5) continue;
@@ -543,10 +571,20 @@ export function buildUnifiedApillSystem({
       const dot = (-arm.stopTx) * fX + (-arm.stopTz) * fZ;
       if (dot > bestDot) { bestDot = dot; bestArmIdx = a; }
     }
+    /* Reject landmark anchors inside asphalt carriageway or building footprints! */
+    if ((roadNear && roadNear(x, z, -1, 0.20)) || (inBld && inBld(x, z, 0.55))) return true;
     /* Avoid duplicate pole if an authoritative APILL already stands within 6.5 m */
     if (tooClose(x, z, 6.5)) return true;
     const isPed = !!opts.pedOnly;
-    const isCant = !isPed && (opts.armLen === undefined || opts.armLen >= 2.5);
+    let isCant = !isPed && (opts.armLen === undefined || opts.armLen >= 2.5);
+    if (isCant) {
+      const [hx, hz] = cantHeadXY(x, z, yaw);
+      if ((inBld && inBld(hx, hz, 0.45)) || cantHeadTooClose(hx, hz, 2.75)) {
+        isCant = false;
+      } else {
+        cantHeadPositions.push([hx, hz]);
+      }
+    }
     const type = isPed ? pedGroup : (isCant ? cantGroup : strGroup);
     // Keep late additions separate so existing cells never need repacking.
     if (!type.extra) {
@@ -632,9 +670,20 @@ export function buildUnifiedApillSystem({
   function getAudit() {
     const jcAudit = junctionController ? junctionController.getAuditSnapshot() : {};
     let liveG = 0, liveY = 0, liveR = 0, liveOff = 0;
-    const countGroup = (grp) => {
+    const polesByRegion = { jakpus: 0, jakbar: 0, jaksel: 0 };
+    const juncByRegion = { jakpus: 0, jakbar: 0, jaksel: 0 };
+    const regOf = (x, z) => (z > 2050 ? 'jaksel' : (x < -1250 ? 'jakbar' : 'jakpus'));
+    if (junctionController?.signalized) {
+      for (let i = 0; i < junctionController.signalized.length; i++) {
+        const j = junctionController.signalized[i];
+        juncByRegion[regOf(j.x, j.z)]++;
+      }
+    }
+    const countGroup = (grp, countLive) => {
       for (let i = 0; i < grp.list.length; i++) {
         const p = grp.list[i];
+        polesByRegion[regOf(p.x, p.z)]++;
+        if (!countLive) continue;
         const vis = junctionController ? junctionController.getArmVisualState(p.junctionId, p.armIdx) : null;
         if (!vis) continue;
         if (vis.veh === 'g') liveG++;
@@ -643,8 +692,9 @@ export function buildUnifiedApillSystem({
         else liveR++;
       }
     };
-    countGroup(cantGroup);
-    countGroup(strGroup);
+    countGroup(cantGroup, true);
+    countGroup(strGroup, true);
+    countGroup(pedGroup, false);
     return {
       ...jcAudit,
       apillCantileverPoles: cantGroup.list.length,
@@ -653,6 +703,8 @@ export function buildUnifiedApillSystem({
       apillControllerCabinets: cabinetSpots.length,
       apillLandmarkSynced: landmarkAttachedCount,
       apillTotalPoles: cantGroup.list.length + strGroup.list.length + pedGroup.list.length,
+      apillJunctionsByRegion: juncByRegion,
+      apillPolesByRegion: polesByRegion,
       apillLiveAspects: { g: liveG, y: liveY, r: liveR, off: liveOff },
       signalGpuUploads: _syncUpdates,
       decorativeFakeApills: 0,

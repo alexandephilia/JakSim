@@ -35,6 +35,25 @@ import { build3DChannelTextGeo } from '../landmarks/text-3d.js';
 import { MAT_ROLE } from '../arch/material-roles.js';
 import { assetManager } from '../../core/asset-manager.js';
 import { TENANT_PROV, TENANT_PROV_NAME } from './evidence-codes.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
+
+// Route retail forecourt scooters into WORLD_ANCHORS when a world exists; keep addPrim fallback for Node compile.
+function parkMotoPrim(frame, bld, add, prim, x, y, z, yaw, sx, sy, sz, col) {
+  const ctx = frame?.ctx || bld?.ctx || null;
+  if (ctx?.WORLD_ANCHORS) {
+    // Prims face +Z; parked anchors give the yaw of a +X nose.
+    const ry = yaw - Math.PI / 2;
+    if (prim === 'motoSingle' && parkVehicle(ctx, x, z, ry, y, 'moto', col)) return;
+    if (prim === 'motoPark') {
+      const c = Math.cos(yaw), s = Math.sin(yaw);
+      const ax = x - 0.46 * c + 0.04 * s, az = z + 0.46 * s + 0.04 * c;
+      const bx = x + 0.44 * c - 0.04 * s, bz = z - 0.44 * s - 0.04 * c;
+      if (parkVehicle(ctx, ax, az, ry + 0.22, y, 'moto', [0.22, 0.24, 0.28])
+        && parkVehicle(ctx, bx, bz, ry - 0.16, y, 'moto', [0.76, 0.22, 0.20])) return;
+    }
+  }
+  add(prim, x, y, z, yaw, sx, sy, sz, col);
+}
 
 /**
  * Photo-verified Jakarta Retail, Cafe, Kuliner, Standalone QSR (McD / KFC),
@@ -305,6 +324,7 @@ export function emitRukoUnit(p) {
   } = p;
 
   const sink = bld ? makeProceduralSink(bld) : null;
+  const parkMoto = (prim, x, y, z, a, sx, sy, sz, col) => parkMotoPrim(frame, bld, add, prim, x, y, z, a, sx, sy, sz, col);
   const bayEf = sink ? makeLocalEdgeFrameFromP(P, um, mh, w) : null;
   const ledger = frame?.ledger || null;
 
@@ -412,7 +432,7 @@ export function emitRukoUnit(p) {
         const mu = um + w * 0.05, mo = Math.min(2.25, rClrR - 0.95);
         if (!ledger || ledger.tryReserve(mu - 0.95, mu + 0.95, mo - 0.75, mo + 0.75, 'ruko_moto', 0.10)) {
           const [mx, mz] = P(mu, mo);
-          add('motoPark', mx, mh, mz, ang + (q(44) - 0.5) * 0.25, 1, 1, 1, [1, 1, 1]);
+          parkMoto('motoPark', mx, mh, mz, ang + (q(44) - 0.5) * 0.25, 1, 1, 1, [1, 1, 1]);
         }
       }
     }
@@ -543,7 +563,7 @@ export function emitRukoUnit(p) {
         const mu = um + w * 0.14, mo = Math.min(2.15, rClrR - 0.95);
         if (!ledger || ledger.tryReserve(mu - 0.95, mu + 0.95, mo - 0.75, mo + 0.75, 'ruko_moto', 0.10)) {
           const [mx, mz] = P(mu, mo);
-          add('motoPark', mx, mh, mz, ang + 0.18, 1, 1, 1, [1, 1, 1]);
+          parkMoto('motoPark', mx, mh, mz, ang + 0.18, 1, 1, 1, [1, 1, 1]);
         }
       }
     }
@@ -627,7 +647,7 @@ export function emitRukoUnit(p) {
       add('lollipop', lx, mh, lz, ang, 1, 1, 1, [0.84, 0.16, 0.18]);
       if (rClrR > 2.4 && q(46) < 0.65) {
         const [mx, mz] = P(um - w * 0.15, Math.min(1.95, rClrR - 0.9));
-        add('motoPark', mx, mh, mz, ang - 0.12, 0.95, 0.95, 0.95, [1, 1, 1]);
+        parkMoto('motoPark', mx, mh, mz, ang - 0.12, 0.95, 0.95, 0.95, [1, 1, 1]);
       }
     }
     if (nF) {
@@ -659,7 +679,7 @@ export function emitRukoUnit(p) {
       at('box', um + w * 0.30, 0.04, mh + 0.44, w * 0.32, 0.21, td * 0.35, [0.72, 0.71, 0.68]); // step 3
       if (rClrR > 2.45) {
         const [mx, mz] = P(um - w * 0.22, Math.min(td + 0.68, rClrR - 0.80));
-        add('motoPark', mx, mh, mz, ang + 0.25, 0.95, 0.95, 0.95, [1, 1, 1]);
+        parkMoto('motoPark', mx, mh, mz, ang + 0.25, 0.95, 0.95, 0.95, [1, 1, 1]);
       }
     }
     if (nF) {
@@ -796,7 +816,7 @@ export function emitRukoUnit(p) {
         const mu = um - w * 0.24, mo = Math.min(1.85, rClrR - 0.82);
         if (!ledger || ledger.tryReserve(mu - 0.90, mu + 0.90, mo - 0.72, mo + 0.72, 'ruko_moto', 0.08)) {
           const [mx, mz] = P(mu, mo);
-          add('motoPark', mx, mh, mz, ang + 0.30, 0.92, 0.92, 0.92, [1, 1, 1]);
+          parkMoto('motoPark', mx, mh, mz, ang + 0.30, 0.92, 0.92, 0.92, [1, 1, 1]);
         }
       }
     }
@@ -881,7 +901,7 @@ export function emitRukoUnit(p) {
       const mu = um + w * 0.10, mo = Math.min(1.85, rClrR - 0.85);
       if (!ledger || ledger.tryReserve(mu - 0.95, mu + 0.95, mo - 0.75, mo + 0.75, 'ruko_moto', 0.10)) {
         const [mx, mz] = P(mu, mo);
-        add('motoPark', mx, mh, mz, ang + 0.20, 0.94, 0.94, 0.94, [1, 1, 1]);
+        parkMoto('motoPark', mx, mh, mz, ang + 0.20, 0.94, 0.94, 0.94, [1, 1, 1]);
       }
     }
     if (nF) {
@@ -930,7 +950,7 @@ export function emitRukoUnit(p) {
       at('banner', um + w * 0.38, Math.min(1.15, rClrR - 0.55), mh + 0.45, 0.48, 1.85, 1, brand.c3);
       if (rClrR > 2.2) {
         const [mx, mz] = P(um + w * 0.20, Math.min(1.65, rClrR - 0.75));
-        add('motoSingle', mx, mh, mz, ang + 0.35, 0.95, 0.95, 0.95, [0.16, 0.17, 0.19]);
+        parkMoto('motoSingle', mx, mh, mz, ang + 0.35, 0.95, 0.95, 0.95, [0.16, 0.17, 0.19]);
       }
     }
     if (nF) {
@@ -976,7 +996,7 @@ export function emitRukoUnit(p) {
         const mu = um + w * 0.24, mo = Math.min(1.65, rClrR - 0.75);
         if (!ledger || ledger.tryReserve(mu - 0.65, mu + 0.65, mo - 0.75, mo + 0.75, 'ruko_moto', 0.08)) {
           const [mx, mz] = P(mu, mo);
-          add('motoSingle', mx, mh, mz, ang - 0.28, 0.95, 0.95, 0.95, [0.82, 0.16, 0.16]);
+          parkMoto('motoSingle', mx, mh, mz, ang - 0.28, 0.95, 0.95, 0.95, [0.82, 0.16, 0.16]);
         }
       }
     }
@@ -1022,7 +1042,7 @@ export function emitRukoUnit(p) {
         const mu = um - w * 0.28, mo = Math.min(1.78, rClrR - 0.75);
         if (!ledger || ledger.tryReserve(mu - 0.65, mu + 0.65, mo - 0.72, mo + 0.72, 'ruko_moto', 0.08)) {
           const [mx, mz] = P(mu, mo);
-          add('motoSingle', mx, mh, mz, ang + 0.34, 0.95, 0.95, 0.95, [0.16, 0.17, 0.19]);
+          parkMoto('motoSingle', mx, mh, mz, ang + 0.34, 0.95, 0.95, 0.95, [0.16, 0.17, 0.19]);
         }
       }
     }
@@ -1052,7 +1072,7 @@ export function emitRukoUnit(p) {
         const [tx, tz] = P(um - w * 0.28, Math.min(0.95, rClrR - 0.72));
         add('tireRack', tx, mh, tz, ang, 0.88, 0.88, 0.88, brand.c1);
         const [mx, mz] = P(um + w * 0.14, Math.min(1.65, rClrR - 0.75));
-        add('motoPark', mx, mh, mz, ang - 0.4, 0.96, 0.96, 0.96, [1, 1, 1]);
+        parkMoto('motoPark', mx, mh, mz, ang - 0.4, 0.96, 0.96, 0.96, [1, 1, 1]);
         const [ax, az] = P(um + w * 0.38, Math.min(1.45, rClrR - 0.65));
         add('aframe', ax, mh, az, ang, 1, 1, 1, brand.c2);
       }
@@ -1224,7 +1244,7 @@ export function emitRukoUnit(p) {
     putBrandAt(um, 0.30, cy + 0.18, Math.min(w - 0.14, 4.2), signH * 1.04, brand.c1);
     if (rClrR > 2.2) {
       const [mx, mz] = P(um + w * 0.18, Math.min(1.85, rClrR - 0.85));
-      add('motoPark', mx, mh, mz, ang + 0.2, 0.95, 0.95, 0.95, [1, 1, 1]);
+      parkMoto('motoPark', mx, mh, mz, ang + 0.2, 0.95, 0.95, 0.95, [1, 1, 1]);
     }
     if (nF) {
       at('box', um, 0.03, mh + GF, w - 0.02, y1 - mh - GF, 0.16, CREAM);
@@ -1244,7 +1264,7 @@ export function emitRukoUnit(p) {
     putBrandAt(um, 0.34, cy + 0.28, Math.min(w * 0.82, 4.0), signH * 1.02, brand.c1);
     if (rClrR > 1.95) {
       const [mx, mz] = P(um, Math.min(1.90, rClrR - 0.78));
-      add('motoPark', mx, mh, mz, ang + 0.22, 1.02, 1.02, 1.02, [1, 1, 1]);
+      parkMoto('motoPark', mx, mh, mz, ang + 0.22, 1.02, 1.02, 1.02, [1, 1, 1]);
       if (rClrR > 2.6 && w > 4.2) {
         const [ax, az] = P(um - w * 0.36, Math.min(1.35, rClrR - 0.70));
         add('aframe', ax, mh, az, ang, 0.96, 0.96, 0.96, brand.c2);
@@ -1397,7 +1417,7 @@ export function emitRukoUnit(p) {
       add('aframe', ax, mh, az, ang + 0.15, 0.90, 0.90, 0.90, brand.c3);
       if (rClrR > 2.25) {
         const [mx, mz] = P(um + w * 0.18, Math.min(1.85, rClrR - 0.80));
-        add('motoPark', mx, mh, mz, ang + 0.22, 0.94, 0.94, 0.94, [1, 1, 1]);
+        parkMoto('motoPark', mx, mh, mz, ang + 0.22, 0.94, 0.94, 0.94, [1, 1, 1]);
       }
     }
     if (nF) {
@@ -1470,7 +1490,7 @@ export function emitRukoUnit(p) {
     }
     if (rClrR > 1.95) {
       const [mx, mz] = P(um - w * 0.12, Math.min(1.85, rClrR - 0.80));
-      add('motoPark', mx, mh, mz, ang + 0.25, 0.98, 0.98, 0.98, [1, 1, 1]);
+      parkMoto('motoPark', mx, mh, mz, ang + 0.25, 0.98, 0.98, 0.98, [1, 1, 1]);
     }
     if (nF) {
       for (let f = 0; f < nF; f++) {
@@ -1544,7 +1564,7 @@ export function emitRukoUnit(p) {
       add('palmPot', px, mh, pz, ang, 0.68, 0.72, 0.68, [1, 1, 1]);
       if (q(48) < 0.45 && rClrR > 2.3) {
         const [mx, mz] = P(um - w * 0.12, Math.min(1.75, rClrR - 0.85));
-        add('motoPark', mx, mh, mz, ang - 0.25, 0.95, 0.95, 0.95, [1, 1, 1]);
+        parkMoto('motoPark', mx, mh, mz, ang - 0.25, 0.95, 0.95, 0.95, [1, 1, 1]);
       }
     }
     if (nF) {
@@ -1635,7 +1655,7 @@ export function emitRukoUnit(p) {
       }
       if (rClrR > 2.45 && q(49) < 0.70) {
         const [mx, mz] = P(um + (isCafe ? w * 0.24 : -w * 0.14), Math.min(2.15, rClrR - 0.85));
-        add('motoPark', mx, mh, mz, ang + 0.20 + (q(45) - 0.5) * 0.24, 0.95, 0.95, 0.95, [1, 1, 1]);
+        parkMoto('motoPark', mx, mh, mz, ang + 0.20 + (q(45) - 0.5) * 0.24, 0.95, 0.95, 0.95, [1, 1, 1]);
       }
     }
 
@@ -1690,7 +1710,7 @@ export function emitRukoUnit(p) {
       add('aframe', ax, mh, az, ang + 0.12, 0.92, 0.92, 0.92, brand ? brand.c2 : [0.95, 0.80, 0.14]);
       if (rClrR > 2.25 && q(46) < 0.78) {
         const [mx, mz] = P(um + w * 0.16, Math.min(1.95, rClrR - 0.80));
-        add('motoPark', mx, mh, mz, ang + 0.26, 0.94, 0.94, 0.94, [1, 1, 1]);
+        parkMoto('motoPark', mx, mh, mz, ang + 0.26, 0.94, 0.94, 0.94, [1, 1, 1]);
       }
     }
     if (nF) {
@@ -1788,7 +1808,7 @@ export function emitRukoUnit(p) {
       }
       if (rClrR > 2.40 && q(49) < 0.62) {
         const [mx, mz] = P(um - w * 0.12, Math.min(2.05, rClrR - 0.85));
-        add('motoPark', mx, mh, mz, ang + 0.18 + (q(45) - 0.5) * 0.20, 0.95, 0.95, 0.95, [1, 1, 1]);
+        parkMoto('motoPark', mx, mh, mz, ang + 0.18 + (q(45) - 0.5) * 0.20, 0.95, 0.95, 0.95, [1, 1, 1]);
       }
     }
     if (nF) {
@@ -1816,7 +1836,7 @@ export function emitRukoUnit(p) {
       at('box', um - w * 0.25, 0.82, mh, 1.35, 0.42, 0.36, WOOD);
       if (q(49) < 0.38 && rClrR > 2.4) {
         const [mx, mz] = P(um + w * 0.15, Math.min(1.85, rClrR - 0.85));
-        add('motoPark', mx, mh, mz, ang + 0.15, 0.95, 0.95, 0.95, [1, 1, 1]);
+        parkMoto('motoPark', mx, mh, mz, ang + 0.15, 0.95, 0.95, 0.95, [1, 1, 1]);
       }
     }
     if (nF) {
@@ -1873,6 +1893,7 @@ export function emitStandaloneQSR(p) {
   const CREAM_H = [0.92, 0.89, 0.81];
   const ANDESITE = [0.22, 0.23, 0.25];
   const sink = bld ? makeProceduralSink(bld) : null;
+  const parkMoto = (prim, x, y, z, a, sx, sy, sz, col) => parkMotoPrim(frame, bld, add, prim, x, y, z, a, sx, sy, sz, col);
   const ef = frame?.frame || (sink ? makeLocalEdgeFrameFromP(P, mid, mh, l) : null);
   const ledger = frame?.ledger || null;
 
@@ -2269,7 +2290,7 @@ export function emitStandaloneQSR(p) {
         const mu = l * fu, mo = Math.min(2.2, rClrR - 0.85);
         if (reservePatio(mu - 1.0, mu + 1.0, mo - 0.8, mo + 0.8, 'qsr_moto')) {
           const [mx, mz] = P(mu, mo);
-          add('motoPark', mx, mh, mz, ang + 0.18, 1.04, 1.04, 1.04, [1, 1, 1]);
+          parkMoto('motoPark', mx, mh, mz, ang + 0.18, 1.04, 1.04, 1.04, [1, 1, 1]);
         }
       }
     }
@@ -2619,7 +2640,7 @@ export function emitStandaloneQSR(p) {
       }
       if (reservePatio(l * 0.40, l * 0.76, 1.2, Math.min(2.4, rClrR - 0.6), 'qsr_moto')) {
         const [mx, mz] = P(l * 0.58, Math.min(1.90, rClrR - 0.80));
-        add('motoPark', mx, mh, mz, ang + 0.20, 1.0, 1.0, 1.0, [1, 1, 1]);
+        parkMoto('motoPark', mx, mh, mz, ang + 0.20, 1.0, 1.0, 1.0, [1, 1, 1]);
       }
     }
     return true;
@@ -2661,7 +2682,7 @@ export function emitStandaloneQSR(p) {
     }
     if (rClrR > 2.6 && reservePatio(l * 0.70, l - 0.3, 1.2, Math.min(2.4, rClrR - 0.6), 'qsr_moto')) {
       const [mx, mz] = P(l * 0.84, Math.min(1.9, rClrR - 0.8));
-      add('motoPark', mx, mh, mz, ang + 0.2, 1.0, 1.0, 1.0, [1, 1, 1]);
+      parkMoto('motoPark', mx, mh, mz, ang + 0.2, 1.0, 1.0, 1.0, [1, 1, 1]);
     }
     return true;
   }

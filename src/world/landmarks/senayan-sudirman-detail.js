@@ -9,6 +9,7 @@ import { civicKit } from './civic-kit.js';
 import { planWoodland, SHAFTS, THICKETS, WALL, WOODLAND } from './senayan-woodland-plan.js';
 import { createJakartaUrbanProps } from './jakarta-urban-props.js';
 import { put3DText, put3DTextOnRing } from './text-3d.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 /**
  * Senayan · Sudirman South · Senopati · Kemendikbudristek Complete Urban & Architectural Package
@@ -551,12 +552,9 @@ export function initSenayanSudirmanDetail(ctx, sharedMats = {}) {
     LMK.put(matSenAcp,    box(fBooth, 0, 0, PLINTH_EMBED_Y, 2.0, 2.45, 2.2), fid);
     LMK.put(matWarmGlass, box(fBooth, -0.55, 0, 1.15, 1.10, 0.95, 1.95), fid);
     LMK.put(matSenDark,   box(fBooth, 0, 0, 2.38, 2.35, 0.18, 2.55), fid);
-    for (const [czCar, cmCar] of [[4936.2, matCarEvGr], [4939.6, matSenWhite], [4943.0, matSenAcp]]) {
-      const fEv = frame(-3224.8, czCar, 0.30);
-      LMK.put(matSenDark, box(fEv, 0, 0, 0.28, 4.05, 0.38, 1.70), fid);
-      LMK.put(cmCar,      box(fEv, 0, 0, 0.56, 3.98, 0.54, 1.66), fid);
-      LMK.put(cmCar,      box(fEv, -0.18, 0, 1.08, 2.10, 0.46, 1.46), fid);
-      LMK.put(matSenGlass, box(fEv, -0.16, 0, 1.10, 2.18, 0.34, 1.50), fid);
+    for (const [czCar, cmCar, kind] of [[4936.2, matCarEvGr, 'evMicro'], [4939.6, matSenWhite, 'hatch'], [4943.0, matSenAcp, 'hatch']]) {
+      const c = cmCar?.color;
+      parkVehicle(ctx, -3224.8, czCar, -0.30, 0.28, kind, c ? [c.r, c.g, c.b] : null);
     }
     LMK.put(matConeOrg, cyl(-3226.4, 4935.5, 0.28, 0.58, 0.14, 0.04, 6), fid);
     LMK.put(matConeOrg, cyl(-3226.4, 4942.0, 0.28, 0.58, 0.14, 0.04, 6), fid);
@@ -616,9 +614,8 @@ export function initSenayanSudirmanDetail(ctx, sharedMats = {}) {
     const scootMats = [matSenDark, matSenWhite, matBillRed, matFmBlue, matSenAcp];
     for (let mz = 4951.5, mi = 0; mz <= 4965.5; mz += 1.55, mi++) {
       for (const mxOff of [-3225.8, -3227.6]) {
-        const fm = frame(mxOff, mz, 0.24);
-        LMK.put(matSenDark, box(fm, 0, 0, 0.28, 1.55, 0.44, 0.52), fid);
-        LMK.put(scootMats[(mi + (mxOff < -3226 ? 2 : 0)) % scootMats.length], box(fm, 0.10, 0, 0.64, 1.05, 0.40, 0.56), fid);
+        const c = scootMats[(mi + (mxOff < -3226 ? 2 : 0)) % scootMats.length]?.color;
+        parkVehicle(ctx, mxOff, mz, -0.24, 0.28, 'moto', c ? [c.r, c.g, c.b] : null);
       }
     }
     // Corner 3-aspect traffic signal pole at SW sidewalk apex (`-3226.4, 4973.8`) — synced to authoritative APILL controller!

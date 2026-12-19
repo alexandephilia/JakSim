@@ -1,6 +1,6 @@
 import { frontRadius, impactEnergy } from './energy.js';
 import { MAX_SOURCES } from './meteor-volume.js';
-import { nuclearSweepOf } from './nuclear-tuning.js';
+import { nuclearSweepOf, nuclearCloudOf, groundSpread } from './nuclear-tuning.js';
 import { rng } from './random.js';
 
 // Source choreography for a surface burst in the GPU dust fluid
@@ -54,11 +54,12 @@ export function nuclearSourcesAt(plan, age, out) {
     const s = out[n++];
     s.x = x; s.y = y; s.z = z; s.r = r; s.fine = fine; s.coarse = coarse; s.heat = heat; s.char = char; s.vx = vx; s.vy = vy; s.vz = vz;
   };
-  const foot = e.radius * K.feed;
+  const spread = groundSpread(age, nuclearCloudOf(e));
+  const foot = e.radius * K.feed * spread;
   // The fireball's hot base: a buoyant bubble at once, carrying charred ground-zero soot.
   if (age < 4.5) {
     const k = Math.exp(-age * .72);
-    put(0, e.radius * .6, 0, e.radius * 1.65, .42 * k, 0, K.inflow * 1.85 * k, 0, K.updraft * .8 * k, 0, .58 * K.dust * k);
+    put(0, e.radius * .6, 0, e.radius * 1.65 * spread, .42 * k, 0, K.inflow * 1.85 * k, 0, K.updraft * .8 * k, 0, .58 * K.dust * k);
   }
   // The stem foot: heated ground and the rising column keep lifting air,
   // scoured crater dust and dark charcoal soot with it. Its buoyancy is the afterwind's engine.
@@ -72,8 +73,8 @@ export function nuclearSourcesAt(plan, age, out) {
   if (age < 4.0) {
     const k = Math.sin(Math.PI * age / 4.0) * K.dust;
     for (const b of plan.rim) {
-      const c = Math.cos(b.angle), s = Math.sin(b.angle), r = e.crater * .55;
-      put(c * r, 4, s * r, e.crater * .36, 2.2 * k * b.scale, 3 * k * b.scale, 2.6 * k * b.scale,
+      const c = Math.cos(b.angle), s = Math.sin(b.angle), r = e.crater * .55 * spread;
+      put(c * r, 4, s * r, e.crater * .36 * spread, 2.2 * k * b.scale, 3 * k * b.scale, 2.6 * k * b.scale,
         c * 30 * k * b.scale, 6 * k, s * 30 * k * b.scale, 1.45 * k * b.scale);
     }
   }

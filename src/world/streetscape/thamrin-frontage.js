@@ -17,6 +17,32 @@ const junctions = [
     ],
   },
   {
+    name:'patung-kuda',
+    ways:[
+      ['w1369662485',[-528,-288,-511,-290,-495,-293.5]],
+      ['w1369662486',[-537,-368,-530,-370,-520.5,-372.5,-511,-372.5,-499,-369]],
+      ['w1369662487',[-495,-293.5,-489.5,-296.5,-487,-298,-474.5,-307,-473.5,-316]],
+      ['w1369662488',[-474.5,-348,-474,-330,-473.5,-316]],
+      ['w1369662489',[-543.5,-368,-549,-361,-551.5,-354.5,-555.5,-343.5]],
+      ['w1379383686',[-481,-372.5,-478.5,-370,-479,-363.5]],
+      ['w1451248422',[-552.5,-307.5,-549.5,-303.5,-545,-299.5,-539.5,-294]],
+      ['w1451248423',[-490.5,-367,-483,-365,-479,-363.5,-476.5,-361.5,-475.5,-360,-475.5,-356,-474.5,-348]],
+      ['w1485764785',[-472,-381,-481,-372.5]],
+      ['w1485764786',[-543.5,-368,-537,-368]],
+      ['w1485764787',[-499,-369,-493.5,-367.5,-490.5,-367]],
+      ['w1485764788',[-539.5,-294,-534.5,-290,-528,-288]],
+      ['w1485819708',[-555.5,-343.5,-556.5,-337.5,-556.5,-332.5,-557.5,-316.5]],
+      ['w1485819709',[-557.5,-316.5,-552.5,-307.5]],
+    ],
+    // Four perpendicular approach crossings replacing the 14 curved/diagonal
+    // perimeter footway chords around Air Mancur Thamrin.
+    hosts:['w449551337','w450695543','w453455939','w954631968','w659449459','w954631967','w449551359','w762051410'],
+    arms:[
+      [-549,-376,-488,-376], [-537,-286,-487,-286],
+      [-562,-335,-562,-314], [-466,-359,-466,-312],
+    ],
+  },
+  {
     name:'sarinah',
     ways:[
       ['w511659074',[-476.5,361,-485.5,361,-495.5,360.5,-505.5,360]],
@@ -45,6 +71,8 @@ export function platformEdge(id,side,z) {
 const tracks = new Set([
   'w1370010725','w1370010726','w1370010727','w1370010729',
   'w449670332','w453631217','w1249856043','w1252846327','w485764793','w1214084110',
+  'w449670348','w449670349','w453475577','w1239781922','w1239781923','w1239781924',
+  'w1239781925','w1249398754','w1249398755','w1249895907','w1249895908','w1249895909','w1249895910',
 ]);
 const eastCar = ['w1263586497','w449551306','w1288769140','w1105764508','w689908508'];
 const westCar = ['w1263586498','w453253828','w453253827','w696144790','w453253826'];
@@ -162,13 +190,14 @@ export function prepareThamrinFrontage(DX,q,roads,PL) {
   for(const rd of roads) {
     const {r,pl}=rd;
     if(r.y||r.ly||r.tn||r.bk||r.underpass||rd.yfn||!r.id)continue;
-    if(pl.p.some(([x,z])=>x>=-554&&x<=-430&&z>=-310&&z<=2015))local.set(r.id,rd);
+    if(pl.p.some(([x,z])=>x>=-585&&x<=-430&&z>=-405&&z<=2015))local.set(r.id,rd);
   }
   const omit=new Set(), arms=new Map(), owned=new Set(), mute=new Map(), cuts=new Map();
   const keepClear=[];
   for(const {name,ways,hosts,arms:lines} of junctions) {
     if(!hosts.every((id,i)=>{
       const r=local.get(id)?.r;
+      if(name==='patung-kuda') return i<2 ? r?.c==='primary'&&r.w===16.7 : i<6 ? r?.c==='primary' : r?.c==='secondary';
       return i<4 ? r?.c==='primary'&&r.w===16.7 : r?.c===(name==='sarinah'?'secondary':'primary');
     }))continue;
     // Legacy carries the footways but lacks metadata IDs. Canonical
@@ -210,7 +239,9 @@ export function prepareThamrinFrontage(DX,q,roads,PL) {
     for(let j=2;j<tosari.length;j+=2)keepClear.push(segment(...tosari.slice(j-2,j+2),1.85));
   }
   const crossings=keepClear.slice();
-  const crossing=(x,z,pad=0)=>x>=-551-pad && x<=-424+pad && z>=-306-pad && z<=2010+pad &&
+  const hasPk=owned.has('w1369662485');
+  const minX=hasPk?-585:-551, minZ=hasPk?-405:-306;
+  const crossing=(x,z,pad=0)=>x>=minX-pad && x<=-424+pad && z>=minZ-pad && z<=2010+pad &&
     crossings.some(hit=>hit(x,z,pad));
   // Follow each service ribbon all the way through a driveway throat.
   // Several are split at an intermediate OSM node *inside* the sidewalk.
@@ -262,7 +293,7 @@ export function prepareThamrinFrontage(DX,q,roads,PL) {
       'w453253826','w453253827','w696144790','w689908508','w1288769140','w1105764508'].includes(r.id)) mute.set(r.id,48);
   }
   const reserved=(x,z,pad=0)=>{
-    if(x< -551-pad||x> -428+pad||z< -306-pad||z>2010+pad)return false;
+    if(x<minX-pad||x> -428+pad||z<minZ-pad||z>2010+pad)return false;
     for(const hit of keepClear)if(hit(x,z,pad))return true;
     return false;
   };
@@ -271,7 +302,8 @@ export function prepareThamrinFrontage(DX,q,roads,PL) {
   // can otherwise disappear between adjacent vertices of the kerb.
   for(const {r,pl} of local.values()){
     if(!['primary','secondary','busway'].includes(r.c))continue;
-    if(r.n!=='Jalan Mohammad Husni Thamrin' && !eastCar.includes(r.id) && !westCar.includes(r.id) && !pl.p.some(([x,z])=>x>=-526&&x<=-464&&(Math.abs(z+36)<20||Math.abs(z-374)<17)))continue;
+    const isPkHost=hasPk && (r.n==='Jalan Medan Merdeka Barat'||r.n==='Jalan Medan Merdeka Selatan'||r.n==='Jalan Budi Kemuliaan'||r.c==='busway');
+    if(r.n!=='Jalan Mohammad Husni Thamrin' && !eastCar.includes(r.id) && !westCar.includes(r.id) && !isPkHost && !pl.p.some(([x,z])=>x>=-526&&x<=-464&&(Math.abs(z+36)<20||Math.abs(z-374)<17)))continue;
     const rad=r.w/2+.16;
     for(const side of [1,-1]){
       const spans=[];
@@ -328,7 +360,7 @@ export function prepareThamrinFrontage(DX,q,roads,PL) {
     }
   }
   function onPath(x,z,pad=0) {
-    if (x< -551-pad || x> -428+pad || z< -306-pad || z>2010+pad) return false;
+    if (x<minX-pad || x> -428+pad || z<minZ-pad || z>2010+pad) return false;
     const hits=paths.get(Math.floor(z/20));
     if(hits) for (const test of hits) if(test(x,z,pad))return true;
     return false;

@@ -4,6 +4,7 @@ import { STEP, PROFILES, meteorCap } from './meteor.js';
 import { vertexShader, fragmentShader } from './vfx-shader.js';
 
 export const SMOKE = 0, DUST = 1, MIST = 2, FLAME = 3, SPARK = 4, SPRAY = 5, FIREBALL = 10, WAKE = 11, SURGE = 12, CROWN = 14;
+export const moteCapacity = lite => lite ? 448 : 1280;
 const ROCK = 6, PLASMA = 7, FRONT = 8, HALO = 9, BOW = 13, LAST_WAVE = 15, FINES = 16;
 const INITIAL_BODIES = 8 * (1 + Math.max(...Object.values(PROFILES).map(p => Math.max(p.fragments, p.fragmentsMax ?? 0))));
 const SEGMENTS = 80, STRIDE = 12;
@@ -149,12 +150,28 @@ export function createVfxView(ctx, root, scope, capacity, frontCount) {
   };
   // Identical program for both depth policies. No per-size, weather or light defines.
   const shader = { uniforms, vertexShader, fragmentShader, premultipliedAlpha: true, toneMapped: false };
+  const backend = ctx.renderBackend;
+  if (backend?.enabled) {
+    shader.defines = { MOTE_ATLAS: 1 };
+    uniforms.moteAtlas = { value: null };
+    uniforms.moteActive = { value: false };
+  }
   const solid = new THREE.ShaderMaterial({ ...shader, blending: THREE.NoBlending });
   const translucent = new THREE.ShaderMaterial({ ...shader, transparent: true, depthWrite: false });
   const bodies = batch(root, 'meteor-rock', stone(), solid, INITIAL_BODIES);
   const rings = batch(root, 'shock-front', new THREE.PlaneGeometry(2, 2, 1, 4), translucent, frontCount * SEGMENTS * 2);
   const sprites = batch(root, 'ejecta-plumes', new THREE.PlaneGeometry(2, 2), translucent, capacity);
   const plasma = batch(root, 'meteor-plasma', sheath(), translucent, INITIAL_BODIES * 2);
+  let liveMotes = null, moteTick = 0;
+  if (backend?.enabled) {
+    // Camera shake and ppm are finalized after the fixed-step simulation.
+    sprites.mesh.onBeforeRender = (renderer, scene, camera) => {
+      const atlas = liveMotes && backend.drawMotes(liveMotes, moteTick, camera, uniforms.ppm.value);
+      uniforms.moteAtlas.value = atlas;
+      uniforms.moteActive.value = !!atlas;
+      translucent.uniformsNeedUpdate = true;
+    };
+  }
   // Smoke and dust draw after every other translucent layer in the city
   // (glass pools, halos use renderOrder <= 5), never under them.
   sprites.mesh.renderOrder = rings.mesh.renderOrder = plasma.mesh.renderOrder = 50;
@@ -191,7 +208,9 @@ export function createVfxView(ctx, root, scope, capacity, frontCount) {
     return first;
   }
 
-  function render(sim, alpha, clouds, motes, fires, fronts, volumetricWake = false) {
+  function render(sim, alpha, clouds, motes, fires, fronts, volumetricWake = false, tick = 0) {
+    liveMotes = motes;
+    moteTick = tick;
     hideWake = Boolean(volumetricWake);
     uniforms.clock.value = sim.time;
     const count = sim.projectiles.length;
@@ -264,7 +283,8 @@ export function createVfxView(ctx, root, scope, capacity, frontCount) {
           continue;
         }
         write(sprites.data, out++, p.x, p.y, p.z, p.radius, flame ? p.wx : p.kind === CROWN ? p.heat : p.vx, p.vy,
-          flame ? p.wz : p.vz, p.age, p.kind, p.intensity, t, p.kind === CROWN ? p.haze : p.seed);
+          flame ? p.wz : p.vz, p.age, p.kind, p.intensity, t, p.kind === CROWN ? p.haze :
+            backend?.enabled && (p.kind === SPARK || p.kind === SPRAY) ? p.slot : p.seed);
       }
     }
     // Additive, depth-tested halation shares the particle buffer and draw.
@@ -289,6 +309,12 @@ export function createVfxView(ctx, root, scope, capacity, frontCount) {
   }
 
   function reset() {
+    liveMotes = null;
+    backend?.resetMotes();
+    if (backend?.enabled) {
+      uniforms.moteActive.value = false;
+      uniforms.moteAtlas.value = null;
+    }
     root.visible = false;
     if (!scope.disposed) {
       bodies.shrink(); plasma.shrink(); rings.shrink(); sprites.shrink();

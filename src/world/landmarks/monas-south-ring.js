@@ -1,3 +1,4 @@
+import { buildPertaminaHeadOffice } from './perwira-pertamina.js';
 import { buildMercureSabang } from './thamrin-hotel-passes.js';
 import { civicKit } from './civic-kit.js';
 import { midriseKit } from './midrise-kit.js';
@@ -9,6 +10,7 @@ import { mkOfficialLogoMat, mountLogoOnEdge, mountLogoOnFrame, mountLogoFlushOnR
 import { put3DText, mk3DChannelMat } from './text-3d.js';
 import { buildMkMain, buildMkSite } from './mk-complex.js';
 import { createGroundGrammar } from './ground-grammar.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 /**
  * Photo-verified Medan Merdeka South, West, & East Ring Landmarks:
@@ -54,17 +56,10 @@ export function initMonasSouthAndRing(ctx) {
   const matCarTaxi    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1c84d4, roughness: 0.28, metalness: 0.42 }), 'civicCarTaxi',  { scale: 0.30, wetK: 0.18 });
   const matCivicPal   = [matCarBlk, matWhiteClean, matCarBlk, matCarSilv, matCarBlk, w1Bronze, matWhiteClean, matCarSilv];
 
-  /* Helper kendaraan resmi / sedan terparkir ringan (merged ke LMK, nol dynamic draw calls!) */
   const putCivicCar = (wx, wz, yaw, bodyMat, yBase = 0.20, len = 4.5, wid = 1.86, h = 1.46) => {
-    const fc = frame(wx, wz, yaw);
-    LMK.put(bodyMat,     box(fc, 0, 0, yBase + 0.28, len, h * 0.44, wid), -1);
-    LMK.put(matCarBlk,   box(fc, -0.18, 0, yBase + 0.28 + h * 0.44, len * 0.54, h * 0.38, wid * 0.86), -1);
-    LMK.put(bodyMat,     box(fc, -0.18, 0, yBase + 0.28 + h * 0.80, len * 0.48, 0.08, wid * 0.82), -1);
-    for (const du of [-len * 0.31, len * 0.31]) for (const dv of [-wid * 0.46, wid * 0.46]) {
-      LMK.put(matAndesite, box(fc, du, dv, yBase + 0.02, 0.58, 0.44, 0.24), -1);
-    }
-    LMK.put(lbGlow,  box(fc,  len * 0.50, 0, yBase + 0.52, 0.06, 0.16, wid * 0.72), -1);
-    LMK.put(spbuRed, box(fc, -len * 0.50, 0, yBase + 0.52, 0.06, 0.16, wid * 0.72), -1);
+    const isLuxMpv = h >= 1.65;
+    const c = isLuxMpv ? bodyMat?.color : null;
+    parkVehicle(ctx, wx, wz, -yaw, yBase, isLuxMpv ? 'mpvLux' : 'car', c ? [c.r, c.g, c.b] : null);
   };
 
   /* Safe macro-bucket geometry merger: strips mismatched attributes (`uv`, etc.) before mergeGeometries -> ZERO silent null returns & ZERO rangka zoom-out fin collapse! */
@@ -2124,60 +2119,12 @@ export function initMonasSouthAndRing(ctx) {
     }
   }
 
-  /* E5) GEDUNG PERTAMINA PUSAT (w314516557 parts w659012887 77m & w1551879323 28m — MONAS_SELATAN.JPG!)
-         Skip raw OSM parts via LMSKIP and build the unmistakable crisp-white vertical-slit Pertamina HQ monolith + arrow logo! */
-  {
-    const pTower = REC.p.find(p => p.id === 'w659012887');
-    const pPod   = REC.p.find(p => p.id === 'w1551879323');
-    const fid    = BID.get('w314516557') ?? -1;
-    if (pTower) {
-      LMSKIP.add('w659012887');
-      const rg = orient(pTower.r.map(pts2))[0];
-      const o = obbOf(rg), [cx, cz] = centroid(rg), H = 77;
-      LMK.put(matAndesite,  ext([rg], -0.18, 3.0), fid);
-      LMK.put(matDanaWhite, ext([rg], 3.0, H - 0.4), fid);
-      /* Recessed dark waterproof roof well + crisp hollow white crown parapet + dark MEP house + helipad pad (ZERO blinding white slab!) */
-      LMK.put(matCivicRoof, ext([safeInset(rg, 0.85)], H - 0.55, H + 0.08), fid);
-      LMK.put(matDanaWhite, hollowParapet(rg, H - 0.55, H + 1.55, 0.06, 1.15), fid);
-      /* Iconic recessed dark vertical window slits on front/back faces, clean pure-white side shear walls (monas_selatan.jpg!) */
-      for (const e of edges(rg, 16)) {
-        const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
-        const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
-        if (e.l > 42) {
-          for (let s = 4.0; s < e.l - 3.5; s += 3.6) {
-            LMK.put(matPerpDarkGls, box(e.fr, s, -0.18 * outS, 8.0, 1.35, H - 14.0, 0.36), fid);
-          }
-        }
-      }
-      LMK.put(matDarkCharc, box(o, (o.u0 + o.u1) * 0.5, (o.v0 + o.v1) * 0.5, H + 0.08, (o.u1 - o.u0) * 0.46, 2.6, (o.v1 - o.v0) * 0.62), fid);
-      LMK.put(matCivicRoof, box(o, (o.u0 + o.u1) * 0.5, (o.v0 + o.v1) * 0.5, H + 2.68, (o.u1 - o.u0) * 0.48, 0.22, (o.v1 - o.v0) * 0.64), fid);
-      /* REAL OFFICIAL PERTAMINA 3-arrow emblem + lettering on the iconic white wall facing Monas (-X / +Z)! */
-      const sPert = mkOfficialLogoMat(ctx, 'pertamina', {
-        mode: 'fascia', bg: '#f4f3ef', wPx: 1024, hPx: 320,
-        glowCol: 'vec3(1.0, 0.98, 0.95)', nightGain: 1.55,
-      });
-      mountLogoFlushOnRing(ctx, rg, cx, cz, -1, 0.3, H - 10.5, 18.5, 5.6, sPert, {
-        minL: 14, backing: { mat: matDanaWhite, fid }, label: 'Pertamina_HQ',
-      });
-      /* Pertamina HQ landscaped forecourt island, flagpoles & official cars facing Jl. Medan Merdeka Timur */
-      addFlagpole(cx - 32.0, cz - 14.0, 0.14, 14.5, fid, 0.2);
-      addFlagpole(cx - 32.0, cz - 4.0,  0.14, 13.5, fid, 0.2);
-    }
-    if (pPod) {
-      LMSKIP.add('w1551879323');
-      const rg = orient(pPod.r.map(pts2))[0];
-      const [pcx, pcz] = centroid(rg);
-      const rgIn = rg.map(([x, z]) => [pcx + (x - pcx) * 0.980, pcz + (z - pcz) * 0.980]);
-      LMK.put(matAndesite,  ext([rg], -0.18, 2.2), fid);
-      LMK.put(matBalaiGls,  ext([rgIn], 2.2, 27.6), fid);
-      for (let y = 2.2; y < 25.0; y += 4.2) LMK.put(matDanaWhite, ext([rg], y, y + 2.0), fid);
-      /* Recessed dark waterproof roof deck + crisp white hollow hexagonal parapet + screened dark rooftop MEP (ZERO blinding white cap!) */
-      LMK.put(matCivicRoof, ext([safeInset(rg, 0.75)], 27.4, 28.05), fid);
-      LMK.put(matDanaWhite, hollowParapet(rg, 27.2, 29.15, 0.06, 1.05), fid);
-      LMK.put(matDarkCharc, ext([safeInset(rg, 5.5)], 28.05, 30.1), fid);
-      LMK.put(matCivicRoof, ext([safeInset(rg, 5.2)], 30.1, 30.32), fid);
-    }
-  }
+  /* E5) Mapped podium and both upper parts share one architectural owner. */
+  addDet('w314516557', ({r}) => buildPertaminaHeadOffice(ctx, {
+    wall:matWhiteClean, stone:matAndesite, glass:matDanaGlass, mullion:matDarkCharc,
+    roof:matCivicRoof, deck:matCivicRoof, red:spbuRed, blue:spbuBlu, ink:matDarkCharc,
+    green:archSolidPBR(new THREE.MeshStandardMaterial({color:0xa5b725,roughness:.44,metalness:.12}), 'perwiraMarkGreen', {scale:.42,wetK:.12}),
+  },r));
 
   /* E6) KEMENTERIAN KELAUTAN DAN PERIKANAN — GEDUNG MINA BAHARI I–IV
      Upgraded to full tectonic maritime architecture (including GMB IV "Bahtera Layar Terkembang")

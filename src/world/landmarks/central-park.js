@@ -8,6 +8,7 @@ import { getRoadCorridorIntel } from '../road-corridor-intel.js';
 import { initSparmanCentralParkCorridor } from './sparman-central-park-corridor.js';
 import { initTanjungDurenCanalCorridor } from './tanjung-duren-canal-corridor.js';
 import { initTanjungDurenSelatanPrecinct } from './tanjung-duren-selatan-precinct.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 export function initCentralPark(ctx) {
   const { frame, hollowParapet, offR, safeInset } = ctx.LK;
@@ -2033,30 +2034,13 @@ export function initCentralPark(ctx) {
             LMK.put(matDarkCharc, cyl(gx, gz, y0 + 5.28, 0.14, 0.04, 0.22, 8), -1);
           }
         };
-        /* Mobil parkir realistis multi-bagian (bodi MPV/SUV + kabin kaca + 4 roda + lampu — di-batch 100% ke LMK!) */
         const addParkedCar = (px, pz, ang, colorIdx = 0, y0 = 0.05) => {
-          const fC = frame(px, pz, ang);
-          const bodyM = CAR_MATS[Math.abs(colorIdx) % CAR_MATS.length];
-          const isSuv = (colorIdx % 3 === 1);
-          const L = isSuv ? 4.45 : 4.15, W = isSuv ? 1.82 : 1.72, hB = isSuv ? 0.84 : 0.72, hCab = isSuv ? 0.64 : 0.56;
-          LMK.put(bodyM,        box(fC, 0, 0, y0 + 0.28, L, hB, W), -1);
-          LMK.put(bodyM,        box(fC, -0.22, 0, y0 + 0.28 + hB, L * 0.58, hCab, W * 0.86), -1);
-          LMK.put(matDarkCharc, box(fC, -0.20, 0, y0 + 0.30 + hB, L * 0.54, hCab * 0.74, W * 0.89), -1);
-          for (const [wu, wv] of [[-1.32, -0.82], [-1.32, 0.82], [1.32, -0.82], [1.32, 0.82]]) {
-            LMK.put(matDarkCharc, box(fC, wu, wv, y0 + 0.02, 0.64, 0.56, 0.22), -1);
-          }
-          LMK.put(lbGlow,  box(fC,  L * 0.50, 0, y0 + 0.62, 0.06, 0.18, W * 0.76), -1);
-          LMK.put(spbuRed, box(fC, -L * 0.50, 0, y0 + 0.64, 0.06, 0.18, W * 0.74), -1);
+          parkVehicle(ctx, px, pz, -ang, y0, colorIdx % 3 === 1 ? 'suv' : 'car');
         };
-        /* Motor parkir kompak khas Jakarta (bodi + jok + stang + 2 roda) */
         const addParkedMoto = (px, pz, ang, colorIdx = 0, y0 = 0.05) => {
-          const fM = frame(px, pz, ang);
           const bodyM = colorIdx % 3 === 0 ? matCarDark : colorIdx % 3 === 1 ? matCarWhite : spbuRed;
-          LMK.put(matDarkCharc, box(fM, -0.58, 0, y0 + 0.02, 0.44, 0.44, 0.14), -1);
-          LMK.put(matDarkCharc, box(fM,  0.58, 0, y0 + 0.02, 0.44, 0.44, 0.14), -1);
-          LMK.put(bodyM,        box(fM,  0.04, 0, y0 + 0.34, 1.38, 0.44, 0.38), -1);
-          LMK.put(matDarkCharc, box(fM, -0.18, 0, y0 + 0.76, 0.68, 0.14, 0.32), -1);
-          LMK.put(matCoolGrey,  box(fM,  0.52, 0, y0 + 0.92, 0.12, 0.14, 0.66), -1);
+          const c = bodyM?.color;
+          parkVehicle(ctx, px, pz, -ang, y0, 'moto', c ? [c.r, c.g, c.b] : null);
         };
         /* Palang parkir otomatis (boom gate) + pulau beton + dispenser tap e-money + pos satpam + rest fork di koordinat lift_gate OSM! */
         const addBoomGate = (gx, gz, ang, y0 = 0.04) => {

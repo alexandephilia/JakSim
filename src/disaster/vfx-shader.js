@@ -17,6 +17,15 @@ attribute vec4 origin;
 attribute vec4 motion;
 attribute vec4 effect;
 uniform float ppm;
+#ifdef MOTE_ATLAS
+uniform highp sampler2D moteAtlas;
+uniform bool moteActive;
+float moteFloat(ivec2 at) {
+  uvec4 b = uvec4(round(255.0 * vec4(texelFetch(moteAtlas, at, 0).rg,
+    texelFetch(moteAtlas, at + ivec2(1, 0), 0).rg)));
+  return uintBitsToFloat(b.x | (b.y << 8u) | (b.z << 16u) | (b.w << 24u));
+}
+#endif
 
 vec3 spin(vec3 v, vec3 axis, float angle) {
   float c = cos(angle);
@@ -74,12 +83,25 @@ void main() {
   } else if (kind == 9) {
     eye.xy += position.xy * r;
   } else if (kind == 4 || kind == 5) {
-    vec2 vel = (mat3(viewMatrix) * motion.xyz).xy;
-    float speed = length(vel);
-    vec2 axis = speed > 0.001 ? vel / speed : vec2(0.0, 1.0);
-    float width = max(r, 0.57 / max(0.1, ppm));
-    eye.xy += vec2(axis.y, -axis.x) * position.x * width +
-      axis * (position.y * width + (position.y - 1.0) * speed * 0.031);
+#ifdef MOTE_ATLAS
+    if (moteActive) {
+      int slot = int(effect.w);
+      ivec2 at = ivec2((slot & 31) * 8, slot >> 5);
+      centre.y = moteFloat(at);
+      eye = viewMatrix * vec4(centre, 1.0);
+      vec2 along = vec2(moteFloat(at + ivec2(2, 0)), moteFloat(at + ivec2(4, 0)));
+      float tail = moteFloat(at + ivec2(6, 0));
+      eye.xy += vec2(along.y, -along.x) * position.x + along * (position.y + (position.y - 1.0) * tail);
+    } else
+#endif
+    {
+      vec2 vel = (mat3(viewMatrix) * motion.xyz).xy;
+      float speed = length(vel);
+      vec2 axis = speed > 0.001 ? vel / speed : vec2(0.0, 1.0);
+      float width = max(r, 0.57 / max(0.1, ppm));
+      eye.xy += vec2(axis.y, -axis.x) * position.x * width +
+        axis * (position.y * width + (position.y - 1.0) * speed * 0.031);
+    }
   } else if (kind == 3) {
     float flicker = 0.88 + 0.12 * sin(clock * 8.0 + effect.w * 37.0);
     r *= sqrt(effect.y) * flicker;

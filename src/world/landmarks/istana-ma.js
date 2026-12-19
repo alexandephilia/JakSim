@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { wingRoof } from './wing-roof.js';
 import { put3DText } from './text-3d.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 export function initIstanaMA(ctx) {
   const {
@@ -282,10 +283,7 @@ export function initIstanaMA(ctx) {
         LMK.put(monasMarble,   new THREE.BoxGeometry(10.9, 0.34, 0.30).translate(-322.0, 0.02, -1495.8), fid);
         LMK.put(monasMarble,   new THREE.BoxGeometry(10.9, 0.34, 0.30).translate(-322.0, 0.02, -1476.2), fid);
         for (const vz of [-1491.0, -1486.0, -1481.0]) {
-          const fc = frame(-322.0, vz, 0.06);
-          LMK.putC(stallLM,  box(fc, 0, 0, 0.20, 4.8, 0.68, 1.90), fid, 0x16191f);
-          LMK.put(winIstana, box(fc, -0.15, 0, 0.86, 2.55, 0.52, 1.68), fid);
-          LMK.putC(stallLM,  box(fc, -0.15, 0, 1.36, 2.20, 0.10, 1.60), fid, 0x16191f);
+          parkVehicle(ctx, -322.0, vz, -0.06, 0.145, 'sedan', [0.008, 0.010, 0.014]);
         }
       }
       /* Masjid Baiturrahim Courtyard Wudhu Pavilion Canopy & Benches (west edge of marble plaza) */
@@ -520,10 +518,7 @@ export function initIstanaMA(ctx) {
       }
       /* VIP Presidential Minibus & Dark Sedan Row neatly parked on east forecourt between Istana Negara & Bina Graha (sat_istana_negara_zoom.png!) */
       for (let bi = 0; bi < 6; bi++) {
-        const fb = frame(-344.0 + bi * 4.4, -1754.5 - bi * 0.48, -1.15);
-        LMK.putC(stallLM,   box(fb, 0, 0, 0.24, 5.4, 1.45, 2.05), fid, bi < 4 ? 0xebeae4 : 0x1a1e24);
-        LMK.put(winIstana,  box(fb, 0.15, 0, 1.15, 4.6, 0.65, 2.08), fid);
-        LMK.putC(stallLM,   box(fb, 0, 0, 1.80, 5.2, 0.24, 1.98), fid, bi < 4 ? 0xf2f1ec : 0x1a1e24);
+        parkVehicle(ctx, -344.0 + bi * 4.4, -1754.5 - bi * 0.48, 1.15, 0.16, bi < 4 ? 'mikro' : 'mpvLux', bi < 4 ? [0.83, 0.82, 0.78] : [0.010, 0.013, 0.018]);
       }
     }
     /* Serambi utara ikonik Jl. Veteran (sv_veteran_istana_negara.png Apr 2025!):

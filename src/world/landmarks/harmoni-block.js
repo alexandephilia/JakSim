@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { FRONTAGE, KRUKUT, SURYO_ROW, ZONE, planCanalBanks, planCanalRail, planFrontage, planHarmoniGreens } from './harmoni-block-plan.js';
 import { shopRow } from './shop-row.js';
 import { createJakartaUrbanProps } from './jakarta-urban-props.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 const SCALE = { trembesi: 1.0, ketapang_tier: 1.05, glodokan: 0.95, tabebuya: 0.95, palem: 0.95 };
 
@@ -53,9 +54,8 @@ function buildFrontage(ctx, trees, shrubs) {
   const o = planFrontage(pts2(svc.p), mains, others, pts2(row.r[0]));
   const M = (hex, key, rough = 0.8, metal = 0) => archSolidPBR(new THREE.MeshStandardMaterial({ color: hex, roughness: rough, metalness: metal }), key, { scale: 0.4, wetK: 0.35 });
   const asph = M(0x45484c, 'suryoStallAsph', 0.9), line = M(0xe9e9e2, 'suryoStallLine', 0.6), kerb = M(0xc9c5bb, 'suryoKerb', 0.8), soil = M(0x4f6b35, 'suryoVerge', 0.95);
-  const walk = M(0xb3aca0, 'suryoWalk', 0.85), apron = M(0xa7a39b, 'suryoApron', 0.9), glass = M(0x1d2a33, 'suryoCarGlass', 0.15, 0.3);
-  const cars = [0xe6e6e3, 0xb8bcc0, 0x1e1f22, 0x6d7177, 0x8e1b1b, 0x22406e, 0xe6e6e3, 0xb8bcc0].map((h, i) => M(h, 'suryoCar' + i, 0.35, 0.4));
-  const moto = M(0x2a2c30, 'suryoMoto', 0.5, 0.3);
+  const walk = M(0xb3aca0, 'suryoWalk', 0.85), apron = M(0xa7a39b, 'suryoApron', 0.9);
+  const motoRgb = [[0.80, 0.80, 0.77], [0.48, 0.50, 0.53], [0.013, 0.014, 0.016], [0.15, 0.16, 0.18], [0.27, 0.011, 0.011], [0.016, 0.051, 0.16]];
   const { a, tx, tz, nx, nz } = o.frame, ang = Math.atan2(tz, tx);
   const F = (s, d) => frame(a[0] + tx * s + nx * d, a[1] + tz * s + nz * d, ang);
   const band = (m, s, d0, d1, y0, h) => { const lo = Math.min(d0, d1), hi = Math.max(d0, d1); LMK.put(m, box(F(s, (lo + hi) / 2), 0, 0, y0, 1.02, h, hi - lo), -1); };
@@ -74,17 +74,10 @@ function buildFrontage(ctx, trees, shrubs) {
     const f = frame(x, z, ang);
     LMK.put(line, box(f, -FRONTAGE.stallW / 2, 0, 0.34, 0.1, 0.02, FRONTAGE.stallD - 0.4), -1);
     const h = Math.abs(Math.sin(s * 12.9898 + x * 0.17) * 43758.5453) % 1;
-    if (h < 0.72) {
-      const cm = cars[Math.floor(h * 97) % cars.length];
-      LMK.put(cm, box(f, 0, 0, 0.42, 1.78, 0.72, 4.3), -1);
-      LMK.put(glass, box(f, 0, 0.15 * sgn, 1.12, 1.6, 0.5, 2.3), -1);
-      LMK.put(cm, box(f, 0, 0.15 * sgn, 1.6, 1.52, 0.1, 2.1), -1);
-    }
+    if (h < 0.72) parkVehicle(ctx, x, z, f.ry + sgn * Math.PI * 0.5, 0.34);
   }
   for (const [x, z] of o.motos) for (let i = -2; i <= 2; i++) {
-    const f = frame(x + tx * i * 0.75, z + tz * i * 0.75, ang);
-    LMK.put(moto, box(f, 0, 0, 0.42, 0.3, 0.7, 1.8), -1);
-    LMK.put(cars[(i + 9) % cars.length], box(f, 0, -0.1, 0.95, 0.34, 0.3, 0.9), -1);
+    parkVehicle(ctx, x + tx * i * 0.75, z + tz * i * 0.75, -ang - Math.PI * 0.5, 0.35, 'moto', motoRgb[(i + 9) % motoRgb.length]);
   }
   ctx.state.EXTRA_TREES.push(...o.trees.map(([x, z, sp]) => [x, z, sp, 1.15, 0.42]));
   if (typeof window !== 'undefined' && window.__EXTRA_SHRUBS) for (const [x, z] of o.shrubs) window.__EXTRA_SHRUBS.push([x, 0.42, z, (x * 7.1) % 6.28, 1.3, 0.8, 1.2, 0.18, 0.44, 0.15]);

@@ -81,12 +81,87 @@ export function pushDynamicObstacleCapsule(ctx, ax, az, bx, bz, r, yMin = -0.35,
   }
 }
 
+/**
+ * Register a walkable elevated/sloped/terraced surface (stairs, ramps, landings, amphitheater decks)
+ * so pedestrian elevation & audit checks share the same topology as rendered geometry.
+ */
+export function registerWalkSurface(ctx, surf) {
+  if (!ctx || !surf) return null;
+  const { x0, x1, z0, z1 } = surf;
+  if (!Number.isFinite(x0) || !Number.isFinite(x1) || !Number.isFinite(z0) || !Number.isFinite(z1)) return null;
+  if (!(x1 > x0) || !(z1 > z0)) return null;
+  const hasY = typeof surf.yAt === 'function'
+    || (Number.isFinite(surf.y0) && Number.isFinite(surf.y1))
+    || Number.isFinite(surf.y);
+  if (!hasY) return null;
+  const wa = (ctx.WORLD_ANCHORS ||= {});
+  const arr = (wa.walkSurfaces ||= []);
+  arr.push(surf);
+  wa._walkSurfVer = (wa._walkSurfVer || 0) + 1;
+  return surf;
+}
+
+/**
+ * Register a semantic 3D walkable corridor (plaza spine, stair aisle, landing, courtyard link)
+ * so bespoke landmarks stitch directly into both `WALK_SEGS` and the 3D A* semantic walk graph.
+ */
+export function registerWalkLink(ctx, link) {
+  if (!ctx || !link || !Array.isArray(link.pts) || link.pts.length < 2) return null;
+  for (let i = 0; i < link.pts.length; i++) {
+    const pt = link.pts[i];
+    if (!pt || !Number.isFinite(pt[0]) || !Number.isFinite(pt[1])) return null;
+  }
+  const wa = (ctx.WORLD_ANCHORS ||= {});
+  const arr = (wa.walkLinks ||= []);
+  const rec = {
+    id: link.id || `wlink_${arr.length}`,
+    pts: link.pts,
+    y0: Number.isFinite(link.y0) ? link.y0 : (Number.isFinite(link.y) ? link.y : 0.24),
+    y1: Number.isFinite(link.y1) ? link.y1 : (Number.isFinite(link.y) ? link.y : 0.24),
+    kind: link.kind || 'foot',
+    halfW: Number.isFinite(link.halfW) ? link.halfW : 1.1,
+    name: link.name || '',
+    owner: link.owner || '',
+  };
+  arr.push(rec);
+  wa._walkLinkVer = (wa._walkLinkVer || 0) + 1;
+  return rec;
+}
+
+/**
+ * Register an axis-aligned solid architectural obstacle box into the dynamic obstacle bus
+ * without overhanging its AABB ends (capsule end-caps stay flush with the box faces).
+ */
+export function registerWorldObstacleBox(ctx, x0, z0, x1, z1, yMin = -0.35, yMax = 2.4, kind = OBS_PROP) {
+  if (!ctx || !Number.isFinite(x0) || !Number.isFinite(z0) || !Number.isFinite(x1) || !Number.isFinite(z1)) return false;
+  if (!Number.isFinite(yMin) || !Number.isFinite(yMax)) return false;
+  const ax0 = Math.min(x0, x1), ax1 = Math.max(x0, x1);
+  const az0 = Math.min(z0, z1), az1 = Math.max(z0, z1);
+  const dx = ax1 - ax0, dz = az1 - az0, h = yMax - yMin;
+  if (Math.min(dx, dz) < 0.12 || h < 0.22 || yMin >= 18.0 || yMax <= 0.08) return false;
+  const cx = (ax0 + ax1) * 0.5, cz = (az0 + az1) * 0.5;
+  if (Math.abs(dx - dz) < 0.08) {
+    pushDynamicObstacleCircle(ctx, cx, cz, Math.min(dx, dz) * 0.5, yMin, yMax, kind);
+  } else if (dx > dz) {
+    const r = dz * 0.5;
+    pushDynamicObstacleCapsule(ctx, ax0 + r, cz, ax1 - r, cz, r, yMin, yMax, kind);
+  } else {
+    const r = dx * 0.5;
+    pushDynamicObstacleCapsule(ctx, cx, az0 + r, cx, az1 - r, r, yMin, yMax, kind);
+  }
+  return true;
+}
+
 /* Agent flags */
 export const AGENT_FLAG_ACTIVE        = 1 << 0;
 export const AGENT_FLAG_ON_CROSSWALK  = 1 << 1;
 export const AGENT_FLAG_WAITING_GAP   = 1 << 2;
 export const AGENT_FLAG_STATIONARY    = 1 << 3;
 export const AGENT_FLAG_INCAPACITATED = 1 << 4;
+export const AGENT_FLAG_ELEVATED      = 1 << 5;
+
+/* Shared vertical separation slab (m) matching PBD so stacked levels never collide */
+export const PED_VERTICAL_SLAB_M = 1.65;
 
 /* Vehicle flat buffer stride (Float32Array): [id, x, y, z, vx, vz, hx, hz, halfLen, halfWid] */
 export const VEH_STRIDE = 10;
@@ -307,9 +382,11 @@ export class HierarchicalAStarRouter {
     this._mStamp = 1;
     this._cStamp = 1;
 
-    // Bounded deterministic route cache (invalidated on graph mutation)
+    // Bounded deterministic route cache (invalidated on graph mutation or density/signal epoch)
     this._cache = new Map();
     this._cacheCap = 256;
+    this.edgePenaltyFn = null;
+    this.densEpoch = 0;
     this.stats = { queries: 0, cacheHits: 0, hierarchicalUsed: 0, fallbackUsed: 0, lastExpanded: 0 };
   }
 
@@ -436,16 +513,30 @@ export class HierarchicalAStarRouter {
     this._cStamp = 1;
   }
 
-  /** Set or clear edge bitflags directly (live destruction or signal update). */
-  setEdgeFlags(edgeIdx, mask, enable = true) {
-    if (edgeIdx < 0 || edgeIdx >= this.edgeCount) return;
+  /** Set optional zero-GC edge penalty hook `(u, v, edgeIdx, flags) => number` (must return >= 0). */
+  setEdgePenaltyHook(fn) {
+    this.edgePenaltyFn = typeof fn === 'function' ? fn : null;
+  }
+
+  /** Set quantized density/signal cache epoch without wiping active cache entries. */
+  setDensityEpoch(epoch) {
+    this.densEpoch = epoch | 0;
+  }
+
+  /** Set or clear edge bitflags directly (live destruction or signal update). Returns true if changed. */
+  setEdgeFlags(edgeIdx, mask, enable = true, invalidate = true) {
+    if (edgeIdx < 0 || edgeIdx >= this.edgeCount) return false;
     const prev = this.edgeFlags[edgeIdx];
     const next = enable ? ((prev | mask) >>> 0) : ((prev & ~mask) >>> 0);
     if (next !== prev) {
       this.edgeFlags[edgeIdx] = next;
-      this.version++;
-      this._cache.clear();
+      if (invalidate) {
+        this.version++;
+        this._cache.clear();
+      }
+      return true;
     }
+    return false;
   }
 
   /** Block or unblock all edges intersecting a hazard disk `(x, z, radius)` on matching layers. */
@@ -621,6 +712,7 @@ export class HierarchicalAStarRouter {
     const eHead = this.edgeHead, eTo = this.edgeTo, eCost = this.edgeCost, eFlags = this.edgeFlags;
     const eBlk = this.edgeBlockedMask, nBlk = this.nodeBlockedMask, nPen = this.nodeCostPenalty;
     const nCluster = this.nodeCluster, cAllow = this._clusterAllowed;
+    const penFn = this.edgePenaltyFn;
 
     if (navBlockMask !== 0 && (nBlk[goalId] & navBlockMask) !== 0) return null;
 
@@ -681,6 +773,10 @@ export class HierarchicalAStarRouter {
         let stepCost = eCost[ei] + nPen[v];
         if (redPenalty > 0 && (fl & EDGE_FLAG_CROSSWALK_RED) !== 0) stepCost += redPenalty;
         if (jaywalkPenalty > 0 && (fl & EDGE_FLAG_JAYWALK) !== 0) stepCost += jaywalkPenalty;
+        if (penFn) {
+          const ep = penFn(u, v, ei, fl);
+          if (ep > 0) stepCost += ep;
+        }
         const tg = gScore[u] + stepCost;
         if (opened[v] !== stamp || tg < gScore[v]) {
           cameFrom[v] = u;
@@ -721,8 +817,9 @@ export class HierarchicalAStarRouter {
     const redPenalty = opts.respectSignals === false ? 0 : (opts.redCrosswalkPenalty ?? 18.0);
     const jaywalkPenalty = opts.avoidJaywalk ? (opts.jaywalkPenalty ?? 42.0) : 0;
     const maxExpand = opts.maxExpand ?? opts.maxExpansions ?? 4096;
+    const densEpoch = (opts.densEpoch !== undefined ? opts.densEpoch : this.densEpoch) | 0;
 
-    const cacheKey = `${startId}:${goalId}:${avoidMask}:${navBlockMask}:${redPenalty > 0 ? 1 : 0}:${jaywalkPenalty > 0 ? 1 : 0}`;
+    const cacheKey = `${startId}:${goalId}:${avoidMask}:${navBlockMask}:${redPenalty > 0 ? 1 : 0}:${jaywalkPenalty > 0 ? 1 : 0}:${densEpoch}`;
     const cached = this._cache.get(cacheKey);
     if (cached && cached.ver === this.version) {
       this.stats.cacheHits++;
@@ -757,15 +854,59 @@ export class HierarchicalAStarRouter {
    4. EXACT 2.5D OBSTACLE SPATIAL INDEX (WALLS, TREES, PROPS, VEHICLES, HAZARDS)
    ============================================================================ */
 
-/* Hoisted tangent weave candidates for zero-GC steerAroundStaticInto: [fwdW, sideW, sideSign, alignBonus] x 6 */
+/* Hoisted tangent weave candidates for zero-GC steerAroundStaticInto: [fwdW, sideW, sideSign, alignBonus] x 10
+   First 6 (±26°, ±52°, ±80°) handle standard static weaves; last 4 (±108°, ±136°) enable full row-following around wide parked-car rows & stopped buses. */
 const _STEER_CANDS = new Float32Array([
   0.90, 0.44,  1,  0.14,
   0.90, 0.44, -1,  0.14,
   0.62, 0.79,  1,  0.04,
   0.62, 0.79, -1,  0.04,
-  0.17, 0.98,  1, -0.08,
-  0.17, 0.98, -1, -0.08,
+  0.17, 0.98,  1, -0.06,
+  0.17, 0.98, -1, -0.06,
+ -0.31, 0.95,  1, -0.18,
+ -0.31, 0.95, -1, -0.18,
+ -0.72, 0.69,  1, -0.34,
+ -0.72, 0.69, -1, -0.34,
 ]);
+const _VEH_CLR_TMP = { nx: 0, nz: 0, vehId: -1, speed: 0, x: 0, z: 0, hx: 1, hz: 0, hl: 0, hw: 0 };
+const _CW_DETOUR_GAP_TMP = {
+  safe: true, movingSafe: true, stoppedBlocker: false, stoppedCount: 0,
+  minTtc: Infinity, crossingTime: 0, requiredGapSec: 0, blockingVehicleId: -1,
+  blockerX: 0, blockerZ: 0, blockerHx: 1, blockerHz: 0, blockerHl: 0, blockerHw: 0,
+};
+/* Preallocated zero-GC 19x19 local grid detour A* (0.75 m cells = 14.25 m window, <= 128 pops) */
+const _LD_N = 19;
+const _LD_HALF = 9;
+const _LD_CELL = 0.75;
+const _LD_SIZE = _LD_N * _LD_N;
+const _ldStamp = new Int32Array(_LD_SIZE);
+const _ldG = new Float32Array(_LD_SIZE);
+const _ldF = new Float32Array(_LD_SIZE);
+const _ldParent = new Int16Array(_LD_SIZE);
+const _ldState = new Uint8Array(_LD_SIZE); // 0=unseen, 1=open, 2=closed, 3=blocked
+const _ldOpen = new Int16Array(_LD_SIZE);
+let _ldCurStamp = 0;
+const _LD_DX = new Int8Array([1, -1, 0, 0, 1, 1, -1, -1]);
+const _LD_DZ = new Int8Array([0, 0, 1, -1, 1, -1, 1, -1]);
+const _LD_COST = new Float32Array([1, 1, 1, 1, 1.4142135, 1.4142135, 1.4142135, 1.4142135]);
+const _NEAR_VEH_MAX = 32;
+const _NEAR_VEH_BUF = new Float32Array(_NEAR_VEH_MAX * 6);
+const _NEAR_VEH_IDS = new Float32Array(_NEAR_VEH_MAX);
+function _probeNearVeh(nv, qx, qz, rI) {
+  let mc = Infinity;
+  for (let ni = 0; ni < nv; ni++) {
+    const b = ni * 6;
+    const rx = qx - _NEAR_VEH_BUF[b], rz = qz - _NEAR_VEH_BUF[b + 1];
+    const hx = _NEAR_VEH_BUF[b + 2], hz = _NEAR_VEH_BUF[b + 3];
+    const qxL = Math.abs(rx * hx + rz * hz) - _NEAR_VEH_BUF[b + 4];
+    const qzL = Math.abs(-rx * hz + rz * hx) - _NEAR_VEH_BUF[b + 5];
+    const outD = (qxL > 0 || qzL > 0) ? Math.hypot(qxL > 0 ? qxL : 0, qzL > 0 ? qzL : 0) : 0;
+    const inD = (qxL > 0 || qzL > 0) ? 0 : (qxL > qzL ? qxL : qzL);
+    const c = (outD + inD) - rI;
+    if (c < mc) mc = c;
+  }
+  return mc;
+}
 const _SDF_GRAD_TMP = { ready: false, dist: NaN, gx: 0, gz: 0 };
 const _STEER_SCRATCH = { bestS: 0, bestNx: 0, bestNz: 0, bestKind: 0, px: 0, pz: 0, ux: 0, uz: 0, lookaheadM: 0, rI: 0, probeMargin: 0.14 };
 
@@ -818,6 +959,8 @@ export class ObstacleWorldIndex {
     // 2) Static circles (tree trunks, shrubs, street furniture, PKL, bollards)
     this.circleCount = 0;
     this.circleCap = 1024;
+    this._maxCircleR = 0.5;
+    this._staticRev = 0;
     this.circX = new Float32Array(this.circleCap);
     this.circZ = new Float32Array(this.circleCap);
     this.circR = new Float32Array(this.circleCap);
@@ -845,11 +988,11 @@ export class ObstacleWorldIndex {
     this._capTombstones = 0;
     this._activeTags = new Set();
 
-    // 3) Live vehicles (flat buffer stride 10 + 24 m spatial hash)
+    // 3) Live vehicles (flat buffer stride 10 + 12 m spatial hash for 4x lower cell density in parking lots)
     this.vehCount = 0;
     this.vehData = new Float32Array(0);
-    this._vehInvCell = 1 / 24;
-    this._vehTableSize = 2048;
+    this._vehInvCell = 1 / 12;
+    this._vehTableSize = 4096;
     this._vehHead = new Int32Array(this._vehTableSize).fill(-1);
     this._vehNext = new Int32Array(0);
 
@@ -1409,6 +1552,8 @@ export class ObstacleWorldIndex {
     const id = this.circleCount++;
     if (id >= this.circleCap) this._growCircles(id + 256);
     this.circX[id] = x; this.circZ[id] = z; this.circR[id] = r;
+    if (r > this._maxCircleR) this._maxCircleR = r;
+    this._staticRev++;
     this.circYMin[id] = yMin; this.circYMax[id] = yMax; this.circKind[id] = kind;
     this.circTag[id] = tag | 0;
     const h = hash2i(Math.floor(x * this.invCell), Math.floor(z * this.invCell), this.tableMask);
@@ -1424,6 +1569,8 @@ export class ObstacleWorldIndex {
     this.capAx[id] = ax; this.capAz[id] = az;
     this.capBx[id] = bx; this.capBz[id] = bz;
     this.capR[id] = r;
+    if (r > this._maxCircleR) this._maxCircleR = r;
+    this._staticRev++;
     this.capYMin[id] = yMin; this.capYMax[id] = yMax;
     this.capKind[id] = kind;
     this.capTag[id] = tag | 0;
@@ -1812,12 +1959,15 @@ export class ObstacleWorldIndex {
       else this.circTag.fill(0, 0, cc);
       this.circleCount = cc;
       for (let id = 0; id < cc; id++) {
-        if (this.circR[id] <= 0) continue;
+        const cr = this.circR[id];
+        if (cr <= 0) continue;
+        if (cr > this._maxCircleR) this._maxCircleR = cr;
         if (this.circTag[id] > 0) this._activeTags.add(this.circTag[id]);
         const h = hash2i(Math.floor(this.circX[id] * this.invCell), Math.floor(this.circZ[id] * this.invCell), this.tableMask);
         this._circNext[id] = this._circHead[h];
         this._circHead[h] = id;
       }
+      this._staticRev++;
     }
     const kc = snap.capCount | 0;
     if (kc > 0) {
@@ -1875,14 +2025,16 @@ export class ObstacleWorldIndex {
     }
   }
 
-  /** Point-in-polygon ray cast test on flat Float32Array ring. */
-  isInsideBuilding(x, y, z) {
+  /** Point-in-polygon ray cast test on flat Float32Array ring (supports optional [yMin, yMax] layer band). */
+  isInsideBuilding(x, y, z, yMin = NaN, yMax = NaN) {
     const k = this._gridKey(Math.floor(x * this.invCell), Math.floor(z * this.invCell));
     const list = this._polyGrid.get(k);
     if (!list) return null;
+    const qMin = Number.isFinite(yMin) ? yMin : y;
+    const qMax = Number.isFinite(yMax) ? yMax : y;
     for (let p = 0; p < list.length; p++) {
       const poly = list[p];
-      if (y < poly.yMin || y > poly.yMax) continue;
+      if (poly.yMax < qMin || poly.yMin > qMax) continue;
       if (x < poly.x0 || x > poly.x1 || z < poly.z0 || z > poly.z1) continue;
       const pts = poly.pts, n = poly.count;
       let inside = false;
@@ -1973,7 +2125,7 @@ export class ObstacleWorldIndex {
         let vi = this._vehHead[hash2i(vx0 + dx, vz0 + dz, vMask)];
         while (vi >= 0) {
           const o = vi * VEH_STRIDE;
-          if (Math.abs(vd[o + 2] - y) < 2.2) {
+          if (Math.abs(vd[o + 2] - y) < PED_VERTICAL_SLAB_M) {
             const rx = x - vd[o + 1], rz = z - vd[o + 3];
             const hx = vd[o + 6], hz = vd[o + 7];
             const hl = vd[o + 8], hw = vd[o + 9];
@@ -2011,11 +2163,177 @@ export class ObstacleWorldIndex {
   }
 
   /**
+   * Zero-GC exact rotated 2D OBB + elevation-slab clearance probe against ALL indexed vehicles
+   * (moving traffic, articulated trailers, portal/SPBU vehicles, and occupied parked bays).
+   */
+  measureVehicleClearance(px, py, pz, rI = 0.34, outMeta = null, ySlab = PED_VERTICAL_SLAB_M) {
+    if (this.vehCount <= 0) return Infinity;
+    const vInv = this._vehInvCell;
+    const vMask = this._vehTableSize - 1;
+    const vd = this.vehData;
+    const vx0 = Math.floor((px - 9.6) * vInv), vx1 = Math.floor((px + 9.6) * vInv);
+    const vz0 = Math.floor((pz - 9.6) * vInv), vz1 = Math.floor((pz + 9.6) * vInv);
+    let minClear = Infinity;
+    for (let gx = vx0; gx <= vx1; gx++) {
+      for (let gz = vz0; gz <= vz1; gz++) {
+        let vi = this._vehHead[hash2i(gx, gz, vMask)];
+        while (vi >= 0) {
+          const o = vi * VEH_STRIDE;
+          if (Math.abs(vd[o + 2] - py) < ySlab) {
+            const vpx = vd[o + 1], vpz = vd[o + 3];
+            const hl = vd[o + 8], hw = vd[o + 9];
+            const rx = px - vpx, rz = pz - vpz;
+            const bR = hl + hw + rI + 2.0;
+            if (rx * rx + rz * rz <= bR * bR) {
+              const hx = vd[o + 6], hz = vd[o + 7];
+              const lx = rx * hx + rz * hz;
+              const lz = -rx * hz + rz * hx;
+              const qx = Math.abs(lx) - hl;
+              const qz = Math.abs(lz) - hw;
+              const outD = Math.hypot(Math.max(qx, 0), Math.max(qz, 0));
+              const inD = Math.min(Math.max(qx, qz), 0);
+              const c = (outD + inD) - rI;
+              if (c < minClear) {
+                minClear = c;
+                if (outMeta) {
+                  outMeta.vehId = vd[o];
+                  outMeta.speed = Math.hypot(vd[o + 4], vd[o + 5]);
+                  outMeta.x = vpx; outMeta.z = vpz;
+                  outMeta.hx = hx; outMeta.hz = hz;
+                  outMeta.hl = hl; outMeta.hw = hw;
+                  if (outD > 1e-4) {
+                    const clx = clamp(lx, -hl, hl), clz = clamp(lz, -hw, hw);
+                    const dx = px - (vpx + clx * hx - clz * hz);
+                    const dz = pz - (vpz + clx * hz + clz * hx);
+                    outMeta.nx = dx / outD;
+                    outMeta.nz = dz / outD;
+                  } else if ((hw - Math.abs(lz)) <= (hl - Math.abs(lx))) {
+                    const s = lz >= 0 ? 1 : -1;
+                    outMeta.nx = -s * hz;
+                    outMeta.nz = s * hx;
+                  } else {
+                    const s = lx >= 0 ? 1 : -1;
+                    outMeta.nx = s * hx;
+                    outMeta.nz = s * hz;
+                  }
+                }
+              }
+            }
+          }
+          vi = this._vehNext[vi];
+        }
+      }
+    }
+    return minClear;
+  }
+
+  /**
+   * Zero-GC 10-angle vehicle-row avoidance pass (supports ±26°..±136° bumper-row following).
+   * Called after static steering when `includeVehicles` is enabled so pedestrians route cleanly
+   * around parked car rows, crosswalk-blocking buses, and portal vehicles without mobs or clipping.
+   */
+  _applyVehicleSteerInto(res, px, py, pz, rI, lookaheadM, exemptX, exemptZ, exemptR, preferSide, yMin = NaN, yMax = NaN) {
+    if (this.vehCount <= 0 || py >= 28) return res;
+    const ux = res.dirX, uz = res.dirZ;
+    const la = Math.max(1.8, Math.min(3.4, lookaheadM));
+    const margin = 0.18;
+    const c0 = this.measureVehicleClearance(px, py, pz, rI, _VEH_CLR_TMP);
+    let nx0 = _VEH_CLR_TMP.nx, nz0 = _VEH_CLR_TMP.nz;
+    let blocked = c0 < margin;
+    if (!blocked) {
+      const c1 = this.measureVehicleClearance(px + ux * (la * 0.42), py, pz + uz * (la * 0.42), rI, _VEH_CLR_TMP);
+      if (c1 < margin) { blocked = true; nx0 = _VEH_CLR_TMP.nx; nz0 = _VEH_CLR_TMP.nz; }
+    }
+    if (!blocked) {
+      const c2 = this.measureVehicleClearance(px + ux * (la * 0.82), py, pz + uz * (la * 0.82), rI, _VEH_CLR_TMP);
+      if (c2 < margin) { blocked = true; nx0 = _VEH_CLR_TMP.nx; nz0 = _VEH_CLR_TMP.nz; }
+    }
+    if (!blocked) {
+      const c3 = this.measureVehicleClearance(px + ux * (la * 1.15), py, pz + uz * (la * 1.15), rI, _VEH_CLR_TMP);
+      if (c3 < margin) { blocked = true; nx0 = _VEH_CLR_TMP.nx; nz0 = _VEH_CLR_TMP.nz; }
+    }
+    if (!blocked) return res;
+
+    /* Collect unique vehicles within 11 m ONCE into hoisted _NEAR_VEH_BUF (zero hash lookups inside 10-angle loop!) */
+    const vInv = this._vehInvCell;
+    const vMask = this._vehTableSize - 1;
+    const vd = this.vehData;
+    const vx0 = Math.floor((px - 11.0) * vInv), vx1 = Math.floor((px + 11.0) * vInv);
+    const vz0 = Math.floor((pz - 11.0) * vInv), vz1 = Math.floor((pz + 11.0) * vInv);
+    let nv = 0;
+    for (let gx = vx0; gx <= vx1 && nv < _NEAR_VEH_MAX; gx++) {
+      for (let gz = vz0; gz <= vz1 && nv < _NEAR_VEH_MAX; gz++) {
+        let vi = this._vehHead[hash2i(gx, gz, vMask)];
+        while (vi >= 0 && nv < _NEAR_VEH_MAX) {
+          const o = vi * VEH_STRIDE;
+          if (Math.abs(vd[o + 2] - py) < PED_VERTICAL_SLAB_M) {
+            const vpx = vd[o + 1], vpz = vd[o + 3];
+            const hl = vd[o + 8], hw = vd[o + 9];
+            const rx = vpx - px, rz = vpz - pz;
+            const cut = hl + hw + 5.6;
+            if (rx * rx + rz * rz <= cut * cut) {
+              const id = vd[o];
+              let dup = false;
+              for (let di = 0; di < nv; di++) { if (_NEAR_VEH_IDS[di] === id) { dup = true; break; } }
+              if (!dup) {
+                const b = nv * 6;
+                _NEAR_VEH_IDS[nv] = id;
+                _NEAR_VEH_BUF[b] = vpx; _NEAR_VEH_BUF[b + 1] = vpz;
+                _NEAR_VEH_BUF[b + 2] = vd[o + 6]; _NEAR_VEH_BUF[b + 3] = vd[o + 7];
+                _NEAR_VEH_BUF[b + 4] = hl; _NEAR_VEH_BUF[b + 5] = hw;
+                nv++;
+              }
+            }
+          }
+          vi = this._vehNext[vi];
+        }
+      }
+    }
+    const lx = -uz, lz = ux;
+    const rx = uz, rz = -ux;
+    const dNear = 0.92, dMid = 1.95, dFar = 3.35;
+    const normSideBias = (nx0 * lx + nz0 * lz) >= 0 ? 0.10 : -0.10;
+    const veryClose = c0 < 0.12;
+    let bestScore = -1e9, bestDirX = ux, bestDirZ = uz, bestSide = preferSide || 1, bestClr = -1e9;
+    for (let k = 0; k < 40; k += 4) {
+      const fw = _STEER_CANDS[k], sw = _STEER_CANDS[k + 1], sgn = _STEER_CANDS[k + 2], aBon = _STEER_CANDS[k + 3];
+      const sx = sgn > 0 ? lx : rx, sz = sgn > 0 ? lz : rz;
+      const dxC = ux * fw + sx * sw, dzC = uz * fw + sz * sw;
+      const dLen = Math.hypot(dxC, dzC) || 1;
+      const cx = dxC / dLen, cz = dzC / dLen;
+      const vA = _probeNearVeh(nv, px + cx * dNear, pz + cz * dNear, rI);
+      const vB = _probeNearVeh(nv, px + cx * dMid, pz + cz * dMid, rI);
+      const vC = vB > -0.15 ? _probeNearVeh(nv, px + cx * dFar, pz + cz * dFar, rI) : vB;
+      const sA = vA > -0.15 ? this.measureStaticClearance(px + cx * dNear, py, pz + cz * dNear, rI, exemptX, exemptZ, exemptR, yMin, yMax) : vA;
+      const sB = (sA > -0.15 && vB > -0.15) ? this.measureStaticClearance(px + cx * dMid, py, pz + cz * dMid, rI, exemptX, exemptZ, exemptR, yMin, yMax) : sA;
+      const effNear = vA < sA ? vA : sA;
+      const effMid = vB < sB ? vB : sB;
+      const effFar = vC < sB + 0.6 ? vC : sB + 0.6;
+      const effClr = (effNear < effMid * 0.86 + 0.12 ? effNear : effMid * 0.86 + 0.12) + clamp(effFar, -0.45, 1.4) * 0.30;
+      const hystBon = (preferSide !== 0 && sgn === preferSide && effNear > -0.10) ? 0.68 : 0;
+      const escBon = veryClose ? (cx * nx0 + cz * nz0) * 0.42 : 0;
+      const sc = effClr + aBon + hystBon + escBon + (sgn > 0 ? normSideBias : -normSideBias);
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestDirX = cx; bestDirZ = cz; bestSide = sgn;
+        bestClr = effNear < effMid ? effNear : effMid;
+      }
+    }
+    res.blocked = true;
+    res.hitKind = OBS_VEHICLE;
+    res.clearSide = bestSide;
+    res.bestClr = bestClr;
+    res.dirX = bestDirX;
+    res.dirZ = bestDirZ;
+    return res;
+  }
+
+  /**
    * Zero-GC exact rotated 2D OBB + elevation-slab ejection of a single pedestrian point `(px, py, pz)`
    * against ALL indexed vehicles (moving vehicles, buses, trailers, SPBU cars, parked vehicles).
    * Guarantees zero ped-vehicle overlap on crosswalks, alleys, pickup lanes, and driveways.
    */
-  resolveVehicleObbPoint(px, py, pz, rI = 0.36, out = null) {
+  resolveVehicleObbPoint(px, py, pz, rI = 0.36, out = null, ySlab = PED_VERTICAL_SLAB_M) {
     const res = out || { hit: false, x: px, z: pz, vehSpeed: 0, pushX: 0, pushZ: 0 };
     res.hit = false;
     res.x = px;
@@ -2027,19 +2345,19 @@ export class ObstacleWorldIndex {
     const vInv = this._vehInvCell;
     const vMask = this._vehTableSize - 1;
     const vd = this.vehData;
-    const minD = rI + 0.14;
+    const minD = rI + 0.16;
     const minD2 = minD * minD;
     let curX = px, curZ = pz, maxSpd = 0;
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = 0; pass < 3; pass++) {
       let any = false;
-      const vx0 = Math.floor((curX - 7.5) * vInv), vx1 = Math.floor((curX + 7.5) * vInv);
-      const vz0 = Math.floor((curZ - 7.5) * vInv), vz1 = Math.floor((curZ + 7.5) * vInv);
+      const vx0 = Math.floor((curX - 9.6) * vInv), vx1 = Math.floor((curX + 9.6) * vInv);
+      const vz0 = Math.floor((curZ - 9.6) * vInv), vz1 = Math.floor((curZ + 9.6) * vInv);
       for (let gx = vx0; gx <= vx1; gx++) {
         for (let gz = vz0; gz <= vz1; gz++) {
           let vi = this._vehHead[hash2i(gx, gz, vMask)];
           while (vi >= 0) {
             const o = vi * VEH_STRIDE;
-            if (Math.abs(vd[o + 2] - py) < 2.2) {
+            if (Math.abs(vd[o + 2] - py) < ySlab) {
               const vpx = vd[o + 1], vpz = vd[o + 3];
               const hx = vd[o + 6], hz = vd[o + 7];
               const hl = vd[o + 8], hw = vd[o + 9];
@@ -2101,10 +2419,115 @@ export class ObstacleWorldIndex {
     this.navSdf = sdf || null;
   }
 
-  measureStaticClearance(x, y, z, radius = 0.32, exemptX = NaN, exemptZ = NaN, exemptR = 0.78) {
-    const hasExempt = Number.isFinite(exemptX) && Number.isFinite(exemptZ);
+  /**
+   * Early-exit boolean static obstacle check (`clearance < threshold`).
+   * Scans center cell first, prunes out-of-range neighbor cells mathematically, and returns on first hit!
+   */
+  isStaticBlocked(x, y, z, radius = 0.24, threshold = -0.06, yMin = NaN, yMax = NaN) {
+    const hasBand = Number.isFinite(yMin) || Number.isFinite(yMax);
+    const qMin = Number.isFinite(yMin) ? yMin : y;
+    const qMax = Number.isFinite(yMax) ? yMax : y;
     const sdf = this.navSdf;
-    if (sdf && y < 1.35 && (!hasExempt || ((x - exemptX) * (x - exemptX) + (z - exemptZ) * (z - exemptZ) > (exemptR + 1.5) * (exemptR + 1.5)))) {
+    if (sdf && y < 1.35 && (!hasBand || qMin <= 0.45)) {
+      const sd = sdf.sampleDist(x, z);
+      if (sd >= 0.65 || sd <= -0.65) {
+        sdf.stats.fastHits++;
+        return (sd - radius) < threshold;
+      }
+    }
+    if (this.isInsideBuilding(x, y, z, qMin, qMax)) return true;
+    const wLim = threshold + radius;
+    const wLimPos = wLim > 0 ? wLim : 0;
+    if (qMin < 1.35 && this._waterCircles.length > 0) {
+      for (let i = 0; i < this._waterCircles.length; i++) {
+        const c = this._waterCircles[i];
+        const b = c[2] + 0.35 + wLim;
+        if (b > 0) {
+          const ddx = x - c[0], ddz = z - c[1];
+          if (ddx * ddx + ddz * ddz < b * b) return true;
+        }
+      }
+    }
+    const cs = this.cellSize;
+    const cx0 = Math.floor(x * this.invCell), cz0 = Math.floor(z * this.invCell);
+    const lx = x - cx0 * cs, lz = z - cz0 * cs;
+    const reach = wLimPos + this._maxCircleR + 0.15;
+    const reach2 = reach * reach;
+    const dxMin = lx < reach ? -1 : 0;
+    const dxMax = (cs - lx) < reach ? 1 : 0;
+    const dzMin = lz < reach ? -1 : 0;
+    const dzMax = (cs - lz) < reach ? 1 : 0;
+    const wLim2 = wLimPos * wLimPos;
+    const wallAx = this.wallAx, wallAz = this.wallAz, wallBx = this.wallBx, wallBz = this.wallBz;
+    const wallYMin = this.wallYMin, wallYMax = this.wallYMax;
+    const circX = this.circX, circZ = this.circZ, circR = this.circR;
+    const circYMin = this.circYMin, circYMax = this.circYMax;
+    const capAx = this.capAx, capAz = this.capAz, capBx = this.capBx, capBz = this.capBz;
+    const capR = this.capR, capYMin = this.capYMin, capYMax = this.capYMax;
+    const mask = this.tableMask;
+    for (let dx = dxMin; dx <= dxMax; dx++) {
+      const ex = dx < 0 ? lx : (dx > 0 ? cs - lx : 0);
+      const ex2 = ex * ex;
+      for (let dz = dzMin; dz <= dzMax; dz++) {
+        const ez = dz < 0 ? lz : (dz > 0 ? cs - lz : 0);
+        if (dx !== 0 && dz !== 0 && (ex2 + ez * ez) > reach2) continue;
+        const gcx = cx0 + dx, gcz = cz0 + dz;
+        const gk = this._gridKey(gcx, gcz);
+        if (wLim > 0) {
+          const wList = this._wallGrid.get(gk);
+          if (wList) {
+            for (let i = 0; i < wList.length; i++) {
+              const wi = wList[i];
+              if (wallYMax[wi] < qMin || wallYMin[wi] > qMax) continue;
+              const ax = wallAx[wi], az = wallAz[wi], sdx = wallBx[wi] - ax, sdz = wallBz[wi] - az;
+              const l2 = sdx * sdx + sdz * sdz || 1;
+              let t = ((x - ax) * sdx + (z - az) * sdz) / l2;
+              if (t < 0) t = 0; else if (t > 1) t = 1;
+              const px = x - (ax + sdx * t), pz = z - (az + sdz * t);
+              if (px * px + pz * pz < wLim2) return true;
+            }
+          }
+        }
+        let ci = this._circHead[hash2i(gcx, gcz, mask)];
+        while (ci >= 0) {
+          const cr = circR[ci];
+          if (cr > 0 && circYMax[ci] >= qMin && circYMin[ci] <= qMax) {
+            const b = cr + wLim;
+            if (b > 0) {
+              const ddx = x - circX[ci], ddz = z - circZ[ci];
+              if (ddx * ddx + ddz * ddz < b * b) return true;
+            }
+          }
+          ci = this._circNext[ci];
+        }
+        const capList = this._capGrid.get(gk);
+        if (capList) {
+          for (let i = 0; i < capList.length; i++) {
+            const ki = capList[i];
+            const kr = capR[ki];
+            if (kr <= 0 || capYMax[ki] < qMin || capYMin[ki] > qMax) continue;
+            const b = kr + wLim;
+            if (b <= 0) continue;
+            const ax = capAx[ki], az = capAz[ki], sdx = capBx[ki] - ax, sdz = capBz[ki] - az;
+            const l2 = sdx * sdx + sdz * sdz;
+            let t = l2 > 1e-6 ? (((x - ax) * sdx + (z - az) * sdz) / l2) : 0;
+            if (t < 0) t = 0; else if (t > 1) t = 1;
+            const px = x - (ax + sdx * t), pz = z - (az + sdz * t);
+            if (px * px + pz * pz < b * b) return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  measureStaticClearance(x, y, z, radius = 0.32, exemptX = NaN, exemptZ = NaN, exemptR = 0.78, yMin = NaN, yMax = NaN) {
+    const hasExempt = Number.isFinite(exemptX) && Number.isFinite(exemptZ);
+    const hasBand = Number.isFinite(yMin) || Number.isFinite(yMax);
+    const qMin = Number.isFinite(yMin) ? yMin : y;
+    const qMax = Number.isFinite(yMax) ? yMax : y;
+    const sdf = this.navSdf;
+    if (sdf && y < 1.35 && (!hasBand || qMin <= 0.45) && (!hasExempt || ((x - exemptX) * (x - exemptX) + (z - exemptZ) * (z - exemptZ) > (exemptR + 1.5) * (exemptR + 1.5)))) {
       const sd = sdf.sampleDist(x, z);
       if (sd >= 0.65 || sd <= -0.65) {
         sdf.stats.fastHits++;
@@ -2115,69 +2538,130 @@ export class ObstacleWorldIndex {
     let minClear = Infinity;
     const exR2 = exemptR * exemptR;
 
-    const inPoly = this.isInsideBuilding(x, y, z);
+    const inPoly = this.isInsideBuilding(x, y, z, qMin, qMax);
     if (inPoly) {
-      let bestWallD = Infinity;
+      let bestWallD2 = Infinity;
+      const wallAx = this.wallAx, wallAz = this.wallAz, wallBx = this.wallBx, wallBz = this.wallBz;
       for (let wi = inPoly.wallStart; wi < inPoly.wallEnd; wi++) {
-        const ax = this.wallAx[wi], az = this.wallAz[wi], bx = this.wallBx[wi], bz = this.wallBz[wi];
-        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
-        const t = clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1);
-        const d = Math.hypot(x - (ax + dx * t), z - (az + dz * t));
-        if (d < bestWallD) bestWallD = d;
+        const ax = wallAx[wi], az = wallAz[wi], sdx = wallBx[wi] - ax, sdz = wallBz[wi] - az;
+        const l2 = sdx * sdx + sdz * sdz || 1;
+        let t = ((x - ax) * sdx + (z - az) * sdz) / l2;
+        if (t < 0) t = 0; else if (t > 1) t = 1;
+        const px = x - (ax + sdx * t), pz = z - (az + sdz * t);
+        const d2 = px * px + pz * pz;
+        if (d2 < bestWallD2) bestWallD2 = d2;
       }
-      minClear = -(bestWallD + radius);
+      minClear = -(Math.sqrt(bestWallD2) + radius);
+      /* Inside building polygon: minClear is already < -radius; only deeper negative overlaps can beat it, skip distant cells below! */
     }
-    if (y < 1.35 && this._waterCircles.length > 0) {
+    if (qMin < 1.35 && this._waterCircles.length > 0) {
       for (let i = 0; i < this._waterCircles.length; i++) {
         const c = this._waterCircles[i];
-        const cl = Math.hypot(x - c[0], z - c[1]) - (c[2] + 0.35 + radius);
-        if (cl < minClear) minClear = cl;
+        const pad = c[2] + 0.35 + radius;
+        const ddx = x - c[0], ddz = z - c[1];
+        const b = minClear + pad;
+        if (b > 0) {
+          const d2 = ddx * ddx + ddz * ddz;
+          if (!Number.isFinite(b) || d2 < b * b) {
+            const cl = Math.sqrt(d2) - pad;
+            if (cl < minClear) minClear = cl;
+          }
+        }
       }
     }
 
+    const cs = this.cellSize;
     const cx0 = Math.floor(x * this.invCell), cz0 = Math.floor(z * this.invCell);
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dz = -1; dz <= 1; dz++) {
-        const gk = this._gridKey(cx0 + dx, cz0 + dz);
+    const lx = x - cx0 * cs, lz = z - cz0 * cs;
+    const maxR = this._maxCircleR;
+    const wallAx = this.wallAx, wallAz = this.wallAz, wallBx = this.wallBx, wallBz = this.wallBz;
+    const wallYMin = this.wallYMin, wallYMax = this.wallYMax;
+    const circX = this.circX, circZ = this.circZ, circR = this.circR;
+    const circYMin = this.circYMin, circYMax = this.circYMax, circKind = this.circKind;
+    const capAx = this.capAx, capAz = this.capAz, capBx = this.capBx, capBz = this.capBz;
+    const capR = this.capR, capYMin = this.capYMin, capYMax = this.capYMax, capKind = this.capKind;
+    const mask = this.tableMask;
+
+    // Scan center cell FIRST (tightens minClear immediately so 6–8 neighbor cells get pruned away!)
+    for (let oi = 0; oi < 9; oi++) {
+      const dx = oi === 0 ? 0 : (oi <= 4 ? (oi === 1 ? -1 : oi === 2 ? 1 : 0) : (oi === 5 || oi === 7 ? -1 : 1));
+      const dz = oi === 0 ? 0 : (oi <= 4 ? (oi === 3 ? -1 : oi === 4 ? 1 : 0) : (oi === 5 || oi === 6 ? -1 : 1));
+      if (oi > 0 && Number.isFinite(minClear)) {
+        const reach = minClear + radius + maxR;
+        if (reach <= 0) break;
+        const ex = dx < 0 ? lx : (dx > 0 ? cs - lx : 0);
+        const ez = dz < 0 ? lz : (dz > 0 ? cs - lz : 0);
+        if (ex * ex + ez * ez >= reach * reach) continue;
+      }
+      const gcx = cx0 + dx, gcz = cz0 + dz;
+      const gk = this._gridKey(gcx, gcz);
+      const wBound = minClear + radius;
+      if (wBound > 0) {
         const wList = this._wallGrid.get(gk);
         if (wList) {
+          let wB2 = Number.isFinite(wBound) ? (wBound * wBound) : Infinity;
           for (let i = 0; i < wList.length; i++) {
             const wi = wList[i];
-            if (y < this.wallYMin[wi] || y > this.wallYMax[wi]) continue;
-            const ax = this.wallAx[wi], az = this.wallAz[wi], bx = this.wallBx[wi], bz = this.wallBz[wi];
-            const sdx = bx - ax, sdz = bz - az, l2 = sdx * sdx + sdz * sdz || 1;
-            const t = clamp(((x - ax) * sdx + (z - az) * sdz) / l2, 0, 1);
-            const c = Math.hypot(x - (ax + sdx * t), z - (az + sdz * t)) - radius;
-            if (c < minClear) minClear = c;
-          }
-        }
-        let ci = this._circHead[hash2i(cx0 + dx, cz0 + dz, this.tableMask)];
-        while (ci >= 0) {
-          const cr = this.circR[ci];
-          if (cr > 0 && y >= this.circYMin[ci] && y <= this.circYMax[ci]) {
-            const k = this.circKind[ci];
-            if (!(hasExempt && k === OBS_PROP && ((this.circX[ci] - exemptX) ** 2 + (this.circZ[ci] - exemptZ) ** 2) <= exR2)) {
-              const c = Math.hypot(x - this.circX[ci], z - this.circZ[ci]) - (cr + radius);
-              if (c < minClear) minClear = c;
+            if (wallYMax[wi] < qMin || wallYMin[wi] > qMax) continue;
+            const ax = wallAx[wi], az = wallAz[wi], sdx = wallBx[wi] - ax, sdz = wallBz[wi] - az;
+            const l2 = sdx * sdx + sdz * sdz || 1;
+            let t = ((x - ax) * sdx + (z - az) * sdz) / l2;
+            if (t < 0) t = 0; else if (t > 1) t = 1;
+            const px = x - (ax + sdx * t), pz = z - (az + sdz * t);
+            const d2 = px * px + pz * pz;
+            if (d2 < wB2) {
+              const c = Math.sqrt(d2) - radius;
+              if (c < minClear) {
+                minClear = c;
+                const nb = minClear + radius;
+                wB2 = nb > 0 ? nb * nb : 0;
+              }
             }
           }
-          ci = this._circNext[ci];
         }
-        const capList = this._capGrid.get(gk);
-        if (capList) {
-          for (let i = 0; i < capList.length; i++) {
-            const ki = capList[i];
-            const kr = this.capR[ki];
-            if (kr <= 0 || y < this.capYMin[ki] || y > this.capYMax[ki]) continue;
-            const ax = this.capAx[ki], az = this.capAz[ki], bx = this.capBx[ki], bz = this.capBz[ki];
-            const sdx = bx - ax, sdz = bz - az, l2 = sdx * sdx + sdz * sdz;
-            if (hasExempt && this.capKind[ki] === OBS_PROP) {
+      }
+      let ci = this._circHead[hash2i(gcx, gcz, mask)];
+      while (ci >= 0) {
+        const cr = circR[ci];
+        if (cr > 0 && circYMax[ci] >= qMin && circYMin[ci] <= qMax) {
+          const pad = cr + radius;
+          const b = minClear + pad;
+          if (b > 0) {
+            const cx = circX[ci], cz = circZ[ci];
+            const ddx = x - cx, ddz = z - cz;
+            const d2 = ddx * ddx + ddz * ddz;
+            if (!Number.isFinite(b) || d2 < b * b) {
+              if (!(hasExempt && circKind[ci] === OBS_PROP && ((cx - exemptX) * (cx - exemptX) + (cz - exemptZ) * (cz - exemptZ)) <= exR2)) {
+                const c = Math.sqrt(d2) - pad;
+                if (c < minClear) minClear = c;
+              }
+            }
+          }
+        }
+        ci = this._circNext[ci];
+      }
+      const capList = this._capGrid.get(gk);
+      if (capList) {
+        for (let i = 0; i < capList.length; i++) {
+          const ki = capList[i];
+          const kr = capR[ki];
+          if (kr <= 0 || capYMax[ki] < qMin || capYMin[ki] > qMax) continue;
+          const pad = kr + radius;
+          const b = minClear + pad;
+          if (b <= 0) continue;
+          const ax = capAx[ki], az = capAz[ki], sdx = capBx[ki] - ax, sdz = capBz[ki] - az;
+          const l2 = sdx * sdx + sdz * sdz;
+          let t = l2 > 1e-6 ? (((x - ax) * sdx + (z - az) * sdz) / l2) : 0;
+          if (t < 0) t = 0; else if (t > 1) t = 1;
+          const px = x - (ax + sdx * t), pz = z - (az + sdz * t);
+          const d2 = px * px + pz * pz;
+          if (!Number.isFinite(b) || d2 < b * b) {
+            if (hasExempt && capKind[ki] === OBS_PROP) {
               const te = l2 > 1e-6 ? clamp(((exemptX - ax) * sdx + (exemptZ - az) * sdz) / l2, 0, 1) : 0;
               const exDx = (ax + sdx * te) - exemptX, exDz = (az + sdz * te) - exemptZ;
               if (exDx * exDx + exDz * exDz <= exR2) continue;
             }
-            const t = l2 > 1e-6 ? clamp(((x - ax) * sdx + (z - az) * sdz) / l2, 0, 1) : 0;
-            const c = Math.hypot(x - (ax + sdx * t), z - (az + sdz * t)) - (kr + radius);
+            const c = Math.sqrt(d2) - pad;
             if (c < minClear) minClear = c;
           }
         }
@@ -2190,20 +2674,23 @@ export class ObstacleWorldIndex {
    * Zero-GC proactive lookahead & tangential obstacle steering (walls, trees, shrubs, planters, hedges, props).
    * Evaluates left vs right tangent clearance so walkers in narrow gangs dodge planters AWAY from building walls!
    */
-  steerAroundStaticInto(out, px, py, pz, dirX, dirZ, lookaheadM = 2.6, rI = 0.32, exemptX = NaN, exemptZ = NaN, exemptR = 0.78, preferSide = 0) {
-    const res = out || { dirX, dirZ, blocked: false, clearSide: 0, hitKind: 0 };
+  steerAroundStaticInto(out, px, py, pz, dirX, dirZ, lookaheadM = 2.6, rI = 0.32, exemptX = NaN, exemptZ = NaN, exemptR = 0.78, preferSide = 0, includeVehicles = true, yMin = NaN, yMax = NaN) {
+    const res = out || { dirX, dirZ, blocked: false, clearSide: 0, hitKind: 0, bestClr: Infinity };
     const dl = Math.hypot(dirX, dirZ);
     if (dl < 1e-5) {
-      res.dirX = 0; res.dirZ = 0; res.blocked = false; res.clearSide = 0; res.hitKind = 0;
+      res.dirX = 0; res.dirZ = 0; res.blocked = false; res.clearSide = 0; res.hitKind = 0; res.bestClr = Infinity;
       return res;
     }
     const ux = dirX / dl, uz = dirZ / dl;
-    res.dirX = ux; res.dirZ = uz; res.blocked = false; res.clearSide = 0; res.hitKind = 0;
+    res.dirX = ux; res.dirZ = uz; res.blocked = false; res.clearSide = 0; res.hitKind = 0; res.bestClr = Infinity;
 
     const hasExempt = Number.isFinite(exemptX) && Number.isFinite(exemptZ);
+    const hasBand = Number.isFinite(yMin) || Number.isFinite(yMax);
+    const qMin = Number.isFinite(yMin) ? yMin : py;
+    const qMax = Number.isFinite(yMax) ? yMax : py;
     const exR2 = exemptR * exemptR;
     const sdf = this.navSdf;
-    const useSdf = Boolean(sdf && py < 1.35 && (!hasExempt || ((px - exemptX) * (px - exemptX) + (pz - exemptZ) * (pz - exemptZ) > (exemptR + 1.5) * (exemptR + 1.5))) && sdf.isTileReady(px, pz));
+    const useSdf = Boolean(sdf && py < 1.35 && (!hasBand || qMin <= 0.45) && (!hasExempt || ((px - exemptX) * (px - exemptX) + (pz - exemptZ) * (pz - exemptZ) > (exemptR + 1.5) * (exemptR + 1.5))) && sdf.isTileReady(px, pz));
     if (useSdf) {
       const d0 = sdf.sampleDist(px, pz);
       const d1 = sdf.sampleDist(px + ux * (lookaheadM * 0.45), pz + uz * (lookaheadM * 0.45));
@@ -2211,7 +2698,7 @@ export class ObstacleWorldIndex {
       const d3 = sdf.sampleDist(px + ux * lookaheadM, pz + uz * lookaheadM);
       if (d0 >= rI + 0.18 && d1 >= rI + 0.18 && d2 >= rI + 0.18 && d3 >= rI + 0.18) {
         sdf.stats.fastHits++;
-        return res;
+        return includeVehicles ? this._applyVehicleSteerInto(res, px, py, pz, rI, lookaheadM, exemptX, exemptZ, exemptR, preferSide, yMin, yMax) : res;
       }
       if (d0 >= 0.65 && Number.isFinite(d1) && Number.isFinite(d2) && Number.isFinite(d3)) {
         const hitS = d1 < rI + 0.18 ? lookaheadM * 0.45 : (d2 < rI + 0.18 ? lookaheadM * 0.85 : lookaheadM);
@@ -2219,7 +2706,7 @@ export class ObstacleWorldIndex {
         const lx = -uz, lz = ux, rx = uz, rz = -ux;
         const probeD = Math.min(0.92, lookaheadM * 0.48);
         const normSideBias = (_SDF_GRAD_TMP.gx * lx + _SDF_GRAD_TMP.gz * lz) >= 0 ? 0.06 : -0.06;
-        let bestScore = -1e9, bestDirX = ux, bestDirZ = uz, bestSide = 0;
+        let bestScore = -1e9, bestDirX = ux, bestDirZ = uz, bestSide = 0, bestClr = -1e9;
         let allFinite = true;
         for (let k = 0; k < 24; k += 4) {
           const fw = _STEER_CANDS[k], sw = _STEER_CANDS[k + 1], sgn = _STEER_CANDS[k + 2], aBon = _STEER_CANDS[k + 3];
@@ -2235,16 +2722,17 @@ export class ObstacleWorldIndex {
           const effClr = Math.min(clr, clrFar + 0.14);
           const hystBon = (preferSide !== 0 && sgn === preferSide && effClr > -0.05) ? 0.34 : 0;
           const sc = effClr + aBon + hystBon + (sgn > 0 ? normSideBias : -normSideBias);
-          if (sc > bestScore) { bestScore = sc; bestDirX = cx; bestDirZ = cz; bestSide = sgn; }
+          if (sc > bestScore) { bestScore = sc; bestDirX = cx; bestDirZ = cz; bestSide = sgn; bestClr = clr < clrFar ? clr : clrFar; }
         }
         if (allFinite) {
           sdf.stats.fastHits++;
           res.blocked = true;
           res.hitKind = OBS_WALL;
           res.clearSide = bestSide;
+          res.bestClr = bestClr;
           res.dirX = bestDirX;
           res.dirZ = bestDirZ;
-          return res;
+          return includeVehicles ? this._applyVehicleSteerInto(res, px, py, pz, rI, lookaheadM, exemptX, exemptZ, exemptR, preferSide, yMin, yMax) : res;
         }
       }
       sdf.stats.fallbacks++;
@@ -2269,7 +2757,7 @@ export class ObstacleWorldIndex {
         let ci = this._circHead[hash2i(gx, gz, mask)];
         while (ci >= 0) {
           const cr = this.circR[ci];
-          if (cr > 0 && py >= this.circYMin[ci] && py <= this.circYMax[ci]) {
+          if (cr > 0 && this.circYMax[ci] >= qMin && this.circYMin[ci] <= qMax) {
             const k = this.circKind[ci];
             if (!(hasExempt && k === OBS_PROP && ((this.circX[ci] - exemptX) ** 2 + (this.circZ[ci] - exemptZ) ** 2) <= exR2)) {
               _considerSteerPoint(this.circX[ci], this.circZ[ci], cr, k);
@@ -2283,7 +2771,7 @@ export class ObstacleWorldIndex {
           for (let i = 0; i < capList.length; i++) {
             const ki = capList[i];
             const kr = this.capR[ki];
-            if (kr <= 0 || py < this.capYMin[ki] || py > this.capYMax[ki]) continue;
+            if (kr <= 0 || this.capYMax[ki] < qMin || this.capYMin[ki] > qMax) continue;
             const ax = this.capAx[ki], az = this.capAz[ki], bx = this.capBx[ki], bz = this.capBz[ki];
             const sdx = bx - ax, sdz = bz - az, l2 = sdx * sdx + sdz * sdz;
             if (hasExempt && this.capKind[ki] === OBS_PROP) {
@@ -2304,7 +2792,7 @@ export class ObstacleWorldIndex {
         if (wList) {
           for (let i = 0; i < wList.length; i++) {
             const wi = wList[i];
-            if (py < this.wallYMin[wi] || py > this.wallYMax[wi]) continue;
+            if (this.wallYMax[wi] < qMin || this.wallYMin[wi] > qMax) continue;
             const ax = this.wallAx[wi], az = this.wallAz[wi], bx = this.wallBx[wi], bz = this.wallBz[wi];
             const sdx = bx - ax, sdz = bz - az, l2 = sdx * sdx + sdz * sdz || 1;
             const midS = Math.min(lookaheadM * 0.55, 1.25);
@@ -2317,7 +2805,9 @@ export class ObstacleWorldIndex {
     }
 
     const bestKind = st.bestKind;
-    if (bestKind === 0) return res;
+    if (bestKind === 0) {
+      return includeVehicles ? this._applyVehicleSteerInto(res, px, py, pz, rI, lookaheadM, exemptX, exemptZ, exemptR, preferSide, yMin, yMax) : res;
+    }
 
     // Evaluate 6 tangent weaves (±26°, ±52°, ±80°) with per-agent side-lock hysteresis (`preferSide`)
     // so walkers weave smoothly around gang planters AND never ping-pong against wide perpendicular walls!
@@ -2327,29 +2817,249 @@ export class ObstacleWorldIndex {
     const normSideBias = (st.bestNx * lx + st.bestNz * lz) >= 0 ? 0.06 : -0.06;
 
     let bestScore = -1e9;
-    let bestDirX = ux, bestDirZ = uz, bestSide = 0;
+    let bestDirX = ux, bestDirZ = uz, bestSide = 0, bestClr = -1e9;
     for (let k = 0; k < 24; k += 4) {
       const fw = _STEER_CANDS[k], sw = _STEER_CANDS[k + 1], sgn = _STEER_CANDS[k + 2], aBon = _STEER_CANDS[k + 3];
       const sx = sgn > 0 ? lx : rx, sz = sgn > 0 ? lz : rz;
       const dxC = ux * fw + sx * sw, dzC = uz * fw + sz * sw;
       const dLen = Math.hypot(dxC, dzC) || 1;
       const cx = dxC / dLen, cz = dzC / dLen;
-      const clr = this.measureStaticClearance(px + cx * probeD, py, pz + cz * probeD, rI, exemptX, exemptZ, exemptR);
-      const clrFar = this.measureStaticClearance(px + cx * (probeD * 1.85), py, pz + cz * (probeD * 1.85), rI, exemptX, exemptZ, exemptR);
+      const clr = this.measureStaticClearance(px + cx * probeD, py, pz + cz * probeD, rI, exemptX, exemptZ, exemptR, yMin, yMax);
+      const clrFar = this.measureStaticClearance(px + cx * (probeD * 1.85), py, pz + cz * (probeD * 1.85), rI, exemptX, exemptZ, exemptR, yMin, yMax);
       const effClr = Math.min(clr, clrFar + 0.14);
       const hystBon = (preferSide !== 0 && sgn === preferSide && effClr > -0.05) ? 0.34 : 0;
       const sc = effClr + aBon + hystBon + (sgn > 0 ? normSideBias : -normSideBias);
       if (sc > bestScore) {
         bestScore = sc;
         bestDirX = cx; bestDirZ = cz; bestSide = sgn;
+        bestClr = clr < clrFar ? clr : clrFar;
       }
     }
 
     res.blocked = true;
     res.hitKind = bestKind;
     res.clearSide = bestSide;
+    res.bestClr = bestClr;
     res.dirX = bestDirX;
     res.dirZ = bestDirZ;
+    return includeVehicles ? this._applyVehicleSteerInto(res, px, py, pz, rI, lookaheadM, exemptX, exemptZ, exemptR, preferSide, yMin, yMax) : res;
+  }
+
+  /**
+   * Zero-GC bounded 19x19 local grid A* fallback (14.25 m window @ 0.75 m cells, <= 128 expansions).
+   * Invoked only when the 10-angle ray fan is trapped (e.g. 10-14 m parked-car row, stopped traffic
+   * + curb planter, tight alley). Queries static obstacles and live vehicles (ySlab = 1.65 m).
+   */
+  findLocalDetourInto(out, startX, py, startZ, goalX, goalZ, rI = 0.32, avoidFn = null, yMin = NaN, yMax = NaN) {
+    const res = out || { found: false, wx: startX, wz: startZ, goalDist: Infinity, expanded: 0 };
+    res.found = false;
+    res.wx = startX;
+    res.wz = startZ;
+    res.goalDist = Infinity;
+    res.expanded = 0;
+    if (!Number.isFinite(startX) || !Number.isFinite(startZ) || !Number.isFinite(goalX) || !Number.isFinite(goalZ)) return res;
+
+    let stamp = (_ldCurStamp + 1) | 0;
+    if (stamp <= 0) { _ldStamp.fill(0); stamp = 1; }
+    _ldCurStamp = stamp;
+
+    const gGx = clamp(_LD_HALF + Math.round((goalX - startX) / _LD_CELL), 0, _LD_N - 1);
+    const gGz = clamp(_LD_HALF + Math.round((goalZ - startZ) / _LD_CELL), 0, _LD_N - 1);
+    const startIdx = _LD_HALF * _LD_N + _LD_HALF;
+    const goalIdx = gGz * _LD_N + gGx;
+    const startGoalD = Math.hypot(goalX - startX, goalZ - startZ);
+    if (startIdx === goalIdx || startGoalD < 0.9) return res;
+
+    const checkWalkable = (gx, gz) => {
+      const idx = gz * _LD_N + gx;
+      if (_ldStamp[idx] === stamp) return _ldState[idx] !== 3;
+      const wx = startX + (gx - _LD_HALF) * _LD_CELL;
+      const wz = startZ + (gz - _LD_HALF) * _LD_CELL;
+      const blocked = (this.measureStaticClearance(wx, py, wz, rI, goalX, goalZ, 0.85, yMin, yMax) < 0.02)
+        || (this.vehCount > 0 && this.measureVehicleClearance(wx, py, wz, rI + 0.08) < 0.08)
+        || (avoidFn ? !!avoidFn(wx, wz) : false);
+      if (blocked) {
+        _ldStamp[idx] = stamp;
+        _ldState[idx] = 3;
+        return false;
+      }
+      return true;
+    };
+
+    _ldStamp[startIdx] = stamp;
+    _ldState[startIdx] = 1;
+    _ldG[startIdx] = 0;
+    _ldF[startIdx] = Math.hypot(gGx - _LD_HALF, gGz - _LD_HALF);
+    _ldParent[startIdx] = -1;
+    let openN = 1;
+    _ldOpen[0] = startIdx;
+
+    let bestIdx = -1;
+    let bestScore = startGoalD + 0.85;
+    let reachedGoal = false;
+    let expanded = 0;
+
+    while (openN > 0 && expanded < 128) {
+      let bestOi = 0;
+      let bestF = _ldF[_ldOpen[0]];
+      for (let oi = 1; oi < openN; oi++) {
+        const f = _ldF[_ldOpen[oi]];
+        if (f < bestF) { bestF = f; bestOi = oi; }
+      }
+      const cur = _ldOpen[bestOi];
+      _ldOpen[bestOi] = _ldOpen[--openN];
+      if (_ldState[cur] === 2) continue;
+      _ldState[cur] = 2;
+      expanded++;
+
+      const cgx = cur % _LD_N;
+      const cgz = (cur / _LD_N) | 0;
+      if (cur === goalIdx) {
+        bestIdx = cur;
+        bestScore = Math.hypot(startX + (cgx - _LD_HALF) * _LD_CELL - goalX, startZ + (cgz - _LD_HALF) * _LD_CELL - goalZ);
+        reachedGoal = true;
+        break;
+      }
+      if (cur !== startIdx) {
+        const wx = startX + (cgx - _LD_HALF) * _LD_CELL;
+        const wz = startZ + (cgz - _LD_HALF) * _LD_CELL;
+        const gd = Math.hypot(goalX - wx, goalZ - wz);
+        const sd = Math.hypot(wx - startX, wz - startZ);
+        if (sd >= 1.5 && gd + _ldG[cur] * 0.08 < bestScore) {
+          bestScore = gd + _ldG[cur] * 0.08;
+          bestIdx = cur;
+        }
+      }
+
+      const curG = _ldG[cur];
+      for (let d = 0; d < 8; d++) {
+        const dx = _LD_DX[d], dz = _LD_DZ[d];
+        const ngx = cgx + dx, ngz = cgz + dz;
+        if (ngx < 0 || ngx >= _LD_N || ngz < 0 || ngz >= _LD_N) continue;
+        if (d >= 4 && (!checkWalkable(cgx + dx, cgz) || !checkWalkable(cgx, cgz + dz))) continue;
+        const nIdx = ngz * _LD_N + ngx;
+        const seen = _ldStamp[nIdx] === stamp;
+        if (seen && (_ldState[nIdx] === 2 || _ldState[nIdx] === 3)) continue;
+        if (!seen && !checkWalkable(ngx, ngz)) continue;
+        const ng = curG + _LD_COST[d];
+        if (!seen || ng < _ldG[nIdx]) {
+          _ldStamp[nIdx] = stamp;
+          _ldState[nIdx] = 1;
+          _ldG[nIdx] = ng;
+          _ldF[nIdx] = ng + Math.hypot(gGx - ngx, gGz - ngz) * 1.15;
+          _ldParent[nIdx] = cur;
+          if (!seen && openN < _LD_SIZE) _ldOpen[openN++] = nIdx;
+        }
+      }
+    }
+
+    res.expanded = expanded;
+    if (bestIdx < 0 || (!reachedGoal && bestScore >= startGoalD + 0.85)) return res;
+
+    // Pick a smooth intermediate waypoint ~1.5..4.8 m from start along the reconstructed path
+    let pick = bestIdx;
+    let cur = bestIdx;
+    let guard = 0;
+    while (cur !== startIdx && cur >= 0 && guard++ < _LD_SIZE) {
+      const gx = cur % _LD_N, gz = (cur / _LD_N) | 0;
+      const wx = startX + (gx - _LD_HALF) * _LD_CELL;
+      const wz = startZ + (gz - _LD_HALF) * _LD_CELL;
+      const sd = Math.hypot(wx - startX, wz - startZ);
+      if (sd <= 4.8 && sd >= 1.5) {
+        const mx = (startX + wx) * 0.5, mz = (startZ + wz) * 0.5;
+        const midOk = this.measureStaticClearance(mx, py, mz, rI, goalX, goalZ, 0.85, yMin, yMax) >= -0.02
+          && (this.vehCount <= 0 || this.measureVehicleClearance(mx, py, mz, rI + 0.04) >= 0.0);
+        if (midOk) { pick = cur; break; }
+      }
+      if (sd < 1.5 && _ldParent[cur] === startIdx) { pick = cur; break; }
+      pick = cur;
+      cur = _ldParent[cur];
+    }
+
+    const pgx = pick % _LD_N, pgz = (pick / _LD_N) | 0;
+    res.found = true;
+    res.wx = startX + (pgx - _LD_HALF) * _LD_CELL;
+    res.wz = startZ + (pgz - _LD_HALF) * _LD_CELL;
+    res.goalDist = Math.hypot(goalX - res.wx, goalZ - res.wz);
+    return res;
+  }
+
+  /**
+   * Zero-GC crosswalk detour planner around stopped vehicle(s) straddling a zebra crossing.
+   * Prefers clearing behind the rear bumper (>= 1.15 m), checks front bumper if rear is blocked,
+   * then scans +-3.5..12 m for a >= 0.85 m gap that is also safe from moving cross-traffic.
+   */
+  findCrosswalkBumperDetourInto(out, startX, startZ, endX, endZ, pedY = 0.24, rI = 0.34, walkSpeed = 1.35, safetyMarginSec = 0.65, gapHint = null) {
+    const res = out || { found: false, latOff: 0, wp1X: startX, wp1Z: startZ, wp2X: endX, wp2Z: endZ, isRear: false };
+    res.found = false;
+    res.latOff = 0;
+    res.wp1X = startX; res.wp1Z = startZ;
+    res.wp2X = endX; res.wp2Z = endZ;
+    res.isRear = false;
+
+    const cwDx = endX - startX, cwDz = endZ - startZ;
+    const cwLen = Math.hypot(cwDx, cwDz);
+    if (cwLen < 0.8) return res;
+    const cwUx = cwDx / cwLen, cwUz = cwDz / cwLen;
+    // Matches trains-peds-life.js polyline lateral convention: +lat adds (cwUz, -cwUx)
+    const perpX = cwUz, perpZ = -cwUx;
+    const midX = (startX + endX) * 0.5, midZ = (startZ + endZ) * 0.5;
+
+    let bestCost = 1e9;
+    const tryOffset = (latOff, isRear, bonus = 0) => {
+      if (!Number.isFinite(latOff) || Math.abs(latOff) > 12.5) return;
+      const sx = startX + perpX * latOff, sz = startZ + perpZ * latOff;
+      const ex = endX + perpX * latOff, ez = endZ + perpZ * latOff;
+      // Verify curb entry/exit points aren't inside a building wall/planter
+      if (this.measureStaticClearance(sx, pedY, sz, rI) < -0.05) return;
+      if (this.measureStaticClearance(ex, pedY, ez, rI) < -0.05) return;
+      // Verify full shifted crossing has >= 0.85 m vehicle clearance (rI + 0.14 on each side => >= 0.44 from OBB)
+      const samples = Math.max(5, Math.min(11, Math.ceil(cwLen / 1.8) + 1));
+      const padClr = Math.max(0.18, 0.44 - rI);
+      for (let si = 0; si <= samples; si++) {
+        const t = si / samples;
+        const qx = sx + (ex - sx) * t, qz = sz + (ez - sz) * t;
+        if (this.measureVehicleClearance(qx, pedY, qz, rI) < padClr) return;
+        if (si > 0 && si < samples && this.measureStaticClearance(qx, pedY, qz, rI * 0.85) < -0.04) return;
+      }
+      // Ensure shifted crossing is safe against moving vehicles on parallel lanes
+      evaluateCrosswalkSafeGapInto(_CW_DETOUR_GAP_TMP, {
+        startX: sx, startZ: sz, endX: ex, endZ: ez,
+        pedY, walkSpeed, pedRadius: rI, safetyMarginSec,
+        vehBuf: this.vehData, vehCount: this.vehCount,
+      });
+      if (!_CW_DETOUR_GAP_TMP.movingSafe) return;
+      const cost = Math.abs(latOff) + bonus;
+      if (cost < bestCost) {
+        bestCost = cost;
+        res.found = true;
+        res.latOff = latOff;
+        res.wp1X = sx; res.wp1Z = sz;
+        res.wp2X = ex; res.wp2Z = ez;
+        res.isRear = isRear;
+      }
+    };
+
+    const g = gapHint && gapHint.stoppedBlocker ? gapHint : null;
+    if (g && g.blockerHl > 0.2) {
+      const rx = g.blockerX - midX, rz = g.blockerZ - midZ;
+      const align = g.blockerHx * perpX + g.blockerHz * perpZ;
+      const bCenterLat = rx * perpX + rz * perpZ;
+      const span = g.blockerHl * Math.abs(align) + g.blockerHw * Math.sqrt(Math.max(0, 1 - align * align));
+      const clr = span + 1.25;
+      const fwdSgn = align >= 0 ? 1 : -1;
+      tryOffset(bCenterLat - fwdSgn * clr, true, -1.35);
+      tryOffset(bCenterLat + fwdSgn * clr, false, -0.35);
+    }
+
+    const rearPrefSgn = (g && (g.blockerHx * perpX + g.blockerHz * perpZ) >= 0) ? -1 : 1;
+    const scanOffs = _CW_SCAN_OFFS;
+    for (let i = 0; i < scanOffs.length; i++) {
+      const d = scanOffs[i];
+      tryOffset(rearPrefSgn * d, true, -0.45);
+      tryOffset(-rearPrefSgn * d, false, 0);
+      if (res.found && bestCost <= d - 1.0) break;
+    }
     return res;
   }
 
@@ -2358,7 +3068,7 @@ export class ObstacleWorldIndex {
    * columns/piers, PKL carts, seats, bollards, disaster hazards) with selective target exemption.
    * NEVER skips OBS_WALL, OBS_TREE, or OBS_VEGETATION!
    */
-  resolveStaticPoint(px, py, pz, rI = 0.32, out = null, skipProps = false, exemptX = NaN, exemptZ = NaN, exemptR = 0.78) {
+  resolveStaticPoint(px, py, pz, rI = 0.32, out = null, skipProps = false, exemptX = NaN, exemptZ = NaN, exemptR = 0.78, yMin = NaN, yMax = NaN) {
     const res = out || { hit: false, x: px, z: pz, hitKind: 0 };
     res.hit = false;
     res.x = px;
@@ -2368,8 +3078,11 @@ export class ObstacleWorldIndex {
     const invC = this.invCell;
     const mask = this.tableMask;
     const hasExempt = Number.isFinite(exemptX) && Number.isFinite(exemptZ);
+    const hasBand = Number.isFinite(yMin) || Number.isFinite(yMax);
+    const qMin = Number.isFinite(yMin) ? yMin : py;
+    const qMax = Number.isFinite(yMax) ? yMax : py;
     const sdf = this.navSdf;
-    if (sdf && py < 1.35 && (!hasExempt || ((px - exemptX) * (px - exemptX) + (pz - exemptZ) * (pz - exemptZ) > (exemptR + 1.5) * (exemptR + 1.5)))) {
+    if (sdf && py > -0.65 && py < 1.35 && (!hasBand || qMin <= 0.45) && (!hasExempt || ((px - exemptX) * (px - exemptX) + (pz - exemptZ) * (pz - exemptZ) > (exemptR + 1.5) * (exemptR + 1.5)))) {
       const sd = sdf.sampleDist(px, pz);
       if (sd >= rI + 0.12) {
         sdf.stats.fastHits++;
@@ -2383,7 +3096,7 @@ export class ObstacleWorldIndex {
       let any = false;
 
       /* 0) Eject if inside any building polygon — prefer closest NON-PARTY wall whose exit is outside all adjacent buildings! */
-      const inPoly = this.polys.length > 0 ? this.isInsideBuilding(curX, py, curZ) : null;
+      const inPoly = this.polys.length > 0 ? this.isInsideBuilding(curX, py, curZ, qMin, qMax) : null;
       if (inPoly) {
         let bestAnyD = Infinity, bestAnyX = curX, bestAnyZ = curZ;
         let bestExtD = Infinity, bestExtX = curX, bestExtZ = curZ;
@@ -2397,7 +3110,7 @@ export class ObstacleWorldIndex {
           const candX = qx + this.wallNx[wi] * pushM;
           const candZ = qz + this.wallNz[wi] * pushM;
           if (d < bestAnyD) { bestAnyD = d; bestAnyX = candX; bestAnyZ = candZ; }
-          if (d < bestExtD && !this.isInsideBuilding(candX, py, candZ)) {
+          if (d < bestExtD && !this.isInsideBuilding(candX, py, candZ, qMin, qMax)) {
             bestExtD = d; bestExtX = candX; bestExtZ = candZ;
           }
         }
@@ -2408,7 +3121,7 @@ export class ObstacleWorldIndex {
       }
 
       /* 0b) Eject if spawned or pushed inside a closed water circle (Bundaran HI pool) or fountain/pool basin */
-      if (py < 1.35 && this._waterCircles.length > 0) {
+      if (qMin < 1.35 && this._waterCircles.length > 0) {
         for (let i = 0; i < this._waterCircles.length; i++) {
           const c = this._waterCircles[i];
           const lim = c[2] + 0.38 + rI;
@@ -2424,7 +3137,7 @@ export class ObstacleWorldIndex {
           }
         }
       }
-      if (py < 1.35 && this._waterPolyGrid.size > 0 && (!this._bridgeDeckAt || !this._bridgeDeckAt(curX, curZ))) {
+      if (qMin < 1.35 && this._waterPolyGrid.size > 0 && (!this._bridgeDeckAt || !this._bridgeDeckAt(curX, curZ))) {
         const wgx = Math.floor(curX * this._waterInvCell), wgz = Math.floor(curZ * this._waterInvCell);
         const wPolys = this._waterPolyGrid.get(this._gridKey(wgx, wgz));
         if (wPolys) {
@@ -2469,7 +3182,7 @@ export class ObstacleWorldIndex {
           let ci = this._circHead[hash2i(gx + ox, gz + oz, mask)];
           while (ci >= 0) {
             const cr = this.circR[ci];
-            if (cr > 0 && py >= this.circYMin[ci] && py <= this.circYMax[ci]) {
+            if (cr > 0 && this.circYMax[ci] >= qMin && this.circYMin[ci] <= qMax) {
               const k = this.circKind[ci];
               const isExemptProp = k === OBS_PROP && (skipProps || (hasExempt && ((this.circX[ci] - exemptX) ** 2 + (this.circZ[ci] - exemptZ) ** 2) <= exR2));
               if (!isExemptProp) {
@@ -2498,7 +3211,7 @@ export class ObstacleWorldIndex {
             for (let ki0 = 0; ki0 < capList.length; ki0++) {
               const ki = capList[ki0];
               const kr = this.capR[ki];
-              if (kr <= 0 || py < this.capYMin[ki] || py > this.capYMax[ki]) continue;
+              if (kr <= 0 || this.capYMax[ki] < qMin || this.capYMin[ki] > qMax) continue;
               const k = this.capKind[ki];
               if (k === OBS_PROP && skipProps) continue;
               const ax = this.capAx[ki], az = this.capAz[ki], bx = this.capBx[ki], bz = this.capBz[ki];
@@ -2540,7 +3253,7 @@ export class ObstacleWorldIndex {
           if (!walls) continue;
           for (let wi = 0; wi < walls.length; wi++) {
             const id = walls[wi];
-            if (py < this.wallYMin[id] || py > this.wallYMax[id]) continue;
+            if (this.wallYMax[id] < qMin || this.wallYMin[id] > qMax) continue;
             const ax = this.wallAx[id], az = this.wallAz[id];
             const bx = this.wallBx[id], bz = this.wallBz[id];
             const abx = bx - ax, abz = bz - az;
@@ -2622,6 +3335,7 @@ export class ObstacleWorldIndex {
  *     `TTC > (crossingDist / walkSpeed) + safetyMarginSec` (default 1.5 s)
  * before stepping off the curb.
  */
+const _CW_SCAN_OFFS = new Float32Array([2.2, 3.5, 5.0, 6.5, 8.0, 9.5, 11.0, 12.0]);
 export function evaluateCrosswalkSafeGapInto(out, {
   startX, startZ, endX, endZ,
   pedY = 0.24,
@@ -2645,7 +3359,11 @@ export function evaluateCrosswalkSafeGapInto(out, {
   const maxCheckDist = Math.max(85, requiredGapSec * 30 + cwLen);
 
   let minTtc = Infinity;
+  let minMovingTtc = Infinity;
   let blockingVehicleId = -1;
+  let stoppedCount = 0;
+  let bestStopD = Infinity;
+  let blkX = 0, blkZ = 0, blkHx = 1, blkHz = 0, blkHl = 0, blkHw = 0;
 
   const testVehicle = (vid, vx, vy, vz, velX, velZ, hx, hz, halfLen, halfWid) => {
     if (Math.abs(vy - pedY) > 2.2) return;
@@ -2685,6 +3403,15 @@ export function evaluateCrosswalkSafeGapInto(out, {
     if (alongHit >= -(halfLen + 0.6) && dFront <= 0.6) {
       minTtc = 0;
       blockingVehicleId = vid;
+      if (vSpd < 0.4) {
+        stoppedCount++;
+        if (dMid < bestStopD) {
+          bestStopD = dMid;
+          blkX = vx; blkZ = vz; blkHx = hx; blkHz = hz; blkHl = halfLen; blkHw = halfWid;
+        }
+      } else {
+        minMovingTtc = 0;
+      }
       return;
     }
     // Approaching oncoming vehicle
@@ -2694,6 +3421,7 @@ export function evaluateCrosswalkSafeGapInto(out, {
         minTtc = ttc;
         blockingVehicleId = vid;
       }
+      if (vSpd >= 0.4 && ttc < minMovingTtc) minMovingTtc = ttc;
     }
     // Crosswalk direction unused warning avoidance (validate perpendicularity)
     void cwUx; void cwUz;
@@ -2717,10 +3445,20 @@ export function evaluateCrosswalkSafeGapInto(out, {
   }
 
   out.safe = minTtc > requiredGapSec;
+  out.movingSafe = minMovingTtc > requiredGapSec;
+  out.stoppedBlocker = stoppedCount > 0;
+  out.stoppedCount = stoppedCount;
   out.minTtc = minTtc;
   out.crossingTime = crossingTime;
   out.requiredGapSec = requiredGapSec;
   out.blockingVehicleId = out.safe ? -1 : blockingVehicleId;
+  if (stoppedCount > 0) {
+    out.blockerX = blkX; out.blockerZ = blkZ;
+    out.blockerHx = blkHx; out.blockerHz = blkHz;
+    out.blockerHl = blkHl; out.blockerHw = blkHw;
+  } else {
+    out.blockerHl = 0; out.blockerHw = 0;
+  }
   return out;
 }
 
@@ -2760,6 +3498,8 @@ export class Orca25DBackend {
     this.flags = new Uint16Array(this.maxAgents);
     this.outVx = new Float32Array(this.maxAgents);
     this.outVz = new Float32Array(this.maxAgents);
+    this.outPeerBlock = new Uint8Array(this.maxAgents);
+    this.outPeerSide = new Int8Array(this.maxAgents);
 
     // 4 m spatial hash grid for O(1) neighbor search
     this._invCell = 1 / 4.0;
@@ -2953,6 +3693,7 @@ export class Orca25DBackend {
     const prefVx = this.prefVx, prefVz = this.prefVz;
     const radius = this.radius, maxSpeed = this.maxSpeed, flags = this.flags;
     const outVx = this.outVx, outVz = this.outVz;
+    const outPeerBlock = this.outPeerBlock, outPeerSide = this.outPeerSide;
     const head = this._head, next = this._next;
     const invCell = this._invCell;
 
@@ -3005,6 +3746,8 @@ export class Orca25DBackend {
       if ((fl & AGENT_FLAG_ACTIVE) === 0 || (fl & (AGENT_FLAG_INCAPACITATED | AGENT_FLAG_WAITING_GAP)) !== 0) {
         outVx[i] = 0;
         outVz[i] = 0;
+        outPeerBlock[i] = 0;
+        outPeerSide[i] = 0;
         nearObs[i] = 0;
         continue;
       }
@@ -3013,6 +3756,7 @@ export class Orca25DBackend {
       const vx = velX[i], vz = velZ[i];
       const rI = radius[i] || 0.34;
       const mSpd = maxSpeed[i] || 1.85;
+      const isElev = (fl & AGENT_FLAG_ELEVATED) !== 0;
       let nLines = 0;
       let hasNearObs = 0;
 
@@ -3060,7 +3804,7 @@ export class Orca25DBackend {
             let ci = circHead[hash2i(gx, gz, oMask)];
             while (ci >= 0 && nLines < 32) {
               const cr = circR[ci];
-              if (cr > 0 && py >= circYMin[ci] && py <= circYMax[ci]) {
+              if (cr > 0 && py >= circYMin[ci] && py <= circYMax[ci] && !(isElev && circYMin[ci] < -0.05 && circYMax[ci] <= py + 0.65 && py >= 1.0)) {
                 const rx = px - circX[ci], rz = pz - circZ[ci];
                 const combR = rI + cr + 0.03;
                 const maxD = combR + 2.2;
@@ -3084,7 +3828,7 @@ export class Orca25DBackend {
                 if (capStamp[ki] === stamp) continue;
                 capStamp[ki] = stamp;
                 const kr = capR[ki];
-                if (kr <= 0 || py < capYMin[ki] || py > capYMax[ki]) continue;
+                if (kr <= 0 || py < capYMin[ki] || py > capYMax[ki] || (isElev && capYMin[ki] < -0.05 && capYMax[ki] <= py + 0.65 && py >= 1.0)) continue;
                 const ax = capAx[ki], az = capAz[ki], bx = capBx[ki], bz = capBz[ki];
                 const sdx = bx - ax, sdz = bz - az, l2 = sdx * sdx + sdz * sdz;
                 const t = l2 > 1e-6 ? clamp(((px - ax) * sdx + (pz - az) * sdz) / l2, 0, 1) : 0;
@@ -3158,7 +3902,8 @@ export class Orca25DBackend {
                 if (vehStamp[vi] !== stamp) {
                   vehStamp[vi] = stamp;
                   const o = vi * VEH_STRIDE;
-                  if (Math.abs(vd[o + 2] - py) < 2.2) {
+                  const vdy = py - vd[o + 2];
+                  if (Math.abs(vdy) < PED_VERTICAL_SLAB_M && !(isElev && vdy >= 0.45)) {
                     const vpx = vd[o + 1], vpz = vd[o + 3];
                     const hl = vd[o + 8], hw = vd[o + 9];
                     const rx = px - vpx, rz = pz - vpz;
@@ -3206,7 +3951,7 @@ export class Orca25DBackend {
         for (let gz = nz0; gz <= nz1; gz++) {
           let j = head[hash2i(gx, gz, mask)];
           while (j >= 0) {
-            if (j !== i && Math.abs(posY[j] - py) < 1.8) {
+            if (j !== i && Math.abs(posY[j] - py) < PED_VERTICAL_SLAB_M) {
               const rx = posX[j] - px, rz = posZ[j] - pz;
               const d2 = rx * rx + rz * rz;
               if (d2 < nbDist2) {
@@ -3226,7 +3971,14 @@ export class Orca25DBackend {
         }
       }
 
-      // 2c) Construct Reciprocal ORCA half-planes for each neighbor
+      // 2c) Construct Reciprocal ORCA half-planes + detect ahead/head-on peers for keep-left symmetry breaking
+      let pVx = prefVx[i], pVz = prefVz[i];
+      const pSpd = Math.hypot(pVx, pVz);
+      const pUx = pSpd > 0.15 ? (pVx / pSpd) : 0;
+      const pUz = pSpd > 0.15 ? (pVz / pSpd) : 0;
+      let peerBlock = 0;
+      let peerSide = 0;
+      let peerBiasW = 0;
       for (let k = 0; k < nbCount && nLines < MAX_ORCA_LINES; k++) {
         const j = nbIdx[k];
         const rpX = posX[j] - px, rpZ = posZ[j] - pz;
@@ -3236,6 +3988,30 @@ export class Orca25DBackend {
         const combR2 = combR * combR;
         const peerStatic = (flags[j] & (AGENT_FLAG_STATIONARY | AGENT_FLAG_INCAPACITATED | AGENT_FLAG_WAITING_GAP)) !== 0;
         const resp = peerStatic ? 1.0 : 0.5;
+        let isHeadOn = false;
+        if (pSpd > 0.15 && distSq < 12.25) {
+          const fwd = rpX * pUx + rpZ * pUz;
+          if (fwd > 0.05) {
+            // In +X East / +Z South, agent-left is (pUz, -pUx)
+            const leftDot = rpX * pUz - rpZ * pUx;
+            if (Math.abs(leftDot) < combR + 0.45) {
+              const dotV = pUx * velX[j] + pUz * velZ[j];
+              const dotPref = pUx * prefVx[j] + pUz * prefVz[j];
+              isHeadOn = dotV < -0.15 || dotPref < -0.15;
+              const isSlowerAhead = !isHeadOn && dotV < pSpd * 0.65 && fwd < 2.6;
+              if (isHeadOn || isSlowerAhead) {
+                const prox = 1.0 - clamp((fwd - combR) / (3.5 - combR), 0, 1);
+                const wCand = isHeadOn ? (0.18 + prox * 0.28) : (0.14 + prox * 0.18);
+                if (wCand > peerBiasW) {
+                  peerBiasW = wCand;
+                  peerBlock = (isHeadOn && fwd < 2.2) ? 2 : 1;
+                  // Indonesian keep-left (+1) for head-on; pass right (-1) only when overtaking a slower/static peer already on our left
+                  peerSide = isHeadOn ? 1 : (leftDot > 0.12 ? -1 : 1);
+                }
+              }
+            }
+          }
+        }
 
         let uX, uZ, dX, dZ;
         if (distSq > combR2) {
@@ -3251,7 +4027,9 @@ export class Orca25DBackend {
             uX = uwX * scale; uZ = uwZ * scale;
           } else {
             const leg = Math.sqrt(Math.max(distSq - combR2, 1e-10));
-            if (det2(rpX, rpZ, wX, wZ) > 0) {
+            let legDet = det2(rpX, rpZ, wX, wZ);
+            if (isHeadOn && Math.abs(legDet) < 0.10) legDet = -1;
+            if (legDet > 0) {
               dX = (rpX * leg - rpZ * combR) / distSq;
               dZ = (rpX * combR + rpZ * leg) / distSq;
             } else {
@@ -3289,8 +4067,14 @@ export class Orca25DBackend {
         nLines++;
       }
 
-      // 2d) Solve 2D Linear Program for optimal collision-free velocity
-      let pVx = prefVx[i], pVz = prefVz[i];
+      // 2d) Solve 2D Linear Program for optimal collision-free velocity (with keep-left head-on bias)
+      outPeerBlock[i] = peerBlock;
+      outPeerSide[i] = peerSide;
+      if (peerBlock > 0 && pSpd > 0.15) {
+        const latMag = pSpd * peerBiasW * peerSide;
+        pVx += pUz * latMag;
+        pVz -= pUx * latMag;
+      }
       if (obs?.sampleHazardField) {
         obs.sampleHazardField(px, py, pz, this._hazOut);
         const h = this._hazOut;
@@ -3452,7 +4236,8 @@ export class Orca25DBackend {
               let vi = obs._vehHead[hash2i(gx, gz, vMask)];
               while (vi >= 0) {
                 const o = vi * VEH_STRIDE;
-                if (Math.abs(vd[o + 2] - py) < 2.2) {
+                const vdy = py - vd[o + 2];
+                if (Math.abs(vdy) < PED_VERTICAL_SLAB_M && !(((this.flags[i] & AGENT_FLAG_ELEVATED) !== 0) && vdy >= 0.45)) {
                   const vpx = vd[o + 1], vpz = vd[o + 3];
                   const hx = vd[o + 6], hz = vd[o + 7];
                   const hl = vd[o + 8], hw = vd[o + 9];
@@ -3727,8 +4512,16 @@ export class CrowdNavEngine {
     return this.router.findNearestNode(x, z, layer, maxR);
   }
 
-  setEdgeFlags(edgeIdx, mask, enable = true) {
-    this.router.setEdgeFlags(edgeIdx, mask, enable);
+  setEdgeFlags(edgeIdx, mask, enable = true, invalidate = true) {
+    return this.router.setEdgeFlags(edgeIdx, mask, enable, invalidate);
+  }
+
+  setEdgePenaltyHook(fn) {
+    this.router.setEdgePenaltyHook(fn);
+  }
+
+  setDensityEpoch(epoch) {
+    this.router.setDensityEpoch(epoch);
   }
 
   blockDisasterRadius(x, z, radius, flag = EDGE_FLAG_BLOCKED_DISASTER, layerFilter = null) {
@@ -3747,7 +4540,12 @@ export class CrowdNavEngine {
     this.obstacles.setVehicles(vehBuf, count);
   }
 
-  evaluateCrosswalkGap(params) {
+  evaluateCrosswalkGap(params, out = null) {
+    if (out) {
+      params.vehBuf = params.vehBuf ?? this.obstacles.vehData;
+      params.vehCount = params.vehCount ?? this.obstacles.vehCount;
+      return evaluateCrosswalkSafeGapInto(out, params);
+    }
     return evaluateCrosswalkSafeGap({
       ...params,
       vehBuf: params.vehBuf ?? this.obstacles.vehData,
@@ -3765,6 +4563,8 @@ export class CrowdNavEngine {
       posZ: this.backend.posZ,
       outVx: this.backend.outVx,
       outVz: this.backend.outVz,
+      outPeerBlock: this.backend.outPeerBlock,
+      outPeerSide: this.backend.outPeerSide,
       stepMs: res.stepMs,
       penetrationsResolved: res.penetrationsResolved,
     };
@@ -3884,11 +4684,11 @@ export function createLocalCrowdNavigator(opts = {}) {
     return n;
   }
 
-  function replaceDynamicBuildings({ polyVerts, polyOffsets, polyCount, aabbBuf, aabbCount } = {}) {
+  function replaceDynamicBuildings({ polyVerts, polyOffsets, polyCount, aabbBuf, aabbCount, yMin = -1.5, yMax = 32.0 } = {}) {
     syncEngine.obstacles.resetDynamicBuildings();
     let added = 0;
-    if (polyVerts && polyOffsets && polyCount > 0) added += syncEngine.obstacles.ingestBuildingPolygonFlat(polyVerts, polyOffsets, polyCount);
-    else if (aabbBuf) added += syncEngine.obstacles.ingestObstacleAabbs(aabbBuf, aabbCount ?? -1);
+    if (polyVerts && polyOffsets && polyCount > 0) added += syncEngine.obstacles.ingestBuildingPolygonFlat(polyVerts, polyOffsets, polyCount, yMin, yMax);
+    else if (aabbBuf) added += syncEngine.obstacles.ingestObstacleAabbs(aabbBuf, aabbCount ?? -1, yMin, yMax);
     if (useWorker) {
       pool.broadcast({ op: 'loadStaticObstacles', snap: syncEngine.obstacles.exportStaticBuffers() });
     }
@@ -4023,11 +4823,18 @@ export function createLocalCrowdNavigator(opts = {}) {
     setVehicles,
     findPath: (s, g, o) => syncEngine.findPath(s, g, o),
     findNearestNode: (x, z, l, r) => syncEngine.findNearestNode(x, z, l, r),
-    evaluateCrosswalkGap: (p) => syncEngine.evaluateCrosswalkGap(p),
-    resolveVehicleObbPoint: (px, py, pz, rI, out) => syncEngine.obstacles.resolveVehicleObbPoint(px, py, pz, rI, out),
-    resolveStaticPoint: (px, py, pz, rI, out, skipProps, exX, exZ, exR) => syncEngine.obstacles.resolveStaticPoint(px, py, pz, rI, out, skipProps, exX, exZ, exR),
-    steerAroundStaticInto: (out, px, py, pz, dx, dz, la, rI, exX, exZ, exR, prefSide) => syncEngine.obstacles.steerAroundStaticInto(out, px, py, pz, dx, dz, la, rI, exX, exZ, exR, prefSide),
-    measureStaticClearance: (x, y, z, rI, exX, exZ, exR) => syncEngine.obstacles.measureStaticClearance(x, y, z, rI, exX, exZ, exR),
+    setEdgeFlags: (ei, mask, enable = true, invalidate = true) => syncEngine.setEdgeFlags(ei, mask, enable, invalidate),
+    setEdgePenaltyHook: (fn) => syncEngine.setEdgePenaltyHook(fn),
+    setDensityEpoch: (ep) => syncEngine.setDensityEpoch(ep),
+    evaluateCrosswalkGap: (p, out = null) => syncEngine.evaluateCrosswalkGap(p, out),
+    resolveVehicleObbPoint: (px, py, pz, rI, out, ySlab) => syncEngine.obstacles.resolveVehicleObbPoint(px, py, pz, rI, out, ySlab),
+    resolveStaticPoint: (px, py, pz, rI, out, skipProps, exX, exZ, exR, yMin, yMax) => syncEngine.obstacles.resolveStaticPoint(px, py, pz, rI, out, skipProps, exX, exZ, exR, yMin, yMax),
+    steerAroundStaticInto: (out, px, py, pz, dx, dz, la, rI, exX, exZ, exR, prefSide, incVeh = true, yMin, yMax) => syncEngine.obstacles.steerAroundStaticInto(out, px, py, pz, dx, dz, la, rI, exX, exZ, exR, prefSide, incVeh, yMin, yMax),
+    isStaticBlocked: (x, y, z, rI, th, yMin, yMax) => syncEngine.obstacles.isStaticBlocked(x, y, z, rI, th, yMin, yMax),
+    measureStaticClearance: (x, y, z, rI, exX, exZ, exR, yMin, yMax) => syncEngine.obstacles.measureStaticClearance(x, y, z, rI, exX, exZ, exR, yMin, yMax),
+    measureVehicleClearance: (x, y, z, rI, outMeta, ySlab) => syncEngine.obstacles.measureVehicleClearance(x, y, z, rI, outMeta, ySlab),
+    findLocalDetourInto: (out, sx, py, sz, gx, gz, rI, avoidFn, yMin, yMax) => syncEngine.obstacles.findLocalDetourInto(out, sx, py, sz, gx, gz, rI, avoidFn, yMin, yMax),
+    findCrosswalkBumperDetourInto: (out, sx, sz, ex, ez, py, rI, spd, margin, gapHint) => syncEngine.obstacles.findCrosswalkBumperDetourInto(out, sx, sz, ex, ez, py, rI, spd, margin, gapHint),
     stepCrowd: (soa, dt, integrate = true) => syncEngine.stepCrowd(soa, dt, integrate),
     requestPathAsync,
     stepCrowdAsync,

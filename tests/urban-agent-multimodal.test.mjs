@@ -514,19 +514,20 @@ test('Phase B3: End-to-end runtime wiring contracts across frame-loop, main, str
   assert.ok(sfSrc.includes('ctx.obstacleIndex ='), 'street-furniture must expose post-hydration compact obstacleIndex');
   assert.ok(sfSrc.includes('tower: true'), 'street-furniture must push fallback-4 JPO stair towers to WORLD_ANCHORS.jpoStairs');
 
-  /* trains-peds-life.js: 22-bone BAT rig, animated depth shadows, CitizenLedger, LocalCrowdNavigator, _waitCount reset, zero JAK_HUBS / Math.random */
-  assert.ok(pedSrc.includes('createHumanGeometry()') && pedSrc.includes('createHumanMaterials('), 'trains-peds-life must mount 22-bone BAT rig');
-  assert.ok(pedSrc.includes('pedMesh.customDepthMaterial = pedDepthMat'), 'pedMesh must bind animated customDepthMaterial shadows');
-  assert.ok(pedSrc.includes('createCitizenLedger('), 'trains-peds-life must run persistent CitizenPopulationLedger');
-  assert.ok(pedSrc.includes('createLocalCrowdNavigator('), 'trains-peds-life must mount LocalCrowdNavigator');
-  assert.ok(pedSrc.includes('CROSSWALKS[i]._waitCount = 0'), 'stepPeds must reset crosswalk _waitCount per tick');
-  assert.ok(pedSrc.includes('evaluateCrosswalkGap('), 'unsignalized crosswalks must use TTC safe gap acceptance');
-  assert.ok(pedSrc.includes('passengerConservation: txAudit') && pedSrc.includes('activeTrafficIncidents:'), '__npcAudit must expose full Phase B diagnostics');
-  assert.ok(pedSrc.includes('function _ensureDisasterHooksBound()') && pedSrc.includes('payload?.agent || payload'), 'disaster hooks must bind lazily when sim.prepare() initializes mobility and read { agent, source } payload');
-  assert.ok(pedSrc.includes('txMgr.claimRideHail(req, pickVeh)') && pedSrc.includes('_dispatchDriverForHail(req, p.x, p.z)'), 'ride-hail dispatch must atomically claim via txMgr + setVehicleRouteOverride and retry waiting requests');
-  assert.ok(pedSrc.includes('underRoofCanopy') && pedSrc.includes('!underRoofCanopy'), 'umbrella-carrying pedestrians must fold umbrellas under physical roof canopies');
-  assert.equal(/\bconst\s+JAK_HUBS\b/.test(pedSrc), false, 'legacy 60-circle JAK_HUBS central hoarding must stay retired');
-  assert.equal(/Math\.random\s*\(/.test(pedSrc), false, 'trains-peds-life must remain 100% deterministic (zero Math.random)');
+  /* modular pedestrian/ + trains-peds-life: 22-bone BAT rig, animated depth shadows, CitizenLedger, LocalCrowdNavigator, zero JAK_HUBS / Math.random */
+  const cleanAll = pedSrc
+    + '\n' + fs.readFileSync('src/sim/pedestrian/rendering/presenter.js', 'utf8')
+    + '\n' + fs.readFileSync('src/sim/pedestrian/index.js', 'utf8')
+    + '\n' + fs.readFileSync('src/sim/pedestrian/activities/activity-runner.js', 'utf8')
+    + '\n' + fs.readFileSync('src/sim/nav-world-tiles.js', 'utf8');
+  assert.ok(cleanAll.includes('createHumanGeometry()') && cleanAll.includes('createHumanMaterials('), 'presenter must mount 22-bone BAT rig');
+  assert.ok(cleanAll.includes('pedMesh.customDepthMaterial = pedDepthMat'), 'pedMesh must bind animated customDepthMaterial shadows');
+  assert.ok(cleanAll.includes('createCitizenLedger('), 'trains-peds-life must run persistent CitizenPopulationLedger');
+  assert.ok(cleanAll.includes('createLocalCrowdNavigator('), 'trains-peds-life must mount LocalCrowdNavigator');
+  assert.ok(cleanAll.includes('SURF_CROSSWALK') && cleanAll.includes('isCrosswalkSafeToEnter'), 'modular pedestrian sim must enforce official crosswalks & signal/gap checks');
+  assert.ok(cleanAll.includes('sampleHazard'), 'clean human sim must couple to authoritative world hazard field');
+  assert.equal(/\bconst\s+JAK_HUBS\b/.test(cleanAll), false, 'legacy 60-circle JAK_HUBS central hoarding must stay retired');
+  assert.equal(/Math\.random\s*\(/.test(cleanAll), false, 'clean human stack must remain 100% deterministic (zero Math.random)');
 
   /* meteor-dev.js: procedural traffic events toggle wired */
   assert.ok(uiSrc.includes('trafficEvents') && uiSrc.includes('setEnabled'), 'meteor-dev must expose procedural traffic events toggle');

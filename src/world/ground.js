@@ -1,3 +1,4 @@
+import { isBantengLot } from './landmarks/banteng-perwira-parcels.js';
 import { PEMUDA_POOL, PEMUDA_WATER_Y } from './pemuda-island-plan.js';
 import { IRTI_PARKING } from './landmarks/irti-site-plan.js';
 import { WISMA_LOT } from './streetscape/wisma-mandiri-access.js';
@@ -149,6 +150,8 @@ const terrain = (() => {
     [245, -1745, 620, -1225],  // Masjid Istiqlal, Kolam Air Mancur w692558957, Taman Wijaya Kusuma, Ciliwung & Katedral civic corridor (hydro carve preserved!)
     [650, -1650, 940, -1320], // Lapangan Banteng full complex
     [-4260, -860, -3950, -560], // Central Park & Tribeca Park
+    [-4310, 100, -4000, 395], // Hotel Mega Anggrek, w500836390 & rear Kemanggisan residential corridor (flat DEM terrace, far west of Kali Grogol!)
+    [-3920, -36, -3805, 84], // Taman Kelurahan Kemanggisan & Kompleks Villa Jl. Taman Anggrek – Kali Grogol
     [-4325, -1870, -3860, -1540], // Grogol Campus Superblock (Universitas Trisakti Kampus A, UNTAR Kampus 1, Aston Kartika)
     [-3220, 3520, -2280, 4020], // GBK main stadiums
     [-3240, 4010, -2080, 4440], // GBK South (Plaza Tenggara, On Your Right, Plaza Selatan, Istora, Masjid Al-Bina, Taman Kota & Hutan Kota)
@@ -426,9 +429,13 @@ const GROUND_FRAG = {
   10: `if (vWPos.x > -785.0 && vWPos.x < -668.0 && vWPos.z > -1822.0 && vWPos.z < -1718.0) discard;
       float al = vUvW.x, ac = vUvW.y * vRoad.x, Lr = vRoad2.x;
       vec3 c = srgb(mix(vec3(0.27,0.28,0.29), vec3(0.34,0.34,0.35), fbm(vWPos.xz*0.08)));
-      float zbFw = fwidth(al), zbFade = 1.0 - smoothstep(0.16, 0.52, zbFw);
-      float zbRaw = smoothstep(0.45 - zbFw * 0.6, 0.45 + zbFw * 0.6, fract(al / 1.0));
-      float bar = mix(0.52, zbRaw, zbFade) * step(0.35, al) * step(al, Lr - 0.35) * step(0.25, ac) * step(ac, vRoad.x - 0.25);
+      float innerL = max(1.0, Lr - 0.70);
+      float nBars = max(2.0, floor(innerL / 0.95 + 0.5));
+      float uBar = clamp(al - 0.35, 0.0, innerL) / (innerL / nBars);
+      float zbFw = fwidth(uBar), zbFade = 1.0 - smoothstep(0.16, 0.52, zbFw);
+      float zbSym = abs(fract(uBar) - 0.5);
+      float zbRaw = 1.0 - smoothstep(max(0.0, 0.27 - zbFw * 0.6), 0.27 + zbFw * 0.6, zbSym);
+      float bar = mix(0.54, zbRaw, zbFade) * step(0.35, al) * step(al, Lr - 0.35) * step(0.25, ac) * step(ac, vRoad.x - 0.25);
       c = mix(c, srgb(vec3(0.9,0.89,0.84)), bar * mix(0.62, 0.92, zbFade)); wetMask = 1.0; isRoadF = 1.0;`,
   11: `if (vWPos.x > -785.0 && vWPos.x < -668.0 && vWPos.z > -1822.0 && vWPos.z < -1718.0) discard;
       vec3 c = srgb(vec3(0.9,0.89,0.84)); wetMask = 1.0;`,
@@ -1008,11 +1015,14 @@ function ribbon(pl, w, y, road, road2, id, yfn, wfn, nOvr, asym = null) {
     const p = pts[i], n = N[i], ci = cs[i], wiBase = wfn ? wfn(ci) : w, hw = wiBase * 0.5, yy = yfn ? yfn(ci) : y;
     const hwP = hwPosArr ? hwPosArr[i] : hw;
     const hwN = hwNegArr ? hwNegArr[i] : hw;
-    const wi = hwP + hwN;
+    const anchorCenter = !!hwPosArr && (r2 & 4) === 0 && wiBase > 0.01;
+    const wi = anchorCenter ? wiBase : (hwP + hwN);
+    const uvP = anchorCenter ? 0.5 + hwP / wiBase : 1;
+    const uvN = anchorCenter ? 0.5 - hwN / wiBase : 0;
     const p6 = i * 6, u4 = i * 4;
     P[p6] = p[0] + n[0] * hwP; P[p6 + 1] = yy; P[p6 + 2] = p[1] + n[1] * hwP;
     P[p6 + 3] = p[0] - n[0] * hwN; P[p6 + 4] = yy; P[p6 + 5] = p[1] - n[1] * hwN;
-    UV[u4] = ci; UV[u4 + 1] = 1; UV[u4 + 2] = ci; UV[u4 + 3] = 0;
+    UV[u4] = ci; UV[u4 + 1] = uvP; UV[u4 + 2] = ci; UV[u4 + 3] = uvN;
     RD[p6] = wi; RD[p6 + 1] = r1; RD[p6 + 2] = r2;
     RD[p6 + 3] = wi; RD[p6 + 4] = r1; RD[p6 + 5] = r2;
     R2[u4] = r20; R2[u4 + 1] = r21; R2[u4 + 2] = r20; R2[u4 + 3] = r21;
@@ -1460,7 +1470,8 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
     let [k] = AREA_KIND[r.t] || [1, 0.08], y = ADEPTH.get(r) ?? 0.08;
     // Gambir has surveyed parcel bounds and individually fitted parking rows.
     // Do not paint the shader's world-aligned phantom stalls across the aisles.
-    if (k===8 && (r.id==='w1160588289' || r.id===IRTI_PARKING || r.id===WISMA_LOT || isPaninLot(r.id))) k=3;
+    if (k===8 && isBantengLot(r.id)) (ctx.bantengLotHeights??=new Map()).set(r.id,y);
+    if (k===8 && (r.id==='w1160588289' || r.id===IRTI_PARKING || isBantengLot(r.id) || r.id===WISMA_LOT || isPaninLot(r.id))) k=3;
     /* 'pf' (platform) hanya peron bila dekat rel (≤ 25 m dari garis rel OSM). Di Taman Monas & plaza, tag yang sama dipakai untuk pelataran pejalan
        kaki → dulu jadi pelat beige 0,9 m dengan bayangan tajam di tengah taman. Di luar rel: paving rata tanah (seperti 'pv') */
     if (r.t === 'pf') { const c0 = centroid(rings[0]); let nearRail = false; for (const l of REC.l) { if (l.tn || (l.y || 0) < -0.5) continue; const P = l.p; for (let i = 0; i + 1 < P.length && !nearRail; i += 2) if (Math.hypot(P[i] * Qd - c0[0], P[i + 1] * Qd - c0[1]) < 25 + Math.sqrt(Math.abs(areaR(rings[0]))) / 2) nearRail = true; if (nearRail) break; } if (!nearRail) { k = 3; r.t = 'pv'; } else y = 0.9; }
@@ -1558,6 +1569,11 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
     putUrbanPad([[-4368, -355], [-4245, -355], [-4245, -245], [-4368, -245]]);
     putUrbanPad([[-4368, -110], [-4176, -110], [-4176, 40], [-4368, 96]]);
     putUrbanPad([[-4245, -355], [-4072, -355], [-4072, -172], [-4176, -32], [-4245, -32]]);
+    // Koridor komersial Jl. Arjuna Utara & Selatan (bebas grove selatan 5-bay & Taman Segitiga Kemanggisan Jaya!)
+    putUrbanPad([[-4448, 128], [-4368, 96], [-4176, 36], [-4176, 92], [-4448, 148]]);
+    putUrbanPad([[-4176, 36], [-4020, 2], [-3980, -10], [-3960, 12], [-4176, 86]]);
+    putUrbanPad([[-4448, 176], [-4166, 152], [-4166, 195], [-4448, 195]]);
+    putUrbanPad([[-4166, 86], [-3896, 20], [-3896, 165], [-4166, 165]]);
     // Zona B — Kemanggisan / Komplek BI / Kemanggisan Jaya / Jl. Kemanggisan Utama (bebas Kompleks Setneg park, GOR Sasana Krida park, & lahan hijau barat Shell!)
     putUrbanPad([[-4448, 195], [-4166, 195], [-4166, 916], [-4448, 916]]);
     putUrbanPad([[-4166, 165], [-3896, 165], [-3896, 348], [-4166, 348]]);

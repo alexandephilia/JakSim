@@ -164,12 +164,15 @@ export function lerpAngle(a, b, alpha) {
 
 export function stepDampedYaw(curYaw, targetYaw, dt, rate = 6.5, maxYawRate = 5.4) {
   if (!Number.isFinite(curYaw)) return Number.isFinite(targetYaw) ? targetYaw : 0;
-  if (!Number.isFinite(targetYaw) || dt <= 0) return curYaw;
+  if (!Number.isFinite(targetYaw) || !Number.isFinite(dt) || dt <= 0) return curYaw;
+  const safeDt = Math.min(dt, 0.25);
   const dy = wrapAngleDelta(curYaw, targetYaw);
-  const k = 1 - Math.exp(-Math.max(0.1, rate) * dt);
-  const maxStep = Math.max(0.05, maxYawRate) * dt;
+  if (Math.abs(dy) < 0.0015) return curYaw;
+  const k = 1 - Math.exp(-Math.max(0.1, rate) * safeDt);
+  const maxStep = Math.max(0.05, maxYawRate) * safeDt;
   const step = clamp(dy * k, -maxStep, maxStep);
-  return curYaw + step;
+  const next = curYaw + step;
+  return Math.abs(next) > 100.0 ? (next - Math.round(next / TWO_PI) * TWO_PI) : next;
 }
 
 /* ============================================================================
@@ -351,19 +354,22 @@ export function chooseContextualPedAction({
     uPortal = 0.22 + rainExposure * 0.52 + (wCtx.disaster || 0) * 0.45;
     if (nearPortalKind === 'station' || nearPortalKind === 'halte') {
       uPortal += wCtx.rush * 0.42 + (archetype === ARCH_COMMUTER ? 0.22 : 0);
+    } else if (nearPortalKind === 'cafe' || nearPortalKind === 'ruko' || nearPortalKind === 'minimarket') {
+      uPortal += 0.28 + wCtx.middayCommercial * 0.26 + wCtx.nightLeisure * 0.34;
     } else if (nearPortalKind === 'mall' || nearPortalKind === 'market') {
-      uPortal += wCtx.middayCommercial * 0.28 + wCtx.nightLeisure * 0.36 + (archetype === ARCH_SHOPPER || archetype === ARCH_NIGHTLIFE ? 0.20 : 0);
+      uPortal += 0.16 + wCtx.middayCommercial * 0.30 + wCtx.nightLeisure * 0.38 + (archetype === ARCH_SHOPPER || archetype === ARCH_NIGHTLIFE ? 0.20 : 0);
     } else if (nearPortalKind === 'office') {
-      uPortal += wCtx.morningCommute * 0.44 + wCtx.middayCommercial * 0.14 + (archetype === ARCH_OFFICE ? 0.22 : 0);
+      uPortal += wCtx.morningCommute * 0.44 + wCtx.middayCommercial * 0.22 + (archetype === ARCH_OFFICE ? 0.22 : 0);
     } else if (nearPortalKind === 'park') {
-      uPortal += wCtx.gbkJogK * 0.30 + wCtx.middayCommercial * 0.15 - wet * 0.40;
+      uPortal += wCtx.gbkJogK * 0.34 + wCtx.middayCommercial * 0.22 + wCtx.nightLeisure * 0.18 - wet * 0.40;
     }
     if (wCtx.lateNight > 0.45) uPortal += 0.45;
   }
   let uSeat = (hasSeat && wet < 0.18 && (wCtx.disaster || 0) < 0.2)
-    ? (0.14 + wCtx.middayCommercial * 0.18 + wCtx.nightLeisure * 0.14 - wCtx.rush * 0.10)
+    ? (0.20 + wCtx.middayCommercial * 0.22 + wCtx.nightLeisure * 0.18 - wCtx.rush * 0.08)
     : 0;
-  let uPause = (wet < 0.18 && (wCtx.disaster || 0) < 0.2) ? (0.10 + wCtx.nightLeisure * 0.08) : 0;
+  /* Zero idle sidewalk standing: shift prior pause weight into purposeful seating, venue entry, or continued walking. */
+  const uPause = 0;
 
   if (uShelter > 0.95) return 'shelter';
   const sum = uWalk + uHail + uPortal + uSeat + uPause;
@@ -415,40 +421,158 @@ export const ACTIVITY_TEMPLATES = Object.freeze({
 });
 
 /**
- * Lazy-integrate 4 biological/social drives (`energy`, `hunger`, `duty`, `social` in `[0..1]`)
+ * Lazy-integrate biological/social drives (`energy`, `hunger`, `duty`/`work`, `social`, `comfort` in `[0..1]`)
  * over elapsed simulation seconds `dtSec`, writing into reusable `outNeeds`.
  */
-export function integrateCitizenNeeds(packedNeeds, dtSec, activityKey, hour, outNeeds) {
+export function integrateCitizenNeeds(packedNeeds, dtSec, activityKey, hour, outNeeds, localRain = 0) {
   const dtH = clamp(dtSec / 3600, 0, 8);
   let energy = ((packedNeeds & 0xFF) / 255);
   let hunger = (((packedNeeds >>> 8) & 0xFF) / 255);
   let duty   = (((packedNeeds >>> 16) & 0xFF) / 255);
   let social = (((packedNeeds >>> 24) & 0xFF) / 255);
+  let comfort = Number.isFinite(outNeeds.comfort) ? outNeeds.comfort : 0.78;
+  const rain = clamp(localRain || 0, 0, 1);
 
   if (activityKey === 'home_rest' || activityKey === 'hotel_stay') {
     energy = clamp(energy + dtH * 0.16, 0, 1);
     hunger = clamp(hunger + dtH * 0.05, 0, 1);
+    comfort = clamp(comfort + dtH * 0.24, 0, 1);
   } else if (activityKey === 'dine_fnb') {
-    hunger = clamp(hunger - dtH * 0.95 - 0.55, 0, 1);
+    hunger = clamp(hunger - dtH * 0.95 - Math.min(0.55, dtH * 1.65), 0, 1);
     social = clamp(social - dtH * 0.30, 0, 1);
+    comfort = clamp(comfort + dtH * 0.12, 0, 1);
   } else if (activityKey === 'work_shift' || activityKey === 'study_class') {
     energy = clamp(energy - dtH * 0.08, 0, 1);
     hunger = clamp(hunger + dtH * 0.14, 0, 1);
     duty   = clamp(duty - dtH * 0.18, 0, 1);
+    comfort = clamp(comfort + dtH * 0.04, 0, 1);
   } else {
     energy = clamp(energy - dtH * 0.06, 0, 1);
     hunger = clamp(hunger + dtH * 0.11, 0, 1);
     social = clamp(social - dtH * 0.25, 0, 1);
+    const heat = (hour >= 11.5 && hour <= 15.0) ? 0.12 : 0;
+    comfort = clamp(comfort - dtH * (rain * 0.48 + heat), 0, 1);
   }
-  /* Circadian duty pressure ramps during workday/school hours */
+  /* Circadian duty pressure ramps during workday/school hours; lunch hunger scales smoothly with dtH */
   if (hour >= 6.5 && hour <= 16.5) duty = clamp(duty + dtH * 0.10, 0, 1);
-  if (hour >= 11.2 && hour <= 13.5) hunger = clamp(hunger + 0.12, 0, 1);
+  if (activityKey !== 'dine_fnb' && hour >= 11.2 && hour <= 13.5) hunger = clamp(hunger + Math.min(0.12, dtH * 1.8), 0, 1);
 
   outNeeds.energy = energy;
   outNeeds.hunger = hunger;
   outNeeds.duty = duty;
+  outNeeds.work = duty;
   outNeeds.social = social;
+  outNeeds.comfort = comfort;
   return outNeeds;
+}
+
+/**
+ * Deterministic GOAP-lite multimodal travel mode utility scorer shared by macro ledger and lifecycle planner.
+ * Returns numeric mode code: `0=walk, 1=private_veh, 2=transit_tj, 3=transit_rail, 4=ride_hail` into `out` (zero-GC).
+ */
+export function selectGoapTravelMode({
+  distM = 0,
+  rain = 0,
+  jamK = 0.3,
+  arch = ARCH_RESIDENT,
+  hasCar = false,
+  hasMoto = false,
+  hasHalte = false,
+  hasStation = false,
+  hasUmbrella = false,
+  injured = false,
+  comfort01 = 0.75,
+  traitRainTransit01 = 0.5,
+  lastDelaySec = 0,
+  spread01 = 0.5,
+}, out = null) {
+  const r = clamp(rain || 0, 0, 1);
+  const jam = clamp(jamK || 0, 0, 1);
+  const tRain = clamp(traitRainTransit01, 0, 1);
+  const comf = clamp(comfort01, 0, 1);
+  const delayPen = clamp((lastDelaySec || 0) / 240, 0, 0.90);
+  const motoOnly = hasMoto && !hasCar;
+
+  if (distM <= 460 && !(r > 0.35 && hasCar)) {
+    if (distM > 260 && r > 0.55 && !hasUmbrella && hasHalte && tRain > 0.65 && delayPen < 0.35) {
+      if (out) { out.mode = 2; return out; }
+      return 2;
+    }
+    if (out) { out.mode = 0; return out; }
+    return 0;
+  }
+
+  /* 5 independent deterministic jitter terms from spread01, damped when heavy rain drives a strong modal switch */
+  const heavyRainMoto = motoOnly && r > 0.35 && tRain >= 0.55;
+  const amp = heavyRainMoto ? 0.08 : 0.28;
+  const s = clamp(spread01, 0, 0.999999);
+  const sInt = (s * 4294967296) >>> 0;
+  let h0 = Math.imul(sInt ^ 0x9e3779b9, 0x85ebca6b) >>> 0; h0 ^= h0 >>> 16;
+  let h1 = Math.imul(h0 ^ 0xc2b2ae35, 0x27d4eb2f) >>> 0;   h1 ^= h1 >>> 15;
+  let h2 = Math.imul(h1 ^ 0x165667b1, 0x85ebca6b) >>> 0;   h2 ^= h2 >>> 16;
+  let h3 = Math.imul(h2 ^ 0xd3a2646c, 0x27d4eb2f) >>> 0;   h3 ^= h3 >>> 15;
+  let h4 = Math.imul(h3 ^ 0xfd7046c5, 0x85ebca6b) >>> 0;   h4 ^= h4 >>> 16;
+  const j0 = ((h0 & 0xFFFF) / 32768 - 1) * amp;
+  const j1 = ((h1 & 0xFFFF) / 32768 - 1) * amp;
+  const j2 = ((h2 & 0xFFFF) / 32768 - 1) * amp;
+  const j3 = ((h3 & 0xFFFF) / 32768 - 1) * amp;
+  const j4 = ((h4 & 0xFFFF) / 32768 - 1) * amp;
+
+  let uWalk = distM <= 880
+    ? (0.46 - (distM - 460) / 760 - r * (hasUmbrella ? 0.24 : 0.68) - (injured ? 0.48 : 0) + j0)
+    : -9.0;
+
+  let uPriv = -9.0;
+  if (hasCar) {
+    uPriv = 0.92 - jam * 0.20 + (r > 0.30 ? 0.38 : 0) + j1;
+  } else if (hasMoto) {
+    if (r > 0.35) {
+      uPriv = 0.92 - r * (0.45 + tRain * 1.15) - (1 - comf) * 0.18 + j1;
+    } else {
+      uPriv = 0.94 - jam * 0.08 - r * tRain * 0.18 + j1;
+    }
+  }
+
+  let uTj = -9.0;
+  if (hasHalte && distM > 460) {
+    const isCommuter = arch === ARCH_COMMUTER || arch === ARCH_OFFICE;
+    const rainBoost = (r > 0.35 && !hasCar) ? (0.14 + tRain * 0.52) : 0;
+    const distFit = distM < 4200 ? 0.10 : 0.02;
+    uTj = 0.525 + distFit + rainBoost + jam * 0.12 + (isCommuter ? 0.05 : 0) - delayPen * 0.82 + j2;
+  }
+
+  let uRail = -9.0;
+  if (hasStation && distM > 620) {
+    const rainBoost = (r > 0.35 && !hasCar) ? (0.10 + tRain * 0.28) : 0;
+    uRail = 0.465 + (distM > 1800 ? 0.22 : 0) + rainBoost + jam * 0.18 - delayPen * 0.60 + j3;
+  }
+
+  let uHail = -9.0;
+  if (distM > 480) {
+    const rainBoost = (r > 0.35 && !hasCar) ? (0.24 + (1 - tRain) * 0.28) : 0;
+    const delayShift = delayPen > 0.35 ? 0.30 : 0;
+    uHail = 0.67 + rainBoost + delayShift - jam * 0.12 + ((arch === ARCH_SHOPPER || arch === ARCH_NIGHTLIFE) ? 0.14 : 0) + j4;
+  }
+
+  let bestMode = 0;
+  let bestU = uWalk;
+  if (uPriv > bestU) { bestU = uPriv; bestMode = 1; }
+  if (uTj > bestU) { bestU = uTj; bestMode = 2; }
+  if (uRail > bestU) { bestU = uRail; bestMode = 3; }
+  if (uHail > bestU) { bestU = uHail; bestMode = 4; }
+  if (out) { out.mode = bestMode; return out; }
+  return bestMode;
+}
+
+const _modeOptScratch = {
+  distM: 0, rain: 0, jamK: 0.3, arch: 0, hasCar: false, hasMoto: false,
+  hasHalte: false, hasStation: false, hasUmbrella: false, injured: false,
+  comfort01: 0.75, traitRainTransit01: 0.5, lastDelaySec: 0, spread01: 0.5,
+};
+
+function _normTrait01(raw, defVal = 0.5) {
+  if (!Number.isFinite(raw)) return defVal;
+  return raw > 1 ? clamp(raw / 255, 0, 1) : clamp(raw, 0, 1);
 }
 
 /**
@@ -465,32 +589,65 @@ export function evaluateCitizenLifecycle(agent, wCtx, localRain = 0, outPlan = {
   const isSd = !!agent.isSdChild;
   const isUni = !!agent.isUniStudent;
   const ownsDog = !!(agent.ownsPet || agent.hasDog);
+  const isWeekend = !!(wCtx && (wCtx.dayMode === 2 || wCtx.dayMode === 'cfd' || wCtx.dayMode === 'weekend' || wCtx.isWeekend || wCtx.dayModeCode === 2));
   const lunchK = wCtx?.lunchK ?? 0;
   const cfdK = wCtx?.cfdActive ?? wCtx?.cfdK ?? 0;
   const jumatK = wCtx?.jumatWindow ?? wCtx?.jumatK ?? 0;
   const lateNight = wCtx?.lateNight ?? 0;
+  const lebaranK = wCtx?.lebaranK ?? 0;
+  const simT = wCtx?.simTimeSec ?? agent._simT ?? 0;
+
+  const tr = agent.traits;
+  const tRain = _normTrait01(agent.traitRainTransit ?? tr?.rainTransit, 0.5);
+  const tOT = _normTrait01(agent.traitOvertime ?? tr?.overtime, 0.5);
+  const tPunc = _normTrait01(agent.traitPunctuality ?? tr?.punctuality, 0.5);
+  const tSoc = _normTrait01(agent.traitSocial ?? tr?.social, 0.5);
+  const tShift = _normTrait01(agent.traitShift ?? tr?.shift, 0.5);
+
+  const mem = agent.memory;
+  const avoidAffId = agent.memAvoidAffId ?? mem?.avoidAffId ?? -1;
+  const avoidUntilT = agent.memAvoidUntilT ?? mem?.avoidUntilT ?? 0;
+  const avoidActive = avoidAffId >= 0 && simT < avoidUntilT;
+  const lastDelaySec = agent.memLastDelaySec ?? mem?.lastDelaySec ?? 0;
 
   /* 1-2. PERCEIVE & EVALUATE NEEDS */
-  const needs = outPlan.needs || (outPlan.needs = { energy: 0.7, hunger: 0.3, duty: 0.5, social: 0.3 });
-  integrateCitizenNeeds(agent.needsPacked ?? 0x4C7F4CB2, agent._needDt || 60, agent.currentActivity || '', h, needs);
+  const needs = outPlan.needs || (outPlan.needs = { energy: 0.7, hunger: 0.3, duty: 0.5, work: 0.5, social: 0.3, comfort: 0.78 });
+  if (Number.isFinite(agent.needComfort)) needs.comfort = _normTrait01(agent.needComfort, 0.78);
+  integrateCitizenNeeds(agent.needsPacked ?? 0x4C7F4CB2, agent._needDt || 60, agent.currentActivity || '', h, needs, rain);
 
   /* 3. SELECT GOAL via Utility AI scores (exposed verbatim to Living World Inspector!) */
   const sc = outPlan.scores || (outPlan.scores = {});
   sc.evacuate     = dis > 0.35 ? (1.5 + dis * 1.5) : 0;
-  sc.shelter_rain = (!hasUmb && rain > 0.24 && dis <= 0.35) ? (0.95 + rain * 0.65) : 0;
+  sc.shelter_rain = (!hasUmb && rain > 0.24 && dis <= 0.35) ? (0.95 + rain * 0.65 + (1 - needs.comfort) * 0.25) : 0;
   const inPrayer  = (h >= 4.25 && h <= 5.35) || (h >= 11.7 && h <= 13.15) || (h >= 15.05 && h <= 16.05) || (h >= 17.8 && h <= 18.75) || (h >= 19.05 && h <= 20.65);
   sc.pray_mosque  = inPrayer ? (jumatK > 0.35 ? 0.92 : (wCtx?.tarawihK > 0.3 ? 0.84 : 0.42)) : 0;
   sc.walk_pet     = (ownsDog && rain < 0.25 && ((h >= 5.5 && h <= 8.5) || (h >= 16.0 && h <= 18.5) || cfdK > 0.4)) ? 0.86 : 0;
   sc.hotel_stay   = isGuest ? ((lateNight > 0.4 || h >= 21.0 || h < 7.5) ? 0.94 : 0.46) : 0;
-  const inSchool  = arch === ARCH_STUDENT && (!wCtx || wCtx.dayMode !== 2) && (isSd ? (h >= 6.1 && h <= 12.2) : isUni ? (h >= 7.0 && h <= 21.0) : (h >= 6.2 && h <= 15.1));
+  const inSchool  = arch === ARCH_STUDENT && !isWeekend && lebaranK < 0.5 && (isSd ? (h >= 6.1 && h <= 12.2) : isUni ? (h >= 7.0 && h <= 21.0) : (h >= 6.2 && h <= 15.1));
   sc.study_class  = inSchool ? (0.76 + needs.duty * 0.28) : 0;
-  const inWork    = !isGuest && arch !== ARCH_STUDENT && (!wCtx || wCtx.dayMode !== 2) && (h >= 6.8 && h <= 17.6);
-  sc.work_shift   = inWork ? ((arch === ARCH_OFFICE || arch === ARCH_COMMUTER || arch === ARCH_STAFF || arch === ARCH_VENDOR ? 0.66 : 0.32) + needs.duty * 0.34) : (arch === ARCH_STAFF ? 0.58 : 0);
-  sc.dine_fnb     = (needs.hunger * 0.65 + lunchK * 0.52 + (wCtx?.iftarK || 0) * 0.55) * (lateNight > 0.6 ? 0.35 : 1.0);
-  sc.shop_errand  = (h >= 9.5 && h <= 21.5) ? (0.28 + (arch === ARCH_SHOPPER ? 0.36 : 0.14) + needs.social * 0.25 + (isGuest ? 0.38 : 0)) : 0.05;
-  sc.park_leisure = (rain < 0.25 && ((h >= 5.2 && h <= 9.5) || (h >= 16.0 && h <= 18.8))) ? (0.24 + (arch === ARCH_JOGGER ? 0.58 : 0.16) + cfdK * 0.45) : 0;
-  sc.nightlife    = (h >= 19.5 || h < 2.5) ? ((arch === ARCH_NIGHTLIFE ? 0.78 : 0.22) + (wCtx?.satNightK || 0) * 0.32) : 0;
-  sc.home_rest    = isGuest ? 0 : (0.22 + (1 - needs.energy) * 0.68 + lateNight * 0.72 + (h >= 18.0 ? 0.28 : 0));
+
+  const isWorker = arch === ARCH_OFFICE || arch === ARCH_COMMUTER || arch === ARCH_STAFF || arch === ARCH_VENDOR;
+  const isNightShift = (arch === ARCH_STAFF && tShift >= 0.58) || ((arch === ARCH_OFFICE || arch === ARCH_COMMUTER) && tShift >= 0.84);
+  const arrShift = (0.5 - tPunc) * 1.9;
+  const workStart = 7.2 + arrShift;
+  const baseWorkEnd = 17.6 + arrShift * 0.5;
+  const inOvertime = !isGuest && !isWeekend && lebaranK < 0.5 && tOT > 0.68 && (arch === ARCH_OFFICE || arch === ARCH_COMMUTER) && h > baseWorkEnd && h <= (19.4 + (tOT - 0.68) * 9.6);
+  const inNightWin = !isGuest && isNightShift && (h >= 21.5 || h <= 6.2);
+  const inDayWork = !isGuest && arch !== ARCH_STUDENT && !isWeekend && lebaranK < 0.5 && !isNightShift && h >= workStart && h <= baseWorkEnd;
+  let uWork = 0;
+  if (inDayWork) uWork = (isWorker ? 0.66 : 0.32) + needs.duty * 0.34;
+  else if (inOvertime) uWork = 0.62 + tOT * 0.28 + needs.duty * 0.22;
+  else if (inNightWin) uWork = 0.72 + tShift * 0.22 + needs.duty * 0.20;
+  else if (arch === ARCH_STAFF && !isWeekend) uWork = 0.52;
+  if (avoidActive && agent.workAffId === avoidAffId) uWork = Math.max(0, uWork - 0.95);
+  sc.work_shift   = uWork;
+
+  const socBonus = (tSoc - 0.5) * 0.28;
+  sc.dine_fnb     = (needs.hunger * 0.65 + lunchK * 0.52 + (wCtx?.iftarK || 0) * 0.55 + Math.max(0, socBonus) * (lunchK > 0.2 ? 0.8 : 0.3)) * (lateNight > 0.6 && !inNightWin ? 0.35 : 1.0);
+  sc.shop_errand  = (h >= 9.5 && h <= 21.5) ? Math.max(0, 0.28 + (arch === ARCH_SHOPPER ? 0.36 : 0.14) + (isWeekend ? 0.22 : 0) + needs.social * 0.25 + socBonus + (isGuest ? 0.38 : 0)) : 0.05;
+  sc.park_leisure = (rain < 0.25 && ((h >= 5.2 && h <= 9.5) || (h >= 16.0 && h <= 18.8) || isWeekend)) ? (0.24 + (arch === ARCH_JOGGER ? 0.58 : 0.16) + cfdK * 0.45 + (isWeekend ? 0.18 : 0)) : 0;
+  sc.nightlife    = (h >= 19.5 || h < 2.5) ? Math.max(0, (arch === ARCH_NIGHTLIFE ? 0.78 : 0.22) + (wCtx?.satNightK || 0) * 0.32 + socBonus * 0.8) : 0;
+  sc.home_rest    = isGuest ? 0 : (0.22 + (1 - needs.energy) * 0.68 + (inNightWin ? 0 : lateNight * 0.72) + (h >= 18.0 && !inOvertime && !inNightWin ? 0.28 : 0));
 
   let bestKey = 'home_rest';
   let bestScore = -1;
@@ -502,9 +659,29 @@ export function evaluateCitizenLifecycle(agent, wCtx, localRain = 0, outPlan = {
   const steps = outPlan.steps || (outPlan.steps = new Uint8Array(4));
   let stepCount = 0;
   const distM = agent._distToGoalM ?? 180;
-  const moveOp = distM > 650
-    ? (agent.hasPrivateVeh ? GOAP_DRIVE_PRIVATE : (agent.transitAffId >= 0 ? GOAP_RIDE_TRANSIT : GOAP_RIDE_HAIL))
-    : GOAP_WALK_TO;
+  let moveOp = GOAP_WALK_TO;
+  if (distM > 460) {
+    const mo = _modeOptScratch;
+    mo.distM = distM;
+    mo.rain = rain;
+    mo.jamK = wCtx?.jamK ?? 0.3;
+    mo.arch = arch;
+    mo.hasCar = !!(agent.hasCar || (agent.hasPrivateVeh && !agent.hasMoto));
+    mo.hasMoto = !!agent.hasMoto;
+    mo.hasHalte = !!(agent.hasHalte || agent.transitAffId >= 0);
+    mo.hasStation = !!agent.hasStation;
+    mo.hasUmbrella = hasUmb;
+    mo.injured = agent.healthState === 1;
+    mo.comfort01 = needs.comfort;
+    mo.traitRainTransit01 = tRain;
+    mo.lastDelaySec = lastDelaySec;
+    mo.spread01 = 0.5;
+    const mCode = selectGoapTravelMode(mo);
+    moveOp = mCode === 1 ? GOAP_DRIVE_PRIVATE
+      : (mCode === 2 || mCode === 3) ? GOAP_RIDE_TRANSIT
+      : mCode === 4 ? GOAP_RIDE_HAIL
+      : GOAP_WALK_TO;
+  }
 
   if (bestKey === 'evacuate') {
     steps[stepCount++] = GOAP_WALK_TO;
@@ -655,7 +832,7 @@ export function scoreOdNextEdge({
   const occ = clamp(occupancy01 || 0, 0, 1);
   w *= (1.0 - occ * 0.55);
 
-  if (isBus && candIsBus) w *= 5.2;
+  if (isBus && candIsBus) w *= 14.0;
   else if (vehType === 'container' && candIsToll) w *= 3.6;
   else if (vehType === 'truck' && candIsToll) w *= 2.2;
   else if ((vehType === 'car' || vehType === 'taxi') && candIsArtery) w *= 1.25;
@@ -1119,6 +1296,8 @@ export class PedSeparationGrid {
     this.py = new Float32Array(maxAgents);
     this.pz = new Float32Array(maxAgents);
     this.ids = new Int32Array(maxAgents);
+    this._origX = new Float32Array(maxAgents);
+    this._origZ = new Float32Array(maxAgents);
     this.count = 0;
     this.head.fill(-1);
   }
@@ -1178,6 +1357,113 @@ export class PedSeparationGrid {
     out[0] = fx;
     out[1] = fz;
     return neighbors;
+  }
+
+  /**
+   * Zero-GC iterative Gauss-Seidel / PBD hard circle separation pass over packed SoA pedestrian arrays.
+   * Respects vertical elevation slabs (`|yA - yB| < ySlab`) and inverse mass (`0` = stationary anchor),
+   * breaking exact-coincident positions deterministically via agent IDs (zero Math.random, zero NaN).
+   * Returns total pairwise overlaps resolved across all iterations.
+   */
+  solvePbd(ids, xs, ys, zs, radii, invMass, count, iterations = 2, ySlab = 1.65, relax = 0.65, maxIterCorr = 0.22, maxAgentDisp = 0) {
+    const n = Math.min(count | 0, this.maxAgents);
+    if (n < 2) return 0;
+    const iters = Math.max(1, iterations | 0);
+    const rlx = clamp(Number.isFinite(relax) ? relax : 0.65, 0.05, 1.0);
+    const iterCap = Math.max(0.02, Number.isFinite(maxIterCorr) && maxIterCorr > 0 ? maxIterCorr : 0.22);
+    const dispCap = (Number.isFinite(maxAgentDisp) && maxAgentDisp > 0) ? maxAgentDisp : 0;
+    const slop = 0.002;
+    const invC = this.invCell;
+    const mask = this.tableMask;
+    const head = this.head;
+    const next = this.next;
+    const origX = this._origX;
+    const origZ = this._origZ;
+    if (dispCap > 0) {
+      for (let i = 0; i < n; i++) { origX[i] = xs[i]; origZ[i] = zs[i]; }
+    }
+    let resolved = 0;
+    for (let it = 0; it < iters; it++) {
+      head.fill(-1);
+      for (let i = 0; i < n; i++) {
+        const h = ((Math.floor(xs[i] * invC) * 73856093) ^ (Math.floor(zs[i] * invC) * 19349663)) & mask;
+        next[i] = head[h];
+        head[h] = i;
+      }
+      let any = false;
+      for (let i = 0; i < n; i++) {
+        const wi = invMass ? invMass[i] : 1;
+        let xi = xs[i], yi = ys[i], zi = zs[i];
+        const ri = radii[i];
+        const cx0 = Math.floor(xi * invC);
+        const cz0 = Math.floor(zi * invC);
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dz = -1; dz <= 1; dz++) {
+            let j = head[(((cx0 + dx) * 73856093) ^ ((cz0 + dz) * 19349663)) & mask];
+            while (j >= 0) {
+              if (j > i) {
+                const wj = invMass ? invMass[j] : 1;
+                const wSum = wi + wj;
+                if (wSum > 0 && Math.abs(yi - ys[j]) < ySlab) {
+                  const minD = ri + radii[j];
+                  const rx = xi - xs[j];
+                  const rz = zi - zs[j];
+                  const d2 = rx * rx + rz * rz;
+                  if (d2 < minD * minD) {
+                    let nx, nz, pen;
+                    if (d2 > 1e-8) {
+                      const d = Math.sqrt(d2);
+                      pen = minD - d;
+                      if (pen <= slop) { j = next[j]; continue; }
+                      nx = rx / d;
+                      nz = rz / d;
+                    } else {
+                      // Symmetric, array-order-invariant deterministic tie-break (zero slot-swap jitter!)
+                      const idI = ids[i] | 0;
+                      const idJ = ids[j] | 0;
+                      const lo = idI <= idJ ? idI : idJ;
+                      const hi = idI <= idJ ? idJ : idI;
+                      const sgn = idI !== idJ ? (idI < idJ ? 1 : -1) : (i < j ? 1 : -1);
+                      let hKey = (Math.imul(lo ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(hi ^ 0xc2b2ae35, 0x27d4eb2f)) >>> 0;
+                      hKey ^= hKey >>> 15;
+                      const ang = ((hKey & 1023) / 1024) * TWO_PI;
+                      nx = Math.cos(ang) * sgn;
+                      nz = Math.sin(ang) * sgn;
+                      pen = Math.min(minD, iterCap);
+                    }
+                    const effPen = Math.min(pen * rlx, iterCap);
+                    const corr = effPen / wSum;
+                    if (wi > 0) { xi += nx * corr * wi; zi += nz * corr * wi; }
+                    if (wj > 0) { xs[j] -= nx * corr * wj; zs[j] -= nz * corr * wj; }
+                    resolved++;
+                    any = true;
+                  }
+                }
+              }
+              j = next[j];
+            }
+          }
+        }
+        xs[i] = xi;
+        zs[i] = zi;
+      }
+      if (!any) break;
+    }
+    if (dispCap > 0 && resolved > 0) {
+      const cap2 = dispCap * dispCap;
+      for (let i = 0; i < n; i++) {
+        const ddx = xs[i] - origX[i];
+        const ddz = zs[i] - origZ[i];
+        const d2 = ddx * ddx + ddz * ddz;
+        if (d2 > cap2) {
+          const sc = dispCap / Math.sqrt(d2);
+          xs[i] = origX[i] + ddx * sc;
+          zs[i] = origZ[i] + ddz * sc;
+        }
+      }
+    }
+    this.count = n;
+    return resolved;
   }
 }
 
@@ -1366,7 +1652,9 @@ export function stepVehicleKinematics(vState, targetYaw, speed, acc, dt, kin = V
     yawRate = 0;
   } else {
     const maxPhysOmega = (speed / wb) * Math.tan(maxSteer);
-    const omegaCmd = clamp((speed / wb) * Math.tan(nextSteer) + dy * 1.8, -maxPhysOmega, maxPhysOmega);
+    /* Speed is already clamped upstream by curvature lookahead (2E) to sqrt(aLatMax / kappa);
+       clamping yaw-rate below trajectory curvature here causes sideways crab-drifting on sharp kinks. */
+    const omegaCmd = clamp((speed / wb) * Math.tan(nextSteer) + dy * 2.8, -maxPhysOmega, maxPhysOmega);
     const step = clamp(omegaCmd * safeDt, -Math.abs(dy) - 0.02, Math.abs(dy) + 0.02);
     /* Prevent overshoot past targetYaw */
     nextYaw = Math.abs(step) > Math.abs(dy) && Math.sign(step) === Math.sign(dy) ? targetYaw : (curYaw + step);
@@ -1513,34 +1801,71 @@ const _railAccTmp = { v: 0, acc: 0, jerk: 0 };
  * so feet NEVER slide and posture transitions NEVER pop!
  */
 export function stepHumanKinematics(kState, actualDisp, targetSpeed, targetYaw, dt, isJog = false, gestureTarget = null) {
-  const safeDt = clamp(dt, 1e-4, 0.25);
+  const safeDt = clamp(Number.isFinite(dt) ? dt : 0.016, 1e-4, 0.25);
+  const safeTargetV = Number.isFinite(targetSpeed) ? Math.max(0, targetSpeed) : 0;
   const curV = Number.isFinite(kState.speed) ? kState.speed : 0;
   const prevAcc = Number.isFinite(kState.acc) ? kState.acc : 0;
-  const desAcc = clamp((targetSpeed - curV) * 4.2, -4.6, 3.4);
+  // Critically damped velocity tracking with soft brake feathering near standstill
+  const rawDesAcc = (safeTargetV - curV) * 4.4 - prevAcc * 0.22;
+  const desAcc = clamp((curV < 0.35 && safeTargetV < 0.05 && rawDesAcc < -1.4) ? Math.max(rawDesAcc, -(1.2 + curV * 4.5)) : rawDesAcc, -4.6, 3.4);
   /* Jerk-limited human acceleration for organic start anticipation & stop follow-through */
   const jLim = 11.5 * safeDt;
   const nextAcc = prevAcc + clamp(desAcc - prevAcc, -jLim, jLim);
   const nextV = Math.max(0, curV + nextAcc * safeDt);
-  kState.speed = nextV;
-  kState.acc = (nextV <= 1e-4 && nextAcc < 0) ? 0 : nextAcc;
-
-  const prevYaw = Number.isFinite(kState.yaw) ? kState.yaw : targetYaw;
-  const nextYaw = stepDampedYaw(prevYaw, targetYaw, safeDt, 7.2, 5.6);
-  const yawRate = wrapAngleDelta(prevYaw, nextYaw) / safeDt;
-  kState.yaw = nextYaw;
+  kState.speed = (nextV < 0.005 && safeTargetV < 0.01) ? 0 : nextV;
+  kState.acc = (kState.speed <= 1e-4 && nextAcc < 0) ? 0 : nextAcc;
 
   /* Stride phase locked strictly to true physical displacement (1 step = PI rad = strideLen m) */
   const strideLen = isJog ? JOG_STRIDE_LEN_M : WALK_STRIDE_LEN_M;
   const ds = Math.max(0, Number.isFinite(actualDisp) ? actualDisp : 0);
+  const instSpd = ds / safeDt;
   kState.stridePh = (Number.isFinite(kState.stridePh) ? kState.stridePh : 0) + (ds / strideLen) * Math.PI;
+  kState.cadenceHz = instSpd < 0.04 ? 0 : (instSpd / (strideLen * 2));
+
+  /* Heading yaw: shortest-arc, 180-deg branch-cut lock, angular-accel limit, and <0.12 m/s micro-deadband */
+  const prevYaw = Number.isFinite(kState.yaw) ? kState.yaw : (Number.isFinite(targetYaw) ? targetYaw : 0);
+  const safeTargetYaw = Number.isFinite(targetYaw) ? targetYaw : prevYaw;
+  let dy = wrapAngleDelta(prevYaw, safeTargetYaw);
+  const nearPi = Math.abs(Math.abs(dy) - Math.PI) < 0.30;
+  if (nearPi) {
+    const lockDir = (kState._turnDir === 1 || kState._turnDir === -1) ? kState._turnDir : (dy >= 0 ? 1 : -1);
+    kState._turnDir = lockDir;
+    if (dy * lockDir < 0) dy += lockDir * TWO_PI;
+  } else {
+    kState._turnDir = 0;
+  }
+  const slowNow = Math.max(kState.speed, instSpd) < 0.12;
+  const allowIdleTurn = !!(gestureTarget && gestureTarget.allowIdleTurn);
+  const prevYawRate = Number.isFinite(kState.yawRate) ? kState.yawRate : 0;
+  let nextYaw = prevYaw;
+  let yawRate = 0;
+  if (Math.abs(dy) >= (slowNow && !allowIdleTurn ? 0.18 : 0.002)) {
+    const yRate = slowNow ? 4.6 : 7.2;
+    const maxYR = slowNow ? 3.4 : 5.6;
+    const desiredYR = clamp(dy * yRate, -maxYR, maxYR);
+    const maxYAcc = 28.0 * safeDt;
+    yawRate = prevYawRate + clamp(desiredYR - prevYawRate, -maxYAcc, maxYAcc);
+    let step = yawRate * safeDt;
+    if (Math.abs(step) > Math.abs(dy) && step * dy > 0) {
+      step = dy;
+      yawRate = step / safeDt;
+    }
+    nextYaw = prevYaw + step;
+    if (Math.abs(nextYaw) > 100.0) nextYaw -= Math.round(nextYaw / TWO_PI) * TWO_PI;
+  } else {
+    yawRate = prevYawRate * Math.exp(-16.0 * safeDt);
+  }
+  kState.yaw = nextYaw;
+  kState.yawRate = yawRate;
 
   /* Continuous normalized locomotion blend [0..1.35] for zero animation popping */
-  const targetMv = clamp((ds / safeDt) / 1.28, 0, isJog ? 1.35 : 1.15);
+  const targetMv = instSpd < 0.04 ? 0 : clamp(instSpd / 1.28, 0, isJog ? 1.35 : 1.15);
   const prevMv = Number.isFinite(kState.mvSmooth) ? kState.mvSmooth : 0;
-  kState.mvSmooth = prevMv + (targetMv - prevMv) * (1 - Math.exp(-10.0 * safeDt));
+  kState.mvSmooth = prevMv + (targetMv - prevMv) * (1 - Math.exp(-8.5 * safeDt));
 
-  /* Lateral torso banking into turns */
-  const targetLean = clamp(yawRate * kState.speed * 0.068, -0.24, 0.24);
+  /* Lateral torso banking into turns (suppressed near standstill to avoid wobble) */
+  const leanK = smoothstep(kState.speed, 0.18, 0.85) * kState.speed;
+  const targetLean = clamp(yawRate * leanK * 0.068, -0.24, 0.24);
   const prevLean = Number.isFinite(kState.lean) ? kState.lean : 0;
   kState.lean = prevLean + (targetLean - prevLean) * (1 - Math.exp(-8.5 * safeDt));
 

@@ -1667,14 +1667,10 @@ export function initSenayanGbkDpr(ctx) {
     addDprGableRoof(-45.5, 55.0, -273.0, -243.5, ry + 0.35, 4.4, true, matDprZincRoof, matGbkSteel, fid, { ribStep: 4.2 });
     LMK.put(matCyanGlass, box(fDpr, 4.5, -258.2, ry + 4.72, 86.0, 0.34, 2.2), fid);
     /* Rear Jl. DPR & MPR parking apron cars (visible right between Nusantara II & Commission VI in Google Earth Image 2!) */
-    const carPal = [matDprWhite, matRoofDark, matSencyAcp, matDprArchGrey];
-    let cIdx = 0;
     for (let u = -34; u <= 42; u += 4.4) {
       if ((Math.round(u) % 4) === 0) continue;
       for (const vRow of [-204.0, -193.0]) {
-        const cm = carPal[(cIdx++) % carPal.length];
-        LMK.put(cm,          box(fDpr, u, vRow, 0.22, 1.85, 0.88, 4.35), fid);
-        LMK.put(matRoofDark, box(fDpr, u, vRow, 1.08, 1.55, 0.56, 2.25), fid);
+        parkVehicle(ctx, ...fDpr.P(u, vRow), fDpr.ry + (vRow < -198 ? -Math.PI * 0.5 : Math.PI * 0.5), 0.22);
       }
     }
   });
@@ -4073,10 +4069,8 @@ export function initSenayanGbkDpr(ctx) {
     LMK.put(matFairBronze,    box(fPc, 7.2, 9.2, 0.20, 2.2, 2.4, 1.6), fid);
     LMK.put(matWarmAmber,     box(fPc, 7.2, 9.2, 2.55, 2.3, 0.14, 1.7), fid);
     for (const [vz, cm] of [[-4.8, matCarLuxDark], [1.4, matCarSilver], [7.6, matCarLuxDark]]) {
-      const fCar = frame(-3215.2, 4253.5 + vz, Math.PI * 0.5);
-      LMK.put(cm,           box(fCar, 0, 0, 0.30, 4.65, 0.82, 1.88), fid);
-      LMK.put(matFairGlass, box(fCar, -0.25, 0, 1.05, 2.55, 0.62, 1.64), fid);
-      LMK.put(matWarmAmber, box(fCar, 2.30, 0, 0.62, 0.08, 0.18, 1.48), fid);
+      const c = cm?.color;
+      parkVehicle(ctx, -3215.2, 4253.5 + vz, -Math.PI * 0.5, 0.20, 'sedan', c ? [c.r, c.g, c.b] : null);
     }
     /* PULAU ARRIVAL MEDIAN DI ANTARA JL. ASIA AFRIKA (x=-3235) & DRIVEWAY FAIRMONT (x=-3219.5):
        Terkunci presisi di x = -3228.0 (lebar 3.2 m -> x=-3229.6..-3226.4 -> ZERO tabrak jalan!) */
@@ -6294,13 +6288,9 @@ export function initSenayanGbkDpr(ctx) {
         stcShrubs.push([-3146.5, 0.35, bz, 0, 1.6, 3.4, 2.8, 0.16, 0.46, 0.18, 'shrubGrass']);
       }
       // Populated NW North-Driveway angled parking bays (`x = -3212..-3192, z = 4856.5`) + 3 signature compact Foxtail/Royal Palms fronting FUJISHOP.id (`step_30_shot_1`!)
-      const nwCarPal = [matSencyDarkGrn, matDprWhite, matSencyAcp, mat3dSenBlue];
       for (let nxC = -3211.0, ci = 0; nxC <= -3193.0; nxC += 3.4, ci++) {
         if (ci === 2) continue;
-        const fcN = frame(nxC, 4856.5, Math.PI * 0.5 + 0.25);
-        LMK.put(matSencyDarkGrn, box(fcN, 0, 0, 0.24, 4.25, 0.40, 1.72), fid);
-        LMK.put(nwCarPal[ci % nwCarPal.length], box(fcN, 0, 0, 0.54, 4.18, 0.52, 1.68), fid);
-        LMK.put(nwCarPal[ci % nwCarPal.length], box(fcN, -0.20, 0, 1.04, 2.15, 0.46, 1.48), fid);
+        parkVehicle(ctx, nxC, 4856.5, -(Math.PI * 0.5 + 0.25), 0.24);
       }
     }
 
@@ -6308,9 +6298,8 @@ export function initSenayanGbkDpr(ctx) {
     {
       const putStcCar = (px, pz, yaw, bodyMat) => { parkVehicle(ctx, px, pz, -yaw, 0.31); };
       const putStcMoto = (mx, mz, yaw, bodyMat) => {
-        const fm = frame(mx, mz, yaw);
-        LMK.put(matSencyDarkGrn, box(fm, 0, 0, 0.24, 1.65, 0.46, 0.54), fid);
-        LMK.put(bodyMat,         box(fm, 0.12, 0, 0.62, 1.15, 0.42, 0.58), fid);
+        const c = bodyMat?.color;
+        parkVehicle(ctx, mx, mz, -yaw, 0.25, 'moto', c ? [c.r, c.g, c.b] : null);
       };
       // South Motorcycle Parking Corral along STC South Wall (`z = 4924.5..4932.0`, `step_89.png`!):
       // Blue-white metal moto shed + yellow chain bollards + dense parked scooters/motorcycles!
@@ -6367,11 +6356,8 @@ export function initSenayanGbkDpr(ctx) {
       }
       // Signature yellow-and-white DHL Express delivery van parked near DHL Express Senayan (`-3189.0, 4934.0`, `step_142_shot_1`!)
       {
-        const fDhl = frame(-3188.5, 4932.8, 0);
-        LMK.put(matSencyDarkGrn, box(fDhl, 0, 0, 0.24, 5.2, 0.48, 2.05), fid);
-        LMK.put(matStcYellow,    box(fDhl, -0.45, 0, 0.68, 4.1, 1.82, 2.02), fid);
-        LMK.put(matStcYellow,    box(fDhl,  1.85, 0, 0.68, 1.3, 1.25, 1.94), fid);
-        LMK.put(mat3dSenRed,     box(fDhl, -0.45, 0, 1.35, 3.4, 0.34, 2.08), fid);
+        const c = matStcYellow?.color;
+        parkVehicle(ctx, -3188.5, 4932.8, 0, 0.25, 'boxvan', c ? [c.r, c.g, c.b] : null);
       }
       // Perimeter SE shade trees & low hedge framing the SE diagonal drive (`w458019722`, `step_142_shot_1`!)
       for (const [txE, tzE, spE] of [[-3150.5, 4942.0, 11], [-3152.0, 4956.0, 3], [-3160.0, 4969.5, 11], [-3175.0, 4974.5, 11]]) {
@@ -7160,11 +7146,8 @@ export function initSenayanGbkDpr(ctx) {
       for (const dv of [-5.8, 0, 5.8]) LMK.put(matGbkSteel, cyl(...o.P(uM - (o.u1 - o.u0) * 0.5 - 3.2, vM + dv), -0.15, 4.15, 0.18, 0.16, 8), fid);
       /* Structured asphalt parking bays & official cars west of Sport Centre DPR (92a655e2.png & step_99.png!) */
       LMK.put(matDprPave, box(frame(-3288, 3234, 1.06), 0, 0, -0.12, 24.0, 0.28, 16.0), fid);
-      if (ctx.WORLD_ANCHORS && Array.isArray(ctx.WORLD_ANCHORS.parkedVehicles)) {
-        const pv = ctx.WORLD_ANCHORS.parkedVehicles;
-        for (let k = 0; k < 5; k++) {
-          pv.push({ x: -3293 + k * 2.8, z: 3228 + k * 4.2, rot: 1.06 + Math.PI * 0.5, kind: k % 2 === 0 ? 'sedan' : 'suv' });
-        }
+      for (let k = 0; k < 5; k++) {
+        parkVehicle(ctx, -3293 + k * 2.8, 3228 + k * 4.2, -(1.06 + Math.PI * 0.5), 0.16, k % 2 === 0 ? 'car' : 'suv');
       }
     });
     /* E3) Studio Mini Menpora, Sport Centre Annexes & Gelora Support Wings */
@@ -7436,9 +7419,8 @@ export function initSenayanGbkDpr(ctx) {
       LMK.put(matWhiteClean, gObD, fidV);
     };
     const putParkedSedan = (cxP, czP, yaw, matBody, fidC) => {
-      const fC = frame(cxP, czP, yaw);
-      LMK.put(matBody,      box(fC, 0, 0, 0.28, 4.35, 0.78, 1.80), fidC);
-      LMK.put(matFairGlass, box(fC, -0.22, 0, 0.98, 2.35, 0.56, 1.56), fidC);
+      const isTaxi = matBody === matCarTaxiBlu;
+      parkVehicle(ctx, cxP, czP, -yaw, 0.14, isTaxi ? 'taxi' : 'car', isTaxi ? [0.01, 0.22, 0.69] : null);
     };
 
     /* ---- 11A) KOMPLEKS TVRI SENAYAN & KORIDOR JL. GERBANG PEMUDA ---- */

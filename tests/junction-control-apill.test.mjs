@@ -367,7 +367,8 @@ test('6. Camera-Independent Simulation Invariants & Unified Synchronized 3D APIL
   const sf      = fs.readFileSync(new URL('../src/world/streetscape/street-furniture.js', import.meta.url), 'utf8');
   const apill   = fs.readFileSync(new URL('../src/world/streetscape/apill-system.js', import.meta.url), 'utf8');
   const fl      = fs.readFileSync(new URL('../src/loop/frame-loop.js', import.meta.url), 'utf8');
-  const peds    = fs.readFileSync(new URL('../src/sim/trains-peds-life.js', import.meta.url), 'utf8');
+  const peds    = fs.readFileSync(new URL('../src/sim/trains-peds-life.js', import.meta.url), 'utf8')
+    + '\n' + fs.readFileSync(new URL('../src/sim/pedestrian/activities/activity-runner.js', import.meta.url), 'utf8');
   const py      = fs.readFileSync(new URL('../scripts/expand_jaksel_osm.py', import.meta.url), 'utf8');
 
   /* Camera-independent offscreen invariants */

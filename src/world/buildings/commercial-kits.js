@@ -10,6 +10,7 @@ import {
   buildWallBracketedAC,
 } from '../arch/component-builders.js';
 import { emitCommercialParcel, emitRearServiceElevation } from './parcel-composer.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 /**
  * Dedicated Real-World Jakarta Brand & Commercial Architecture Kits (Layer 2 + 3 + 4 + 5).
@@ -651,7 +652,12 @@ function emitMinimarketLife({ frame, at, P, ang, l, mh, GF, porchO, deckY, brand
       const u = 0.9 + ((hs(828 + i) + i * 0.37) % 1) * (l - 1.8);
       if (Math.abs(u - mid) < 1.6 || !ledger.tryReserve(u - 0.5, u + 0.5, o - 0.95, o + 0.95, 'ojol_wait', 0.05)) continue;
       const [x, z] = P(u, o);
-      bld.addPrim('motoSingle', x, mh, z, ang + (hs(835 + i) - 0.5) * 0.4, 0.96, 0.96, 0.96, SCOOTER_COLS[Math.floor(hs(851 + i) * SCOOTER_COLS.length) % SCOOTER_COLS.length]);
+      const mYaw = ang + (hs(835 + i) - 0.5) * 0.4;
+      const mCol = SCOOTER_COLS[Math.floor(hs(851 + i) * SCOOTER_COLS.length) % SCOOTER_COLS.length];
+      const mCtx = frame?.ctx || bld?.ctx || null;
+      if (!(mCtx?.WORLD_ANCHORS && parkVehicle(mCtx, x, z, mYaw - Math.PI / 2, mh, 'moto', mCol))) {
+        bld.addPrim('motoSingle', x, mh, z, mYaw, 0.96, 0.96, 0.96, mCol);
+      }
       placed++;
     }
   }

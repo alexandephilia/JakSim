@@ -1,7 +1,8 @@
 import { rng } from './random.js';
 import { CROWN } from './vfx-view.js';
-import { nuclearCloudOf, nuclearRoll } from './nuclear-tuning.js';
+import { nuclearCloudOf, nuclearRoll, groundSpread, MUSHROOM_SHAPES } from './nuclear-tuning.js';
 
+export const MUSH_STRIDE = 11;
 const tau = Math.PI * 2;
 // Live thermal columns by event, read by optics to light the city.
 export const COLUMNS = new WeakMap();
@@ -28,8 +29,6 @@ export function seedThermal(e, lite, emit, reserve) {
     domeHold: 1, ringMass: 0, ringEvap: 0, ringSpread: 0, ringVel: 0,
     collarDX: 0, collarDZ: 0 };
   const shape = rng(e.seed ^ 0x9845);
-  // Class II has more overhang, not a different silhouette. Broadening the
-  // ring and skewing its lobes too far opens gaps in the fallback billows.
   column.skew = e.regional ? .065+.055*shape() : .05;
   column.breadth = e.regional ? 1.11+.065*shape() : .98;
   column.growth *= e.regional ? 1.07+.14*shape() : 1;
@@ -61,13 +60,15 @@ export function circulate(p, dt, tick, weather, shear, reduced) {
   const neck = c.capY - c.minor * .9;
   if (role === 0) {
     // Base: dust spirals in toward the foot and starts to climb.
-    const u = (level + c.feed * .6) % 1;
-    const R = e.crater * .72 + c.stemR * 2.2;
-    r = (R * (1.25 - .9 * u) + c.span * .06 * Math.sin(spin)) * (1 + wob);
+    const u = (level + c.feed * .6 * c.intakeK) % 1;
+    const R = (e.crater * .72 + c.stemR * 2.2) * c.groundK;
+    const outward = c.skirtR * (.85 + .25 * jitter);
+    const inward = R * (1.25 - .9 * u) + c.span * .06 * Math.sin(spin) * c.groundK;
+    r = (outward + (inward - outward) * c.intakeK) * (1 + wob);
     y = c.stemR * (.15 + .9 * u * u) + e.depth * -.3 * (1 - u);
-    az += 1.6 * u;
-    p.radius = c.span * width * (.24 + .1 * (1 - u)) + e.crater * .06;
-    p.intensity = c.roll * unit(u * 20) * unit((1 - u) * 8) * c.source * .95;
+    az += 1.6 * u * c.intakeK;
+    p.radius = (c.span * width * (.24 + .1 * (1 - u)) + e.crater * .06) * c.groundK;
+    p.intensity = (c.intakeK + .26 * c.groundK * (1 - c.intakeK)) * unit(u * 20) * unit((1 - u) * 8) * c.source * .95;
     shade = .55 + .25 * u; heat = c.glow * .2 * (1 - u); intake = .85 - .4 * u;
   } else if (role === 1) {
     // Stem: a continuous, thick column; inner material rises fastest.
@@ -136,6 +137,14 @@ export function circulate(p, dt, tick, weather, shear, reduced) {
     const domeY = ball * hemiY * .82;
     r = (ball * st) * (1 - c.roll) + (core ? R * .55 * jitter : ringR) * c.roll;
     y = (c.capY * .35 + domeY) * (1 - c.roll) + (core ? c.capY + c.minor * .35 : ringY) * c.roll;
+    if (c.capLift > 0) {
+      const lift = c.capLift * c.minor;
+      y += lift * (core ? .9 : .55 * Math.sin(phi) - .14 + .22 * Math.cos(3 * angle + c.phase));
+      r *= 1 + c.capLift * (.09 * Math.sin(4 * angle + c.phase) - .12 * Math.sin(phi));
+    } else if (c.vortexK > 0) {
+      y -= c.vortexK * c.minor * (core ? .72 : -.12);
+      if (core) r *= 1 - .28 * c.vortexK;
+    }
     // Fill the dome over the hollow of the ring so the head is never a donut.
     p.radius = (core ? c.minor * .87 + R * .13 : c.minor * (.53 + .22 * jitter)) * width + c.spread * .08;
     if (c.roll < 1) p.radius = p.radius * c.roll + c.span * width * (core ? .48 : .34) * (1 - c.roll);
@@ -147,13 +156,15 @@ export function circulate(p, dt, tick, weather, shear, reduced) {
     // Blazing uniform incandescence across the detonation dome; once the cap
     // lifts off and rolls, embers retreat into the dark soot folds.
     const domeHeat = (c.domeHold || 0) * 1.45;
-    heat = domeHeat + (core ? c.glow * 1.45 + c.ember * 1.2 : c.glow * (.95 + .35 * Math.sin(spin * 2)) + c.ember * 1.6 * unit(.55 - shade));
+    const pyro = c.pyroK * (core ? 2.35 : 2.1 * (1 - shade) * smooth(.5 + .5 * Math.sin(spin + 3 * az)));
+    const vortexHeat = (c.vortexK || 0) * (core ? c.ember * 2.2 + c.glow * .95 : c.ember * .25);
+    heat = pyro + vortexHeat + domeHeat + (core ? c.glow * 1.45 + c.ember * 1.2 : c.glow * (.95 + .35 * Math.sin(spin * 2)) + c.ember * 1.6 * unit(.55 - shade));
   }
   // Ring and head positions are around the head axis, which has drifted
   // downwind; lower layers lean less.
   const drift = Math.min(1, Math.max(0, y) / Math.max(1, c.top)) ** 1.6;
-  p.vy = (c.x - e.x) * drift + c.footX*(1-drift);
-  p.vz = (c.z - e.z) * drift + c.footZ*(1-drift);
+  p.vy = (c.x - e.x) * drift + c.footX*c.intakeK*(1-drift);
+  p.vz = (c.z - e.z) * drift + c.footZ*c.intakeK*(1-drift);
   if (collar && role === 2) {
     p.vy = c.collarDX || 0;
     p.vz = c.collarDZ || 0;
@@ -218,14 +229,35 @@ export function advanceColumn(c,t,dt,tick,weather,shear) {
     c.span = ignition + scale * (.51 * c.growth * c.height + .12 * Math.sqrt(t / e.lifetime));
     // Toroidal roll-up & stem suction start ONLY as the glowing dome detaches.
     c.roll = smooth((t - domeDur * .72) / Math.max(.1, K.roll));
-    c.wide = c.span*(1+(c.breadth-1)*c.roll) + c.spread;
-    c.flat = c.span / c.wide;
+    const shape = c.profile ??= MUSHROOM_SHAPES[e.cloudShape] ?? MUSHROOM_SHAPES.tower;
+    const form = c.roll * (1 - c.domeHold);
+    c.groundK = groundSpread(t, K);
+    c.intakeK = smooth((t - domeDur * .72) / Math.max(.1, K.roll * 1.35));
+    c.skirtR = Math.min(e.crater * 1.24, c.span * 1.12) * c.groundK;
+    c.pyroK = 0;
+    c.capLift = 0;
+    c.vortexK = 0;
+    if (shape === MUSHROOM_SHAPES.pyro) {
+      c.capLift = .88 * form * smooth((t - domeDur * .8) / Math.max(.1, K.roll * 1.55));
+      // Delay pyro core surge until after initial fireball lift-off so it cannot
+      // stack atop the still-incandescent dome and wash out early grey ash folds.
+      const pyroOn = smooth((t - (domeDur + K.roll * .45)) / Math.max(.1, K.roll * .85));
+      const surge = .5 + .5 * Math.sin(c.feed * 3.7 + c.phase + .75 * Math.sin(c.rotation));
+      const cooling = Math.exp(-Math.max(0, t - domeDur - K.roll) / Math.max(.1, K.glowTau * 1.65));
+      c.pyroK = form * pyroOn * c.source * cooling * (.63 + .62 * surge * surge);
+    } else if (shape === MUSHROOM_SHAPES.vortex) {
+      c.vortexK = form;
+    }
+    c.lobeK = 1 + (shape.lobes - 1) * form;
+    c.wide = (c.span * (1 + (c.breadth - 1) * c.roll) + c.spread) * (1 + (shape.width - 1) * form);
+    c.flat = c.wide > 0 ? c.span / c.wide : 1;
     // Head centre, minor (tube) radius of the ring, column radius.
     c.minor = c.span * (.31-(e.regional ? .041 : .072)*c.roll) * (.6 + .4 * c.flat);
     // During dome hold (roll=0), keep center low near ground zero so the fireball
     // reads as an incandescent hemisphere grounded on the city, then rise cleanly.
-    c.capY = scale * c.height + c.span * (.12 - .02 * c.roll);
-    c.top = c.capY + Math.max(c.minor, c.span * .46 * (1 - c.roll));
+    c.minor *= 1 + (shape.thickness - 1) * form;
+    c.capY = scale * c.height * (1 + (shape.height - 1) * form) + c.span * (.12 - .02 * c.roll);
+    c.top = c.capY + Math.max(c.minor * (1 + c.capLift), c.span * .46 * (1 - c.roll));
     c.stemR = c.span * (c.dice.stem + .055 * c.heat) * Math.pow(Math.max(0, c.roll), 1.05);
     // Keep this shoulder anchor in step with mushField in post/dust-wake.js.
     c.collarY = c.capY - .9*c.minor - c.stemR*(.72 + .08*Math.sin(c.phase+c.feed*2.2));
@@ -239,7 +271,7 @@ export function advanceColumn(c,t,dt,tick,weather,shear) {
     //    completely (faster in dry air, slower in humid/rainy air) while drifting downwind
     //    at true layer-altitude wind shear.
     const layer = scale * c.dice.layer;
-    const headTop = c.capY + c.minor, headR = c.wide * .57 + .5 * c.minor;
+    const headTop = c.top, headR = c.wide * .57 + .5 * c.minor;
     const near = headTop - (layer - 1.25 * c.minor);
     if (c.ringT0 == null && near > 0 && c.roll > .25) {
       c.ringT0 = t;
@@ -267,8 +299,9 @@ export function advanceColumn(c,t,dt,tick,weather,shear) {
       const rAge = Math.max(0, t - c.ringT0);
       const refR = Math.max(c.ringBaseR || headR, headR * .92);
       // Punch-through progress: 0 while head domes the pileus, 1 once cap clears layer.
-      const pen = smooth((headTop - layer - .15 * c.minor) / (1.15 * c.minor));
-      const cleared = smooth((c.capY - c.minor * .35 - layer) / (1.25 * c.minor));
+      const pen = smooth((headTop - layer - .15 * c.minor) / (1.15 * c.minor))
+        * smooth((rAge - K.ringFade) / 1.35);
+      const cleared = smooth((c.capY + c.minor * (.16 * c.vortexK - .35) - layer) / (1.25 * c.minor * (1 - .25 * c.vortexK)));
       // Ambient humidity factor (Jakarta tropical air ~0.68 dry, up to 1.25 rainy/overcast).
       const hum = .68 + .57 * unit((c.rain || 0) * 2.4);
       // Real layer-altitude wind advection & subtle updraft lift -> adiabatic subsidence.
@@ -304,6 +337,12 @@ export function advanceColumn(c,t,dt,tick,weather,shear) {
       // An unbroken pileus veil until the head punches through.
       c.ringIn = Math.max(c.ringHole * (1 - cleared), (c.ringOut - band) * pen);
       c.ringOut = Math.max(c.ringIn + Math.max(2, c.ringTube * 1.6), c.ringOut);
+      // A widening band must not pull its centre back toward the head.
+      const ringMid = (c.ringIn + c.ringOut) * .5;
+      const shift = Math.max(0, (c.ringMid ?? 0) - ringMid);
+      c.ringMid = ringMid + shift;
+      c.ringIn += shift;
+      c.ringOut += shift;
       // Thermodynamic condensation/vaporization balance coupled with radial dilution
       // and wind entrainment: widens + shifts downwind + thins continuously to 0.
       const condRate = (1 - cleared * .94) * (.85 + .45 * hum) * (.35 + .65 * smooth(rAge / .7));

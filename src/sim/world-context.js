@@ -83,6 +83,10 @@ export class WorldContext {
   constructor(initial = null) {
     /* Clock & Calendar */
     this.hour = 9.0;
+    this.todHour = 9.0;
+    this.todPaused = false;
+    this.todRate = 0;
+    this.realtime = false;
     this.dayMode = DAY_MODE_WORK;
     this.dayModeCode = 0;
     this.eventMode = EVENT_MODE_NONE;
@@ -93,6 +97,8 @@ export class WorldContext {
     this.frame = 0;
     this.scrubBurst = 0;
     this._lastHour = -1;
+    this._lastSyncedSchedBurst = 0;
+    this._boundCitySched = null;
 
     /* Diurnal & Cultural Curves (0..1) */
     this.morningCommute = 0;
@@ -302,16 +308,25 @@ export class WorldContext {
     this.isWeekend = dayMode === DAY_MODE_CFD;
     this.isFriday = dayMode === DAY_MODE_FRIDAY;
 
-    /* Detect user time-slider scrub while decaying active burst smoothly */
+    /* Single source of truth for scrubBurst: decay once by dt, then merge hour jump / external raises */
+    if (dt > 0 && this.scrubBurst > 0) {
+      this.scrubBurst = Math.max(0, this.scrubBurst - dt);
+    }
     if (this._lastHour >= 0) {
       let dh = Math.abs(h - this._lastHour);
       if (dh > 12) dh = 24 - dh;
       if (dh > 0.25) this.scrubBurst = Math.max(this.scrubBurst, 2.8);
     }
+    const boundSched = this._boundCitySched;
+    if (boundSched && Number.isFinite(boundSched.scrubBurst) && boundSched.scrubBurst > this._lastSyncedSchedBurst + 1e-4) {
+      this.scrubBurst = Math.max(this.scrubBurst, boundSched.scrubBurst);
+    }
     if (Number.isFinite(params.scrubBurst)) {
       this.scrubBurst = Math.max(this.scrubBurst, params.scrubBurst);
-    } else if (dt > 0 && this.scrubBurst > 0) {
-      this.scrubBurst = Math.max(0, this.scrubBurst - dt);
+    }
+    if (boundSched) {
+      boundSched.scrubBurst = this.scrubBurst;
+      this._lastSyncedSchedBurst = this.scrubBurst;
     }
     this._lastHour = h;
 
@@ -430,6 +445,10 @@ export class WorldContext {
     const effectiveOjolK = clamp(ojolK + lunchK * 0.22 + iftarK * 0.35 + sahurK * 0.24 + rain * 0.20 + satNightK * 0.18, 0.12, 1.0);
 
     this.hour = h;
+    this.todHour = h;
+    if (params.todPaused !== undefined) this.todPaused = !!params.todPaused;
+    if (params.todRate !== undefined) this.todRate = Number.isFinite(params.todRate) ? params.todRate : 0;
+    if (params.realtime !== undefined) this.realtime = !!params.realtime;
     this.dt = dt;
     this.simTimeSec = Number.isFinite(params.simTimeSec) ? params.simTimeSec : (this.simTimeSec + dt);
     this.frame = Number.isFinite(params.frame) ? params.frame : (this.frame + 1);
@@ -501,6 +520,10 @@ export class WorldContext {
     if (!this._frozenSnapshot) {
       this._frozenSnapshot = Object.freeze({
         hour: this.hour,
+        todHour: this.todHour,
+        todPaused: this.todPaused,
+        todRate: this.todRate,
+        realtime: this.realtime,
         dayMode: this.dayMode,
         dayModeCode: this.dayModeCode,
         eventMode: this.eventMode,
@@ -587,7 +610,13 @@ export function syncCitySchedBridge(citySched, wCtx) {
   citySched.cfd = wCtx.cfdActive;
   citySched.jamK = wCtx.jamK;
   citySched.ojolK = wCtx.ojolK;
+  const extBurst = Number.isFinite(citySched.scrubBurst) ? citySched.scrubBurst : 0;
+  const lastSynced = Number.isFinite(wCtx._lastSyncedSchedBurst) ? wCtx._lastSyncedSchedBurst : 0;
+  if (extBurst > lastSynced + 1e-4) {
+    wCtx.scrubBurst = Math.max(wCtx.scrubBurst, extBurst);
+  }
   citySched.scrubBurst = wCtx.scrubBurst;
+  wCtx._lastSyncedSchedBurst = wCtx.scrubBurst;
   citySched.lastH = wCtx.hour;
   citySched.disaster = wCtx.disasterSeverity;
   return citySched;
@@ -599,12 +628,14 @@ export function syncCitySchedBridge(citySched, wCtx) {
  */
 export function bindCitySchedBridge(citySched, wCtx) {
   if (!citySched || !wCtx) return citySched;
+  wCtx._boundCitySched = citySched;
   citySched.update = function bridgedUpdate(h) {
+    const lastSynced = Number.isFinite(wCtx._lastSyncedSchedBurst) ? wCtx._lastSyncedSchedBurst : 0;
     wCtx.update({
       hour: Number.isFinite(h) ? h : wCtx.hour,
       dayMode: this.dayMode,
       eventMode: this.eventMode,
-      scrubBurst: this.scrubBurst > wCtx.scrubBurst ? this.scrubBurst : undefined,
+      scrubBurst: (Number.isFinite(this.scrubBurst) && this.scrubBurst > lastSynced + 1e-4) ? this.scrubBurst : undefined,
     });
     return syncCitySchedBridge(this, wCtx);
   };

@@ -3,6 +3,7 @@ import { createGroundGrammar } from './ground-grammar.js';
 import { getRoadCorridorIntel } from '../road-corridor-intel.js';
 import { buildArticulatedFacadeBays } from './tectonic-grammar.js';
 import { computeWallAlignedOBB } from '../arch/tectonic-kernel.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 /**
  * Koridor Kali Grogol (Central Park 2 / Neo Soho -> BPK PENABUR / Tol Dalam Kota),
@@ -193,18 +194,14 @@ export function initTanjungDurenCanalCorridor(ctx, helpers = {}) {
     LMK.put(spbuBlu,       box(f,  2.85,  0.45, y0 + 2.62, 0.28, 0.22, 0.65), -1, keep);
   };
 
-  /* Helper: Simple parked car/moto fallback if helper wasn't passed */
-  const carColors = [matWhiteClean, matDarkCharc, matCoolGrey, matDamkarBlue, matTileRoof, matCreamBld];
   const emitCar = (cx, cz, ang, ci = 0, y0 = 0.06) => {
     if (helpers.addParkedCar) { helpers.addParkedCar(cx, cz, ang, ci, y0); return; }
-    const f = frame(cx, cz, ang);
-    LMK.put(carColors[ci % carColors.length], box(f, 0, 0, y0 + 0.24, 4.2, 0.72, 1.75), -1, keep);
-    LMK.put(w1SkyGlass, box(f, -0.15, 0, y0 + 0.94, 2.2, 0.56, 1.54), -1, keep);
+    parkVehicle(ctx, cx, cz, -ang, y0, ci % 3 === 1 ? 'suv' : 'car');
   };
   const emitMoto = (cx, cz, ang, ci = 0, y0 = 0.06) => {
     if (helpers.addParkedMoto) { helpers.addParkedMoto(cx, cz, ang, ci, y0); return; }
-    const f = frame(cx, cz, ang);
-    LMK.put(ci % 2 === 0 ? matDarkCharc : matDamkarRed, box(f, 0, 0, y0 + 0.24, 1.75, 0.78, 0.56), -1, keep);
+    const c = (ci % 2 === 0 ? matDarkCharc : matDamkarRed)?.color;
+    parkVehicle(ctx, cx, cz, -ang, y0, 'moto', c ? [c.r, c.g, c.b] : null);
   };
 
   /* Helper: Grounded world sign plate (FrontSide) */

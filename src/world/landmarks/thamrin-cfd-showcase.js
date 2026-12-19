@@ -14,6 +14,7 @@ import { buildThamrinPodium, buildThamrinTower } from './thamrin-residences.js';
 import { buildExecutiveBase, buildExecutiveTower } from './thamrin-executive.js';
 import { buildGrhaNiagaFrontage } from './grha-niaga-frontage.js';
 import * as THREE from 'three';
+import { parkVehicle } from '../../sim/parked-cars.js';
 import { pointInRing, distToRingBoundary } from '../arch/tectonic-kernel.js';
 import { mkOfficialLogoMat, pickEdgeFacing } from './official-logos.js';
 import { buildOneTower, buildOneAnnex, joinIndonesiaOne } from './indonesia-one.js';
@@ -1524,24 +1525,24 @@ export function initThamrinCfdShowcase(ctx) {
     }
     // w203858783 / w203858788 are wooded ground (fo), not surface lots.
     // The old parking rectangles crossed Sutan Syahrir and the canal.
-    _sP = 708453823; // Preserve the existing Sarinah and downstream parking sequence.
-    fillParkingLot(-444, -372,  498,  528, 11.0, 3.5, false); // Sarinah South Rear Parking Apron (w1514023986)
-    fillParkingLot(-443, -415,  846,  912, 11.5, 3.4, true);  // Sinarmas / Oil Center Rear Parking Lot (w203858820)
+    // Sarinah (w1514023986) and Oil Center rear lot (w203858820) are OSM t==='pa'
+    // polygons populated by Stage-0 street-furniture 5C (with curb/way checks).
+    _sP = 708453823;
 
     /* ---- NEW THAMRIN CITY / WADUK MELATI / KEBON KACANG SURFACE PARKING LOTS (ELIMINATES ALL EMPTY CONCRETE VOIDS!) ---- */
     // Executive's eastern lot is open planted ground, not a parking plaza.
     fillParkingLot(-994,  -916,  1540, 1574, 11.0, 3.4, true, true);  // Waduk Melati SE Community & Pujasera Parking Strip!
 
     if (PARK_CARS.length && ctx.WORLD_ANCHORS) {
-      if (!ctx.WORLD_ANCHORS.parkedVehicles) ctx.WORLD_ANCHORS.parkedVehicles = [];
-      const pv = ctx.WORLD_ANCHORS.parkedVehicles;
       const _c = new THREE.Color();
       const kinds = ['car', 'suv', 'sedan', 'hatch', 'mpvLux'];
+      const rgb = [0, 0, 0];
       for (let i = 0; i < PARK_CARS.length; i++) {
         const c = PARK_CARS[i];
         const cy = c.y != null ? Math.max(0.10, c.y - 0.36) : 0.14;
         _c.setHex(c.col);
-        pv.push({ x: c.x, y: cy, z: c.z, yaw: c.yaw + Math.PI * 0.5, kind: kinds[i % kinds.length], r: _c.r, g: _c.g, b: _c.b });
+        rgb[0] = _c.r; rgb[1] = _c.g; rgb[2] = _c.b;
+        parkVehicle(ctx, c.x, c.z, c.yaw + Math.PI * 0.5, cy, kinds[i % kinds.length], rgb);
       }
     }
 

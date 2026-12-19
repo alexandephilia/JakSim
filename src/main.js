@@ -330,6 +330,12 @@ async function boot() {
 
   loaderPipeline.beginStage('vegetation_bakes');
   await step('vegAndBakes', () => initVegetationAndBakes(ctx));
+  if (ctx.renderBackend.native) {
+    ctx.renderBackend.captureSurface({
+      env: ctx.U.uEnvSdfTex?.value?.image,
+      lu: ctx.U.uLUTex?.value?.image,
+    });
+  }
   loaderPipeline.completeStage('vegetation_bakes');
   if (ctx.PREBAKED) {
     ctx.PREBAKED.cityBakes = null;

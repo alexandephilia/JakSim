@@ -391,3 +391,270 @@ test('embedHudFonts deduplicates WOFF2 URLs, locks live computed typography, sam
   assert.match(src, /ink=textureLod\(panel,loc,0\.\);/, 'resting incoming panel glyphs must sample mip 0 directly without trilinear mip-1 blur');
   assert.match(src, /key\.startsWith\('dis:'\)[\s\S]*#disaster-status/, 'disaster cache key must include #disaster-status text so Preparing simulation never poisons cache');
 });
+
+function createLiquidRaceHarness(t, { initialFold = false, withRaf = true } = {}) {
+  const mkClassList = set => ({
+    add: (...names) => { for (const n of names) set.add(n); },
+    remove: (...names) => { for (const n of names) set.delete(n); },
+    contains: name => set.has(name),
+    toggle: (name, on = !set.has(name)) => { if (on) set.add(name); else set.delete(name); return on; },
+  });
+  let dockRect = { left: 24, top: 680, right: 340, bottom: 876, width: 316, height: 196 };
+  const dockCity = Object.assign(new Control(), { id: 'dockCity', hidden: false });
+  const disPanel = Object.assign(new Control(), { id: 'disaster-panel', hidden: true });
+  disPanel.setAttribute('data-view', 'categories');
+  const disSizes = Object.assign(new Control(), { id: 'disaster-sizes', hidden: true });
+  disSizes.setAttribute('data-family', 'meteor');
+  disSizes.querySelector = () => null;
+  const disStatus = Object.assign(new Control(), { id: 'disaster-status', textContent: '' });
+  const dockBg = Object.assign(new Control(), { id: 'dockBg', style: { clipPath: "path('M 0 0')" } });
+  const dock = Object.assign(new Control(), {
+    id: 'dock', offsetWidth: 316,
+    getBoundingClientRect: () => ({ ...dockRect }),
+    cloneNode: () => {
+      const snapView = dock.classes.has('disaster-open') ? `dis:${disPanel.getAttribute('data-view')}` : 'city';
+      return {
+        _snapView: snapView,
+        classList: mkClassList(new Set(dock.classes)),
+        style: { removeProperty() {} },
+        prepend() {},
+        removeAttribute() {}, querySelector: () => null, querySelectorAll: () => [],
+      };
+    },
+    querySelector: sel => ({
+      '#dockCity': dockCity,
+      '#disaster-panel': disPanel,
+      '#disaster-sizes': disSizes,
+      '#disaster-status': disStatus,
+      '#dockBg': dockBg,
+    }[sel] ?? null),
+    querySelectorAll: () => [],
+  });
+  dock.classList = mkClassList(dock.classes);
+  dock.style = {
+    setProperty: (k, v) => dock.attrs.set(k, String(v)),
+    removeProperty: k => dock.attrs.delete(k),
+  };
+  const mini = Object.assign(new Control(), {
+    id: 'mini', offsetWidth: 0,
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }),
+    querySelector: () => null, querySelectorAll: () => [],
+  });
+  const decodes = [];
+  const renderedPanels = [];
+  const canvas = Object.assign(new EventTarget(), { width: 1280, height: 800 });
+  const rafQueue = new Map();
+  let nextRafId = 1, nowMs = 1000;
+  const origPerfNow = performance.now.bind(performance);
+  performance.now = () => nowMs;
+  globalThis.window = new EventTarget();
+  globalThis.document = Object.assign(new EventTarget(), {
+    hidden: false, styleSheets: [], body: new Control(),
+    documentElement: Object.assign(new Control(), { classList: mkClassList(new Set(['css-ok', 'fonts-ok'])) }),
+    createElement: () => {
+      const c = { width: 0, height: 0, _src: '', getContext: () => ({ drawImage(img) { c._src = img._src; } }) };
+      return c;
+    },
+  });
+  globalThis.getComputedStyle = () => ({ getPropertyValue: () => '#c9f23b', paddingBottom: '10px' });
+  globalThis.matchMedia = () => Object.assign(new EventTarget(), { matches: false });
+  globalThis.XMLSerializer = class { serializeToString(node) { return `<div view="${node._snapView || 'x'}"/>`; } };
+  globalThis.Image = class {
+    set src(v) { this._src = v; }
+    decode() { return new Promise(resolve => decodes.push(() => resolve())); }
+  };
+  if (withRaf) {
+    globalThis.requestAnimationFrame = cb => { const id = nextRafId++; rafQueue.set(id, cb); return id; };
+    globalThis.cancelAnimationFrame = id => { rafQueue.delete(id); };
+  }
+  const renderer = {
+    isWebGLRenderer: true,
+    domElement: canvas,
+    autoClear: true,
+    getContext: () => ({ isContextLost: () => false }),
+    getPixelRatio: () => 1,
+    getRenderTarget: () => null,
+    getScissorTest: () => false,
+    setScissorTest() {},
+    getViewport(v) { v.set(0, 0, 1280, 800); },
+    setViewport() {},
+    getScissor(v) { v.set(0, 0, 1280, 800); },
+    setScissor() {},
+    copyFramebufferToTexture() {},
+    render(mesh) {
+      const u = mesh.material.uniforms;
+      renderedPanels.push({
+        reveal: u.reveal.value,
+        panel: u.panel.value?.image?._src ?? u.panel.value?.image?.tag ?? null,
+        prev: u.prev.value?.image?._src ?? u.prev.value?.image?.tag ?? null,
+        hasPrev: u.hasPrev.value,
+      });
+    },
+  };
+  const ctx = { renderer, state: {} };
+  const resources = createResourceRegistry();
+  const animate = createLiquidReveal(ctx, resources.createScope('hud-race'), dock, mini, initialFold);
+  t.after(() => {
+    performance.now = origPerfNow;
+    resources.disposeAll();
+    for (const k of ['window', 'document', 'getComputedStyle', 'matchMedia', 'XMLSerializer', 'Image', 'requestAnimationFrame', 'cancelAnimationFrame']) {
+      delete globalThis[k];
+    }
+  });
+  const setPane = mode => {
+    const dis = mode !== 'city';
+    dockCity.hidden = dis;
+    disPanel.hidden = !dis;
+    dock.classList.toggle('disaster-open', dis);
+    if (dis) disPanel.setAttribute('data-view', mode === 'categories' ? 'categories' : 'family');
+  };
+  const flushMicrotasks = async (n = 6) => { for (let i = 0; i < n; i++) await Promise.resolve(); };
+  const pumpRaf = () => {
+    const entries = [...rafQueue.entries()];
+    rafQueue.clear();
+    for (const [, cb] of entries) cb(nowMs);
+  };
+  const flushDecodes = () => { while (decodes.length) decodes.shift()(); };
+  return {
+    ctx, dock, animate, decodes, renderedPanels, setPane, flushMicrotasks, pumpRaf, flushDecodes,
+    setNow: ms => { nowMs = ms; },
+    setDockRect: r => { dockRect = r; },
+  };
+}
+
+test('Cold-cache switch never yanks back to city once a frame already painted the live disaster panel, yet still warms the cache', async t => {
+  const h = createLiquidRaceHarness(t);
+  const outgoing = h.ctx.captureHudSheet(h.dock, 'city');
+  assert.equal(outgoing.syncBitmap, null);
+  h.setPane('categories');
+  h.ctx.revealHudSheet(h.dock, null, null, outgoing, { clipTop: 46, dir: 1, cacheKey: 'dis:categories' });
+  assert.equal(h.dock.classes.has('liquid-body'), false, 'cannot hide live panel without sync hold bitmap');
+  // Browser paints the live disaster panel while SVG snapshots are still decoding.
+  h.pumpRaf();
+  h.flushDecodes();
+  await h.flushMicrotasks();
+  assert.equal(h.ctx.renderHudLiquid, undefined, 'must abort backward sweep after live destination already painted');
+  assert.equal(h.dock.classes.has('liquid-body'), false);
+  // Both snapshots still populate snapCache so the next switch starts warm with syncBitmap.
+  const warmDis = h.ctx.captureHudSheet(h.dock, 'dis:categories');
+  assert.ok(warmDis.syncBitmap && warmDis.syncBitmap._src.includes('dis%3Acategories'));
+});
+
+test('Cold-cache switch aborts cleanly when decode finishes between compositor draw and paint-watch rAF', async t => {
+  const h = createLiquidRaceHarness(t);
+  const outgoing = h.ctx.captureHudSheet(h.dock, 'city');
+  h.setPane('categories');
+  h.ctx.revealHudSheet(h.dock, null, null, outgoing, { clipTop: 46, dir: 1, cacheKey: 'dis:categories' });
+  // Compositor ran this frame without renderHudLiquid; decode settles in the microtask before paintRaf.
+  h.flushDecodes();
+  await h.flushMicrotasks();
+  assert.equal(typeof h.ctx.renderHudLiquid, 'function');
+  h.pumpRaf(); // marks paintedLive because hasDrawnFirst is still false
+  h.ctx.renderHudLiquid(); // next frame's draw must abort instead of flashing back to city
+  assert.equal(h.ctx.renderHudLiquid, undefined);
+  assert.equal(h.renderedPanels.length, 0);
+  assert.equal(h.dock.classes.has('liquid-body'), false);
+});
+
+test('Warm outgoing keeps synchronous holdPanel across multiple rAF ticks while cold incoming decodes, then sweeps cleanly', async t => {
+  const h = createLiquidRaceHarness(t);
+  h.ctx.warmHudSheet(h.dock, 'city', 0);
+  await new Promise(r => setTimeout(r, 10));
+  h.flushDecodes();
+  await h.flushMicrotasks();
+  const outgoing = h.ctx.captureHudSheet(h.dock, 'city');
+  assert.ok(outgoing.syncBitmap && outgoing.syncBitmap._src.includes('city'));
+  h.setPane('categories');
+  h.ctx.revealHudSheet(h.dock, null, null, outgoing, { clipTop: 46, dir: 1, cacheKey: 'dis:categories' });
+  assert.equal(h.dock.classes.has('liquid-body'), true, 'warm outgoing locks holdPanel on frame 0');
+  h.pumpRaf();
+  h.ctx.renderHudLiquid();
+  assert.equal(h.renderedPanels.at(-1).reveal, 0);
+  h.pumpRaf();
+  h.flushDecodes();
+  await h.flushMicrotasks();
+  assert.equal(typeof h.ctx.renderHudLiquid, 'function', 'must sweep once cold incoming finishes decoding');
+  h.setNow(1000); h.ctx.renderHudLiquid();
+  h.setNow(1100); h.ctx.renderHudLiquid();
+  assert.ok(h.renderedPanels.at(-1).reveal > 0.2, 'sweep advances past hold frame');
+  h.ctx.revealHudSheet(null);
+});
+
+test('warmHudSheet refuses cross-panel cache poisoning, blocks pre-resize stale writes, and queues behind active sweeps', async t => {
+  const h = createLiquidRaceHarness(t);
+  // Start an in-flight city capture, then resize before it resolves.
+  const stale = h.ctx.captureHudSheet(h.dock, 'city');
+  assert.equal(stale.syncBitmap, null);
+  window.dispatchEvent(new Event('resize'));
+  h.flushDecodes();
+  await h.flushMicrotasks();
+  assert.equal(h.ctx.captureHudSheet(h.dock, 'city').syncBitmap, null, 'pre-resize decode must never populate snapCache');
+  // Cancel pending capture decode and switch to disasters; bubbled city warm must be rejected.
+  h.decodes.length = 0;
+  h.setPane('categories');
+  h.ctx.warmHudSheet(h.dock, 'city', 0);
+  await new Promise(r => setTimeout(r, 15));
+  assert.equal(h.decodes.length, 0, 'city warm must never snapshot #disaster-panel');
+  h.setPane('city');
+  assert.equal(h.ctx.captureHudSheet(h.dock, 'city').syncBitmap, null, 'city cache must remain unpoisoned');
+  // A warm requested while a sweep is in flight must queue and run once t>=1 finishes (even when cacheKey was null).
+  window.dispatchEvent(new Event('resize'));
+  h.decodes.length = 0;
+  const fakeBmp = { width: 316, height: 196, _src: 'seed-city' };
+  const out = { rect: h.dock.getBoundingClientRect(), image: Promise.resolve(fakeBmp), syncBitmap: fakeBmp };
+  h.setPane('categories');
+  h.ctx.revealHudSheet(h.dock, null, null, out, { clipTop: 46, dir: 1, cacheKey: null });
+  h.ctx.warmHudSheet(h.dock, 'dis:categories', 0);
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(h.decodes.length, 1, 'warm during pending sweep must queue instead of spawning a second snapshot');
+  h.flushDecodes();
+  await h.flushMicrotasks();
+  // Advance sweep past 320ms duration (advanceFoldMs clamps each delta to 100ms).
+  for (const ms of [2000, 2100, 2200, 2300, 2400]) {
+    h.setNow(ms);
+    h.ctx.renderHudLiquid?.();
+  }
+  assert.equal(h.ctx.renderHudLiquid, undefined, 'sweep completed at t>=1');
+  await new Promise(r => setTimeout(r, 110));
+  assert.equal(h.decodes.length, 1, 'queued warm must fire once the active sweep finishes');
+  h.flushDecodes();
+  await h.flushMicrotasks();
+  assert.ok(h.ctx.captureHudSheet(h.dock, 'dis:categories').syncBitmap, 'queued warm populates snapCache');
+});
+
+test('Mid-flight reversal reuses the visible side (<0.5 prev), skips X->X ripple, and skips holdPanel on rect height jump', async t => {
+  const h = createLiquidRaceHarness(t);
+  // Warm city
+  h.ctx.warmHudSheet(h.dock, 'city', 0);
+  await new Promise(r => setTimeout(r, 10));
+  h.flushDecodes();
+  await h.flushMicrotasks();
+  const cityBmp = h.ctx.captureHudSheet(h.dock, 'city').syncBitmap;
+  // Warm categories
+  h.setPane('categories');
+  h.ctx.warmHudSheet(h.dock, 'dis:categories', 0);
+  await new Promise(r => setTimeout(r, 10));
+  h.flushDecodes();
+  await h.flushMicrotasks();
+  // Start city -> categories sweep and stop at early progress (show < 0.5)
+  h.setPane('city');
+  const out = h.ctx.captureHudSheet(h.dock, 'city');
+  h.setPane('categories');
+  h.ctx.revealHudSheet(h.dock, null, null, out, { clipTop: 46, dir: 1, cacheKey: 'dis:categories' });
+  await h.flushMicrotasks();
+  h.setNow(1000); h.ctx.renderHudLiquid();
+  h.setNow(1060); h.ctx.renderHudLiquid(); // ~18% into 320ms sweep -> show < 0.5
+  const midCap = h.ctx.captureHudSheet(h.dock, 'dis:categories');
+  assert.equal(midCap.syncBitmap, cityBmp, 'early mid-flight reversal must grab prev (city), not hidden destination');
+  // Reversing back to city with identical cached bitmap skips redundant X->X ripple
+  h.setPane('city');
+  h.ctx.revealHudSheet(h.dock, null, null, midCap, { clipTop: 46, dir: -1, cacheKey: 'city' });
+  assert.equal(h.ctx.renderHudLiquid, undefined, 'reversing to the already-visible cached bitmap skips redundant sweep');
+  // Mobile/height mismatch must NOT mount holdPanel at a shifted top overlapping #timecard
+  const outTall = h.ctx.captureHudSheet(h.dock, 'city');
+  h.setPane('categories');
+  h.setDockRect({ left: 24, top: 720, right: 340, bottom: 876, width: 316, height: 156 });
+  h.ctx.revealHudSheet(h.dock, null, null, outTall, { clipTop: 46, dir: 1, cacheKey: 'dis:categories' });
+  assert.equal(h.dock.classes.has('liquid-body'), false, 'mismatched dock top/height must skip holdPanel');
+  h.ctx.revealHudSheet(null);
+});

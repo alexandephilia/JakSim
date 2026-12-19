@@ -12,6 +12,7 @@ import { MTA_PARK, cutMtaPodium } from '../streetscape/mta-access.js';
 import { buildMtaLobby } from './taman-anggrek-lobby.js';
 import { buildMtaSwRooftopGarden } from './taman-anggrek-sw-roof.js';
 import { emitSteppedPlanterBowl } from '../arch/component-builders.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 export async function initTamanAnggrekTrisakti(ctx) {
   const { frame, hip, safeInset, hollowParapet, polyLimasan } = ctx.LK;
@@ -48,19 +49,9 @@ export async function initTamanAnggrekTrisakti(ctx) {
   const matCarSilver  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc2c8d0, roughness: 0.26, metalness: 0.55 }), 'taCarSilv', { scale: 0.3, wetK: 0.18 });
   const matCarBlack   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.24, metalness: 0.48 }), 'taCarBlk', { scale: 0.3, wetK: 0.18 });
 
-  /* Helper kendaraan terparkir ringan (merged ke LMK, 0 dynamic draw calls!) */
   const putTaCar = (wx, wz, yaw, bodyMat, yBase = 0.22, len = 4.35, wid = 1.84, h = 1.48) => {
-    const fc = frame(wx, wz, yaw);
-    LMK.put(bodyMat,     box(fc, 0, 0, yBase + 0.28, len, h * 0.44, wid), -1);
-    LMK.put(matCarBlack, box(fc, -0.18, 0, yBase + 0.28 + h * 0.44, len * 0.54, h * 0.38, wid * 0.86), -1);
-    LMK.put(bodyMat,     box(fc, -0.18, 0, yBase + 0.28 + h * 0.80, len * 0.48, 0.08, wid * 0.82), -1);
-    for (const du of [-len * 0.31, len * 0.31]) {
-      for (const dv of [-wid * 0.46, wid * 0.46]) {
-        LMK.put(matAndesite, box(fc, du, dv, yBase + 0.02, 0.58, 0.44, 0.24), -1);
-      }
-    }
-    LMK.put(lbGlow,  box(fc,  len * 0.50, 0, yBase + 0.52, 0.06, 0.16, wid * 0.72), -1);
-    LMK.put(spbuRed, box(fc, -len * 0.50, 0, yBase + 0.52, 0.06, 0.16, wid * 0.72), -1);
+    const isTaxi = bodyMat === matTaxiBlue;
+    parkVehicle(ctx, wx, wz, -yaw, yBase, isTaxi ? 'taxi' : 'car', isTaxi ? [0.01, 0.22, 0.69] : null);
   };
   const taCarPalette = [matWhiteClean, matCarSilver, matCarBlack, w1Bronze, matTaxiBlue, spbuRed, matCarSilver, matWhiteClean];
 
@@ -738,7 +729,8 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
         LMK.put(ctx.matCoolGrey || stoneLM, box(fP, 23.0, 4.2, 2.65, 11.5, 0.14, 3.4), -1);
         for (const du of [17.8, 23.0, 28.2]) LMK.put(matAndesite, cyl(...fP.P(du, 4.2), 0.24, 2.42, 0.09, 0.09, 6), -1);
         for (let mi = 0; mi < 8; mi++) {
-          LMK.put(mi % 2 ? matCarBlack : spbuRed, box(fP, 18.8 + mi * 1.15, 4.2, 0.28, 0.52, 0.92, 1.75), -1);
+          const c = (mi % 2 ? matCarBlack : spbuRed)?.color;
+          parkVehicle(ctx, ...fP.P(18.8 + mi * 1.15, 4.2), fP.ry + Math.PI * 0.5, 0.24, 'moto', c ? [c.r, c.g, c.b] : null);
         }
         LMK.put(matAndesite,    ext([scaleR(ring, 1.008)], -0.15, 1.4), fid);
         LMK.put(w1Champ,        ext([safeInset(scaleR(ring, 1.008), 0.50)], 1.4, H - 0.6), fid);

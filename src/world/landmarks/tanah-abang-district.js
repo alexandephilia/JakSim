@@ -7,6 +7,7 @@ import { createFachrudinWest } from './fachrudin-west.js';
 import { createJakartaUrbanProps } from './jakarta-urban-props.js';
 import { initTanahAbangSurroundings } from './tanah-abang-surroundings.js';
 import { initSaranaPrecinct } from './sarana-jaya-precinct.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 /**
  * Full-District Tanah Abang Architectural & Environmental Polish Module
@@ -869,12 +870,7 @@ export function initTanahAbangDistrict(ctx, shared) {
       const fRs = frame(-1412.5, 835.0, -0.18);
       LMK.put(stoneLM,       box(fRs, 0, 0, -0.15, 13.5, 0.38, 9.2), -1);
       LMK.put(matCoolGrey,   box(fRs, 0, 0,  0.22, 12.6, 0.06, 8.2), -1);
-      /* Parked DKI White-Red Ambulance inside RSUD drop-off bay */
-      const fAmb = frame(-1414.5, 834.0, -0.18);
-      LMK.put(matWhiteClean, box(fAmb, 0, 0, 0.42, 4.9, 1.95, 1.88), -1);
-      LMK.put(spbuRed,       box(fAmb, 0, 0, 1.05, 4.96, 0.28, 1.92), -1);
-      LMK.put(w1SkyGlass,    box(fAmb, 1.65, 0, 1.45, 0.85, 0.62, 1.82), -1);
-      LMK.put(spbuRed,       box(fAmb, 1.35, 0, 2.38, 0.45, 0.18, 1.15), -1);
+      parkVehicle(ctx, -1414.5, 834.0, 0.18, 0.28, 'ambulance');
       putPlanterBed(-1407.5, 837.5, -0.18, 4.2, 1.6);
       putBenchAndBin(-1409.0, 831.5, -0.18);
 

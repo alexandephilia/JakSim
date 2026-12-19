@@ -7,12 +7,13 @@ import { planMallStreets } from './satrio-malls-plan.js';
    VERIFIED from the map: the half-moon pool, the curved gallery, pitches, courts and paths. The terrace outline and the hotel garden were read off satellite view.
    INFERRED: tier heights, jets, kiosks and all planting positions. */
 export const BANTENG_CURATION = {
+  w314516557: { n: 'Gedung Utama Pertamina · Medan Merdeka Timur 1A', h: 77, st: 3, t: 'office', own: true, note: 'Kompleks kantor lama Pertamina, bukan SPBU. Menara dan sayap poligonal mengikuti dua building:part OSM; 77 m adalah tinggi bagian menara, bukan seluruh podium.' },
   w1178759822: { n: 'Tribun Stadion Banteng', h: 7, st: 2, t: 'grandstand', own: true, note: 'Tribun beratap di sisi selatan lapangan sepak bola Lapangan Banteng.' },
   w155242951: { n: 'Gedung perkantoran Lapangan Banteng Timur', h: 18, st: 2, t: 'government_office', own: true, note: 'Blok kantor kompleks Lapangan Banteng Timur; nama belum terverifikasi.' },
   w28705693: { n: 'Gedung perkantoran Lapangan Banteng Timur', h: 16, st: 2, t: 'government_office', own: true, note: 'Blok kantor kompleks Lapangan Banteng Timur; nama belum terverifikasi.' },
   w501941669: { n: 'Gedung perkantoran Pasar Baru Timur', h: 14, st: 2, t: 'government_office', own: true, note: 'Blok kantor; nama belum terverifikasi.' },
-  w1162337667: { n: 'Gedung penunjang Hotel Borobudur', h: 8, st: 2, t: 'hotel', own: true, note: 'Bangunan rendah di taman Hotel Borobudur.' },
-  w490040115: { n: 'Gedung penunjang Hotel Borobudur', h: 12, st: 2, t: 'hotel', own: true, note: 'Bangunan rendah di taman Hotel Borobudur.' },
+  w1162337667: { n: 'Musro · Hotel Borobudur', h: 9.5, st: 3, t: 'hotel', own: true, note: 'Musro di kompleks taman Hotel Borobudur (timur Olympic Pool): denah salib beratap limasan cokelat-abu gelap dengan bubungan terang & selasar teras.' },
+  w490040115: { n: 'Klub & Spa Borobudur', h: 12.0, st: 3, t: 'hotel', own: true, note: 'Klub & Spa Borobudur (Pusat Kebugaran / fitness center, sauna & spa tepat di tepi barat laut kolam renang Olimpiade).' },
 };
 
 export const ZONES = [{ x: [240, 1178], z: [-1975, -1090] }];

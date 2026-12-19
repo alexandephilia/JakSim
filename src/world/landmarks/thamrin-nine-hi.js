@@ -4,6 +4,7 @@ import { pickEdgeFacing } from './official-logos.js';
 import { buildHotelIndonesia } from './hotel-indonesia.js';
 import { buildWismaNusantara } from './wisma-nusantara.js';
 import { put3DText, put3DTextOnRing, put3DStandingSign, mk3DChannelMat, measure3DText } from './text-3d.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 /**
  * Curated metadata & real-world heights for Wave 2: Bundaran HI & Thamrin Nine Showcase.
@@ -774,11 +775,8 @@ export function initThamrinNineHI(ctx) {
       addPalm(...fAg.P(pu, pv), 32.2, 6.2, fid);
     }
     /* Parked cars along Agora / Thamrin Nine arrival driveway */
-    const carPal = [matPureWhite, matDarkSteel, matAluSilver, matSlateRoof];
     for (let k = 0; k < 10; k++) {
-      const cu = -32 + k * 6.8;
-      LMK.put(carPal[k % carPal.length], box(fAg, cu, 34.5, 0.22, 2.0, 0.88, 4.4), fid);
-      LMK.put(matDarkSteel,              box(fAg, cu, 34.5, 1.08, 1.65, 0.52, 2.2), fid);
+      parkVehicle(ctx, ...fAg.P(-32 + k * 6.8, 34.5), fAg.ry - Math.PI * 0.5, 0.20);
     }
 
     if (fid >= 0) Object.assign(FT[fid], { top: H3 + 6, hTxt: '304 m (Luminary Tower + Agora Mall)', hSrc: 'Pan Pacific Jakarta dan PARKROYAL Serviced Suites berbagi kolam semi-terbuka di lantai 71, bukan di atap menara.' });

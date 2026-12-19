@@ -43,6 +43,8 @@ export const STOP_INCIDENT = 9;
 export const STOP_DISASTER = 10;
 export const STOP_SPILLBACK = 11;
 export const STOP_DEADLOCK_YIELD = 12;
+export const STOP_BUS_DWELL = 13;
+export const STOP_UNKNOWN = 14;
 
 export const STOP_REASON_NAMES = [
   'moving',
@@ -58,7 +60,15 @@ export const STOP_REASON_NAMES = [
   'disaster_hazard',
   'downstream_spillback',
   'deadlock_yield',
+  'bus_dwell',
+  'unknown',
 ];
+
+const _PURPOSE_NAMES = Object.freeze([
+  'rest_home', 'work_shift', 'study_class', 'dine_lunch', 'shop_mall',
+  'pray_mosque', 'park_leisure', 'walk_pet', 'hotel_stay', 'escort_sd',
+  'nightlife', 'evacuate', 'shelter_rain',
+]);
 
 export const DEFAULT_DESKTOP_VEHICLES = 180000;
 export const DEFAULT_MOBILE_VEHICLES = 50000;
@@ -351,9 +361,34 @@ export class NarrowAlleyArbiter {
     return ((ax < bx) || (ax === bx && az <= bz)) ? 1 : -1;
   }
 
-  isNarrowAlley(edge) {
+  getEffectiveWidth(edge, parkedIntrusionM = 0) {
+    if (!edge) return 6.0;
+    const rawW = (edge.r && Number.isFinite(edge.r.w)) ? edge.r.w : (edge.roadW ?? (edge.w <= 40 ? edge.w : 6.0) ?? 6.0);
+    return Math.max(0.8, rawW - Math.max(0, parkedIntrusionM || 0));
+  }
+
+  getBlockerUid(edge, excludeUid = -1) {
+    if (!edge) return -1;
+    const key = this.corridorKeyForEdge(edge);
+    const cor = key ? this.corridors.get(key) : null;
+    if (!cor || cor.holders.size === 0) return -1;
+    for (const uid of cor.holders) {
+      if (uid !== excludeUid) return uid;
+    }
+    return -1;
+  }
+
+  shouldYieldHeadOn(edge, vehId) {
+    if (!edge) return false;
+    const key = this.corridorKeyForEdge(edge);
+    const cor = key ? this.corridors.get(key) : null;
+    if (!cor || cor.holders.size === 0 || cor.holders.has(vehId)) return false;
+    return cor.dirSign !== this.dirSignForEdge(edge);
+  }
+
+  isNarrowAlley(edge, parkedIntrusionM = 0) {
     if (!edge || edge.isToll || edge.bus) return false;
-    const w = (edge.r && Number.isFinite(edge.r.w)) ? edge.r.w : (edge.roadW ?? edge.w ?? 6.0);
+    const w = this.getEffectiveWidth(edge, parkedIntrusionM);
     const oneway = edge.r ? Boolean(edge.r.o) : Boolean(edge.oneway);
     return w > 0 && w < this.thresholdM && !oneway;
   }
@@ -361,9 +396,13 @@ export class NarrowAlleyArbiter {
   /**
    * Request entry onto a narrow two-way alley edge.
    * Returns true if vehicle `vehId` may enter immediately; false if oncoming traffic holds the corridor.
+   * Two-wheelers (`is2W`) can slip past whenever effective passable width >= 1.25 m (at reduced speed in traffic.js).
    */
-  requestEntry(edge, vehId, simT, is2W = false, isAlreadyOnEdge = false) {
-    if (is2W || !this.isNarrowAlley(edge)) return true;
+  requestEntry(edge, vehId, simT, is2W = false, isAlreadyOnEdge = false, parkedIntrusionM = 0) {
+    if (!edge) return true;
+    const effW = this.getEffectiveWidth(edge, parkedIntrusionM);
+    if (is2W && effW >= 1.25) return true;
+    if (!this.isNarrowAlley(edge, parkedIntrusionM)) return true;
     const key = this.corridorKeyForEdge(edge);
     if (!key) return true;
     const dir = this.dirSignForEdge(edge);
@@ -435,8 +474,16 @@ const NO_NEXT = 0xffffffff;
  * Deterministic spatial 64-hub directed routing table over the road graph `edges`.
  * Uses reverse-Dijkstra from each of `K <= 64` spatially stratified hub edges.
  */
-export function buildHubRoutingTable(edges, maxHubs = 64) {
+export function buildHubRoutingTable(edges, maxHubs = 64, opts = {}) {
   const n = edges ? edges.length : 0;
+  const excludeBus = opts.excludeBus !== false;
+  const excludeToll = Boolean(opts.excludeToll);
+  const edgeAllowed = (e) => {
+    if (!e || e._cut) return false;
+    if (excludeBus && e.bus) return false;
+    if (excludeToll && e.isToll) return false;
+    return true;
+  };
   if (n === 0) {
     return {
       hubCount: 0,
@@ -449,6 +496,8 @@ export function buildHubRoutingTable(edges, maxHubs = 64) {
       baseCost: new Float32Array(0),
       liveCost: new Float32Array(0),
       rebuilds: 0,
+      excludeBus,
+      excludeToll,
       getNearestHub() { return 0; },
       getNextEdge() { return -1; },
       getTravelTime() { return 1e30; },
@@ -464,9 +513,12 @@ export function buildHubRoutingTable(edges, maxHubs = 64) {
   const ez = new Float32Array(n);
   const baseCost = new Float32Array(n);
   const liveCost = new Float32Array(n);
+  const allowedArr = new Uint8Array(n);
 
   for (let i = 0; i < n; i++) {
     const e = edges[i];
+    const ok = edgeAllowed(e);
+    allowedArr[i] = ok ? 1 : 0;
     let x = 0, z = 0;
     if (e.pl && e.pl.p && e.pl.p.length > 0) {
       const m = e.pl.p[e.pl.p.length >> 1];
@@ -476,26 +528,30 @@ export function buildHubRoutingTable(edges, maxHubs = 64) {
       z = 0.5 * (e.z0 + (e.z1 ?? e.z0));
     }
     ex[i] = x; ez[i] = z;
-    if (x < minX) minX = x;
-    if (x > maxX) maxX = x;
-    if (z < minZ) minZ = z;
-    if (z > maxZ) maxZ = z;
+    if (ok) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
+    }
     const len = _edgeLen(e);
     const spd = _edgeFreeSpd(e);
-    const c = len / spd;
+    const c = ok ? (len / spd) : 1e9;
     baseCost[i] = c;
     liveCost[i] = c;
   }
+  if (!Number.isFinite(minX)) { minX = -1; maxX = 1; minZ = -1; maxZ = 1; }
 
-  /* Build reverse adjacency CSR (`revOff`, `revSrc`) for zero-GC reverse Dijkstra */
+  /* Build reverse adjacency CSR (`revOff`, `revSrc`) strictly over profile-legal arcs */
   const revDeg = new Int32Array(n);
   let totalArcs = 0;
   for (let i = 0; i < n; i++) {
+    if (!allowedArr[i]) continue;
     const out = edges[i].out;
     if (!out) continue;
     for (let j = 0; j < out.length; j++) {
       const to = out[j]?.i ?? out[j];
-      if (to >= 0 && to < n) {
+      if (to >= 0 && to < n && allowedArr[to]) {
         revDeg[to]++;
         totalArcs++;
       }
@@ -506,27 +562,87 @@ export function buildHubRoutingTable(edges, maxHubs = 64) {
   const revSrc = new Int32Array(totalArcs);
   const revCur = new Int32Array(revOff.subarray(0, n));
   for (let i = 0; i < n; i++) {
+    if (!allowedArr[i]) continue;
     const out = edges[i].out;
     if (!out) continue;
     for (let j = 0; j < out.length; j++) {
       const to = out[j]?.i ?? out[j];
-      if (to >= 0 && to < n) revSrc[revCur[to]++] = i;
+      if (to >= 0 && to < n && allowedArr[to]) revSrc[revCur[to]++] = i;
     }
   }
 
-  /* Select up to 64 spatially stratified hub edges (8x8 grid, preferring high-degree arteries with real meter width) */
+  /* Fast profile-local Tarjan SCC so every hub is guaranteed inside the main cross-region SCC */
+  const inProfileMainScc = new Uint8Array(n);
+  {
+    const idxA = new Int32Array(n).fill(-1);
+    const lowA = new Int32Array(n);
+    const onS = new Uint8Array(n);
+    const sccId = new Int32Array(n).fill(-1);
+    const stk = [], call = [], sizes = [];
+    let tm = 0, cnt = 0;
+    for (let s0 = 0; s0 < n; s0++) {
+      if (!allowedArr[s0] || idxA[s0] !== -1) continue;
+      call.push(s0, 0);
+      idxA[s0] = lowA[s0] = tm++;
+      stk.push(s0); onS[s0] = 1;
+      while (call.length > 0) {
+        const ci = call[call.length - 1];
+        const u = call[call.length - 2];
+        const outs = edges[u].out;
+        const oLen = outs ? outs.length : 0;
+        if (ci < oLen) {
+          call[call.length - 1] = ci + 1;
+          const v = outs[ci]?.i ?? outs[ci];
+          if (v < 0 || v >= n || !allowedArr[v]) continue;
+          if (idxA[v] === -1) {
+            idxA[v] = lowA[v] = tm++;
+            stk.push(v); onS[v] = 1;
+            call.push(v, 0);
+          } else if (onS[v] && idxA[v] < lowA[u]) {
+            lowA[u] = idxA[v];
+          }
+        } else {
+          call.length -= 2;
+          if (call.length > 0) {
+            const p = call[call.length - 2];
+            if (lowA[u] < lowA[p]) lowA[p] = lowA[u];
+          }
+          if (lowA[u] === idxA[u]) {
+            let sz = 0;
+            while (true) {
+              const w = stk.pop();
+              onS[w] = 0;
+              sccId[w] = cnt;
+              sz++;
+              if (w === u) break;
+            }
+            sizes.push(sz);
+            cnt++;
+          }
+        }
+      }
+    }
+    let bestScc = -1, bestSz = 0;
+    for (let i = 0; i < cnt; i++) if (sizes[i] > bestSz) { bestSz = sizes[i]; bestScc = i; }
+    if (bestScc >= 0) {
+      for (let i = 0; i < n; i++) if (sccId[i] === bestScc) inProfileMainScc[i] = 1;
+    }
+  }
+
+  /* Select up to maxHubs spatially stratified hub edges inside main SCC (preferring multi-lane arteries) */
   const gridDim = Math.max(1, Math.min(8, Math.ceil(Math.sqrt(maxHubs))));
   const spanX = Math.max(1, maxX - minX);
   const spanZ = Math.max(1, maxZ - minZ);
   const cellBest = new Int32Array(gridDim * gridDim).fill(-1);
   const cellScore = new Float32Array(gridDim * gridDim).fill(-1);
   for (let i = 0; i < n; i++) {
+    if (!allowedArr[i]) continue;
     const e = edges[i];
-    if (e.bus) continue; // avoid busway-only corridors as general traffic hubs
     const gx = Math.min(gridDim - 1, Math.max(0, Math.floor(((ex[i] - minX) / spanX) * gridDim)));
     const gz = Math.min(gridDim - 1, Math.max(0, Math.floor(((ez[i] - minZ) / spanZ) * gridDim)));
     const ci = gz * gridDim + gx;
-    const score = (e.out ? e.out.length : 0) * 3 + revDeg[i] * 3 + (_edgeIsMain(e) ? 10 : 0) + _edgeWidth(e);
+    const sccBonus = inProfileMainScc[i] ? 500 : 0;
+    const score = sccBonus + (e.out ? e.out.length : 0) * 3 + revDeg[i] * 3 + (_edgeIsMain(e) ? 14 : 0) + _edgeWidth(e) - (e.isAlley ? 20 : 0);
     if (score > cellScore[ci]) {
       cellScore[ci] = score;
       cellBest[ci] = i;
@@ -556,10 +672,8 @@ export function buildHubRoutingTable(edges, maxHubs = 64) {
     dist.fill(1e30);
     dist[root] = 0;
     const rowOff = h * n;
-    for (let i = 0; i < n; i++) {
-      nextEdge[rowOff + i] = NO_NEXT;
-      hubDist[rowOff + i] = 1e30;
-    }
+    nextEdge.fill(NO_NEXT, rowOff, rowOff + n);
+    hubDist.fill(1e30, rowOff, rowOff + n);
     nextEdge[rowOff + root] = root;
     hubDist[rowOff + root] = 0;
 
@@ -644,8 +758,8 @@ export function buildHubRoutingTable(edges, maxHubs = 64) {
       const m = Math.min(n, src.length);
       for (let i = 0; i < m; i++) {
         const e = src[i];
-        if (!e || e._cut) {
-          liveCost[i] = 1e6;
+        if (!e || e._cut || !allowedArr[i]) {
+          liveCost[i] = 1e9;
           continue;
         }
         if (cfdActive && e.cfdClosed) {
@@ -708,6 +822,9 @@ export class PersistentVehicleLedger {
 
     /* Compact ~36 B/veh Core SoA */
     this.ownerCitizenId = new Int32Array(this.capacity).fill(-1);
+    this.homeAffId = new Int32Array(this.capacity).fill(-1);
+    this.workAffId = new Int32Array(this.capacity).fill(-1);
+    this.destAffId = new Int32Array(this.capacity).fill(-1);
     this.homeOriginId = new Int32Array(this.capacity).fill(-1);
     this.parkedOriginId = new Int32Array(this.capacity).fill(-1);
     this.destOriginId = new Int32Array(this.capacity).fill(-1);
@@ -725,6 +842,12 @@ export class PersistentVehicleLedger {
     this.vehState = new Uint8Array(this.capacity);
     this.routeHubTarget = new Uint8Array(this.capacity);
     this.colorIdx = new Uint8Array(this.capacity);
+    this.tripPurposeCode = new Uint8Array(this.capacity);
+    this.ownerPinned = new Uint8Array(this.capacity);
+    this._citizenLedger = null;
+    this._activityMeta = new Map();
+    this._ownerToVeh = null;
+    this._ownerIdxDirty = true;
 
     /* Intrusive edge FIFO queue for O(1) Meso link-queue simulation */
     this.edgeNext = new Int32Array(this.capacity).fill(-1);
@@ -750,6 +873,7 @@ export class PersistentVehicleLedger {
     this.wreckedCount = 0;
 
     this.hubTable = null;
+    this.noTollHubTable = null;
     this.alleyArbiter = new NarrowAlleyArbiter(4.3);
     this._edges = [];
     this._activeMicroList = [];
@@ -758,6 +882,7 @@ export class PersistentVehicleLedger {
     this._stepCount = 0;
     this._edgeGrid = null;
     this._drivableEdges = [];
+    this._drivableNoTollEdges = [];
     this._citizensBound = false;
     this._portalsBound = false;
     this.totalTripsCompleted = 0;
@@ -844,7 +969,293 @@ export class PersistentVehicleLedger {
    * Bind road edges, build 64-hub shortest-path table, bind 1:1 surface parked bays,
    * and deterministically seed the entire Jakarta fleet (`<= capacity`).
    */
-  seedCitywide({ edges = [], parkedBays = [], portals = [], citizenLedger = null, wCtx = null, targetCount = null } = {}) {
+  _isServiceCode(kCode) {
+    return kCode === VEH_KIND_TO_CODE.taxi
+      || kCode === VEH_KIND_TO_CODE.ojol
+      || kCode === VEH_KIND_TO_CODE.mikro
+      || kCode === VEH_KIND_TO_CODE.bajaj
+      || kCode === VEH_KIND_TO_CODE.box
+      || kCode === VEH_KIND_TO_CODE.truck
+      || kCode === VEH_KIND_TO_CODE.bus
+      || kCode === VEH_KIND_TO_CODE.transjakarta
+      || kCode === VEH_KIND_TO_CODE.ambulance
+      || kCode === VEH_KIND_TO_CODE.patwal;
+  }
+
+  _syncOwnerFromCitizenLedger(vid, cid, cl, simT = 0) {
+    if (!cl || cid < 0 || cid >= cl.count) return;
+    let hAff = -1;
+    if (cl.householdId && cl.households && cl.households.homeAffId) {
+      const hh = cl.householdId[cid];
+      if (hh >= 0 && hh < cl.households.homeAffId.length) hAff = cl.households.homeAffId[hh];
+    } else if (cl.homeAffId) {
+      const hv = cl.homeAffId[cid];
+      if (Number.isFinite(hv)) hAff = hv | 0;
+    }
+    this.homeAffId[vid] = hAff >= 0 ? hAff : -1;
+    const wAff = cl.workAffId ? cl.workAffId[cid] : -1;
+    this.workAffId[vid] = (Number.isFinite(wAff) && wAff >= 0) ? (wAff | 0) : -1;
+    if (cl.destAffId) {
+      const dAff = cl.destAffId[cid];
+      if (Number.isFinite(dAff) && dAff >= 0) this.destAffId[vid] = dAff | 0;
+    }
+    if (cl.goalCode) {
+      this.tripPurposeCode[vid] = cl.goalCode[cid] || 0;
+    }
+    if (this.vehState[vid] === VEH_PARKED && cl.nextEventT) {
+      const nextEv = cl.nextEventT[cid];
+      if (Number.isFinite(nextEv) && nextEv > simT && nextEv > this.departAtSec[vid]) {
+        this.departAtSec[vid] = nextEv;
+      }
+    }
+  }
+
+  _resolveKindCode(kindStr) {
+    if (!kindStr || typeof kindStr !== 'string') return undefined;
+    if (VEH_KIND_TO_CODE[kindStr] !== undefined) return VEH_KIND_TO_CODE[kindStr];
+    if (kindStr === 'motoOjol') return VEH_KIND_TO_CODE.ojol;
+    if (kindStr === 'motor' || kindStr.startsWith('moto')) return VEH_KIND_TO_CODE.moto;
+    if (kindStr === 'boxvan') return VEH_KIND_TO_CODE.box;
+    if (kindStr === 'busSingle' || kindStr === 'busCoach' || kindStr === 'busDouble') return VEH_KIND_TO_CODE.bus;
+    return undefined;
+  }
+
+  _findNearestDrivableEdge(x, z, seedIdx) {
+    const edgeGrid = this._edgeGrid;
+    const edges = this._edges;
+    const drivable = this._drivableEdges;
+    if (edgeGrid && edges.length) {
+      const cx = Math.floor(x / 160), cz = Math.floor(z / 160);
+      let bestEi = -1, bestD2 = Infinity;
+      let bestNoTollEi = -1, bestNoTollD2 = Infinity;
+      for (let r = 0; r <= 2; r++) {
+        for (let ox = -r; ox <= r; ox++) {
+          for (let oz = -r; oz <= r; oz++) {
+            if (r > 0 && Math.abs(ox) !== r && Math.abs(oz) !== r) continue;
+            const arr = edgeGrid.get(`${cx + ox},${cz + oz}`);
+            if (!arr || !arr.length) continue;
+            for (let i = 0; i < arr.length; i++) {
+              const ei = arr[i];
+              const e = edges[ei];
+              if (!e || e.bus || e._cut) continue;
+              const pts = e.pl?.p;
+              const p0 = pts?.[0];
+              const x0 = p0 ? p0[0] : (e.x0 || 0), z0 = p0 ? p0[1] : (e.z0 || 0);
+              let d2 = (x0 - x) * (x0 - x) + (z0 - z) * (z0 - z);
+              if (Number.isFinite(e.midX) && Number.isFinite(e.midZ)) {
+                const dm = (e.midX - x) * (e.midX - x) + (e.midZ - z) * (e.midZ - z);
+                if (dm < d2) d2 = dm;
+              }
+              if (pts && pts.length > 1) {
+                const pe = pts[pts.length - 1];
+                const de = (pe[0] - x) * (pe[0] - x) + (pe[1] - z) * (pe[1] - z);
+                if (de < d2) d2 = de;
+              }
+              if (!e.isToll && d2 < bestNoTollD2) { bestNoTollD2 = d2; bestNoTollEi = ei; }
+              if (d2 < bestD2) { bestD2 = d2; bestEi = ei; }
+            }
+          }
+        }
+        if (r >= 1 && (bestNoTollEi >= 0 || bestEi >= 0)) break;
+        if (r === 0 && bestNoTollD2 < 50 * 50) break;
+      }
+      if (bestNoTollEi >= 0) return bestNoTollEi;
+      if (bestEi >= 0) return bestEi;
+    }
+    return drivable.length ? drivable[seedIdx % drivable.length] : -1;
+  }
+
+  _rebuildOwnerIndex() {
+    if (!this._ownerToVeh) this._ownerToVeh = new Map();
+    else this._ownerToVeh.clear();
+    const map = this._ownerToVeh;
+    for (let vid = 0; vid < this.count; vid++) {
+      const cid = this.ownerCitizenId[vid];
+      if (cid < 0) continue;
+      const prev = map.get(cid);
+      if (prev === undefined) {
+        map.set(cid, vid);
+      } else {
+        const curScore = (this.ownerPinned[vid] ? 4 : 0) + (this.baySlotIdx[vid] >= 0 ? 2 : 0) + (this.vehState[vid] === VEH_PARKED ? 1 : 0);
+        const prevScore = (this.ownerPinned[prev] ? 4 : 0) + (this.baySlotIdx[prev] >= 0 ? 2 : 0) + (this.vehState[prev] === VEH_PARKED ? 1 : 0);
+        if (curScore > prevScore) map.set(cid, vid);
+      }
+    }
+    this._ownerIdxDirty = false;
+  }
+
+  getVehicleForCitizen(cid) {
+    if (cid < 0 || this.count <= 0) return -1;
+    if (!this._ownerToVeh || this._ownerIdxDirty) this._rebuildOwnerIndex();
+    const vid = this._ownerToVeh.get(cid);
+    if (vid === undefined || vid >= this.count || this.ownerCitizenId[vid] !== cid) return -1;
+    return vid;
+  }
+
+  vacateBay(bayIdx) {
+    if (bayIdx < 0 || bayIdx >= this.bayCount) return;
+    const vid = this.bayVehId[bayIdx];
+    if (vid >= 0 && vid < this.count && this.baySlotIdx[vid] === bayIdx) {
+      this.baySlotIdx[vid] = -1;
+    }
+    this.bayVehId[bayIdx] = -1;
+  }
+
+  claimBayVehicleForMicro(bayIdx, edgeIdx, kindStr, simT, slotIdx = 0) {
+    if (bayIdx < 0 || bayIdx >= this.bayCount || edgeIdx < 0 || edgeIdx >= this._edges.length) return -1;
+    const vid = this.bayVehId[bayIdx];
+    if (vid < 0 || vid >= this.count || this.vehState[vid] !== VEH_PARKED) return -1;
+    const wantCode = this._resolveKindCode(kindStr);
+    if (wantCode !== undefined) this.kindCode[vid] = wantCode;
+    this.bayVehId[bayIdx] = -1;
+    this.baySlotIdx[vid] = bayIdx;
+    this.curEdgeId[vid] = edgeIdx;
+    this.edgeS[vid] = 0;
+    this.activeSlot[vid] = slotIdx;
+    this.departAtSec[vid] = simT;
+    this.lastStepT[vid] = simT;
+    this._setState(vid, VEH_DRIVING_MICRO);
+    this._activeMicroList.push(vid);
+    this.totalDepartures++;
+    return vid;
+  }
+
+  _isOwnerSleeping(vid, simT) {
+    if (vid < 0 || vid >= this.count) return false;
+    const cid = this.ownerCitizenId[vid];
+    if (cid < 0) return false;
+    const cl = this._citizenLedger;
+    if (cl && cid < cl.count) {
+      const locMode = cl.locMode ? cl.locMode[cid] : -1;
+      const nextEv = cl.nextEventT ? cl.nextEventT[cid] : NaN;
+      if (locMode === 0) return true;
+      if (this.ownerPinned[vid] && (nextEv === -1 || (cl.activeSlot && cl.activeSlot[cid] >= 0))) return true;
+      if (Number.isFinite(nextEv) && nextEv > simT) return true;
+    }
+    return Boolean(this.ownerPinned[vid] && this.departAtSec[vid] > simT);
+  }
+
+  isBayOwnerSleeping(bayIdx, simT, requesterCitizenId = -1) {
+    if (bayIdx < 0 || bayIdx >= this.bayCount) return false;
+    const vid = this.bayVehId[bayIdx];
+    if (vid < 0 || !this.ownerPinned[vid]) return false;
+    const cid = this.ownerCitizenId[vid];
+    if (cid < 0 || cid === requesterCitizenId) return false;
+    return this._isOwnerSleeping(vid, simT);
+  }
+
+  bindOwnerActivity(vid, info = {}) {
+    if (vid < 0 || vid >= this.count || !info) return false;
+    const hasExplicitCid = Number.isInteger(info.ownerCitizenId) || Number.isInteger(info.citizenId);
+    const cid = Number.isInteger(info.ownerCitizenId)
+      ? info.ownerCitizenId
+      : (Number.isInteger(info.citizenId) ? info.citizenId : this.ownerCitizenId[vid]);
+    const prevCid = this.ownerCitizenId[vid];
+    if (hasExplicitCid && cid >= 0 && this.ownerPinned[vid] === 1 && prevCid >= 0 && prevCid !== cid && !info.forceTransfer) {
+      return false;
+    }
+    const bi = Number.isFinite(info.baySlotIdx) ? (info.baySlotIdx | 0) : (Number.isFinite(info.bayIdx) ? (info.bayIdx | 0) : -2);
+    if (bi >= 0 && (bi >= this.bayCount || (this.bayVehId[bi] !== -1 && this.bayVehId[bi] !== vid))) {
+      return false;
+    }
+    if (cid >= 0) {
+      this.ownerCitizenId[vid] = cid;
+      if (this.pax0[vid] < 0) this.pax0[vid] = cid;
+      if (this._ownerToVeh && !this._ownerIdxDirty) {
+        if (prevCid >= 0 && prevCid !== cid && this._ownerToVeh.get(prevCid) === vid) {
+          this._ownerIdxDirty = true;
+        } else {
+          this._ownerToVeh.set(cid, vid);
+        }
+      }
+    }
+    if (Number.isFinite(info.homeAffId)) this.homeAffId[vid] = info.homeAffId | 0;
+    if (Number.isFinite(info.workAffId)) this.workAffId[vid] = info.workAffId | 0;
+    if (Number.isFinite(info.destAffId)) this.destAffId[vid] = info.destAffId | 0;
+    if (bi >= 0 && bi < this.bayCount) {
+      const oldBi = this.baySlotIdx[vid];
+      if (oldBi >= 0 && oldBi !== bi && oldBi < this.bayCount && this.bayVehId[oldBi] === vid) {
+        this.bayVehId[oldBi] = -1;
+        this._markBayDirty(oldBi);
+      }
+      this.baySlotIdx[vid] = bi;
+      if (this.vehState[vid] === VEH_PARKED) {
+        this.bayVehId[bi] = vid;
+        this._markBayDirty(bi);
+      }
+    }
+    const depT = Number.isFinite(info.departAtSec) ? info.departAtSec : (Number.isFinite(info.nextEventT) ? info.nextEventT : NaN);
+    if (Number.isFinite(depT)) this.departAtSec[vid] = depT;
+    else if (cid >= 0 && this._citizenLedger && cid < this._citizenLedger.count) {
+      this._syncOwnerFromCitizenLedger(vid, cid, this._citizenLedger, this._lastSimT || 0);
+    }
+    const pCode = Number.isFinite(info.goalCode) ? (info.goalCode | 0) : (Number.isFinite(info.purposeCode) ? (info.purposeCode | 0) : -1);
+    if (pCode >= 0) this.tripPurposeCode[vid] = pCode & 255;
+    if (Number.isFinite(info.destX) && Number.isFinite(info.destZ)) {
+      const kindStr = VEH_KINDS[this.kindCode[vid]] || 'car';
+      const hub = this.getRouteHubForDest(info.destX, info.destZ, kindStr);
+      if (hub >= 0) {
+        this.routeHubTarget[vid] = hub;
+        const tbl = (this._isNoTollCode(this.kindCode[vid]) && this.noTollHubTable?.hubCount > 0) ? this.noTollHubTable : this.hubTable;
+        if (tbl && tbl.hubEdges[hub] >= 0) this.destOriginId[vid] = tbl.hubEdges[hub];
+      }
+    }
+    if (info.purpose !== undefined || info.activity !== undefined || info.origin !== undefined || info.dest !== undefined || info.originLabel !== undefined || info.destLabel !== undefined || Number.isFinite(info.destX)) {
+      let meta = this._activityMeta.get(vid);
+      if (!meta) {
+        meta = { purpose: '', activity: '', originLabel: '', destLabel: '', destX: NaN, destZ: NaN };
+        this._activityMeta.set(vid, meta);
+      }
+      if (typeof info.purpose === 'string') meta.purpose = info.purpose;
+      if (typeof info.activity === 'string') meta.activity = info.activity;
+      if (typeof info.originLabel === 'string') meta.originLabel = info.originLabel;
+      else if (typeof info.origin === 'string') meta.originLabel = info.origin;
+      if (typeof info.destLabel === 'string') meta.destLabel = info.destLabel;
+      else if (typeof info.dest === 'string') meta.destLabel = info.dest;
+      if (Number.isFinite(info.destX) && Number.isFinite(info.destZ)) {
+        meta.destX = info.destX;
+        meta.destZ = info.destZ;
+      }
+    }
+    this.ownerPinned[vid] = 1;
+    return true;
+  }
+
+  getVehicleCausalState(vid, out = null) {
+    if (vid < 0 || vid >= this.count) return null;
+    const res = out || {};
+    const st = this.vehState[vid];
+    const pCode = this.tripPurposeCode[vid];
+    const meta = this._activityMeta.get(vid) || null;
+    const fallbackPurpose = _PURPOSE_NAMES[pCode] || (st === VEH_PARKED ? 'parked' : 'travel');
+    res.vid = vid;
+    res.kind = VEH_KINDS[this.kindCode[vid]] || 'car';
+    res.state = st;
+    res.ownerCitizenId = this.ownerCitizenId[vid];
+    res.homeAffId = this.homeAffId[vid];
+    res.workAffId = this.workAffId[vid];
+    res.originAffId = this.homeAffId[vid];
+    res.destAffId = this.destAffId[vid];
+    res.parkedOriginId = this.parkedOriginId[vid];
+    res.destOriginId = this.destOriginId[vid];
+    res.bayIdx = this.baySlotIdx[vid];
+    res.baySlotIdx = this.baySlotIdx[vid];
+    res.curEdgeId = this.curEdgeId[vid];
+    res.routeHubTarget = this.routeHubTarget[vid];
+    res.departAtSec = this.departAtSec[vid];
+    res.purposeCode = pCode;
+    res.purpose = (meta && meta.purpose) ? meta.purpose : fallbackPurpose;
+    res.activity = (meta && meta.activity) ? meta.activity : res.purpose;
+    res.origin = (meta && meta.originLabel) ? meta.originLabel : null;
+    res.dest = (meta && meta.destLabel) ? meta.destLabel : null;
+    res.destX = meta ? meta.destX : NaN;
+    res.destZ = meta ? meta.destZ : NaN;
+    res.pax0 = this.pax0[vid];
+    res.pax1 = this.pax1[vid];
+    return res;
+  }
+
+  seedCitywide({ edges = [], parkedBays = [], portals = [], citizenLedger = null, wCtx = null, targetCount = null, simT = 0 } = {}) {
     this._edges = edges;
     const nE = edges.length;
     this.edgeHead = new Int32Array(nE).fill(-1);
@@ -853,16 +1264,28 @@ export class PersistentVehicleLedger {
     this.edgeCap = new Uint16Array(nE);
 
     const drivableEdges = [];
+    const drivableMainEdges = [];
+    const drivableNoTollEdges = [];
+    const drivableNoTollMain = [];
     for (let i = 0; i < nE; i++) {
       const e = edges[i];
       const len = Math.max(8, _edgeLen(e));
       const lanes = _edgeLaneCount(e);
       this.edgeCap[i] = Math.min(65000, Math.max(2, Math.floor((len / 6.8) * lanes)));
-      if (!e.bus) drivableEdges.push(i);
+      if (!e.bus && !e._cut) {
+        drivableEdges.push(i);
+        if (e._inMainScc !== false) drivableMainEdges.push(i);
+        if (!e.isToll) {
+          drivableNoTollEdges.push(i);
+          if (e._inMainScc !== false) drivableNoTollMain.push(i);
+        }
+      }
     }
-    this._drivableEdges = drivableEdges;
+    this._drivableEdges = drivableMainEdges.length > 0 ? drivableMainEdges : drivableEdges;
+    this._drivableNoTollEdges = drivableNoTollMain.length > 0 ? drivableNoTollMain : (drivableNoTollEdges.length > 0 ? drivableNoTollEdges : this._drivableEdges);
 
-    this.hubTable = buildHubRoutingTable(edges, 64);
+    this.hubTable = buildHubRoutingTable(edges, 64, { excludeBus: true, excludeToll: false });
+    this.noTollHubTable = buildHubRoutingTable(edges, 36, { excludeBus: true, excludeToll: true });
 
     /* Index surface bays (1:1 mapping to `WORLD_ANCHORS.parkedVehicles`) */
     const nBays = Math.min(parkedBays.length, this.capacity);
@@ -888,22 +1311,13 @@ export class PersistentVehicleLedger {
       arr.push(ei);
     }
     this._edgeGrid = edgeGrid;
-    const findEdgeNear = (x, z, seedIdx) => {
-      const cx = Math.floor(x / 160), cz = Math.floor(z / 160);
-      for (let r = 0; r <= 2; r++) {
-        for (let ox = -r; ox <= r; ox++) for (let oz = -r; oz <= r; oz++) {
-          const arr = edgeGrid.get(`${cx + ox},${cz + oz}`);
-          if (arr && arr.length) return arr[seedIdx % arr.length];
-        }
-      }
-      return drivableEdges.length ? drivableEdges[seedIdx % drivableEdges.length] : -1;
-    };
+    this._ownerIdxDirty = true;
 
     for (let bi = 0; bi < nBays; bi++) {
       const b = parkedBays[bi];
       this.bayX[bi] = b?.x || 0;
       this.bayZ[bi] = b?.z || 0;
-      this.bayEdgeId[bi] = findEdgeNear(this.bayX[bi], this.bayZ[bi], bi);
+      this.bayEdgeId[bi] = this._findNearestDrivableEdge(this.bayX[bi], this.bayZ[bi], bi);
     }
 
     const total = Math.min(this.capacity, targetCount ?? this.capacity);
@@ -915,8 +1329,11 @@ export class PersistentVehicleLedger {
     this._activeMicroList.length = 0;
 
     const nCit = citizenLedger ? citizenLedger.count : 0;
+    this._citizenLedger = nCit > 0 ? citizenLedger : null;
     this._citizensBound = nCit > 0;
     this._portalsBound = portals.length > 0;
+    this._activityMeta.clear();
+    this._lastSimT = simT;
     const h = wCtx ? (wCtx.hour ?? 9.0) : 9.0;
     const rushFactor = wCtx ? Math.max(wCtx.morningCommute || 0, wCtx.eveningRush || 0, wCtx.lateNight > 0.5 ? 0.08 : 0.25) : 0.35;
     /* Realistic Jakarta moving fraction: 14-34% of total fleet is on the road simultaneously
@@ -936,22 +1353,35 @@ export class PersistentVehicleLedger {
       const isBayVeh = vid < nBays;
       const bayIdx = isBayVeh ? vid : -1;
       const bayObj = isBayVeh ? parkedBays[bayIdx] : null;
-      const kindStr = (bayObj && bayObj.kind && VEH_KIND_TO_CODE[bayObj.kind] !== undefined)
-        ? bayObj.kind
+      const isEmptyBay = Boolean(bayObj && (bayObj._vacated || bayObj.isEmptyStall));
+      const bayKindCode = bayObj ? this._resolveKindCode(bayObj.kind) : undefined;
+      const kindStr = bayKindCode !== undefined
+        ? VEH_KINDS[bayKindCode]
         : kindPool[hashU32(vid, 7) % kindPool.length];
-      const kCode = VEH_KIND_TO_CODE[kindStr] ?? 0;
+      const kCode = bayKindCode !== undefined ? bayKindCode : (VEH_KIND_TO_CODE[kindStr] ?? 0);
+      const isNoTollKind = (kindStr === 'moto' || kindStr === 'ojol' || kindStr === 'bajaj' || kindStr === 'mikro');
+      const kindEdges = isNoTollKind ? this._drivableNoTollEdges : this._drivableEdges;
+      const kindHubTbl = (isNoTollKind && this.noTollHubTable && this.noTollHubTable.hubCount > 0) ? this.noTollHubTable : this.hubTable;
 
       const ownerCid = nCit > 0 ? (hashU32(vid, 53) % nCit) : -1;
-      const homeEdge = isBayVeh
+      let homeEdge = isBayVeh
         ? this.bayEdgeId[bayIdx]
         : (portals.length > 0 && portals[vid % portals.length]?.edge?.i >= 0
           ? portals[vid % portals.length].edge.i
-          : (drivableEdges.length ? drivableEdges[hashU32(vid, 61) % drivableEdges.length] : -1));
+          : (kindEdges.length ? kindEdges[hashU32(vid, 61) % kindEdges.length] : -1));
+      if (homeEdge >= 0 && isNoTollKind && edges[homeEdge]?.isToll) {
+        homeEdge = kindEdges.length ? kindEdges[hashU32(vid, 61) % kindEdges.length] : -1;
+      }
 
       this.ownerCitizenId[vid] = ownerCid;
+      this.homeAffId[vid] = -1;
+      this.workAffId[vid] = -1;
+      this.destAffId[vid] = -1;
+      this.tripPurposeCode[vid] = 0;
+      this.ownerPinned[vid] = 0;
       this.homeOriginId[vid] = homeEdge;
       this.parkedOriginId[vid] = homeEdge;
-      this.baySlotIdx[vid] = bayIdx;
+      this.baySlotIdx[vid] = isEmptyBay ? -1 : bayIdx;
       this.kindCode[vid] = kCode;
       this.colorIdx[vid] = hashU32(vid, 83) % 20;
       this.activeSlot[vid] = -1;
@@ -959,13 +1389,18 @@ export class PersistentVehicleLedger {
       this.pax1[vid] = -1;
       this.count++;
 
-      const hubTarget = this.hubTable.hubCount > 0 ? (hashU32(vid, 97) % this.hubTable.hubCount) : 0;
+      const hubTarget = kindHubTbl && kindHubTbl.hubCount > 0 ? (hashU32(vid, 97) % kindHubTbl.hubCount) : 0;
       this.routeHubTarget[vid] = hubTarget;
-      this.destOriginId[vid] = this.hubTable.hubCount > 0 ? this.hubTable.hubEdges[hubTarget] : homeEdge;
+      this.destOriginId[vid] = kindHubTbl && kindHubTbl.hubCount > 0 ? kindHubTbl.hubEdges[hubTarget] : homeEdge;
 
-      /* Decide initial state: parked in surface bay/garage vs already en route in Meso network */
-      const startMoving = homeEdge >= 0 && r0 < activeRoadFrac && (!isBayVeh || r1 < 0.28);
-      if (isBayVeh) this.bayVehId[bayIdx] = vid;
+      /* Decide initial state: keep owned vehicles parked while owner is indoors with a future nextEventT */
+      let ownerIndoorsWaiting = false;
+      if (ownerCid >= 0 && citizenLedger) {
+        const isIn = citizenLedger.locMode ? (citizenLedger.locMode[ownerCid] === 0) : false;
+        const nextEv = citizenLedger.nextEventT ? citizenLedger.nextEventT[ownerCid] : NaN;
+        if (isIn && Number.isFinite(nextEv) && nextEv > simT) ownerIndoorsWaiting = true;
+      }
+      const startMoving = !ownerIndoorsWaiting && homeEdge >= 0 && r0 < activeRoadFrac && (!isBayVeh || isEmptyBay || r1 < 0.28);
 
       if (startMoving && this.edgeCount[homeEdge] < this.edgeCap[homeEdge]) {
         this.vehState[vid] = VEH_DRIVING_MESO;
@@ -975,16 +1410,27 @@ export class PersistentVehicleLedger {
         this.edgeS[vid] = r2 * eLen;
         this.speedMps[vid] = Math.max(2.5, _edgeFreeSpd(e) * (0.45 + r1 * 0.45));
         this._enqueueEdge(vid, homeEdge);
-        if (isBayVeh) this._markBayDirty(bayIdx);
+        if (isBayVeh && !isEmptyBay) {
+          this.bayVehId[bayIdx] = -1;
+          this._markBayDirty(bayIdx);
+        }
       } else {
         this.vehState[vid] = VEH_PARKED;
         this.parkedCount++;
+        if (isBayVeh && !isEmptyBay) this.bayVehId[bayIdx] = vid;
         this.curEdgeId[vid] = -1;
         this.edgeS[vid] = 0;
         this.speedMps[vid] = 0;
-        /* Schedule next purposeful departure in 15..900s scaled by time-of-day */
-        const baseDelay = (h >= 6.5 && h <= 20.5) ? (18 + r2 * 420) : (90 + r2 * 900);
-        this.departAtSec[vid] = baseDelay;
+        /* Schedule departure from owner's citizenLedger.nextEventT when bound; deterministic jitter only for unowned/service vehicles */
+        if (ownerCid >= 0 && citizenLedger && citizenLedger.nextEventT && Number.isFinite(citizenLedger.nextEventT[ownerCid]) && citizenLedger.nextEventT[ownerCid] > simT) {
+          this.departAtSec[vid] = citizenLedger.nextEventT[ownerCid];
+        } else {
+          const baseDelay = (h >= 6.5 && h <= 20.5) ? (18 + r2 * 420) : (90 + r2 * 900);
+          this.departAtSec[vid] = simT + baseDelay;
+        }
+      }
+      if (ownerCid >= 0 && citizenLedger) {
+        this._syncOwnerFromCitizenLedger(vid, ownerCid, citizenLedger, simT);
       }
     }
 
@@ -1003,7 +1449,7 @@ export class PersistentVehicleLedger {
    * Idempotent late binding once Stage-1 `WORLD_ANCHORS.parkedVehicles`, `vehiclePortals`,
    * and `ctx.citizenLedger` become available after initial traffic boot.
    */
-  rebindWorldContext({ parkedBays = null, portals = null, citizenLedger = null } = {}) {
+  rebindWorldContext({ parkedBays = null, portals = null, citizenLedger = null, simT = this._lastSimT || 0 } = {}) {
     let baysAdded = 0;
     let citizensBound = 0;
     let portalsBound = 0;
@@ -1030,54 +1476,47 @@ export class PersistentVehicleLedger {
       this._dirtyBaySet = newDirtySet;
       this.bayCount = nextCount;
 
-      const edgeGrid = this._edgeGrid;
-      const drivable = this._drivableEdges;
-      const findNear = (x, z, seedIdx) => {
-        if (edgeGrid) {
-          const cx = Math.floor(x / 160), cz = Math.floor(z / 160);
-          for (let r = 0; r <= 2; r++) {
-            for (let ox = -r; ox <= r; ox++) for (let oz = -r; oz <= r; oz++) {
-              const arr = edgeGrid.get(`${cx + ox},${cz + oz}`);
-              if (arr && arr.length) return arr[seedIdx % arr.length];
-            }
-          }
-        }
-        return drivable.length ? drivable[seedIdx % drivable.length] : -1;
-      };
-
       for (let bi = prevCount; bi < nextCount; bi++) {
         const b = parkedBays[bi];
         const bx = b?.x || 0, bz = b?.z || 0;
-        const be = findNear(bx, bz, bi);
+        const be = this._findNearestDrivableEdge(bx, bz, bi);
         this.bayX[bi] = bx;
         this.bayZ[bi] = bz;
         this.bayEdgeId[bi] = be;
         const vid = bi;
-        this.bayVehId[bi] = vid;
-        this.baySlotIdx[vid] = bi;
+        const emptyBay = Boolean(b && (b._vacated || b.isEmptyStall));
+        if (!emptyBay) {
+          this.baySlotIdx[vid] = bi;
+          this.bayVehId[bi] = this.vehState[vid] === VEH_PARKED ? vid : -1;
+        }
         if (be >= 0) {
           this.homeOriginId[vid] = be;
           if (this.vehState[vid] === VEH_PARKED) this.parkedOriginId[vid] = be;
         }
-        if (b?.kind && VEH_KIND_TO_CODE[b.kind] !== undefined) {
-          this.kindCode[vid] = VEH_KIND_TO_CODE[b.kind];
-        }
-        if (this.vehState[vid] !== VEH_PARKED) this._markBayDirty(bi);
+        const bk = b ? this._resolveKindCode(b.kind) : undefined;
+        if (bk !== undefined) this.kindCode[vid] = bk;
+        if (!emptyBay && this.vehState[vid] !== VEH_PARKED) this._markBayDirty(bi);
         baysAdded++;
       }
     }
 
-    if (citizenLedger && citizenLedger.count > 0 && !this._citizensBound) {
+    if (citizenLedger && citizenLedger.count > 0 && (!this._citizensBound || citizenLedger !== this._citizenLedger)) {
       const nCit = citizenLedger.count;
+      this._citizenLedger = citizenLedger;
       for (let vid = 0; vid < this.count; vid++) {
-        if (this.ownerCitizenId[vid] < 0) {
-          const cid = hashU32(vid, 53) % nCit;
+        let cid = this.ownerCitizenId[vid];
+        if (cid < 0) {
+          cid = hashU32(vid, 53) % nCit;
           this.ownerCitizenId[vid] = cid;
           if (this.pax0[vid] < 0) this.pax0[vid] = cid;
           citizensBound++;
         }
+        if (cid >= 0 && cid < nCit && !this.ownerPinned[vid]) {
+          this._syncOwnerFromCitizenLedger(vid, cid, citizenLedger, simT);
+        }
       }
       this._citizensBound = true;
+      this._ownerIdxDirty = true;
     }
 
     if (Array.isArray(portals) && portals.length > 0 && !this._portalsBound) {
@@ -1104,7 +1543,7 @@ export class PersistentVehicleLedger {
    */
   claimVehicleForMicro(edgeIdx, kindStr, simT, slotIdx = 0) {
     if (this.count === 0 || edgeIdx < 0 || edgeIdx >= this._edges.length) return -1;
-    const wantCode = VEH_KIND_TO_CODE[kindStr];
+    const wantCode = this._resolveKindCode(kindStr);
 
     /* 1) O(1) Meso queue on the exact target edge */
     let cur = this.edgeHead[edgeIdx];
@@ -1123,13 +1562,15 @@ export class PersistentVehicleLedger {
       return fallbackEdgeVid;
     }
 
-    /* 2) Bounded 24-step deterministic cursor across citywide fleet */
+    /* 2) Bounded deterministic cursor across citywide fleet (never wake owned vehicles while owner is indoors with nextEventT > simT!) */
     let candVid = -1;
-    for (let k = 0; k < 24; k++) {
+    const scanLimit = Math.min(this.count, 64);
+    for (let k = 0; k < scanLimit; k++) {
       const vid = this._claimCursor;
       this._claimCursor = (this._claimCursor + 1) % this.count;
       const st = this.vehState[vid];
       if (st !== VEH_DRIVING_MESO && st !== VEH_PARKED) continue;
+      if (st === VEH_PARKED && this._isOwnerSleeping(vid, simT)) continue;
       if (wantCode !== undefined && this.kindCode[vid] === wantCode) {
         candVid = vid;
         break;
@@ -1143,7 +1584,10 @@ export class PersistentVehicleLedger {
       this._dequeueEdge(candVid);
     } else if (prevSt === VEH_PARKED) {
       const bi = this.baySlotIdx[candVid];
-      if (bi >= 0) this._markBayDirty(bi);
+      if (bi >= 0 && bi < this.bayCount) {
+        if (this.bayVehId[bi] === candVid) this.bayVehId[bi] = -1;
+        this._markBayDirty(bi);
+      }
       this.totalDepartures++;
     }
     if (wantCode !== undefined) this.kindCode[candVid] = wantCode;
@@ -1183,7 +1627,10 @@ export class PersistentVehicleLedger {
     this._setState(vid, VEH_DRIVING_MESO);
     this._enqueueEdge(vid, eIdx);
     const bi = this.baySlotIdx[vid];
-    if (bi >= 0) this._markBayDirty(bi);
+    if (bi >= 0 && bi < this.bayCount) {
+      if (this.bayVehId[bi] === vid) this.bayVehId[bi] = -1;
+      this._markBayDirty(bi);
+    }
     this.totalDepartures++;
     return true;
   }
@@ -1191,10 +1638,13 @@ export class PersistentVehicleLedger {
   /**
    * Park an arriving vehicle back into its destination bay/garage (1:1 surface bay restoration!).
    */
-  parkVehicle(vid, simT, dwellSec = 180, parkedEdgeId = -1) {
+  parkVehicle(vid, simT, dwellSec = 180, parkedEdgeId = -1, bayIdx = -2) {
     if (vid < 0 || vid >= this.count) return false;
     const prev = this.vehState[vid];
     if (prev === VEH_WRECKED) return false;
+    if (bayIdx >= 0 && (bayIdx >= this.bayCount || (this.bayVehId[bayIdx] >= 0 && this.bayVehId[bayIdx] !== vid))) {
+      return false;
+    }
     if (prev === VEH_DRIVING_MESO && this.curEdgeId[vid] >= 0) {
       this._dequeueEdge(vid);
     } else if (prev === VEH_DRIVING_MICRO || prev === VEH_EXIT_MANEUVER || prev === VEH_PARKING) {
@@ -1204,13 +1654,35 @@ export class PersistentVehicleLedger {
     if (parkedEdgeId >= 0 && parkedEdgeId < this._edges.length) {
       this.parkedOriginId[vid] = parkedEdgeId;
     }
+    const oldBi = this.baySlotIdx[vid];
+    if (bayIdx >= 0 && bayIdx < this.bayCount) {
+      if (oldBi >= 0 && oldBi !== bayIdx && oldBi < this.bayCount && this.bayVehId[oldBi] === vid) {
+        this.bayVehId[oldBi] = -1;
+        this._markBayDirty(oldBi);
+      }
+      this.baySlotIdx[vid] = bayIdx;
+      this.bayVehId[bayIdx] = vid;
+      this._markBayDirty(bayIdx);
+    } else if (bayIdx === -1) {
+      if (oldBi >= 0 && oldBi < this.bayCount && this.bayVehId[oldBi] === vid) {
+        this.bayVehId[oldBi] = -1;
+        this._markBayDirty(oldBi);
+      }
+      this.baySlotIdx[vid] = -1;
+    }
     this.activeSlot[vid] = -1;
     this.speedMps[vid] = 0;
     this.edgeS[vid] = 0;
     this._setState(vid, VEH_PARKED);
-    this.departAtSec[vid] = simT + Math.max(25, dwellSec);
+    const ownerCid = this.ownerCitizenId[vid];
+    const cl = this._citizenLedger;
+    const nextEv = (ownerCid >= 0 && cl && ownerCid < cl.count && cl.nextEventT) ? cl.nextEventT[ownerCid] : NaN;
+    this.departAtSec[vid] = (Number.isFinite(nextEv) && nextEv > simT) ? nextEv : (simT + Math.max(25, dwellSec));
     const bi = this.baySlotIdx[vid];
-    if (bi >= 0) this._markBayDirty(bi);
+    if (bi >= 0 && bi < this.bayCount) {
+      if (this.bayVehId[bi] === -1 || this.bayVehId[bi] === vid) this.bayVehId[bi] = vid;
+      this._markBayDirty(bi);
+    }
     this.totalArrivals++;
     this.totalTripsCompleted++;
     return true;
@@ -1233,7 +1705,10 @@ export class PersistentVehicleLedger {
     this.speedMps[vid] = 0;
     this._setState(vid, VEH_WRECKED);
     const bi = this.baySlotIdx[vid];
-    if (bi >= 0) this._markBayDirty(bi);
+    if (bi >= 0 && bi < this.bayCount) {
+      if (this.bayVehId[bi] === vid) this.bayVehId[bi] = -1;
+      this._markBayDirty(bi);
+    }
   }
 
   /**
@@ -1270,6 +1745,39 @@ export class PersistentVehicleLedger {
     return true;
   }
 
+  _isNoTollCode(kCode) {
+    return kCode === VEH_KIND_TO_CODE.moto
+      || kCode === VEH_KIND_TO_CODE.ojol
+      || kCode === VEH_KIND_TO_CODE.bajaj
+      || kCode === VEH_KIND_TO_CODE.mikro;
+  }
+
+  /**
+   * O(1) class-aware cross-region next-edge query for Micro & Meso vehicles.
+   * Respects Indonesian toll laws (2W/bajaj/mikro strictly use `noTollHubTable`) and busway isolation.
+   */
+  getDirectedNextEdge(curEdgeIdx, destX, destZ, vehType = 'car') {
+    const isNoToll = vehType === 'moto' || vehType === 'ojol' || vehType === 'bajaj' || vehType === 'mikro';
+    const tbl = (isNoToll && this.noTollHubTable && this.noTollHubTable.hubCount > 0) ? this.noTollHubTable : this.hubTable;
+    if (!tbl || tbl.hubCount <= 0) return -1;
+    const hub = tbl.getNearestHub(destX, destZ);
+    return tbl.getNextEdge(curEdgeIdx, hub);
+  }
+
+  getRouteHubForDest(destX, destZ, vehType = 'car') {
+    const isNoToll = vehType === 'moto' || vehType === 'ojol' || vehType === 'bajaj' || vehType === 'mikro';
+    const tbl = (isNoToll && this.noTollHubTable && this.noTollHubTable.hubCount > 0) ? this.noTollHubTable : this.hubTable;
+    if (!tbl || tbl.hubCount <= 0) return -1;
+    return tbl.getNearestHub(destX, destZ);
+  }
+
+  getNextEdgeForHub(curEdgeIdx, hubIdx, vehType = 'car') {
+    const isNoToll = vehType === 'moto' || vehType === 'ojol' || vehType === 'bajaj' || vehType === 'mikro';
+    const tbl = (isNoToll && this.noTollHubTable && this.noTollHubTable.hubCount > 0) ? this.noTollHubTable : this.hubTable;
+    if (!tbl || tbl.hubCount <= 0) return -1;
+    return tbl.getNextEdge(curEdgeIdx, hubIdx);
+  }
+
   /**
    * Step Meso link-queue traffic & scheduled departures (bounded amortized slice per tick).
    * Preserves exact conservation: `parkedCount + mesoCount + microCount + wreckedCount === count`.
@@ -1281,17 +1789,25 @@ export class PersistentVehicleLedger {
     const slice = Math.min(this.count, opts.sliceSize || 6000);
     const edges = this._edges;
     const hubTable = this.hubTable;
-    const rainMul = wCtx && wCtx.rain > 0.25 ? 0.78 : 1.0;
+    const noTollHubTable = this.noTollHubTable;
+    const rainMul = wCtx && (wCtx.rainIntensity ?? wCtx.rain ?? 0) > 0.25 ? 0.78 : 1.0;
     const rushBias = wCtx ? Math.max(wCtx.morningCommute || 0, wCtx.eveningRush || 0) : 0.3;
     const cfdActive = Boolean(wCtx && (wCtx.cfdActive || (wCtx.cfd || 0) > 0.3));
 
-    /* Amortized dynamic congestion/incident/disaster-cut re-weighting (4 hubs per meso tick) */
-    if (hubTable && hubTable.rebuildHubSlice) {
-      hubTable.rebuildHubSlice(edges, opts.hubSlice || 4, {
+    /* Amortized dynamic congestion/incident/disaster-cut re-weighting (zero per-frame Dijkstra spam!) */
+    const hSlice = opts.hubSlice !== undefined ? opts.hubSlice : 2;
+    if (hSlice > 0) {
+      const rebuildOpts = {
         cfdActive,
         ledgerEdgeCount: this.edgeCount,
         ledgerEdgeCap: this.edgeCap,
-      });
+      };
+      if (opts.rebuildNoTollOnly) {
+        if (noTollHubTable && noTollHubTable.rebuildHubSlice) noTollHubTable.rebuildHubSlice(edges, hSlice, rebuildOpts);
+      } else {
+        if (hubTable && hubTable.rebuildHubSlice) hubTable.rebuildHubSlice(edges, hSlice, rebuildOpts);
+        if (opts.rebuildBoth && noTollHubTable && noTollHubTable.rebuildHubSlice) noTollHubTable.rebuildHubSlice(edges, Math.max(1, hSlice >> 1), rebuildOpts);
+      }
     }
 
     let departed = 0, arrived = 0, advanced = 0;
@@ -1301,19 +1817,55 @@ export class PersistentVehicleLedger {
     for (let k = 0; k < slice; k++) {
       const vid = (start + k) % this.count;
       const st = this.vehState[vid];
+      const isNoToll = this._isNoTollCode(this.kindCode[vid]);
+      const vHubTbl = (isNoToll && noTollHubTable && noTollHubTable.hubCount > 0) ? noTollHubTable : hubTable;
 
       if (st === VEH_PARKED) {
+        const ownerCid = this.ownerCitizenId[vid];
+        const cl = this._citizenLedger;
+        if (ownerCid >= 0 && cl && ownerCid < cl.count) {
+          const locMode = cl.locMode ? cl.locMode[ownerCid] : -1;
+          const nextEv = cl.nextEventT ? cl.nextEventT[ownerCid] : NaN;
+          /* Never pull departAtSec downward or launch while owner is still indoors (incl. stepMacro backlog) */
+          if (locMode === 0) {
+            if (Number.isFinite(nextEv) && nextEv > this.departAtSec[vid]) {
+              this.departAtSec[vid] = nextEv;
+            }
+            continue;
+          }
+          /* Promoted to MICRO/MESO (nextEventT === -1) or active non-driving trip: never auto-depart parked car early */
+          const isPromoted = nextEv === -1 || (cl.activeSlot && cl.activeSlot[ownerCid] >= 0);
+          if (isPromoted || (this.ownerPinned[vid] === 1 && locMode >= 0 && locMode !== 7)) {
+            if (this.departAtSec[vid] <= simT) this.departAtSec[vid] = simT + 30;
+            continue;
+          }
+          if (Number.isFinite(nextEv) && nextEv > simT) {
+            if (nextEv > this.departAtSec[vid]) this.departAtSec[vid] = nextEv;
+            continue;
+          }
+        }
         if (simT >= this.departAtSec[vid]) {
           /* Respect congestion, disaster cuts, CFD closures & time-of-day demand before departing */
           const pEdge = this.parkedOriginId[vid];
           const peObj = pEdge >= 0 ? edges[pEdge] : null;
-          if (peObj && !peObj._cut && !(cfdActive && peObj.cfdClosed) && this.edgeCount[pEdge] < this.edgeCap[pEdge] && hash01(vid, this._stepCount) < (0.35 + rushBias * 0.55)) {
-            const nextHub = hubTable && hubTable.hubCount > 0
-              ? (hashU32(vid + this._stepCount, 131) % hubTable.hubCount)
-              : 0;
+          const ownerDue = ownerCid >= 0 && (Boolean(cl && ownerCid < cl.count) || this.ownerPinned[vid] === 1);
+          const allowDep = ownerDue || hash01(vid, this._stepCount) < (0.35 + rushBias * 0.55);
+          if (peObj && !peObj._cut && !peObj.bus && !(isNoToll && peObj.isToll) && !(cfdActive && peObj.cfdClosed) && this.edgeCount[pEdge] < this.edgeCap[pEdge] && allowDep) {
+            if (ownerCid >= 0 && cl && ownerCid < cl.count) {
+              if (cl.destAffId && cl.destAffId[ownerCid] >= 0) this.destAffId[vid] = cl.destAffId[ownerCid];
+              if (cl.goalCode) this.tripPurposeCode[vid] = cl.goalCode[ownerCid] || 0;
+            }
+            const nextHub = (this.ownerPinned[vid] && vHubTbl && this.routeHubTarget[vid] < vHubTbl.hubCount)
+              ? this.routeHubTarget[vid]
+              : (vHubTbl && vHubTbl.hubCount > 0
+                ? (hashU32(vid + this._stepCount, 131) % vHubTbl.hubCount)
+                : 0);
             if (this.departVehicle(vid, nextHub, simT)) departed++;
-          } else {
+          } else if (ownerCid < 0 || this._isServiceCode(this.kindCode[vid])) {
             this.departAtSec[vid] = simT + 20 + hash01(vid, this._stepCount + 5) * 45;
+          } else {
+            /* Blocked edge or CFD closure: retry next meso window without injecting arbitrary long random sleep */
+            this.departAtSec[vid] = simT + 10;
           }
         }
         continue;
@@ -1343,9 +1895,11 @@ export class PersistentVehicleLedger {
           arrived++;
           continue;
         }
-        let nextE = hubTable ? hubTable.getNextEdge(eIdx, this.routeHubTarget[vid]) : -1;
-        if (nextE >= 0 && (edges[nextE]?._cut || (cfdActive && edges[nextE]?.cfdClosed))) {
-          nextE = -1;
+        const hTgt = vHubTbl && vHubTbl.hubCount > 0 ? (this.routeHubTarget[vid] % vHubTbl.hubCount) : 0;
+        let nextE = vHubTbl ? vHubTbl.getNextEdge(eIdx, hTgt) : -1;
+        if (nextE >= 0) {
+          const ne = edges[nextE];
+          if (!ne || ne._cut || ne.bus || (isNoToll && ne.isToll) || (cfdActive && ne.cfdClosed)) nextE = -1;
         }
         if (nextE < 0 || nextE === eIdx) {
           const outs = e.out;
@@ -1354,7 +1908,8 @@ export class PersistentVehicleLedger {
             for (let oi = 0; oi < outs.length; oi++) {
               const pick = outs[(off + oi) % outs.length];
               const cand = pick?.i ?? pick;
-              if (cand >= 0 && cand < edges.length && cand !== eIdx && !edges[cand]?._cut && !(cfdActive && edges[cand]?.cfdClosed)) {
+              const ce = cand >= 0 && cand < edges.length ? edges[cand] : null;
+              if (ce && cand !== eIdx && !ce._cut && !ce.bus && !(isNoToll && ce.isToll) && !(cfdActive && ce.cfdClosed)) {
                 nextE = cand;
                 break;
               }
@@ -1390,76 +1945,88 @@ export class PersistentVehicleLedger {
    *   `outB` (`Float32Array`, stride 4): `(t0, invDur, y, packedKindColor)`
    * Zero allocations; skips vehicles already promoted to Micro!
    */
-  fillMacroTrajectoryBuffer(outA, outB, maxInstances, simT, camX = 0, camZ = 0, minDist = 140) {
+  fillMacroTrajectoryBuffer(outA, outB, maxInstances, simT, camX = 0, camZ = 0, minDist = 140, maxDist = 0, skipVisEdges = false) {
     const edges = this._edges;
     const nE = edges.length;
-    if (nE === 0 || maxInstances <= 0) return 0;
+    if (nE === 0 || maxInstances <= 0 || this.count <= 0) return 0;
     const minDist2 = minDist * minDist;
+    const maxDist2 = maxDist > 0 ? maxDist * maxDist : 0;
     let outN = 0;
-    const step = Math.max(1, Math.floor(this.count / Math.max(1, maxInstances * 2)));
+    /* Uniform deterministic prime-coprime stride across the whole fleet so Jakpus/Jakbar/Jaksel fill evenly */
+    const rawStep = Math.max(1, Math.floor(this.count / Math.max(1, maxInstances * 3)));
+    const step = (rawStep % 2 === 0 && rawStep > 1) ? rawStep + 1 : rawStep;
+    const maxScan = Math.min(this.count, Math.max(maxInstances * 5, 24000));
 
-    for (let vid = 0; vid < this.count && outN < maxInstances; vid += step) {
-      if (this.vehState[vid] !== VEH_DRIVING_MESO) continue;
-      const eIdx = this.curEdgeId[vid];
-      if (eIdx < 0 || eIdx >= nE) continue;
-      const e = edges[eIdx];
-      const pl = e.pl;
-      const pts = pl?.p;
-      const nPts = pts ? pts.length : 0;
-      if (nPts < 2) continue;
-      const eLen = _edgeLen(e);
-      const dtEl = clamp(simT - this.lastStepT[vid], 0, 1.5);
-      const projSpd = Math.max(0, this.speedMps[vid] || 0);
-      const sNow = clamp(this.edgeS[vid] + projSpd * dtEl, 0, Math.max(0, eLen - 0.05));
-      const cs = pl.c;
-      let segIdx = 0, s0 = 0, s1 = eLen;
-      if (cs && cs.length === nPts) {
-        let lo = 0, hi = nPts - 2;
-        while (lo < hi) {
-          const mid = (lo + hi) >> 1;
-          if (cs[mid + 1] <= sNow) lo = mid + 1;
-          else hi = mid;
-        }
-        segIdx = lo;
-        s0 = cs[segIdx];
-        s1 = cs[segIdx + 1];
-      } else if (nPts > 2) {
-        let acc = 0;
-        for (let si = 0; si < nPts - 1; si++) {
-          const sl = Math.hypot(pts[si + 1][0] - pts[si][0], pts[si + 1][1] - pts[si][1]);
-          if (acc + sl >= sNow || si === nPts - 2) {
-            segIdx = si; s0 = acc; s1 = acc + sl; break;
+    for (let sc = 0, vid = 0; sc < maxScan && outN < maxInstances; sc++) {
+      if (this.vehState[vid] === VEH_DRIVING_MESO) {
+        const eIdx = this.curEdgeId[vid];
+        if (eIdx >= 0 && eIdx < nE) {
+          const e = edges[eIdx];
+          if (!(skipVisEdges && e._vis)) {
+            const pl = e.pl;
+            const pts = pl?.p;
+            const nPts = pts ? pts.length : 0;
+            if (nPts >= 2) {
+              const eLen = _edgeLen(e);
+              const dtEl = clamp(simT - this.lastStepT[vid], 0, 1.5);
+              const projSpd = Math.max(0, this.speedMps[vid] || 0);
+              const sNow = clamp(this.edgeS[vid] + projSpd * dtEl, 0, Math.max(0, eLen - 0.05));
+              const cs = pl.c;
+              let segIdx = 0, s0 = 0, s1 = eLen;
+              if (cs && cs.length === nPts) {
+                let lo = 0, hi = nPts - 2;
+                while (lo < hi) {
+                  const mid = (lo + hi) >> 1;
+                  if (cs[mid + 1] <= sNow) lo = mid + 1;
+                  else hi = mid;
+                }
+                segIdx = lo;
+                s0 = cs[segIdx];
+                s1 = cs[segIdx + 1];
+              } else if (nPts > 2) {
+                let acc = 0;
+                for (let si = 0; si < nPts - 1; si++) {
+                  const sl = Math.hypot(pts[si + 1][0] - pts[si][0], pts[si + 1][1] - pts[si][1]);
+                  if (acc + sl >= sNow || si === nPts - 2) {
+                    segIdx = si; s0 = acc; s1 = acc + sl; break;
+                  }
+                  acc += sl;
+                }
+              }
+              const a = pts[segIdx];
+              const b = pts[segIdx + 1];
+              const dxS = b[0] - a[0], dzS = b[1] - a[1];
+              const segLen = Math.hypot(dxS, dzS) || 1;
+              const uSeg = clamp((sNow - s0) / Math.max(0.5, s1 - s0), 0, 1);
+              const tx = dxS / segLen, tz = dzS / segLen;
+              const lhtOff = e.r?.o ? 0 : Math.min(3.5, _edgeWidth(e) * 0.24);
+              const offX = tz * lhtOff, offZ = -tx * lhtOff;
+              const cx = a[0] + dxS * uSeg + offX;
+              const cz = a[1] + dzS * uSeg + offZ;
+              const dx = cx - camX, dz = cz - camZ;
+              const d2 = dx * dx + dz * dz;
+              if ((minDist <= 0 || d2 >= minDist2) && (maxDist2 <= 0 || d2 <= maxDist2)) {
+                const rem = Math.max(0.5, s1 - sNow);
+                const spd = Math.max(1.2, this.speedMps[vid] || 5.0);
+                const dur = Math.max(0.45, Math.min(25, rem / spd));
+                const frac = clamp(sNow / eLen, 0, 1);
+                const o4 = outN * 4;
+                outA[o4] = cx;
+                outA[o4 + 1] = cz;
+                outA[o4 + 2] = b[0] + offX;
+                outA[o4 + 3] = b[1] + offZ;
+                outB[o4] = simT;
+                outB[o4 + 1] = 1.0 / dur;
+                outB[o4 + 2] = _edgeElevAt(e, frac);
+                outB[o4 + 3] = this.kindCode[vid] + this.colorIdx[vid] * 32;
+                outN++;
+              }
+            }
           }
-          acc += sl;
         }
       }
-      const a = pts[segIdx];
-      const b = pts[segIdx + 1];
-      const dxS = b[0] - a[0], dzS = b[1] - a[1];
-      const segLen = Math.hypot(dxS, dzS) || 1;
-      const uSeg = clamp((sNow - s0) / Math.max(0.5, s1 - s0), 0, 1);
-      const tx = dxS / segLen, tz = dzS / segLen;
-      const lhtOff = e.r?.o ? 0 : Math.min(3.5, _edgeWidth(e) * 0.24);
-      const offX = tz * lhtOff, offZ = -tx * lhtOff;
-      const cx = a[0] + dxS * uSeg + offX;
-      const cz = a[1] + dzS * uSeg + offZ;
-      const dx = cx - camX, dz = cz - camZ;
-      if (minDist > 0 && (dx * dx + dz * dz) < minDist2) continue;
-
-      const rem = Math.max(0.5, s1 - sNow);
-      const spd = Math.max(1.2, this.speedMps[vid] || 5.0);
-      const dur = Math.max(0.45, Math.min(25, rem / spd));
-      const frac = clamp(sNow / eLen, 0, 1);
-      const o4 = outN * 4;
-      outA[o4] = cx;
-      outA[o4 + 1] = cz;
-      outA[o4 + 2] = b[0] + offX;
-      outA[o4 + 3] = b[1] + offZ;
-      outB[o4] = simT;
-      outB[o4 + 1] = 1.0 / dur;
-      outB[o4 + 2] = _edgeElevAt(e, frac);
-      outB[o4 + 3] = this.kindCode[vid] + this.colorIdx[vid] * 32;
-      outN++;
+      vid += step;
+      if (vid >= this.count) vid -= this.count;
     }
     return outN;
   }
@@ -1476,14 +2043,16 @@ export class PersistentVehicleLedger {
       conservationDelta: this.count - sum,
       bayCount: this.bayCount,
       hubCount: this.hubTable ? this.hubTable.hubCount : 0,
+      noTollHubCount: this.noTollHubTable ? this.noTollHubTable.hubCount : 0,
       hubBuildMs: this.hubTable ? +this.hubTable.buildMs.toFixed(1) : 0,
-      dynamicHubRebuilds: this.hubTable ? (this.hubTable.rebuilds || 0) : 0,
+      noTollHubBuildMs: this.noTollHubTable ? +this.noTollHubTable.buildMs.toFixed(1) : 0,
+      dynamicHubRebuilds: (this.hubTable ? (this.hubTable.rebuilds || 0) : 0) + (this.noTollHubTable ? (this.noTollHubTable.rebuilds || 0) : 0),
       totalDepartures: this.totalDepartures,
       totalArrivals: this.totalArrivals,
       totalTripsCompleted: this.totalTripsCompleted,
       narrowAlleyYields: this.alleyArbiter.yieldsGranted,
       narrowAlleyBreaks: this.alleyArbiter.deadlocksBroken,
-      memoryMB: +((this.capacity * 48) / (1024 * 1024)).toFixed(2),
+      memoryMB: +((this.capacity * 62) / (1024 * 1024)).toFixed(2),
     };
   }
 }

@@ -1121,11 +1121,14 @@ export function createTerrain(ctx, sim) {
         const r = R * (0.18 + 0.38 * rand());
         const sx = x + Math.cos(ang) * r, sz = z + Math.sin(ang) * r;
         if (sx < west || sx > east || sz < north || sz > south) continue;
-        const speedOut = 4 + rand() * 8;
+        const speedOut = 3 + rand() * 4;
+        const thick = 0.24 + rand() * 0.30;
+        // Fixed pressure impulse per area gives less speed to thicker fragments.
+        const launchY = (1.2 + rand() * 0.5) / thick;
         sim.debris.spawn({
-          x: sx, y: gy + 0.5 + rand() * 1.1, z: sz,
-          sx: 1.8 + rand() * 3.0, sy: 0.24 + rand() * 0.30, sz: 1.4 + rand() * 2.4,
-          vx: Math.cos(ang) * speedOut, vy: 11 + rand() * 14, vz: Math.sin(ang) * speedOut,
+          x: sx, y: (heightAt(sx, sz) ?? engine.getBaseY(sx, sz)) + thick * 0.5, z: sz,
+          sx: 1.8 + rand() * 3.0, sy: thick, sz: 1.4 + rand() * 2.4,
+          vx: Math.cos(ang) * speedOut, vy: launchY, vz: Math.sin(ang) * speedOut,
           angle: ang + rand(), material: i % 3 === 0 ? 'concrete' : 'asphalt',
           color: i % 3 === 0 ? 0x6f6c66 : 0x2c2b2e,
           seed: (seed ^ Math.imul(i + 1, 2654435761)) >>> 0,

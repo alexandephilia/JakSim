@@ -96,12 +96,12 @@ export function createGranularMPM(ctx, sim) {
     if (sim.inside && !sim.inside(x, z)) { pAlive[idx] = 0; return false; }
     const gy = ctx.getGroundY?.(x, z) ?? cy;
     px[idx] = x;
-    py[idx] = gy + 0.35 + rand() * (mode === 'emergence' ? 4.5 : 1.6);
+    py[idx] = gy + 0.35 + rand() * (mode === 'emergence' ? 0.65 : 1.6);
     pz[idx] = z;
     if (mode === 'emergence') {
       const spd = 4 + rand() * 9;
       vx[idx] = Math.cos(a) * spd;
-      vy[idx] = 8 + rand() * 14;
+      vy[idx] = 2 + rand() * 5;
       vz[idx] = Math.sin(a) * spd;
     } else {
       const tx = -Math.sin(a), tz = Math.cos(a);
@@ -132,6 +132,24 @@ export function createGranularMPM(ctx, sim) {
   }
 
   // Burst elastoplastic soil & pulverized concrete directly from fractured lattice seams / piercing spears
+  // Loose soil slides off the curved shell, losing energy to shear. Resolve
+  // penetration horizontally so a rising collider cannot carry grains skyward.
+  function displaceSoil(i, x, y, z, radius, speedY) {
+    const dx = px[i] - x, dy = py[i] - y, dz = pz[i] - z;
+    const rim2 = radius * radius - dy * dy;
+    const d2 = dx * dx + dz * dz;
+    if (d2 >= rim2) return;
+    const d = Math.sqrt(d2);
+    const nx = d > 1e-5 ? dx / d : 1, nz = d > 1e-5 ? dz / d : 0;
+    const rim = Math.sqrt(rim2);
+    px[i] = x + nx * rim;
+    pz[i] = z + nz * rim;
+    const impulse = Math.max(0, Math.min(9, Math.abs(speedY) * 0.25) - vx[i] * nx - vz[i] * nz);
+    vx[i] += nx * impulse;
+    vz[i] += nz * impulse;
+    if (dy > 0 && speedY > 0) vy[i] = Math.max(vy[i], Math.min(6, speedY * 0.15) * dy / radius);
+  }
+
   function injectBreakthroughSoil(x, y, z, ivx = 0, ivy = 8, ivz = 0, radius = 8) {
     if (sim.inside && !sim.inside(x, z)) return;
     if (!domain) {
@@ -149,10 +167,10 @@ export function createGranularMPM(ctx, sim) {
       const nz = z + Math.sin(a) * r;
       if (sim.inside && !sim.inside(nx, nz)) continue;
       px[idx] = nx;
-      py[idx] = y + 0.25 + rand() * 2.2;
+      py[idx] = y + 0.15 + rand() * 0.65;
       pz[idx] = nz;
       vx[idx] = ivx + Math.cos(a) * (3 + rand() * 7);
-      vy[idx] = Math.max(4, ivy * (0.7 + 0.6 * rand()) + rand() * 6);
+      vy[idx] = Math.min(8, ivy * (0.48 + 0.32 * rand()) + rand() * 2);
       vz[idx] = ivz + Math.sin(a) * (3 + rand() * 7);
       pAge[idx] = 0;
       pLife[idx] = 4.2 + rand() * 4.0;
@@ -303,39 +321,13 @@ export function createGranularMPM(ctx, sim) {
       // Direct elastoplastic soil push from all active emerging alien heads & piercing spear tips
       if (domain.mode === 'emergence' && colliderProxies.size > 0) {
         for (const cp of colliderProxies.values()) {
+          if (cp.pressureOnly) continue;
           const hd = cp.head;
-          if (hd) {
-            const dx = px[i] - hd.x, dy = py[i] - hd.y, dz = pz[i] - hd.z;
-            const d = Math.hypot(dx, dy, dz);
-            const minR = hd.r * 1.06;
-            if (d < minR && d > 0.1) {
-              const inv = 1 / d;
-              px[i] = hd.x + dx * inv * minR;
-              py[i] = hd.y + dy * inv * minR;
-              pz[i] = hd.z + dz * inv * minR;
-              vx[i] = vx[i] * 0.5 + (dx * inv * 6 + hd.vx * 0.6);
-              vy[i] = Math.max(vy[i], dy * inv * 5 + hd.vy * 0.7);
-              vz[i] = vz[i] * 0.5 + (dz * inv * 6 + hd.vz * 0.6);
-            }
-          }
+          if (hd?.pushing) displaceSoil(i, hd.x, hd.y, hd.z, hd.r * 1.06, hd.vy);
           const lgs = cp.legs;
-          if (lgs) {
-            for (let li = 0; li < lgs.length; li++) {
-              const lg = lgs[li];
-              if (!lg || !lg.pushing) continue;
-              const dx = px[i] - lg.tipX, dy = py[i] - lg.tipY, dz = pz[i] - lg.tipZ;
-              const d = Math.hypot(dx, dy, dz);
-              const minR = lg.r * 1.5;
-              if (d < minR && d > 0.1) {
-                const inv = 1 / d;
-                px[i] = lg.tipX + dx * inv * minR;
-                py[i] = lg.tipY + dy * inv * minR;
-                pz[i] = lg.tipZ + dz * inv * minR;
-                vx[i] += dx * inv * 8 + lg.vx * 0.45;
-                vy[i] += Math.max(4, lg.vy * 0.5);
-                vz[i] += dz * inv * 8 + lg.vz * 0.45;
-              }
-            }
+          for (let li = 0; li < (lgs?.length ?? 0); li++) {
+            const lg = lgs[li];
+            if (lg?.pushing) displaceSoil(i, lg.tipX, lg.tipY, lg.tipZ, lg.r * 1.5, lg.vy);
           }
         }
       }

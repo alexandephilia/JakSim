@@ -410,8 +410,8 @@ export function createPaspampresCampus(ctx) {
     for (const u of [-2.2, -0.6, 2.2]) for (const v of [-1.1, 1.1]) LMK.put(black, box(fr, u, v, 0.18, 0.9, 0.9, 0.34), fid);
   };
   const bike = (fid, x, z) => {
-    A(hash(x, z) < 0.5 ? black : red, fid, x - 0.18, x + 0.18, z - 0.75, z + 0.75, 0.45, 0.95);
-    for (const dz of [-0.7, 0.7]) A(black, fid, x - 0.07, x + 0.07, z + dz - 0.3, z + dz + 0.3, 0.16, 0.76);
+    const c = (hash(x, z) < 0.5 ? black : red)?.color;
+    parkVehicle(ctx, x, z, Math.PI * 0.5, 0.16, 'moto', c ? [c.r, c.g, c.b] : null);
   };
 
   /* ---------- grounds ---------- */

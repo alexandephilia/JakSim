@@ -1,3 +1,5 @@
+import { PERWIRA_ANNEX_CURATION, drawPerwiraNeighbors } from './perwira-canal-buildings.js';
+import { buildPerwiraHeritage } from './perwira-pertamina.js';
 import { MAJAPAHIT_FRAME_CURATION, initMajapahitFrame } from './harmoni-majapahit-frame.js';
 import { dressHarmoniRearParcels } from './harmoni-rear-parcels.js';
 import { gambirPublicRealm } from './gambir-public-realm.js';
@@ -5,7 +7,9 @@ import { veteranFrontage } from './veteran-frontage.js';
 import { prasastiSurroundings } from './prasasti-surroundings.js';
 import * as THREE from 'three';
 import { put3DText } from './text-3d.js';
+import { mkOfficialLogoMat, mountLogoOnFrame } from './official-logos.js';
 import { pointInPoly, distToPolyline } from './monas-park-plan.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 /**
  * Curated superblock architecture & urban environment across all outer quadrants ringing Kawasan Monas:
@@ -43,6 +47,7 @@ export const MONAS_RING_OUTER_BLOCKS_CURATION = {
   w493617061:  { n: 'Graha Berdikari · Sudut Majapahit–Merdeka Barat', h: 12.5, st: 3, t: 'office', own: true, note: 'Graha Berdikari di sudut Jl. Majapahit–Medan Merdeka Barat: gedung kantor 3 lantai ber-fasad batu terang, pita kaca biru gelap, & dak parapet rongga.' },
   w493617064:  { n: 'Grha PPI (PT Perusahaan Perdagangan Indonesia)', h: 14.5, st: 3, t: 'office', own: true, note: 'Grha PPI (Jl. Abdul Muis No. 6, Petojo Selatan): gedung cagar budaya 4 lantai berdenah segiempat beratap limasan genteng marun-terakota mengelilingi atrium skylight tengah, beranda kaca Covare Cafe, & huruf 3D GRHA PPI di taman depan.' },
   ...MAJAPAHIT_FRAME_CURATION,
+  ...PERWIRA_ANNEX_CURATION,
   w448433532:  { n: 'Gedung Sayap Barat Sekretariat Negara RI', h: 12.0, st: 3, t: 'government_office', own: true, note: 'Sayap barat kompleks Sekretariat Negara RI menghadap Jl. Majapahit ber-atap limasan terakota & fasad putih klasik.' },
 
   /* ---- 4) NORTH VETERAN / MABES TNI AD / KEMENDAGRI REAR GOVERNMENT BLOCK ---- */
@@ -61,7 +66,7 @@ export const MONAS_RING_OUTER_BLOCKS_CURATION = {
   w157489872:  { n: 'Paviliun Dinas & Protokol Veteran', h: 8.5, st: 3, t: 'government_office', own: true, note: 'Paviliun protokol 2 lantai beratap limasan kelabu tua berdasarkan citra udara; rincian muka dan tinggi belum terverifikasi.' },
 
   /* ---- 5) NE / EAST MERDEKA TIMUR: PERTAMINA ANNEX, PRAMUKA, KOSTRAD, SMPN 4, GAMBIR ---- */
-  w328302014:  { n: 'PT Pertamina (Persero) · Gedung Annex Barat & Perwira', h: 16.5, st: 3, t: 'office', own: true, note: 'Kompleks Annex Barat PT Pertamina (Persero) di sudut Jl. Perwira–Medan Merdeka Timur: gedung kantor modernis kaca-batu terang 4 lantai ber-aksen merah-biru-hijau halus, panel surya atap, & taman depan.' },
+  w328302014:  { n: 'Pertamina · Sayap Cagar Budaya Jalan Perwira', h: 17.5, st: 3, t: 'office', own: true, note: 'Sayap lama Pertamina di Jalan Perwira: dua tingkat tampak pada sisi jalan, peneduh horizontal, menara sudut dan atap genteng. Identitas resmi tiap sayap dan rincian atap belakang tidak dipastikan.' },
   w659012894:  { n: 'Gedung Kwartir Nasional Gerakan Pramuka (Kwarnas)', h: 15.5, st: 3, t: 'government_office', own: true, note: 'Gedung Kwarnas Gerakan Pramuka (Jl. Medan Merdeka Timur No. 6): arsitektur Nusantara modern beratap limasan bertingkat gelap, dinding krem-cokelat Pramuka, & huruf 3D PRAMUKA.' },
   w659012892:  { n: 'Markas Kostrad · Gedung Serbaguna Timur', h: 14.5, st: 3, t: 'government_office', own: true, note: 'Gedung Serbaguna Markas Kostrad (Jl. Medan Merdeka Timur): massa institusional tegas beratap limasan terakota & beranda kolom.' },
   w490039539:  { n: 'Gedung Sayap Barat Kompleks Pertamina–Kostrad', h: 14.0, st: 3, t: 'government_office', own: true, note: 'Gedung perkantoran 4 lantai ber-pita jendela gelap & dak MEP rapi di sisi Jl. Medan Merdeka Timur.' },
@@ -69,8 +74,8 @@ export const MONAS_RING_OUTER_BLOCKS_CURATION = {
   w490039538:  { n: 'Paviliun Protokol Pertamina–Merdeka Timur', h: 8.5, st: 3, t: 'office', own: true, note: 'Paviliun kantor 2 lantai beratap limasan terakota & kanopi masuk.' },
   w492893384:  { n: 'Gedung Pendukung Kwarnas Pramuka', h: 11.0, st: 3, t: 'government_office', own: true, note: 'Sayap gedung Kwarnas Pramuka beratap limasan cokelat-terakota serasi gedung utama.' },
   w499209522:  { n: 'Paviliun Layanan Pertamina Perwira', h: 8.0, st: 3, t: 'office', own: true, note: 'Paviliun layanan modernis 2 lantai ber-parapet putih & dak atap gelap.' },
-  w155110690:  { n: 'SMP Negeri 4 Jakarta (Cagar Budaya Perwira)', h: 12.5, st: 3, t: 'school', own: true, note: 'SMP Negeri 4 Jakarta (Jl. Perwira No. 10): kompleks sekolah bersejarah beratap genteng terakota, selasar panjang putih-krem, & halaman upacara.' },
-  w1160795929: { n: 'Paviliun Lobi Barat & Tiket Stasiun Gambir', h: 5.8, st: 3, t: 'transportation', own: true, note: 'Paviliun lobi barat & layanan penumpang Stasiun Gambir ber-kanopi hijau zamrud-putih serasi kubah atap utama Gambir.' },
+  w155110690:  { n: 'SMP Negeri 4 Jakarta · Perwira', h: 14.0, st: 3, t: 'school', own: true, note: 'SMP Negeri 4 Jakarta (Jl. Perwira No. 10): sayap kelas menghadap halaman upacara; plester biru dan atap genteng dari foto sekolah. Tinggi sayap jalan mengikuti perkiraan atlas.' },
+  w1160795929: { n: 'KFC Stasiun Gambir', h: 7.4, st: 3, t: 'fast_food', own: true, note: 'KFC Stasiun Gambir (area parkir barat-selatan w1160795929, diverifikasi OSM way 1160795929 + satelit & foto eksterior Google Maps Des 2025/Nov 2026): bangunan L 2 lantai panel logam gelombang hitam-arang ber-trim putih-abu, kanopi gantung bertiang tarik, logo resmi KFC & huruf 3D merah, atap sayap utara bergelombang krem-tan, serta teras outdoor sudut barat laut berpayung merah.' },
 
   /* ---- 6) WEST REAR ABDUL MUIS / BUDI KEMULIAAN SUPERBLOCK ---- */
   w122152095:  { n: 'Menara Perkantoran Abdul Muis Selatan A', h: 42.0, st: 3, t: 'office', own: true, note: 'Menara perkantoran modern 12 lantai koridor Jl. Abdul Muis–Budi Kemuliaan ber-kaca biru gelap & sirip batu granit.' },
@@ -274,20 +279,14 @@ export function initMonasRingOuterBlocks(ctx) {
   };
 
   const putVehicle = (wx, wz, yaw, matBody, y0 = 0.16, isBus = false) => {
+    if (!isBus) return parkVehicle(ctx, wx, wz, -yaw, y0);
     const fc = frame(wx, wz, yaw);
-    const len = isBus ? 10.6 : 4.45, wid = isBus ? 2.45 : 1.82, h = isBus ? 3.15 : 1.44;
-    /* Grounded wheel/underbody sill so vehicles sit solidly on asphalt/concrete with zero hover gap */
-    LMK.put(matIron, box(fc,  len * 0.30, 0, y0, isBus ? 1.15 : 0.68, isBus ? 0.52 : 0.36, wid * 0.98), -1);
-    LMK.put(matIron, box(fc, -len * 0.30, 0, y0, isBus ? 1.15 : 0.68, isBus ? 0.52 : 0.36, wid * 0.98), -1);
-    if (isBus) {
-      LMK.put(matBody,    box(fc, 0, 0, y0 + 0.36, len, h * 0.42, wid), -1);
-      LMK.put(matDarkGls, box(fc, 0.12, 0, y0 + 0.36 + h * 0.40, len * 0.94, h * 0.34, wid * 0.96), -1);
-      LMK.put(matWhite,   box(fc, 0, 0, y0 + 0.36 + h * 0.74, len * 0.96, 0.24, wid * 0.94), -1);
-    } else {
-      LMK.put(matBody,    box(fc, 0, 0, y0 + 0.24, len, h * 0.44, wid), -1);
-      LMK.put(matDarkGls, box(fc, -0.18, 0, y0 + 0.24 + h * 0.42, len * 0.54, h * 0.36, wid * 0.86), -1);
-      LMK.put(matBody,    box(fc, -0.18, 0, y0 + 0.24 + h * 0.78, len * 0.48, 0.08, wid * 0.82), -1);
-    }
+    const len = 10.6, wid = 2.45, h = 3.15;
+    LMK.put(matIron, box(fc,  len * 0.30, 0, y0, 1.15, 0.52, wid * 0.98), -1);
+    LMK.put(matIron, box(fc, -len * 0.30, 0, y0, 1.15, 0.52, wid * 0.98), -1);
+    LMK.put(matBody,    box(fc, 0, 0, y0 + 0.36, len, h * 0.42, wid), -1);
+    LMK.put(matDarkGls, box(fc, 0.12, 0, y0 + 0.36 + h * 0.40, len * 0.94, h * 0.34, wid * 0.96), -1);
+    LMK.put(matWhite,   box(fc, 0, 0, y0 + 0.36 + h * 0.74, len * 0.96, 0.24, wid * 0.94), -1);
     LMK.put(lbGlow, box(fc,  len * 0.50, 0, y0 + 0.54, 0.06, 0.16, wid * 0.70), -1);
     LMK.put(matRed, box(fc, -len * 0.50, 0, y0 + 0.54, 0.06, 0.16, wid * 0.70), -1);
   };
@@ -473,20 +472,13 @@ export function initMonasRingOuterBlocks(ctx) {
         if (ctx.WORLD_ANCHORS?.seats) ctx.WORLD_ANCHORS.seats.push({ x: bx, y: 0.24, z: bz, yaw: -a, kind: 'bench', occ: -1 });
       }
       /* Strictly Road-Clear Official Ministerial Sedans & Buses parked ONLY between real OSM parking aisles (guarded by ctx.roadNear & ctx.inBld -> ZERO road overlap!) */
-      const carMats = [matCarBlk, matCarBlk, matCarSlv, matCarGrey, matCarBlk, matCarBlu];
       const putOfficialVeh = (vx, vz, yaw, isBus, idx) => {
         if (ctx.roadNear?.(vx, vz, -1, isBus ? 3.2 : 2.2) || ctx.inBld?.(vx, vz, 1.8)) return;
+        if (!isBus) return parkVehicle(ctx, vx, vz, -yaw, 0.16);
         const fc = frame(vx, vz, yaw);
-        if (isBus) {
-          LMK.put(matBusCream, box(fc, 0, 0, 0.38, 8.6, 1.58, 2.38), fid);
-          LMK.put(matDarkGls,  box(fc, 0.12, 0, 1.74, 8.0, 0.96, 2.40), fid);
-          LMK.put(matWhite,    box(fc, 0, 0, 2.68, 8.4, 0.24, 2.32), fid);
-        } else {
-          const cm = carMats[idx % carMats.length];
-          LMK.put(cm,         box(fc, 0, 0, 0.24, 4.45, 0.68, 1.84), fid);
-          LMK.put(matDarkGls, box(fc, -0.16, 0, 0.88, 2.38, 0.52, 1.64), fid);
-          LMK.put(cm,         box(fc, -0.16, 0, 1.38, 2.08, 0.10, 1.56), fid);
-        }
+        LMK.put(matBusCream, box(fc, 0, 0, 0.38, 8.6, 1.58, 2.38), fid);
+        LMK.put(matDarkGls,  box(fc, 0.12, 0, 1.74, 8.0, 0.96, 2.40), fid);
+        LMK.put(matWhite,    box(fc, 0, 0, 2.68, 8.4, 0.24, 2.32), fid);
       };
       /* 1) VIP Parking Ring bays strictly between OSM aisles w201190462 (-1627), w201190493 (-1639), w1452665149 (-1652), w201190458 (-1668) */
       for (let ci = 0; ci < 9; ci++) {
@@ -661,31 +653,10 @@ export function initMonasRingOuterBlocks(ctx) {
   /* ============================================================================
      5) NE / EAST MERDEKA TIMUR: PERTAMINA ANNEX, PRAMUKA, KOSTRAD, SMPN 4, GAMBIR (10)
      ============================================================================ */
-  /* Replaces giant ugly brown-grey slab (w328302014) at prominent Monas NE / Istiqlal / Jl. Perwira corner! */
-  addDet('w328302014', ({ fid, ring, o, cx, cz, scaleR }) => {
-    const H = 16.5;
-    LMK.put(matAndesite, ext([scaleR(ring, 1.005)], -0.18, 2.0), fid);
-    LMK.put(matBlueGls,  ext([scaleR(ring, 0.980)], 2.0, H - 1.6), fid);
-    for (let y = 2.0; y < H - 1.8; y += 3.6) {
-      LMK.put(matWhite, ext([scaleR(ring, 1.002)], y, y + 1.35), fid);
-    }
-    for (const e of edges(ring, 6)) {
-      const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
-      const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
-      for (let s = 2.2; s < e.l - 1.6; s += 4.2) {
-        LMK.put(matWhite, box(e.fr, s, -0.26 * outS, 2.0, 0.56, H - 3.4, 0.52), fid);
-      }
-    }
-    /* Subtle corporate Pertamina red-blue-green horizontal architectural reveal under matte dark roof parapet */
-    LMK.put(matNavy,  ext([scaleR(ring, 1.010)], H - 1.6, H - 0.95), fid);
-    LMK.put(matRed,   ext([scaleR(ring, 1.012)], H - 0.95, H - 0.52), fid);
-    LMK.put(matGreen, ext([scaleR(ring, 1.010)], H - 0.52, H - 0.12), fid);
-    putMatteRoof(ring, o, H, matWhite, fid, { parH: 1.25, mepH: 2.2, solar: true });
-    const eW = pickFacingEdge(ring, cx, cz, -1, 0, 12);
-    if (eW) {
-      put3DText(LMK, matWhite, 'PERTAMINA', eW.mx + eW.ox * 0.65, H - 1.5, eW.mz + eW.oz * 0.65, eW.ox, eW.oz, 1.35, 0.24, fid, 0.14, 0.10);
-    }
-  });
+  addDet('w328302014', b => buildPerwiraHeritage(ctx,b,{
+    wall:matWhite, trim:matTrav, glass:matDarkGls, stone:matAndesite, deck:matRoofDk, tile:tileM,
+    red:matRed, blue:matNavy, green:matGreen, ink:matRoofDk,
+  }));
   /* Kwartir Nasional Gerakan Pramuka (w659012894) facing Jl. Medan Merdeka Timur */
   buildHeritageVilla('w659012894', 15.5, matCream, matBronze, { rise: 4.6, label: 'KWARNAS PRAMUKA', labelDir: [-1, 0], labelMat: goldM, labelSize: 1.05 });
   buildHeritageVilla('w659012892', 14.5, matCream, tileM, { rise: 3.8 });
@@ -694,16 +665,181 @@ export function initMonasRingOuterBlocks(ctx) {
   buildHeritageVilla('w490039538',  8.5, matWhite, tileM, { rise: 2.8 });
   buildHeritageVilla('w492893384', 11.0, matCream, matBronze, { rise: 3.2 });
   buildCivicModern('w499209522',    8.0, matWhite, matBlueGls, { bay: 3.4, noMep: true });
-  buildHeritageVilla('w155110690', 12.5, matWhite, tileM, { rise: 3.6, label: 'SMPN 4 JAKARTA', labelDir: [0, -1], labelSize: 0.90 });
+  drawPerwiraNeighbors(ctx, {cream:matCream, glass:matDarkGls, trim:matAlu, stone:matAndesite,
+    clay:tileM, dark:matRoofDk, metal:matWallGrey, light:matCurb, brown:matMaroonRf});
 
-  /* Stasiun Gambir West Entry & Ticketing Pavilion (w1160795929) matching Gambir emerald-sage roof */
-  addDet('w1160795929', ({ fid, ring, o }) => {
-    const H = 5.4;
-    LMK.put(monasPlazaMat, ext([ring], -0.18, 0.35), fid);
-    LMK.put(matBlueGls,    ext([insetRing ? (insetRing(ring, 0.45) || ring) : ring], 0.35, H - 0.8), fid);
-    LMK.put(matWhite,      ext([ring], H - 0.85, H - 0.15), fid);
-    LMK.put(matEmerald,    polyLimasan(ring, H - 0.15, 2.2, 0.35, 3.2, 4), fid);
-    LMK.put(lbGlow,        box(o, (o.u0 + o.u1) * 0.5, (o.v0 + o.v1) * 0.5, H - 0.95, Math.max(3, (o.u1 - o.u0) * 0.72), 0.10, Math.max(3, (o.v1 - o.v0) * 0.72)), fid);
+  /* KFC Stasiun Gambir (w1160795929 — verified real-world L-shaped 2F pavilion inside west/south parking lot;
+     OSM way 1160795929 + Google Maps satellite & Dec 2025/Nov 2026 place exterior photos).
+     Replaces the old ungrounded emerald-green pyramid stub with articulated charcoal corrugated metal cladding,
+     recessed black-framed multi-pane glazing, cantilevered awning with diagonal tension rods, official KFC logo box,
+     3D red KFC & Coffee fascia signage, ribbed beige-tan north-wing roof, screened HVAC units, NW patio terrace
+     with red umbrellas, entrance steps, bollards, black-white kanstin curb, and raised planter beds. */
+  addDet('w1160795929', ({ fid, ring }) => {
+    const matCharcoal = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x26292e, roughness: 0.54, metalness: 0.34 }), 'kfcGmbChr', { scale: 0.42, wetK: 0.18 });
+    const matPanelDk  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.46, metalness: 0.38 }), 'kfcGmbBlk', { scale: 0.38, wetK: 0.16 });
+    const matKfcRed   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc81d25, roughness: 0.36, metalness: 0.14 }), 'kfcGmbRed', { scale: 0.36, wetK: 0.16 });
+    const matUmbrel   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xb62b30, roughness: 0.80, metalness: 0.02 }), 'kfcGmbUmb', { scale: 0.42, wetK: 0.24 });
+    const matLogoBox  = mkOfficialLogoMat(ctx, 'kfc', { mode: 'fascia', bg: '#e8e8e6', accent: '#c81d25', wPx: 512, hPx: 256, padX: 0.12, padY: 0.12 });
+    const matLogoRed  = mkOfficialLogoMat(ctx, 'kfc', { mode: 'fascia', bg: '#c81d25', accent: '#ffffff', wPx: 512, hPx: 180, padX: 0.12, padY: 0.12 });
+    const fr = frame(0, 0, 0); // +u = +X East, +v = +Z South, ry = 0
+
+    // Exact canonical L-shaped decomposition matching w1160795929 vertices:
+    // main south block: x=312.5..326.0, z=-724.0..-716.75 (13.5 x 7.25 m)
+    // north wing:       x=317.0..323.5, z=-731.0..-724.0  (6.5 x 7.0 m)
+    // ne step:          x=323.5..326.0, z=-728.0..-724.0  (2.5 x 4.0 m)
+    // nw terrace:       x=312.5..317.0, z=-731.0..-724.0  (4.5 x 7.0 m)
+    const mX = 319.25, mZ = -720.375, mW = 13.5, mD = 7.25;
+    const nwX = 320.25, nwZ = -727.5, nwW = 6.5, nwD = 7.0;
+    const neX = 324.75, neZ = -726.0, neW = 2.5, neD = 4.0;
+    const H = 7.20, H1 = 3.65, Hn = 5.30;
+
+    // 1) Grounded base plinth & paved perimeter apron (embedded to -0.15 m, clears w201183557 & w674361328)
+    LMK.put(matCurb,    ext([ring], -0.15, 0.44), fid);
+    LMK.put(matConblock, box(fr, 314.75, -727.50, -0.15, 4.70, 0.53, 7.10), -1); // NW outdoor patio deck
+    LMK.put(matPadLight, box(fr, 311.55, -720.375, -0.15, 1.90, 0.51, 7.45), -1); // West entrance apron
+    LMK.put(matPadLight, box(fr, 319.25, -716.05, -0.15, 13.50, 0.51, 1.35), -1); // South apron
+
+    // 2) Ground floor core shell (exact L-footprint) + recessed storefront glazing (>= 0.45 m behind mullions)
+    LMK.put(matCharcoal, ext([ring], 0.44, H1), fid);
+    // West main storefront bay (e2: x=312.5, z=-724..-717)
+    LMK.put(matDarkGls,  box(fr, 312.48, -720.40, 0.48, 0.14, 2.86, 5.45), fid);
+    // Warm interior double-door entry & vertical wood/orange pull handles
+    LMK.put(lbGlow,      box(fr, 312.52, -720.40, 0.52, 0.08, 2.40, 1.95), fid);
+    LMK.put(matPanelDk,  box(fr, 312.39, -720.40, 0.46, 0.12, 2.90, 0.12), fid); // center door mullion
+    for (const dz of [-1.05, 1.05, -2.68, 2.68]) {
+      LMK.put(matPanelDk, box(fr, 312.36, -720.40 + dz, 0.44, 0.22, 3.12, 0.18), fid);
+    }
+    for (const dz of [-0.14, 0.14]) {
+      LMK.put(matOrange, box(fr, 312.34, -720.40 + dz, 1.15, 0.07, 0.85, 0.06), fid);
+    }
+    // South storefront glazing bay (e1: z=-716.75, x=312.5..326.0)
+    LMK.put(matDarkGls,  box(fr, 319.25, -716.72, 0.65, 10.60, 2.60, 0.14), fid);
+    for (let sx = 314.0; sx <= 324.6; sx += 2.65) {
+      LMK.put(matPanelDk, box(fr, sx, -716.64, 0.44, 0.18, 3.10, 0.22), fid);
+    }
+    // East walkway-facing glazing strip (e0: x=326.0, shallow trim <= 0.65 m to stay well clear of w201183557)
+    LMK.put(matDarkGls,  box(fr, 326.02, -720.40, 0.85, 0.12, 2.30, 5.80), fid);
+    for (const ez of [-723.1, -721.3, -719.5, -717.7]) {
+      LMK.put(matPanelDk, box(fr, 326.09, ez, 0.44, 0.18, 3.05, 0.18), fid);
+    }
+    // Inner terrace-facing glazing (e4: x=317.0, z=-730..-724.5)
+    LMK.put(matDarkGls,  box(fr, 316.98, -727.30, 0.65, 0.12, 2.60, 4.90), fid);
+
+    // 3) Ground-floor horizontal matte-black fascia canopy + cantilevered entrance awning with tension rods
+    LMK.put(matPanelDk, box(fr, 311.82, -720.45, 3.55, 1.38, 0.62, 7.25), fid); // west fascia
+    LMK.put(matPanelDk, box(fr, 319.25, -716.22, 3.55, 13.70, 0.62, 1.15), fid); // south fascia
+    LMK.put(matPanelDk, box(fr, 326.32, -720.45, 3.55, 0.66, 0.48, 7.25), fid); // east drip canopy (clears road)
+    LMK.put(matPanelDk, box(fr, 316.52, -727.50, 3.55, 1.00, 0.42, 6.80), fid); // NW terrace rain drip
+    LMK.put(lbGlow,     box(fr, 311.75, -720.40, 3.48, 0.72, 0.06, 5.80), fid); // west soffit downlight strip
+    LMK.put(lbGlow,     box(fr, 319.25, -716.20, 3.48, 11.20, 0.06, 0.42), fid); // south soffit downlight strip
+    // Thinner cantilevered awning over main entrance steps + diagonal steel tension rods
+    LMK.put(matPanelDk, box(fr, 310.75, -720.40, 3.36, 1.85, 0.13, 3.60), fid);
+    for (const tz of [-721.75, -719.05]) {
+      LMK.put(matAlu, new THREE.CylinderGeometry(0.032, 0.032, 2.24, 6)
+        .rotateZ(-0.92).translate(311.62, 4.02, tz), fid);
+      LMK.put(matAlu, box(fr, 312.46, tz, 4.65, 0.12, 0.22, 0.12), fid); // upper wall anchor plate
+    }
+
+    // 4) Upper floor: main 2F charcoal corrugated metal box + white/light-grey perimeter trim + recessed window bands
+    LMK.put(matCharcoal, box(fr, mX, mZ, H1, mW, H - H1, mD), fid);
+    // Lower north utility/kitchen wing (matches satellite lighter tan/beige-grey ribbed roof deck)
+    LMK.put(matCharcoal, box(fr, nwX, nwZ, H1, nwW, Hn - H1, nwD), fid);
+    LMK.put(matCharcoal, box(fr, neX, neZ, H1, neW, Hn - H1, neD), fid);
+    // Vertical corrugated ribbing on upper charcoal walls (west, south, north-wing west)
+    for (let z = -723.6; z <= -717.1; z += 0.78) {
+      LMK.put(matPanelDk, box(fr, 312.45, z, H1 + 0.12, 0.09, H - H1 - 0.24, 0.14), fid);
+    }
+    for (let x = 312.9; x <= 325.6; x += 0.90) {
+      LMK.put(matPanelDk, box(fr, x, -716.70, H1 + 0.12, 0.14, H - H1 - 0.24, 0.09), fid);
+    }
+    for (let z = -730.5; z <= -724.4; z += 0.85) {
+      LMK.put(matPanelDk, box(fr, 316.95, z, H1 + 0.10, 0.08, Hn - H1 - 0.20, 0.14), fid);
+    }
+    // Thin crisp light-grey/white perimeter trim framing upper box & floor break
+    LMK.put(matAlu, box(fr, mX, mZ, H1 - 0.04, mW + 0.24, 0.13, mD + 0.24), fid);
+    LMK.put(matAlu, box(fr, mX, mZ, H - 0.10, mW + 0.26, 0.16, mD + 0.26), fid);
+    // Recessed multi-pane upper window bands (west & south)
+    LMK.put(matDarkGls, box(fr, 312.44, -720.40, 4.55, 0.14, 1.48, 3.30), fid);
+    for (const wz of [-721.50, -720.40, -719.30]) {
+      LMK.put(matPanelDk, box(fr, 312.37, wz, 4.50, 0.12, 1.60, 0.09), fid);
+    }
+    LMK.put(matDarkGls, box(fr, 319.60, -716.69, 4.55, 7.60, 1.48, 0.14), fid);
+    for (let wx = 316.6; wx <= 322.8; wx += 1.55) {
+      LMK.put(matPanelDk, box(fr, wx, -716.62, 4.50, 0.09, 1.60, 0.12), fid);
+    }
+
+    // 5) Real verified signage: 3D red KFC on black fascia, official KFC logo box, red Coffee accent
+    put3DText(LMK, matKfcRed, 'KFC', 311.08, 3.63, -720.40, -1, 0, 0.48, 0.12, fid, 0.09, 0.04);
+    put3DText(LMK, matKfcRed, 'KFC', 319.25, 3.63, -715.62, 0, 1, 0.48, 0.12, fid, 0.09, 0.04);
+    put3DText(LMK, matKfcRed, 'Coffee', 312.36, 5.42, -717.85, -1, 0, 0.34, 0.07, fid, 0.04, 0.03);
+    mountLogoOnFrame(ctx, fr, 312.36, -722.65, 5.95, 1.90, 1.15, -Math.PI * 0.5, matLogoBox, { mat: matWhite, depth: 0.18, fid });
+    mountLogoOnFrame(ctx, fr, 319.25, -716.60, 6.42, 3.80, 0.96, 0, matLogoRed, { mat: matKfcRed, depth: 0.16, fid });
+
+    // 6) Fifth-facade roofs (ZERO green pyramid!)
+    // Main south dark flat membrane + closed hollow charcoal parapet + light coping + HVAC & exhaust hood
+    LMK.put(matRoofDk,   box(fr, mX, mZ, H - 0.08, mW - 0.40, 0.16, mD - 0.40), fid);
+    for (const [du, dv, w, d] of [
+      [mX, -723.82, mW, 0.36], [mX, -716.93, mW, 0.36],
+      [312.68, mZ, 0.36, mD - 0.72], [325.82, mZ, 0.36, mD - 0.72],
+    ]) {
+      LMK.put(matCharcoal, box(fr, du, dv, H, w, 0.52, d), fid);
+      LMK.put(matAlu,      box(fr, du, dv, H + 0.52, w + 0.08, 0.08, d + 0.08), fid);
+    }
+    for (const [hx, hz] of [[316.2, -719.2], [318.2, -719.2]]) {
+      LMK.put(matAlu,    box(fr, hx, hz, H + 0.08, 1.35, 0.92, 0.95), fid);
+      LMK.put(matPanelDk, box(fr, hx, hz, H + 1.00, 1.15, 0.10, 0.75), fid);
+    }
+    LMK.put(matAlu,      cyl(322.6, -721.2, H + 0.08, 1.25, 0.46, 0.42, 10), fid); // kitchen exhaust stack
+    LMK.put(matRoofDk,   box(fr, 323.5, -719.0, H + 0.08, 1.50, 0.48, 1.15), fid); // roof access hatch
+    // North wing & NE step: lighter beige-tan standing-seam ribbed utility roof matching satellite!
+    LMK.put(matTrav,     box(fr, nwX, nwZ, Hn - 0.06, nwW - 0.24, 0.14, nwD - 0.24), fid);
+    LMK.put(matTrav,     box(fr, neX, neZ, Hn - 0.06, neW - 0.20, 0.14, neD - 0.20), fid);
+    for (let rx = 317.45; rx <= 325.45; rx += 0.85) {
+      const len = rx <= 323.45 ? 6.6 : 3.6;
+      const rz = rx <= 323.45 ? -727.5 : -726.0;
+      LMK.put(matCurb, box(fr, rx, rz, Hn + 0.08, 0.08, 0.09, len), fid);
+    }
+    LMK.put(matCharcoal, box(fr, nwX, -730.86, Hn, nwW, 0.34, 0.28), fid);
+    LMK.put(matCharcoal, box(fr, 317.14, nwZ, Hn, 0.28, 0.34, nwD - 0.28), fid);
+    LMK.put(matNavy,     cyl(320.4, -729.1, Hn + 0.08, 1.38, 0.62, 0.58, 12), fid); // overhead water tank
+
+    // 7) Entrance steps, raised planters, NW outdoor terrace tables/umbrellas, bollards & black-white kanstin curb
+    for (let si = 0; si < 3; si++) {
+      LMK.put(matCurb, box(fr, 311.35 + si * 0.36, -720.40, 0.08 + si * 0.10, 0.42, 0.14 + si * 0.06, 3.20), -1);
+    }
+    for (const pz of [-722.95, -717.85]) {
+      LMK.put(matCurb, box(fr, 311.55, pz, 0.22, 1.35, 0.46, 1.55), -1);
+      LMK.put(matLawn, box(fr, 311.55, pz, 0.66, 1.15, 0.06, 1.35), -1);
+      globalThis.window?.__EXTRA_SHRUBS?.push([311.55, 0.72, pz, 0, 0.85, 0.62, 0.85, 0.24, 0.52, 0.18]);
+    }
+    // NW recessed outdoor courtyard: 2 patio tables + red octagonal umbrellas + planter edge
+    for (const [ux, uz] of [[314.65, -726.15], [314.65, -729.05]]) {
+      LMK.put(matPanelDk, cyl(ux, uz, 0.38, 0.74, 0.08, 0.07, 8), -1);
+      LMK.put(matWhite,   cyl(ux, uz, 1.10, 0.07, 0.62, 0.62, 10), -1);
+      for (const [sx, sz] of [[-0.78, 0], [0.78, 0], [0, -0.78], [0, 0.78]]) {
+        LMK.put(matPanelDk, cyl(ux + sx, uz + sz, 0.38, 0.46, 0.19, 0.19, 6), -1);
+      }
+      LMK.put(matAlu,    cyl(ux, uz, 1.17, 1.48, 0.035, 0.035, 6), -1);
+      LMK.put(matUmbrel, new THREE.ConeGeometry(1.38, 0.58, 8).translate(ux, 2.74, uz), -1);
+    }
+    // Low planter strip along NW terrace west edge (strictly inside apron, clear of w674361328)
+    LMK.put(matCurb, box(fr, 312.68, -727.50, 0.22, 0.54, 0.48, 6.30), -1);
+    LMK.put(matLawn, box(fr, 312.68, -727.50, 0.68, 0.38, 0.05, 6.08), -1);
+    for (const sz of [-729.7, -727.5, -725.3]) {
+      globalThis.window?.__EXTRA_SHRUBS?.push([312.68, 0.74, sz, 0, 0.52, 0.58, 0.52, 0.22, 0.48, 0.18]);
+    }
+    // Stainless entrance bollards + alternating black-white kanstin curb along west parking edge
+    // (steps inward north of z=-724 to stay clear of curving driveway w674361328).
+    for (const bz of [-722.25, -721.20, -719.60, -718.55]) {
+      LMK.put(matAlu, cyl(310.55, bz, -0.05, 0.90, 0.085, 0.08, 8), -1);
+      LMK.put(lbGlow, cyl(310.55, bz, 0.72, 0.10, 0.088, 0.088, 8), -1);
+    }
+    for (let kz = -724.0, ki = 0; kz <= -716.8; kz += 0.95, ki++) {
+      LMK.put(ki % 2 === 0 ? matWhite : matPanelDk, box(fr, 310.55, kz, 0.10, 0.22, 0.24, 0.92), -1);
+    }
+    for (let kz = -730.2, ki = 0; kz < -724.0; kz += 0.95, ki++) {
+      LMK.put(ki % 2 === 0 ? matWhite : matPanelDk, box(fr, 312.22, kz, 0.10, 0.22, 0.24, 0.92), -1);
+    }
   });
 
   /* ============================================================================
@@ -766,9 +902,7 @@ export function initMonasRingOuterBlocks(ctx) {
         LMK.put(matWhite, box(fC, -6.7 + ci * 4.4, 5.2, 0.15, 0.12, 0.02, 4.8), fid);
         const [vx, vz] = fC.P(-4.5 + ci * 4.4, 5.2);
         if (!ctx.roadNear?.(vx, vz, -1, 2.2) && !ctx.inBld?.(vx, vz, 1.6)) {
-          const fv = frame(vx, vz, fC.a + Math.PI * 0.5);
-          LMK.put(ci % 2 === 0 ? matCarBlk : matCarSlv, box(fv, 0, 0, 0.20, 4.4, 0.66, 1.82), fid);
-          LMK.put(matDarkGls, box(fv, -0.14, 0, 0.84, 2.35, 0.50, 1.62), fid);
+          parkVehicle(ctx, vx, vz, fC.ry - Math.PI * 0.5, 0.145);
         }
       }
       for (let du = -14; du <= 14; du += 5.6) {
@@ -820,9 +954,7 @@ export function initMonasRingOuterBlocks(ctx) {
         LMK.put(matWhite, box(fM, -14.8 + ci * 6.0, 4.4, 0.15, 0.12, 0.02, 4.6), fid);
         const [vx, vz] = fM.P(-12.0 + ci * 6.0, 4.4);
         if (!ctx.roadNear?.(vx, vz, -1, 2.4) && !ctx.inBld?.(vx, vz, 1.6)) {
-          const fv = frame(vx, vz, fM.a + Math.PI * 0.5);
-          LMK.put(ci % 3 === 0 ? matCarRed : ci % 3 === 1 ? matCarSlv : matCarBlk, box(fv, 0, 0, 0.20, 4.35, 0.65, 1.80), fid);
-          LMK.put(matDarkGls, box(fv, -0.14, 0, 0.83, 2.30, 0.48, 1.60), fid);
+          parkVehicle(ctx, vx, vz, fM.ry - Math.PI * 0.5, 0.145);
         }
       }
       LMK.put(matWhite, box(fM, 17.5, 4.6, -0.14, 2.6, 2.65, 2.4), fid);
@@ -1412,28 +1544,8 @@ export function initMonasRingOuterBlocks(ctx) {
     });
   }
 
-  /* 7B2) PERTAMINA HQ CAMPUS COURTYARD & VISITOR PARKING (x = 408..490, z = -1206..-1128)
-          Replaces the bare light-grey tarmac desert between Pertamina West Annex (w328302014) and Pertamina HQ Tower (w314516557)! */
-  {
-    LMK.put(matAsph, new THREE.BoxGeometry(74.0, 0.30, 68.0).translate(446.0, -0.03, -1168.0), -1);
-    for (const iz of [-1188, -1152]) {
-      LMK.put(monasMarble, new THREE.BoxGeometry(62.0, 0.36, 3.0).translate(446.0, 0.04, iz), -1);
-      LMK.put(matLawn,     new THREE.BoxGeometry(60.0, 0.40, 2.0).translate(446.0, 0.06, iz), -1);
-      for (const tx of [424, 446, 468]) {
-        if (ctx.state.EXTRA_TREES) ctx.state.EXTRA_TREES.push([tx, iz, 3, 0.84, 0.96, 2]);
-      }
-      putStreetLamp(430, iz, 0, true, 7.6);
-      putStreetLamp(462, iz, 0, true, 7.6);
-    }
-    let pi = 0;
-    for (const rz of [-1196, -1172, -1140]) {
-      for (let px = 418; px <= 474; px += 5.6) {
-        LMK.put(matWhite, new THREE.BoxGeometry(0.14, 0.04, 4.8).translate(px - 2.7, 0.15, rz), -1);
-        if ((pi % 4) !== 2) putVehicle(px, rz, Math.PI * 0.5, carPalette[pi % carPalette.length], 0.15, false);
-        pi++;
-      }
-    }
-  }
+  // Perwira: actual southwest lot and the landscaped arrival island are owned
+  // by the shared Banteng parcel plan. No slab or cars underneath the HQ podium.
 
   // 7C) Public parking + walk are emitted once with the Sapta Pesona wings,
   // using the shared parked-vehicle registry and both road atlas clearances.
@@ -1480,26 +1592,10 @@ export function initMonasRingOuterBlocks(ctx) {
     }
   };
 
-  /* 8A) PATUNG KUDA ARJUNA WIJAYA ROUNDABOUT ENHANCEMENT (exact pond w256807121: center (-515, -330)) */
-  {
-    const px = -515.0, pz = -330.0;
-    LMK.put(monasMarble, new THREE.TorusGeometry(23.5, 0.65, 8, 40).rotateX(Math.PI * 0.5).translate(px, 0.44, pz), -1);
-    LMK.put(matRed,      new THREE.TorusGeometry(24.6, 0.24, 6, 40).rotateX(Math.PI * 0.5).translate(px, 0.26, pz), -1);
-    for (let k = 0; k < 12; k++) {
-      const a = (k / 12) * Math.PI * 2;
-      const lx = px + Math.cos(a) * 21.8, lz = pz + Math.sin(a) * 21.8;
-      LMK.put(lbGlow, cyl(lx, lz, 0.42, 0.45, 0.24, 0.18, 6), -1);
-      if (k % 3 === 0) {
-        putStreetLamp(px + Math.cos(a) * 26.8, pz + Math.sin(a) * 26.8, a + Math.PI, false, 7.6);
-      }
-    }
-    putSignalGantry(-540.0, -372.0, 0, 5.2);
-    putSignalGantry(-482.0, -366.0, Math.PI, 5.2);
-    putSignalGantry(-470.0, -310.0, Math.PI * 0.5, 5.2);
-    putZebraCross(-515.0, -372.0, 0, 18.0, 3.6);
-    putZebraCross(-468.0, -334.0, Math.PI * 0.5, 16.0, 3.6);
-    putSidewalkKit(-474.0, -370.0, 0);
-  }
+  /* 8A) Air Mancur Thamrin & Patung Kuda roundabout rim, underwater lights, crossings,
+     and approach furniture are owned exclusively by thamrin-precinct-detail.js and
+     thamrin-frontage.js (eliminates duplicate offset toruses, busway-blocking lamps,
+     and overlapping fake zebra slabs). */
 
   /* 8B) HARMONI / MAJAPAHIT / MERDEKA UTARA–BARAT JUNCTION (-512, -1356) */
   {

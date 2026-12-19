@@ -5,6 +5,7 @@ import { buildYamahaCenter } from './gatot-yamaha.js';
 import { mandiriTower } from './scbd-mandiri.js';
 import { mk3DChannelMat, put3DText } from './text-3d.js';
 import { buildLouveredMepYard, buildBmuAndRoofSafety } from './tectonic-grammar.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 /**
  * Semanggi 360° Quadrant Architectural & Environmental Overhaul (`own: true` — 1:1 Google Maps Satellite!):
@@ -943,13 +944,8 @@ export function initSemanggiQuadrant(ctx) {
     const signTjBenhil   = mkTjHalteSign('BENDUNGAN HILIR');
     const signTjPolda    = mkTjHalteSign('POLDA METRO JAYA');
 
-    /* Helper: neatly parked Polri Patrol SUV inside Polda Metro Jaya compound yards (NEVER on roads!) */
     const putPolriSuv = (fr, du, dv, fid) => {
-      LMK.put(matDark,       box(fr, du, dv, 0.05, 4.3, 0.52, 1.85), fid);
-      LMK.put(matPoldaWht,   box(fr, du, dv, 0.52, 4.4, 0.72, 1.88), fid);
-      LMK.put(matPatrolBlue, box(fr, du, dv, 0.74, 4.44, 0.22, 1.92), fid);
-      LMK.put(matPoldaBlueG, box(fr, du - 0.18, dv, 1.24, 2.35, 0.58, 1.66), fid);
-      LMK.put(matPatrolBlue, box(fr, du - 0.15, dv, 1.82, 0.42, 0.16, 1.15), fid); // blue police lightbar!
+      parkVehicle(ctx, ...fr.P(du, dv), fr.ry, 0.05, 'patwal');
     };
     const signPoldaUtama = mkOfficialLogoMat(ctx, null, {
       bg: '#242830', wPx: 640, hPx: 140, dayGlow: 0.10, nightGain: 1.75,
@@ -1977,7 +1973,6 @@ export function initSemanggiQuadrant(ctx) {
       /* Security pos satpam & striped barrier arm at lot entry */
       LMK.put(matSulWhite, box(fP, -L * 0.44, -W * 0.36, 0.14, 2.4, 2.55, 2.0), fidSP);
       LMK.put(matSulRoof,  box(fP, -L * 0.44, -W * 0.36, 2.68, 2.9, 0.32, 2.5), fidSP);
-      const carMats = [matCarPaintA, matCarPaintB, matCarPaintC];
       const stepU = (L - 7.0) / Math.max(2, nCols);
       for (let i = 0; i < nCols; i++) {
         const u = -L * 0.5 + 3.8 + (i + 0.5) * stepU;
@@ -1986,12 +1981,8 @@ export function initSemanggiQuadrant(ctx) {
           /* Crisp painted stall dividers & wheel stops */
           LMK.put(matSulWhite, box(fP, u - stepU * 0.5, vBay, 0.165, 0.14, 0.02, 4.4), fidSP);
           LMK.put(matAndesite, box(fP, u, sv * (W * 0.29 - sv * 1.8), 0.16, 1.80, 0.16, 0.20), fidSP);
-          /* Deterministic realistic occupancy (~72%) with sculpted two-tier car bodies */
-          if ((i * 7 + (sv > 0 ? 3 : 1)) % 11 !== 0) {
-            const cm = carMats[(i + (sv > 0 ? 1 : 0)) % carMats.length];
-            LMK.put(cm,          box(fP, u, vBay, 0.24, 1.78, 0.72, 4.05), fidSP);
-            LMK.put(matDark,     box(fP, u, vBay - sv * 0.15, 0.94, 1.48, 0.54, 2.10), fidSP);
-          }
+          const occupied = (i * 7 + (sv > 0 ? 3 : 1)) % 11 !== 0;
+          parkVehicle(ctx, ...fP.P(u, vBay), fP.ry - sv * Math.PI * 0.5, 0.16, 'car', null, occupied ? null : { occupied: false });
         }
         if (i % 3 === 1) {
           const [ix, iz] = fP.P(u, 0);

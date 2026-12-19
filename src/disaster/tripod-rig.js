@@ -239,8 +239,8 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
   const lightningDur = (2.1 + random() * 1.15) * timeScale;
   const emergenceDur = (4.4 + random() * 1.45) * timeScale;
   const pressureDur = (1.15 + 0.25 * random()) * Math.sqrt(timeScale);
-  const legDeployDur = (1.28 + 0.16 * ((seed >>> 0) % 3)) * Math.sqrt(timeScale);
-  const liftDur = 1.65 * Math.sqrt(timeScale);
+  const legDeployDur = (1.60 + 0.14 * ((seed >>> 0) % 3)) * Math.sqrt(timeScale);
+  const liftDur = 3.15 * timeScale;
   const settleDur = 0.85 * Math.sqrt(timeScale);
   const awakeningDur = (2.1 + random() * 1.1) * timeScale;
   const minFirstRoam = (baseSwingDur * 3.0) + random() * (baseSwingDur * 1.1);
@@ -2552,7 +2552,7 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
       // Subsurface pressure begins bulging ground slightly after the primary strike hits
       const uL = clamp(state.phaseTime / Math.max(0.2, lightningDur), 0, 1);
       if (uL > 0.65) {
-        state.smoothHeave = (uL - 0.65) / 0.35 * (H * 0.012) * ALIEN_TUNING.heaveScale;
+        state.smoothHeave = (uL - 0.65) / 0.35 * (0.75 * timeScale) * ALIEN_TUNING.heaveScale;
         onHeave?.(state, emergeX, emergeZ, emergeR * 1.28, state.smoothHeave);
       }
       if (state.phaseTime >= lightningDur) {
@@ -2642,15 +2642,12 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
       state.emergeResistance = curResist;
 
       // Continuous terrain heave synchronized strictly to physical subsurface displacement & lattice uplift
-      const rawHeave = (state.emergeStage === 'PRESSURE'
-        ? smooth(clamp(state.emergeStageTime / pressureDur, 0, 1)) * (0.048 * H)
-        : (state.emergeStage === 'LEG_1' || state.emergeStage === 'LEG_2' || state.emergeStage === 'LEG_3')
-          ? (0.056 + 0.022 * clamp((fb.maxLift || 0) / Math.max(4, H * 0.06), 0, 1)) * H
-          : state.emergeStage === 'SELF_LIFT'
-            ? (0.075 * (1 - 0.65 * state.emergeLiftProg)) * H
-            : (0.024 * Math.max(0, 1 - state.emergeStageTime / settleDur)) * H) * ALIEN_TUNING.heaveScale;
-      const doneHeave = state.emergeStage === 'SETTLE' && state.emergeStageTime > settleDur * 0.85;
-      state.smoothHeave = doneHeave ? 0 : (state.smoothHeave + (Math.min(rawHeave, 0.085 * H * ALIEN_TUNING.heaveScale) - state.smoothHeave) * Math.min(1, dt * 6.5));
+      const peak = 3.6 * timeScale * ALIEN_TUNING.heaveScale;
+      const rawHeave = state.emergeStage === 'PRESSURE'
+        ? peak * (0.2 + 0.55 * smooth(clamp(state.emergeStageTime / pressureDur, 0, 1)))
+        : activeLegRank >= 0 ? peak * (0.78 + 0.22 * clamp((fb.maxLift ?? 0) / 2, 0, 1))
+        : state.emergeStage === 'SELF_LIFT' ? peak * (1 - smooth(clamp(state.emergeLiftProg * 1.6, 0, 1))) : 0;
+      state.smoothHeave += (rawHeave - state.smoothHeave) * (1 - Math.exp(-dt * 6.5));
       onHeave?.(state, emergeX, emergeZ, emergeR * 1.28, state.smoothHeave);
 
       // Keep already-planted legs hard-locked to their street puncture coordinates
@@ -2685,11 +2682,9 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
         const idx = legOrder[activeLegRank];
         const L = legs[idx];
         const prevY = L.y;
-        if (!L.breachFired) {
-          L.breachFired = true;
+        if (!L.emergeProg) {
           L.x = L.startX; L.z = L.startZ; L.y = gNow - H * 0.18;
           L.emergeProg = 0; L.emergeArchBlend = 1;
-          onLegBreach?.(state, L.idx, L.startX + (L.goalX - L.startX) * 0.45, gNow, L.startZ + (L.goalZ - L.startZ) * 0.45);
         }
         // Real material resistance slows/strains the leg motor until asphalt bonds snap!
         const resistDrag = 1 + 2.2 * (fb.legResistance?.[idx] || 0);
@@ -2698,17 +2693,26 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
         const lu = state.emergeLegProg[activeLegRank];
         const s = smooth(lu);
         L.emergeProg = lu;
-        // Single C1-continuous cubic-Bezier curved-leg arc: bursts upward -> arches high over rim -> stabs cleanly into ground!
         const rU = smooth(clamp((lu - 0.10) / 0.90, 0, 1));
         const rFrac = rU + Math.sin(rU * Math.PI) * 0.10 * (1 - rU * 0.5);
         L.x = L.startX + (L.goalX - L.startX) * rFrac;
         L.z = L.startZ + (L.goalZ - L.startZ) * rFrac;
-        const ilu = 1 - lu;
-        L.y = ilu * ilu * ilu * (gNow - H * 0.18)
-            + 3 * ilu * ilu * lu * (gNow + H * 0.34)
-            + 3 * ilu * lu * lu * (gNow + H * 0.32)
-            + lu * lu * lu * L.goalY;
-        L.vy = (L.y - prevY) / Math.max(0.016, dt);
+        // The actuator loads under the crust before extending. Brake the
+        // spear above the landing point, retaining a downward strike velocity.
+        const rise = smooth(clamp(lu / 0.54, 0, 1));
+        const drive = clamp((lu - 0.54) / 0.46, 0, 1);
+        const landing = groundAt(L.goalX, L.goalZ);
+        const crest = Math.max(gNow, landing) + H * 0.145;
+        L.y = (gNow - H * 0.18) * (1 - rise) + crest * rise
+          + (landing - crest) * drive * drive * (2.7 - 1.7 * drive);
+        L.vy = (L.y - prevY) / dt;
+        if (!L.breachFired) {
+          const surface = groundAt(L.x, L.z);
+          if (L.y >= surface) {
+            L.breachFired = true;
+            onLegBreach?.(state, L.idx, L.x, surface, L.z);
+          }
+        }
         L.conduitPulse = 0.55 + 0.45 * (fb.legResistance?.[idx] || 0);
         // Keep head/pelvis strictly submerged while legs fight & anchor!
         const targetBuriedY = buriedPelvisY + (plantedCount * 0.015 * H);
@@ -2734,7 +2738,8 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
             unitId: state.id, seed: state.seed, leg: L.idx, time: state.age,
             x: L.x, y: L.y, z: L.z, bodyX: state.pelvis.x, bodyZ: state.pelvis.z,
             nx: L.normal.x, ny: L.normal.y, nz: L.normal.z,
-            yaw: L.footYaw, padR: padR * 0.72, lobes: 3, vy: -9 * timeScale, emergence: true,
+            yaw: L.footYaw, padR: padR * 0.72, lobes: 3,
+            vy: (landing - crest) * 0.3 / (0.46 * effLegDur * resistDrag), emergence: true,
             load: massKt * 1000 * 0.64, loadK, material: surfaceAt(L.x, L.z),
             duration: baseSwingDur * 2, crushed: [], scaleK, H,
           });
@@ -2749,14 +2754,16 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
         state.emergeLiftProg = clamp(state.emergeLiftProg + (dt / liftDur) / headDrag, 0, 1);
         const lu = smooth(state.emergeLiftProg);
         state.emergeK = 0.26 + 0.70 * lu;
-        const targetY = buriedPelvisY * (1 - lu) + (gNow + pelvisRestH) * lu;
+        // The crater drops below the chassis. The three planted feet carry it.
+        const supportY = (legs[0].y + legs[1].y + legs[2].y) / 3;
+        const targetY = (emergeG - H * 0.33) * (1 - lu) + (supportY + pelvisRestH) * lu;
         const kHoist = 24 / (timeScale * timeScale), cHoist = 5.6 / timeScale;
         state.pelvisVel.y += ((targetY - state.pelvis.y) * kHoist - state.pelvisVel.y * cHoist) * dt;
         state.pelvis.y += state.pelvisVel.y * dt;
         state.coreGlow = 0.04 + 0.14 * lu;
 
         // Atomic central ground excavation ONLY once the head dome physically pushes past ground level!
-        if (!state.breachFired && state.emergeLiftProg >= 0.26) {
+        if (!state.breachFired && state.pelvis.y + headCrownOffset + prx.head.r * 0.85 >= gNow) {
           state.breachFired = true;
           onBodyBreach?.(state, emergeX, gNow, emergeZ, emergeR);
         }
@@ -2764,7 +2771,7 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
           state.emergeStage = 'SETTLE';
           state.emergeStageTime = 0;
           // Heavy weight-transfer banking shock as full mass settles onto the 3 spiked legs
-          state.pelvisVel.y -= H * 0.085 / timeScale;
+          state.pelvisVel.y *= 0.42;
           state.rollVel += personality.bankSign * 0.58;
           state.pitchVel += 0.28;
           if (!state.settleFired) {
@@ -2776,7 +2783,7 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
         // Phase V: Full Emergence weight-transfer banking & structural settlement
         const su = clamp(state.emergeStageTime / settleDur, 0, 1);
         state.emergeK = 0.96 + 0.04 * su;
-        const targetY = gNow + pelvisRestH;
+        const targetY = (legs[0].y + legs[1].y + legs[2].y) / 3 + pelvisRestH;
         const kSet = 22 / (timeScale * timeScale), cSet = 5.4 / timeScale;
         state.pelvisVel.y += ((targetY - state.pelvis.y) * kSet - state.pelvisVel.y * cSet) * dt;
         state.pelvis.y += state.pelvisVel.y * dt;

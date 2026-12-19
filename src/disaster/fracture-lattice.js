@@ -266,11 +266,14 @@ export function createFractureLattice(ctx, sim) {
     const ox = outDx / outL, oz = outDz / outL;
     // Heavy multi-ton concrete slabs heave upward briefly & crash right back onto the jagged breach rim (zero slow-mo floating!)
     t.vx = clamp(impVx * 0.55 + ox * (2.6 + 0.04 * lat.R), -13, 13);
-    t.vy = clamp(Math.max(3.5, impVy * 0.65), 3.5, 11.5);
+    // Only the stored bending energy is available once the bond breaks.
+    const rise = Math.min(1.05, (0.35 + 0.45 * t.strain) / t.thick);
+    t.vy = Math.min(Math.max(0, impVy * 0.65), Math.sqrt(2 * 9.81 * rise));
     t.vz = clamp(impVz * 0.55 + oz * (2.6 + 0.04 * lat.R), -13, 13);
     t.vrx = clamp(spinX * 0.75, -2.4, 2.4);
     t.vry = ((t.id & 1) ? 1 : -1) * 0.35;
     t.vrz = clamp(spinZ * 0.75, -2.4, 2.4);
+    t.py = Math.max(t.py, (ctx.getGroundY?.(t.px, t.pz) ?? lat.groundY) + t.thick * 0.48);
     t.rx = t.tiltX;
     t.rz = t.tiltZ;
 
@@ -278,7 +281,10 @@ export function createFractureLattice(ctx, sim) {
     const { R: RAPIER, world } = rapier();
     if (RAPIER && world) {
       try {
+        _tmpEuler.set(t.rx, t.ry, t.rz, 'YXZ');
+        _tmpQuat.setFromEuler(_tmpEuler);
         const rbDesc = RAPIER.RigidBodyDesc.dynamic()
+          .setRotation(_tmpQuat)
           .setTranslation(t.px, t.py, t.pz)
           .setLinvel(t.vx, t.vy, t.vz)
           .setAngvel({ x: t.vrx, y: t.vry, z: t.vrz })
@@ -286,6 +292,8 @@ export function createFractureLattice(ctx, sim) {
           .setAngularDamping(0.35);
         const body = world.createRigidBody(rbDesc);
         const colDesc = RAPIER.ColliderDesc.cuboid(t.radius * 0.72, t.thick * 0.48, t.radius * 0.72)
+          // The proxy already transferred its impulse. Exclude the motorized twin (group 4).
+          .setCollisionGroups(0x10003)
           .setFriction(0.85)
           .setRestitution(0.08)
           .setDensity(2.3);
@@ -420,12 +428,13 @@ export function createFractureLattice(ctx, sim) {
         }
       }
 
-      // Apply plastic+elastic uplift to bonded tile
+      // Beyond yield, penetration fractures the crust instead of carrying it up the leg.
+      pushLift = Math.min(pushLift, t.thick + t.radius * 0.12);
       if (pushLift > t.lift) {
         t.lift += (pushLift - t.lift) * clamp(dt * 12, 0, 1);
       } else {
         // Partial elastic recovery toward plastic set (concrete doesn't snap back like rubber!)
-        const plasticFloor = t.strain * 1.8;
+        const plasticFloor = Math.min(t.thick, t.strain * 0.55);
         t.lift += (Math.max(plasticFloor, pushLift) - t.lift) * clamp(dt * 2.2, 0, 1);
       }
       t.tiltX += (clamp(pushTiltX, -0.78, 0.78) - t.tiltX) * clamp(dt * 10, 0, 1);
@@ -471,7 +480,7 @@ export function createFractureLattice(ctx, sim) {
       const t = tiles[i];
       if (t.detached || t.swallowed) continue;
       const trem = t.strain > 0.02 ? Math.sin(sim.time * 38 + t.id * 2.1) * 0.18 * clamp(t.strain, 0, 1) : 0;
-      t.py = t.hy + t.lift + trem;
+      t.py = (ctx.getGroundY?.(t.px, t.pz) ?? lat.groundY) - t.thick * 0.52 + t.lift + trem;
       if (t.lift > _feedback.maxLift) _feedback.maxLift = t.lift;
       if (t.mesh) {
         if (!t.mesh.visible && (t.lift > 0.28 || (t.lift > 0.14 && t.strain > 0.35))) t.mesh.visible = true;
@@ -573,7 +582,7 @@ export function createFractureLattice(ctx, sim) {
           }
         } else {
           if (t.settled && !pulled) continue;
-          t.vy -= (pulled ? 4.0 : 15.0) * dt;
+          t.vy -= (pulled ? 4.0 : 9.81) * dt;
           t.px += t.vx * dt; t.py += t.vy * dt; t.pz += t.vz * dt;
           t.rx += t.vrx * dt; t.ry += t.vry * dt; t.rz += t.vrz * dt;
           const onSlabB = !sim.inside || sim.inside(t.px, t.pz);

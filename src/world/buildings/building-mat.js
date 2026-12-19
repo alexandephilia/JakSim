@@ -22,7 +22,7 @@ function buildingMat() {
         int _ofid = clamp(int(floor(aMeta.x + 0.5)), 0, 262143);
         vBldgOcc = texelFetch(uBldgOccTex, ivec2(_ofid & 511, _ofid >> 9), 0);
       } else {
-        vBldgOcc = vec4(0.55, 1.0, 0.68, 1.0);
+        vBldgOcc = vec4(0.0);
       }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', `#include <common>
       varying vec4 vMeta; flat varying vec4 vBldgOcc; varying vec2 vUvW; varying vec3 vTan; varying vec3 vWN; varying vec4 vInfo; varying float vFloor;
@@ -146,13 +146,14 @@ function buildingMat() {
           vec2 _cellUv = clamp((pg + cellSz * 0.5) / cellSz, vec2(0.0), vec2(1.0));
           // Differentiate before fract, lobby changes and clamped parallax. Scale by this face's room size.
           interior = evalInteriorV2Occ(r, _cellUv, uvWDx / cellSz, uvWDy / cellSz, cellSz, cid, seed, vInfo.w, _bKind, uHour, uNight, lod, vBldgOcc, _litRoom);
-          interior *= mix(0.65 + 0.35 * glassSun, 1.0, clamp(_litRoom * 1.4, 0.0, 1.0));
+          interior *= mix(0.80 + 0.20 * glassSun, 1.0, clamp(_litRoom * 1.4, 0.0, 1.0));
         }
         float _mStormS = smoothstep(0.10 + hash11(seed * 4.41) * 0.38, 0.34 + hash11(seed * 4.41) * 0.38, uStormDark);
         float _mDusk = max(max(uNight, _mStormS * 0.92), smoothstep(17.10, 17.90, hh) * (1.0 - smoothstep(29.70, 30.15, hh)));
         if (_mDusk > 0.005) {
           /* NYQUIST-SAFE ANTI-FLICKER MACRO NIGHT & STORM WINDOWS modulated by live building occupancy & evacuations! */
-          vec3 _mNight = bldMacroNight(seed, _bKind, hh, _mStormS, vUvW, fwUv, cellSz.x, effFloor) * (0.28 + 1.05 * vBldgOcc.r) * vBldgOcc.a;
+          float _mOccGain = smoothstep(0.0, 0.05, vBldgOcc.r) * min(1.38, 0.14 + 1.48 * vBldgOcc.r) * bldgOccAlive(vBldgOcc);
+          vec3 _mNight = bldMacroNight(seed, _bKind, hh, _mStormS, vUvW, fwUv, cellSz.x, effFloor) * _mOccGain;
           interior = mix(interior, mix(dayAmb * 0.36, _mNight, _mDusk), lod);
         } else {
           interior = mix(interior, dayAmb * 0.36, lod);
@@ -250,7 +251,7 @@ function buildingMat() {
       outgoingLight *= mix(1.0, mix(0.68, 1.0, glassSun), winMask * (1.0 - frameMask) * dayK);
       #include <opaque_fragment>`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-      float baseR = isRoof > 1.5 ? mix(0.36, 0.60, pbrR) : mix(0.72, 0.92, pbrR);
+      float baseR = isRoof > 1.5 ? mix(0.68, 0.88, pbrR) : mix(0.72, 0.92, pbrR);
       if (isZincR > 0.5) baseR = mix(0.28, 0.60, pbrR);
       /* [UNIFIED TOKSVIG OVERVIEW PBR AA] Subtle anti-shimmer AA while preserving reflective glass, marble, ACP & metal life across all zooms! */
       float tokR = (1.0 - smoothstep(0.32, 1.25, uPpm)) * 0.14;
@@ -292,7 +293,8 @@ function buildingMat() {
           float _winBoost = 0.0;
           if (winMask > 0.005) {
             float _aoReflG = mix(0.54 + 0.46 * textureLod(uHeightTex, mapUV(vWPos), 0.0).b, 1.0, smoothstep(14.0, 58.0, vWPos.y));
-            _winBoost = winMask * (1.0 - frameMask) * (0.42 + 0.68 * glass) * (0.46 + 0.72 * fresG) * (0.64 + 0.36 * _specZoomK) * _aoReflG;
+            float _closeReflDamp = 1.0 - 0.18 * smoothstep(3.5, 9.5, uPpm) * ndvG * (1.0 - uNight);
+            _winBoost = winMask * (1.0 - frameMask) * (0.42 + 0.68 * glass) * (0.46 + 0.72 * fresG) * (0.64 + 0.36 * _specZoomK) * _aoReflG * _closeReflDamp;
           }
           radiance *= clamp(1.0 + (_winBoost + roofSpec + matSpec) * _bSkyOcc, 1.0, 2.05);
         }
@@ -341,12 +343,13 @@ function buildingMat() {
       float _ndvInt = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
       float _cityDarkB = max(uNight, uStormDark * 0.90);
       float _dayShGate = mix(0.42, 1.0, clamp(_stylSh * _sunTrans, 0.0, 1.0));
-      float _transInt = mix((0.45 + 0.55 * _ndvInt) * _dayShGate, 1.0, _cityDarkB);
-      totalEmissiveRadiance += interior * winMask * (1.0 - 0.18 * glass * (1.0 - _cityDarkB)) * _transInt;
+      float _closeIntK = smoothstep(2.8, 9.0, uPpm);
+      float _transInt = mix((0.72 + 0.28 * _ndvInt) * _dayShGate * (1.0 + 0.32 * _closeIntK * (0.45 + 0.55 * _ndvInt)), 1.0 + 0.20 * _closeIntK, _cityDarkB);
+      totalEmissiveRadiance += interior * winMask * (1.0 - frameMask * 0.85) * (1.0 - 0.18 * glass * (1.0 - _cityDarkB)) * _transInt;
       /* LAMPU DEKORATIF ARSITEKTURAL SE-KOTA MALAM & BADAI GELAP (dilewati 100% di siang cerah!) */
       if (isRoof < 0.5 && (_cityDarkB > 0.005 || uHour > 17.0 || uHour < 6.2)) totalEmissiveRadiance += bldDecorNight(seed, vInfo.w, vUvW.y - vMeta.w, vUvW, fwUv, fwYb, ruko, winMask, diffuseColor.rgb);
       if (_cityDarkB > 0.005 && (marbleS || (vInfo.y > 3.15 && vInfo.y < 3.35 && isRoof < 0.5))) totalEmissiveRadiance += _cityDarkB * (1.0 - winMask) * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);
-      totalEmissiveRadiance = min(totalEmissiveRadiance, vec3(1.18));`);
+      totalEmissiveRadiance = min(totalEmissiveRadiance, vec3(mix(1.18, 1.38, _cityDarkB * _closeIntK)));`);
   });
 }
 

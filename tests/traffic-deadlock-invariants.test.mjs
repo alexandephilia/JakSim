@@ -406,16 +406,19 @@ test('3. Long-edge >320m midpoint culling fix & 2-OFF 5 Hz overview real-time sp
   const ctx = await createRealWorldTrafficSim(t, { hour: 10.5 });
   const { EDGES, VEH, inView } = ctx;
 
-  /* Find a REAL long Jakarta tollway/arterial edge > 750m so midpoint sits well beyond legacy 160m pad! */
-  const longEdge = EDGES.find((e) => e.pl.L >= 750 && e.veh[0].length === 0);
-  assert.ok(longEdge, 'must find a real >750m edge in world.json.gz');
-
-  /* Position camera right on endpoint A with tight zoom so midpoint is > 375m outside viewport! */
+  /* Find a REAL long Jakarta tollway/arterial edge > 750m whose midpoint genuinely sits beyond the legacy 160m pad! */
+  let longEdge = null;
+  for (const e of EDGES) {
+    if (e.pl.L < 750 || e.veh[0].length !== 0) continue;
+    const pS = e.pl.at(12);
+    ctx.CAM.cur.x = pS[0];
+    ctx.CAM.cur.z = pS[1];
+    ctx.CAM.cur.zoom = 6.5;
+    ctx.updView();
+    if (!inView(e.midX, e.midZ, 160)) { longEdge = e; break; }
+  }
+  assert.ok(longEdge, 'must find a real >750m edge in world.json.gz with midpoint >160m outside viewport');
   const pStart = longEdge.pl.at(12);
-  ctx.CAM.cur.x = pStart[0];
-  ctx.CAM.cur.z = pStart[1];
-  ctx.CAM.cur.zoom = 6.5;
-  ctx.updView();
 
   assert.equal(
     inView(longEdge.midX, longEdge.midZ, 160),

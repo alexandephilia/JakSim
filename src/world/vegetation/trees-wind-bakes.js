@@ -1,3 +1,5 @@
+import { frontLawnGuard } from '../landmarks/banteng-perwira-parcels.js';
+import { isImmanuelApproach } from '../landmarks/immanuel-gambir.js';
 import { ownsPemudaArt, blocksPemudaTree, PEMUDA_PARK } from '../pemuda-island-plan.js';
 import { irtiAccess, irtiFence } from '../landmarks/irti-site-plan.js';
 import { aplJpoClear, APL_CROWN_CLEARANCE } from '../streetscape/apl-jpo.js';
@@ -70,6 +72,7 @@ const pemudaIsland=REC.a.find(a=>a.id===PEMUDA_PARK);
 const pemudaRing=pemudaIsland?.r?.[0] ? pts2(pemudaIsland.r[0]) : null;
 const treeInPemuda=(x,z,sp,src,sc)=>x>-3151 && x< -3053 && z>4984 && z<5093 &&
   blocksPemudaTree(pemudaRing,x,z,effectiveCrownRadius(resolveTreeSpeciesIndex(sp),computeTreeInstanceScale(src,hj(x,z),sc||1,false)));
+const inKemenagFrontLawn=frontLawnGuard(REC.a,pts2);
 const gbkPlayingSurface = createGbkPlayingSurfaceMask(REC.a, pts2, [gbkWalk.deck,gbkWalk.spur,gbkWalk.apron]);
 const westway = westwayRefuge(ctx.roadIntel);
 loaderSet('Menumbuhkan pohon…', 0.52); await tick0();
@@ -2102,6 +2105,7 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
       const sc = computeTreeInstanceScale(src, hAge, shr, inM);
       const cr = CR[sp] * sc;
       const effCr = effectiveCrownRadius(sp, sc);
+      if (!isRoofTree && (inKemenagFrontLawn(x,z)||isImmanuelApproach(x,z,.36))) { finalDrop++; continue; }
       if (inGtTomang(x, z, cr * 0.65 + 1.4)) { finalDrop++; continue; }
       if (prot !== 2 && inSultanClear(x, z, cr * 0.72 + 0.8)) { finalDrop++; continue; }
       if (prot !== 2 && inSemanggiOrMrtClear(x, z, cr * 0.62 + 0.6)) { finalDrop++; continue; }
@@ -2199,7 +2203,7 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
         const crN = CR[curSp] * scN;
         const effN = effectiveCrownRadius(curSp, scN);
         const treeHN = effectiveTreeHeight(curSp, scN);
-        if (!ctx.thamrinFrontage?.treeConflict?.(nx,nz) && !worstBld(nx, nz, crN, effN) && !hit(nx, nz, effN, treeHN) && !isInOpenWater(nx, nz, 0.90) && !inSultanClear(nx, nz, crN * 0.72 + 0.8) && !inSemanggiOrMrtClear(nx, nz, crN * 0.62 + 0.6)) {
+        if (!inKemenagFrontLawn(nx,nz) && !isImmanuelApproach(nx,nz,.36) && !ctx.thamrinFrontage?.treeConflict?.(nx,nz) && !worstBld(nx, nz, crN, effN) && !hit(nx, nz, effN, treeHN) && !isInOpenWater(nx, nz, 0.90) && !inSultanClear(nx, nz, crN * 0.72 + 0.8) && !inSemanggiOrMrtClear(nx, nz, crN * 0.62 + 0.6)) {
           t[0] = nx; t[1] = nz; finalPush++; clean.push(t); continue;
         }
       }
@@ -2627,6 +2631,7 @@ let _stage1TreesDone = false;
       if (!item) continue;
       const [px, pz, sp, sc = 1.0, rPad = 1.1, protMode = 2, yBase = 0.08] = item;
       if (!Number.isFinite(px) || !Number.isFinite(pz)) continue;
+      if(yBase<=1 && (inKemenagFrontLawn(px,pz)||isImmanuelApproach(px,pz,.36)))continue;
       if (px>-3948 && px<-3810 && pz>-952 && pz<-781 &&
           aplJpoClear(px,pz,effectiveCrownRadius(resolveTreeSpeciesIndex(sp),computeTreeInstanceScale(0,hj(px,pz),sc || 1,isMonasZone(px,pz)))+APL_CROWN_CLEARANCE)) continue;
       if (px < SX0 + 6 || px > SX1 - 6 || pz < SZ0 + 6 || pz > SZ1 - 6) continue;

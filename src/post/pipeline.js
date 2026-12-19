@@ -1131,8 +1131,8 @@ class CloudOverlayPass extends Pass {
     this.lobeTex.generateMipmaps = false;
     this.lobeTex.flipY = false;
     this.lobeTex.needsUpdate = true;
-    /* [WAVE 2 #2B] GPU-baked seamless 64^3 (32^3 on mobile) RGBA8 3D Cloud Noise (<0.5ms GPU, 0ms CPU boot, 8x smaller on mobile!) */
-    this.noise3DRT = bakeCloudNoise3D(renderer, CFG.mobileLite ? 32 : 64);
+    /* [WAVE 2 #2B] GPU-baked seamless 96^3 (32^3 on mobile) RGBA8 3D Cloud Noise (<1ms GPU, crisp cauliflower folds!) */
+    this.noise3DRT = bakeCloudNoise3D(renderer, CFG.mobileLite ? 32 : 96);
     const vs = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
     this.volCloudMat = new THREE.ShaderMaterial({
       depthTest: false, depthWrite: false, blending: THREE.NoBlending,
@@ -2397,6 +2397,7 @@ class CloudOverlayPass extends Pass {
         tCloud: { value: this.rtCloud.texture },
         tCloudPrev: { value: (this.rtCloudPrev || this.rtCloud).texture },
         uCloudBlend: { value: 1.0 },
+        uCloudTexel: { value: new THREE.Vector2(1 / 512, 1 / 512) },
         tCirrus: { value: this.rtCirrus.texture },
         tCirrusPrev: { value: (this.rtCirrusPrev || this.rtCirrus).texture },
         uCirBlend: { value: 1.0 },
@@ -2406,13 +2407,23 @@ class CloudOverlayPass extends Pass {
       fragmentShader: `
         uniform sampler2D tCol, tCloud, tCloudPrev, tCirrus, tCirrusPrev;
         uniform float uHasCloud, uVeilOn, uVeilK, uCloudBlend, uCirBlend;
+        uniform vec2 uCloudTexel;
         varying vec2 vUv;
+        vec4 sampleCloudSmooth(sampler2D tex, vec2 uv, vec2 texel) {
+          vec2 h = texel * 0.5;
+          vec4 c = texture2D(tex, uv) * 0.40;
+          c += texture2D(tex, uv + vec2( h.x,  h.y)) * 0.15;
+          c += texture2D(tex, uv + vec2(-h.x,  h.y)) * 0.15;
+          c += texture2D(tex, uv + vec2( h.x, -h.y)) * 0.15;
+          c += texture2D(tex, uv + vec2(-h.x, -h.y)) * 0.15;
+          return c;
+        }
         void main(){
           vec4 base = texture2D(tCol, vUv);
           vec4 cl = vec4(0.0);
           if (uHasCloud > 0.5) {
-            vec4 clCur = texture2D(tCloud, vUv);
-            cl = uCloudBlend >= 0.999 ? clCur : mix(texture2D(tCloudPrev, vUv), clCur, uCloudBlend);
+            vec4 clCur = sampleCloudSmooth(tCloud, vUv, uCloudTexel);
+            cl = uCloudBlend >= 0.999 ? clCur : mix(sampleCloudSmooth(tCloudPrev, vUv, uCloudTexel), clCur, uCloudBlend);
             base.rgb = base.rgb * (1.0 - cl.a) + cl.rgb;
           }
           if (uVeilOn > 0.5 && uVeilK > 0.01 && cl.a < 0.96) {
@@ -2431,17 +2442,18 @@ class CloudOverlayPass extends Pass {
     this._cirCam = [NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN];
   }
   setScale(sc) {
-    const clamped = THREE.MathUtils.clamp(sc, 0.55, 1.0);
+    const clamped = THREE.MathUtils.clamp(sc, CFG.mobileLite ? 0.55 : 0.80, 1.0);
     if (Math.abs(clamped - (this.scaleMul || 1.0)) < 0.01) return;
     this.scaleMul = clamped;
     if (this._lastW && this._lastH) {
       /* Resize ONLY cloud targets without reallocating untouched cirrus RTs! */
-      const baseSc = Math.min(CFG.cloudScale || (MOBILE ? 0.36 : 0.38), 0.38);
+      const baseSc = CFG.cloudScale || (MOBILE ? 0.42 : 0.68);
       const effSc = baseSc * this.scaleMul;
       const cw = Math.max(4, Math.round(this._lastW * effSc)), ch = Math.max(4, Math.round(this._lastH * effSc));
       if (this.rtCloud.width !== cw || this.rtCloud.height !== ch) {
         this.rtCloud.setSize(cw, ch);
         if (this.rtCloudPrev) this.rtCloudPrev.setSize(cw, ch);
+        this.blitMat.uniforms.uCloudTexel.value.set(1 / cw, 1 / ch);
         this._cloudHasValid = false;
         this._cloudPrevValid = false;
         this._cloudIdlePhase = 0;
@@ -2453,19 +2465,20 @@ class CloudOverlayPass extends Pass {
     const rw = Math.max(1, w), rh = Math.max(1, h);
     this._lastW = rw; this._lastH = rh;
     CLOUD_OVL_U.uOvlRes.value.set(rw, rh);
-    const baseSc = Math.min(CFG.cloudScale || (MOBILE ? 0.36 : 0.38), 0.38);
+    const baseSc = CFG.cloudScale || (MOBILE ? 0.42 : 0.68);
     const sc = baseSc * (this.scaleMul || 1.0);
     const cw = Math.max(4, Math.round(rw * sc)), ch = Math.max(4, Math.round(rh * sc));
     this.rtCloud.setSize(cw, ch);
     if (this.rtCloudPrev) this.rtCloudPrev.setSize(cw, ch);
+    this.blitMat.uniforms.uCloudTexel.value.set(1 / cw, 1 / ch);
     this._cloudHasValid = false;
     this._cloudPrevValid = false;
     this._cloudIdlePhase = 0;
     this._lastClT = -1e9;
     this._lastClF = -99;
     this._clCam[0] = NaN;
-    /* High-altitude cirrus wisps are soft atmospheric streaks -> adaptive scale (0.33x desktop, 0.25x mobile, 0.20x mobileUltra) */
-    const cirSc = CFG.cirrusScale || 0.33;
+    /* Native-resolution retina cirrostratus/cirrus wisps (0.88..1.0x desktop, 0.55x mobileLite, 0.35x mobileUltra) */
+    const cirSc = CFG.cirrusScale || (MOBILE ? 0.55 : 0.88);
     const rwCir = Math.max(4, Math.round(rw * cirSc)), rhCir = Math.max(4, Math.round(rh * cirSc));
     this.rtCirrus.setSize(rwCir, rhCir);
     if (this.rtCirrusPrev) this.rtCirrusPrev.setSize(rwCir, rhCir);
@@ -2736,12 +2749,12 @@ class CloudOverlayPass extends Pass {
         if (viewMask) this.lobeTex.needsUpdate = true;
         }
         vu.uCloudViewMask.value = viewMask;
-        const baseSteps = CFG.mobileLite ? 16 : Math.min(CFG.cloudSteps || 24, aqHi ? 18 : 24);
-        /* Trim soft volumetric march steps & secondary self-shadow tap slightly during active camera motion -> cuts ~30% cloud GPU cost with zero visible lag! */
-        const motionStepTrim = (!CFG.mobileLite && camMoved) ? (aqHi ? 4 : 6) : 0;
-        vu.uClSteps.value = Math.max(CFG.mobileLite ? 14 : 16, baseSteps - motionStepTrim);
+        const baseSteps = CFG.mobileLite ? (CFG.cloudSteps || 24) : Math.max(28, CFG.cloudSteps || 38);
+        /* Keep volumetric march steps high & preserve 2-tap self-shadowing on desktop during camera motion so billows stay silky! */
+        const motionStepTrim = (!CFG.mobileLite && camMoved) ? (aqHi ? 4 : 2) : 0;
+        vu.uClSteps.value = Math.max(CFG.mobileLite ? 18 : 28, baseSteps - motionStepTrim);
         vu.uClMaxHit.value = Math.min(CFG.cloudMaxPerPx || 2, 2);
-        vu.uClShSteps.value = (CFG.mobileLite || aqHi || camMoved) ? 1 : Math.min(CFG.cloudShadowSteps || 2, 2);
+        vu.uClShSteps.value = CFG.mobileLite ? 1 : Math.min(CFG.cloudShadowSteps || 2, 2);
         const isO = ctx.state.cam.isOrthographicCamera;
         this.blitNF.set(ctx.state.cam.near, ctx.state.cam.far, isO ? 1 : 0);
         this.blitTol.set(isO ? Math.max(3.5, ctx.viewH(ctx.CAM.cur.zoom) * 0.012) : 1.5, isO ? 0 : 0.025);
@@ -2850,6 +2863,7 @@ class CloudOverlayPass extends Pass {
         gu.tFuseCloud.value = this.rtCloud.texture;
         gu.tFuseCloudPrev.value = (this.rtCloudPrev || this.rtCloud).texture;
         gu.uFuseCloudBlend.value = this.blitMat.uniforms.uCloudBlend.value;
+        gu.uFuseCloudTexel.value.set(1 / Math.max(1, this.rtCloud.width), 1 / Math.max(1, this.rtCloud.height));
         gu.tFuseCirrus.value = this.rtCirrus.texture;
         gu.tFuseCirrusPrev.value = (this.rtCirrusPrev || this.rtCirrus).texture;
         gu.uFuseCirBlend.value = this.blitMat.uniforms.uCirBlend.value;
@@ -3707,6 +3721,7 @@ const GRADE = new ShaderPass({
     uDustBox: { value: Array.from({length:4}, () => new THREE.Vector4()) },
     uDustAge: { value: new THREE.Vector4() },
     uDustFlow: { value: Array.from({length:4}, () => new THREE.Vector4()) },
+    uMushForm: { value: Array.from({length:4}, () => new THREE.Vector4()) },
     uMushCount: { value: 0 }, uMush: { value: Array.from({length:44}, () => new THREE.Vector4()) }, uMushSun: U.uSunDir, uWilson: { value: new THREE.Vector4() }, uWilsonK: { value: new THREE.Vector4() }, uNukeShell: { value: new THREE.Vector4() }, uNukeShellK: { value: new THREE.Vector4() },
     uNuclear: { value: 0 },
     uNukeDome: { value: new THREE.Vector4(0, 1, 0, 0) },
@@ -3748,6 +3763,7 @@ const GRADE = new ShaderPass({
     uInvProj: { value: new THREE.Matrix4() }, uSunView: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uAmbCol: { value: new THREE.Color(0.4, 0.4, 0.4) }, uTime: { value: 0 }, uZoomG: { value: 1.5 },
     uFuseCloud: { value: 0 }, uFuseHasCloud: { value: 0 }, uFuseVeilOn: { value: 0 }, uFuseVeilK: { value: 0 },
     tFuseCloud: { value: null }, tFuseCloudPrev: { value: null }, uFuseCloudBlend: { value: 1.0 },
+    uFuseCloudTexel: { value: new THREE.Vector2(1 / 512, 1 / 512) },
     tFuseCirrus: { value: null }, tFuseCirrusPrev: { value: null }, uFuseCirBlend: { value: 1.0 },
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
@@ -3755,7 +3771,16 @@ const GRADE = new ShaderPass({
     uniform sampler2D tDiffuse, tDepth, tBloom, tBloomMid, tBokeh;
     uniform sampler2D tFuseCloud, tFuseCloudPrev, tFuseCirrus, tFuseCirrusPrev;
     uniform float uFuseCloud, uFuseHasCloud, uFuseVeilOn, uFuseVeilK, uFuseCloudBlend, uFuseCirBlend;
-    uniform vec2 uRes, uFocusUV;
+    uniform vec2 uRes, uFocusUV, uFuseCloudTexel;
+    vec4 sampleCloudSmooth(sampler2D tex, vec2 uv, vec2 texel) {
+      vec2 h = texel * 0.5;
+      vec4 c = texture2D(tex, uv) * 0.40;
+      c += texture2D(tex, uv + vec2( h.x,  h.y)) * 0.15;
+      c += texture2D(tex, uv + vec2(-h.x,  h.y)) * 0.15;
+      c += texture2D(tex, uv + vec2( h.x, -h.y)) * 0.15;
+      c += texture2D(tex, uv + vec2(-h.x, -h.y)) * 0.15;
+      return c;
+    }
     uniform float uFocus, uBand, uStr, uScrim, uTopH, uMaxPx, uPersp, uBloomStr, uBokehOn, uFxaaOn, uFocusSpan, uBokehDebug;
     uniform vec3 uFocusPos, uFocusNorm;
     uniform vec4 uAirKeep[4];
@@ -5188,8 +5213,8 @@ const GRADE = new ShaderPass({
         vec4 _fCl = vec4(0.0);
         if (uFuseHasCloud > 0.5) {
           vec2 _fUv = clamp(vUv + sunW + airOffset, px, vec2(1.) - px);
-          vec4 _fCur = texture2D(tFuseCloud, _fUv);
-          _fCl = uFuseCloudBlend >= 0.999 ? _fCur : mix(texture2D(tFuseCloudPrev, _fUv), _fCur, uFuseCloudBlend);
+          vec4 _fCur = sampleCloudSmooth(tFuseCloud, _fUv, uFuseCloudTexel);
+          _fCl = uFuseCloudBlend >= 0.999 ? _fCur : mix(sampleCloudSmooth(tFuseCloudPrev, _fUv, uFuseCloudTexel), _fCur, uFuseCloudBlend);
           // Localized transient illumination on clouds from the fireball (strong at night, subtle by day).
           if (uFlashK > 0.01 && _fCl.a > 0.01) {
             float clGain = (.14 + .86 * smoothstep(.12, .85, uNight)) * min(1.8, uFlashK * .18);

@@ -1,7 +1,7 @@
 import { DataTexture, LinearFilter } from 'three';
 import { arrival, impactEnergy } from './energy.js';
 import { blastFlow, blastWeight, ambientWeight } from './nuclear-blast.js';
-import { nuclearSweepOf } from './nuclear-tuning.js';
+import { nuclearSweepOf, nuclearCloudOf, groundSpread } from './nuclear-tuning.js';
 
 const unit = x => Math.max(0, Math.min(1, x));
 const smooth = x => (x = unit(x), x*x*(3-2*x));
@@ -188,7 +188,7 @@ export function createDustWake(ctx, sim, scope, weather, curl, shear = () => 1, 
       at[j*N+i] = ai > 0 && aj > 0 && ai < A-1 && aj < A-1 ? aj*A+ai : -1;
     }
     const K = nuclearSweepOf(e);
-    const stem = (e.radius || 24)*K.feed, life = t/e.lifetime;
+    const stem = Math.max(.01, (e.radius || 24)*K.feed*groundSpread(t, nuclearCloudOf(e))), life = t/e.lifetime;
     const feeding = 1-smooth((life-.5)/.45);
     const tkeBase = Math.exp(-Math.max(0, behindFront)/(e.energy.duration*8));
     const rs = surgeRadius(e, t), T = surgeTime(e), inner = innerSurge(e,t);

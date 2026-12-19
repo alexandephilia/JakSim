@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { civicKit } from './civic-kit.js';
 import { createJakartaUrbanProps } from './jakarta-urban-props.js';
 import { mk3DChannelMat } from './text-3d.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
+import { BORO, fromAerial, parcelDetails, arrivalFootprint, entranceBed } from './borobudur-site-plan.js';
+import { putBorobudurMonument } from './borobudur-monument.js';
 import { HOTEL } from './banteng-plan.js';
 
 /* Hotel Borobudur, the Pertamina podium and the plain blocks round Lapangan Banteng.
@@ -22,11 +25,15 @@ export function initBantengBuildings(ctx, clear, tennis) {
   };
 
   addDet('w121706052', ({ fid, ring }) => {
-    const put = (m, g) => LMK.put(m, g, fid), F = frame(HOTEL.x, HOTEL.z, HOTEL.yaw), H = 60, u0 = -112, u1 = 84, um = (u0 + u1) / 2, L = u1 - u0, vm = -1.5, D = 24, B = 9;
+    const put = (m, g) => LMK.put(m, g, fid), F = frame(HOTEL.x, HOTEL.z, HOTEL.yaw), H = 60, u0 = -83, u1 = 68, um = (u0 + u1) / 2, L = u1 - u0, vm = -4, D = 21, B = 9;
     /* podium */
-    put(stoneLM, ext([ring], -0.15, 0.9)); put(glass, ext([safeInset(ring, 0.8)], 0.9, B - 0.4)); for (const [a, b] of [[4, 5], [B - 1.4, B]]) put(white, ext([ring], a, b));
-    for (const e of edges(ring, 5)) { const f = outward(e, ring), n = Math.max(1, Math.round(e.l / 5)); for (let i = 0; i <= n; i++) put(white, box(f, -e.l / 2 + i * e.l / n, -0.1, -0.1, 0.7, B, 0.8)); }
-    flatRoof(put, ring, B, white, HOTEL.yaw);
+    const arrival=arrivalFootprint(ring,REC.r,pts2);
+    for(const part of arrival){put(stoneLM,ext(part,-.15,.9));
+      put(glass,ext(part,.9,B-1.40));put(white,ext(part,B-1.40,B));}
+    for(const e of edges(ring,5)){const fr=outward(e,ring),n=Math.max(1,Math.round(e.l/5));
+      for(let i=0;i<=n;i++){const u=-e.l/2+i*e.l/n,[x,z]=fr.P(u,-.52);
+        if(clear.road(x,z)>.92)put(white,box(fr,u,-.52,-.1,.60,B,.65));}}
+    put(deck, ext([safeInset(ring, .45)], B, B+.14)); put(white, hollowParapet(ring, B-.17, B+.85, 0, .40));
     /* guest slab: recessed glass, balcony ledges, slim walls between rooms */
     put(glass, box(F, um, vm, B, L - 2, H - B, D - 4.4)); const floors = 15, fh = (H - 9 - B) / floors;
     for (const s of [-1, 1]) {
@@ -37,24 +44,86 @@ export function initBantengBuildings(ctx, clear, tennis) {
       for (let u = u0; u <= u1 + 0.1; u += L / 66) put(white, box(F, u, vm + s * (D / 2 + 0.1), H - 8.4, 0.5, 7.8, 1.6));
     }
     put(white, box(F, um, vm, H - 9.4, L - 1, 1.2, D - 1)); put(deck, box(F, um, vm, H - 0.2, L, 0.4, D));
-    for (const [u, w] of [[u0, 7], [u1, 7]]) { put(white, box(F, u, vm, 0, w, H + 3.2, D + 1)); put(deck, box(F, u, vm, H + 3.2, w - 0.8, 0.14, D)); for (let y = B + 4; y < H - 4; y += fh) put(iron, box(F, u + Math.sign(u) * (w / 2 + 0.01), vm, y, 0.12, 1.7, 1.6)); for (const t of [-6, 6]) put(ivory, box(F, u + Math.sign(u) * w / 2, vm + t, 2, 0.5, H - 1, 0.8)); }
-    for (const s of [-1, 1]) put(white, box(F, um, vm + s * (D / 2 + 0.8), H + 0.3, L + 1.6, 1.1, 0.4));
-    /* roof: lift core, long plant spine, cooling towers, tanks, mast */
-    put(white, box(F, -6, vm, H, 30, 7.5, 13)); put(shade, box(F, -6, vm, H + 1.4, 30.3, 3.4, 11.8)); put(deck, box(F, -6, vm, H + 7.5, 31, 0.3, 14)); put(spireM, cyl(...F.P(-6, vm), H + 7.7, 13, 0.3, 0.08, 8));
-    put(ivory, box(F, 45, vm, H, 46, 3.6, 9)); put(deck, box(F, 45, vm, H + 3.6, 46.6, 0.2, 9.6)); put(ivory, box(F, -62, vm, H, 52, 3.6, 9)); put(deck, box(F, -62, vm, H + 3.6, 52.6, 0.2, 9.6));
-    for (let u = -84; u <= -40; u += 7.4) put(shade, box(F, u, vm, H + 0.7, 4, 2, 9.2)); for (let u = 26; u <= 64; u += 7.6) { put(shade, box(F, u, vm, H + 3.8, 4.6, 1.9, 4)); put(iron, cyl(...F.P(u, vm), H + 5.7, 0.14, 1.3, 1.3, 14)); }
-    for (const u of [-96, 74]) put(steel, cyl(...F.P(u, vm), H, 3.2, 1.6, 1.6, 14));
-    const N = outFrame(...F.P(-30, vm - D / 2 - 1.1), -F.v[0], -F.v[1]), So = outFrame(...F.P(-30, vm + D / 2 + 1.1), F.v[0], F.v[1]); for (const f of [N, So]) text(gold, 'HOTEL BOROBUDUR', f, 0, 0.1, H - 6.6, 4, fid, 0.4);
-    /* ballroom block */
-    const hall = [[74, -8], [122, -8], [122, 30], [74, 30]].map(([u, v]) => F.P(u, v)); if (hall.every(p => inR(ring, ...p))) { put(white, ext([hall], B - 0.5, 16)); for (const e of edges(hall, 5)) { const f = outward(e, hall); for (let u = -e.l / 2 + 2; u < e.l / 2 - 1; u += 4) put(ivory, box(f, u, 0.1, B + 1, 0.6, 6, 0.5)); } flatRoof(put, hall, 16, white, HOTEL.yaw, 11); }
-    /* north arrival: wide canopy on round columns, fountain, flagpoles */
-    const C = outFrame(...F.P(43, -42), -F.v[0], -F.v[1]); put(white, box(C, 0, 5, 5.6, 34, 1.2, 12)); put(lampLM, box(C, 0, 5, 5.5, 30, 0.1, 9)); put(deck, box(C, 0, 5, 6.8, 33.4, 0.12, 11.4)); for (const u of [-14, -5, 5, 14]) put(white, cyl(...C.P(u, 9.6), 0, 5.7, 0.55, 0.5, 12)); text(gold, 'BOROBUDUR', C, 0, 11.05, 5.8, 0.8, fid);
-    /* south garden: pool, deck, loungers, lawn, courts */
-    const site = (m, g) => LMK.put(m, g, -1), q = HOTEL.pool, G = frame(q.x, q.z, HOTEL.yaw + Math.PI / 2); site(turf, ext([HOTEL.lawn], -0.1, 0.17));
-    site(tiles, box(G, 0, 0, -0.15, q.l + 8, 0.36, q.w + 8)); site(white, box(G, 0, 0, 0.1, q.l + 1, 0.26, q.w + 1)); site(water, box(G, 0, 0, 0.2, q.l, 0.26, q.w)); for (let k = 1; k < 8; k++) site(white, box(G, 0, -q.w / 2 + k * q.w / 8, 0.36, q.l - 3, 0.12, 0.14));
-    for (let u = -18; u <= 18; u += 4) for (const s of [-1, 1]) { site(wood, box(G, u, s * (q.w / 2 + 2.2), 0.2, 0.7, 0.4, 1.9)); if (u % 8 === 2 || u % 8 === -6) { const [x, z] = G.P(u + 1.6, s * (q.w / 2 + 2.4)); site(steel, cyl(x, z, 0.2, 2.4, 0.05, 0.05, 5)); site(white, new THREE.ConeGeometry(1.7, 0.7, 8).translate(x, 2.9, z)); } }
-    for (const [x, z] of [[958, -1196], [966, -1160]]) if (clear.bld(x, z) > 12) tennis(LMK, ctx.LK, frame(x, z, HOTEL.yaw), 0.08, { apronW: 16, apronL: 31, fenceH: 3.2 }, { apron: turf, court: seatM[1], line: white, post: steel, wood, light: lampLM }, -1);
-    for (const [x, z] of [[892, -1208], [936, -1214], [915, -1196], [950, -1222]]) { site(hedge, cyl(x, z, 0, 0.9, 2.2, 2, 14)); (ctx.state.EXTRA_TREES ||= []).push([x + 3.4, z, 'palem', 0.9, 0.9, 2], [x - 4, z + 3, 'angsana', 0.8, 0.9, 2]); props.putHeritageLamp(x + 2.8, z + 2.8, 0.1, 0); }
+    // The end elevations have deep vertical window bays below a projecting banded head.
+    // The photographs do not show four-metre-high letters on either residential crown.
+    for(const side of [-1,1]){const u=side<0?u0:u1, dat=u+side*1.6;
+      put(glass,box(F,u,vm,B,3.1,H-B,D-.52));
+      for(const edge of [-1,1])put(white,box(F,dat,vm+edge*(D/2-1.05),B,2.35,H-B+1.0,2.1));
+      for(let k=-3;k<=3;k++)put(ivory,box(F,dat,vm+k*2.05,B+1.4,1.56,H-B-13.1,.50));
+      for(let y=H-12;y<H+1;y+=2.85)put(white,box(F,dat+.52*side,vm,y,2.35,1.21,D));
+      put(deck,box(F,dat,vm,H+1,2.8,.21,D+.30));
+    }
+    const mid=-10;
+    put(white,box(F,mid,vm+D/2+1.25,B,6.8,H-B+1.42,3.1));
+    // Stepped service/roof spine with two uncovered strips; omit the prior speculative mast,
+    // rooftop garden grid and banks of freestanding tanks across the occupied tower.
+    for(const [u,w,v,d,h] of [[-47,49,-2,8.5,2.5],[21,48,-2.7,8.6,2.5],[mid,10,0,13.6,3.4]]){
+      put(ivory,box(F,u,vm+v,H+.22,w,h,d));put(deck,box(F,u,vm+v,H+.22+h,w+.25,.13,d+.25));}
+    for(const side of [-1,1])put(white,box(F,um,vm+side*(D/2-.2),H+.23,L,.55,.38));
+    // Ballroom footprint digitised on the low east podium, not a conditional box that
+    // disappears when one guessed corner falls outside an irregular OSM polygon.
+    const hall = BORO.hall;
+    put(ivory,ext([hall],B+.12,16.3));put(white,hollowParapet(hall,16.0,16.78,0,.37));
+    put(tiles,ext([safeInset(hall,.48)],16.27,16.41));
+    for(const [i,j] of [[0,1],[3,2]]){const [x0,z0]=hall[i],[x1,z1]=hall[j];
+      const f=frame((x0+x1)/2,(z0+z1)/2,Math.atan2(z1-z0,x1-x0));
+      put(ivory,box(f,0,0,14.9,Math.hypot(x1-x0,z1-z0),.58,.54));}
+    // Main hotel vehicle loop w556967373: take the cover to the mapped inner arm.
+    const C=frame(853.0,-1271.0,HOTEL.yaw);
+    put(white,box(C,0,0,5.45,28,1.03,10.1));put(deck,box(C,0,0,6.48,27.6,.13,9.8));
+    put(tiles,box(C,0,0,5.33,26.45,.12,8.5));
+    for (const u of [-11.4,0,11.4]) for (const v of [-4.35,4.35]) {
+      const [x,z]=C.P(u,v);if(clear.road(x,z)>.5)put(white,box(C,u,v,-.15,.72,5.64,.72));}
+    const nameBed=entranceBed(clear);
+    if(nameBed.length>=6){
+      put(stoneLM,ext([nameBed],-.12,.465));put(turf,ext([safeInset(nameBed,.16)],.455,.53));
+      // Low groundcover behind, not a new palm obscuring the inscription.
+      for(let i=0;i<8;i++){const x=757+i*.62,z=-1243.73-.11*i+.55*Math.sin(i*2);
+        if(clear.road(x,z)>1.08)(window.__EXTRA_SHRUBS||=[]).push([x,.53,z,i*.61,.83,.42,.72,.18,.34,.14,'shrubBloom']);}
+    }
+    putBorobudurMonument(ctx,fid,{stone:solid(0x414347,'boroAndesite',.94),
+      trim:solid(0x4e5050,'boroAndesiteTrim',.88),brass:solid(0xb29355,'boroBrass',.42,.54)});
+    // The old second canopy was wholly inside the east ballroom; no physical east entrance is established.
+    /* south garden: checkered pool deck, Olympic pool, SW kids pool, cabanas, white tensile sail, fountain & 6 outdoor tennis courts! */
+    const site = (m, g) => LMK.put(m, g, -1), q = BORO.pool, G = frame(q.x, q.z, q.yaw);
+    const charBand = solid(0x3a3e44, 'reChar', 0.78), tanPave = solid(0xc9bda6, 'reTanP', 0.68), greenCourt = solid(0x286e4a, 'reCrtG', 0.76), greyCourt = solid(0x52575e, 'reCrtGr', 0.80);
+    // Native ground and canopy between wings remain continuous; no overprinted rectangular lawn.
+    site(tanPave, box(G, 0, 0, -0.15, q.l + 10, 0.36, q.w + 10));
+    // Stone pool rim is a ring; the water is not two solid overlapping lids.
+    const rr=(L,W)=>[[-L/2,-W/2],[L/2,-W/2],[L/2,W/2],[-L/2,W/2]].map(([u,v])=>G.P(u,v));
+    site(white,ext([rr(q.l+1.2,q.w+1.2),rr(q.l,q.w).reverse()],.16,.37));
+    site(water,box(G,0,0,.11,q.l,.20,q.w));
+    // Children's pool sits on the west/south side of the long pool, separate from the main basin.
+    const cq=frame(...fromAerial([397,665]),q.yaw);site(white,box(cq,0,0,.03,7.9,.27,6.65));site(water,box(cq,0,0,.30,6.96,.035,5.70));
+    // A single low, pale shade roof sits east of the pool; aerial imagery does not
+    // support the old circular fountain or duplicate cone-shaped tents on this strip.
+    const cab=frame(...fromAerial([452,615]),q.yaw);
+    site(tiles,box(cab,0,0,2.68,13.4,.25,4.6));
+    for(const u of [-5.7,0,5.7])for(const v of [-1.8,1.8]){const [x,z]=cab.P(u,v);site(steel,cyl(x,z,.10,2.65,.085,.085,8));}
+    /* Pool deck furniture, not additional architectural masses */
+    for (let u = -18; u <= 18; u += 4) for (const s of [-1, 1]) {
+      site(wood, box(G, u, s * (q.w / 2 + 2.2), 0.2, 0.7, 0.4, 1.9));
+      if (u % 8 === 2 || u % 8 === -6) {
+        const [x, z] = G.P(u + 1.6, s * (q.w / 2 + 2.4));
+        site(steel, cyl(x, z, 0.2, 2.4, 0.05, 0.05, 5));
+        site(charBand, new THREE.ConeGeometry(1.75, 0.65, 8).translate(x, 2.9, z));
+      }
+    }
+    // The two OSM pitch enclosures contain two visible side-by-side courts each.
+    // Do not stamp six guessed courts, a disconnected track or a tennis grid over the garden.
+    for(const bank of BORO.courts)for(const [x,z] of bank.centres)
+      tennis(LMK,ctx.LK,frame(x,z,bank.yaw),.14,{apronW:12.65,apronL:27.3,fenceH:2.75,withLights:false},
+        {apron:turf,court:greenCourt,line:white,post:steel,wood,light:lampLM},-1);
+    site(greenCourt,ext([BORO.narrowCourt],.01,.15));
+    // Road data own the driving lanes. Paving stops at the aerial lot edges; all short
+    // islands and each individual bay separator have horizontal clearance on both atlases.
+    for(const ring of BORO.parking)site(charBand,ext([ring],-.10,.125));
+    const planned=parcelDetails(clear);
+    for(const [x,z,yaw] of planned.bays)site(tiles,box(frame(x,z,yaw),0,0,.126,.095,.014,4.4));
+    for(const [x,z,yaw] of planned.islands){const fr=frame(x,z,yaw);site(stoneLM,box(fr,0,0,.095,2.48,.15,1.18));site(turf,box(fr,0,0,.245,2.24,.055,.97));}
+    planned.carBays.forEach(([x,z,a],i)=>parkVehicle(ctx,x,z,a,.147,'car',null,{occupied:i%3===1||i%7===0}));
+    (ctx.state.EXTRA_TREES||=[]).push(...planned.trees);
+
   });
 
   addDet('w1178759822', ({ fid, ring, o }) => {
@@ -67,14 +136,35 @@ export function initBantengBuildings(ctx, clear, tennis) {
   addDet('w155242951', b => office(b, 18, 5, '', 'flat'));
   addDet('w28705693', b => office(b, 16, 4, ''));
   addDet('w501941669', b => office(b, 14, 4, ''));
-  addDet('w1162337667', b => colonial(b, { H: 7, rise: 3.6, tile: red }));
-  addDet('w490040115', b => office(b, 12, 3, '', 'flat'));
+  /* Musro (w1162337667 — cruciform multi-wing building east of pool, dark brownish-grey hipped roof & light ridge caps!) */
+  addDet('w1162337667', b => {
+    const darkBrownTile = solid(0x52413a, 'lbMusRf', 0.78);
+    const put = colonial(b, { H: 8.8, rise: 3.8, tile: darkBrownTile });
+    const eEnt = edges(b.ring, 8).sort((p, q) => q.l - p.l)[0];
+    if (eEnt) {
+      const f = outward(eEnt, b.ring);
+      put(deck, box(f, 0, 1.4, -0.15, Math.min(18, eEnt.l * 0.7), 0.42, 3.8));
+      put(white, box(f, 0, 1.4, 3.4, Math.min(14, eEnt.l * 0.55), 0.28, 3.2));
+      text(gold, 'MUSRO', f, 0, 3.05, 3.55, 0.72, b.fid);
+    }
+    return put;
+  });
+  /* Klub & Spa Borobudur (w490040115 — white vertical-ribbed fitness center right beside Olympic Pool!) */
+  addDet('w490040115', b => {
+    const put = civicBlock(b, { H: 12.0, floors: 3, roof: 'flat', tile: red, rise: 0, wall: white });
+    for (const e of edges(b.ring, 5)) {
+      const f = outward(e, b.ring);
+      const n = Math.max(2, Math.round(e.l / 3.0));
+      for (let i = 0; i <= n; i++) put(white, box(f, -e.l * 0.5 + i * e.l / n, 0.22, 0.2, 0.36, 11.6, 0.48));
+    }
+    const ePool = edges(b.ring, 8).sort((p, q) => q.l - p.l)[0];
+    if (ePool) {
+      const f = outward(ePool, b.ring);
+      put(glass, box(f, 0, 1.2, 3.6, Math.min(12, ePool.l * 0.6), 0.16, 2.8));
+      text(dark, 'KLUB & SPA BOROBUDUR', f, 0, 0.38, 10.6, 0.68, b.fid);
+    }
+    return put;
+  });
 
-  /* Pertamina head office podium: the mapped low block under both towers */
-  { const b = REC.b.find(r => r.id === 'w314516557'); if (b) {
-    const ring = orient(b.r.map(pts2))[0], fid = BID.get(b.id) ?? -1, put = (m, g) => LMK.put(m, g, fid), H = 12.6;
-    put(stoneLM, ext([ring], -0.15, 0.9)); put(glass, ext([safeInset(ring, 0.6)], 0.9, H - 0.4)); for (const y of [4.1, 8.1, H - 1.3]) put(white, ext([ring], y, y + 1.3));
-    for (const e of edges(ring, 4)) { const f = outward(e, ring), n = Math.max(1, Math.round(e.l / 3.6)); for (let i = 0; i <= n; i++) put(white, box(f, -e.l / 2 + i * e.l / n, -0.05, 0, 0.5, H - 0.2, 0.7)); if (e.l > 14) for (let i = 0; i < n; i++) put(hedge, box(f, -e.l / 2 + (i + 0.5) * e.l / n, 1.2, 0, e.l / n - 0.6, 0.8, 0.9)); }
-    flatRoof(put, ring, H, white, Math.atan2(-27, 54), 10);
-  } }
+  // Pertamina podium is part of the shared Perwira building owner.
 }

@@ -2,6 +2,7 @@ import { measure3DText, mk3DChannelMat, put3DText } from './text-3d.js';
 import { planGantry } from '../streetscape/rppj-gantry.js';
 import * as THREE from 'three';
 import { tubeBetween } from '../arch/tectonic-kernel.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 /**
  * Reusable Jakarta Urban Environmental Props & Precinct Streetscape Kit.
@@ -65,7 +66,14 @@ export function createJakartaUrbanProps(ctx, extraMats = {}) {
   const matPastelMint  = extraMats.matPastelMint  || archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x7cb083, roughness: 0.78, metalness: 0.01 }), 'jupPasMnt', { scale: 0.60, wetK: 0.24 });
   const PASTEL_FLORALS = [matPastelCoral, matPastelCream, matPastelLav, matPastelMint];
 
-  const CAR_MATS = [matWhiteClean, matAluGalv, matDarkCharc, matDkiBlue, spbuRed, matPlasterW];
+  const MOTO_RGB = [
+    [0.82, 0.82, 0.80],
+    [0.52, 0.56, 0.62],
+    [0.03, 0.035, 0.04],
+    [0.012, 0.09, 0.36],
+    [0.55, 0.03, 0.03],
+    [0.72, 0.68, 0.58],
+  ];
 
   /* 1) Twin-globe cast-iron heritage Jakarta Pusat streetlamp */
   const putHeritageLamp = (x, z, y0 = 0.20, yaw = 0, fid = -1) => {
@@ -257,12 +265,12 @@ export function createJakartaUrbanProps(ctx, extraMats = {}) {
         LMK.put(matDarkCharc, cyl(...fm.P(u,  1.25), -0.15, 2.38, 0.075, 0.07, 6), fid);
       }
       LMK.put(matSteelBlu, box(fm, 0, 0, 2.45, shelterLen + 0.4, 0.14, 3.2), fid);
-      /* Neatly parked Jakarta scooters inside the shelter */
+      /* Neatly parked Jakarta scooters inside the shelter (nose faces +fm.v, slab top y = 0.15) */
+      const motoRy = -yaw - Math.PI / 2;
       for (let u = -shelterLen * 0.40; u <= shelterLen * 0.40; u += 1.35) {
-        const scMat = CAR_MATS[Math.floor(h01(cx + u, cz) * CAR_MATS.length)];
-        LMK.put(matDarkCharc, box(fm, u, 0.15, 0.24, 0.42, 0.42, 1.55), fid);
-        LMK.put(scMat,        box(fm, u, 0.20, 0.62, 0.46, 0.40, 1.28), fid);
-        LMK.put(matDarkCharc, box(fm, u, 0.72, 0.98, 0.62, 0.08, 0.12), fid);
+        const [mx, mz] = fm.P(u, 0.15);
+        const rgb = MOTO_RGB[Math.floor(h01(cx + u, cz) * MOTO_RGB.length)];
+        parkVehicle(ctx, mx, mz, motoRy, 0.15, 'moto', rgb);
       }
     }
   };
@@ -395,12 +403,10 @@ export function createJakartaUrbanProps(ctx, extraMats = {}) {
       const u = -L * 0.5 + 1.5 + i * 2.8;
       if (u > L * 0.5 - 1.2) break;
       LMK.put(matMarkWhite, box(fp, u, -W * 0.25, 0.25, 0.10, 0.03, 4.4), fid);
-      if (i < nStalls && h01(cx + i * 3.1, cz + 7.3) < 0.72) {
-        const cm = CAR_MATS[Math.floor(h01(cx + i * 5.7, cz) * CAR_MATS.length)];
-        const cu = u + 1.4, cv = -W * 0.25;
-        LMK.put(cm,          box(fp, cu, cv, 0.34, 1.76, 0.72, 4.15), fid);
-        LMK.put(w1SkyGlass,  box(fp, cu, cv - 0.15, 1.04, 1.58, 0.52, 2.25), fid);
-        LMK.put(cm,          box(fp, cu, cv - 0.15, 1.54, 1.52, 0.10, 2.05), fid);
+      if (i < nStalls && u + 1.4 <= L * 0.5 - 1.0) {
+        const [px, pz] = fp.P(u + 1.4, -W * 0.25);
+        const occ = h01(cx + i * 3.1, cz + 7.3) < 0.72;
+        parkVehicle(ctx, px, pz, -yaw - Math.PI / 2, 0.25, 'car', null, { occupied: occ });
       }
     }
     putPlanterBox(...fp.P(-L * 0.44, W * 0.34), yaw, 2.4, 1.4, 0.20, fid);

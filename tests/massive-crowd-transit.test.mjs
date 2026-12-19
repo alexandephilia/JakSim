@@ -105,22 +105,24 @@ test('3. Lossless 24-bit seed24 kills FP32 clone bug, continuous generative dive
   mesoGeo.dispose();
 });
 
-test('4. Source contracts: JPO midJpos, zero-jaywalking guards, transit door release, Meso crowd & 10k vehicle cap', () => {
-  const pedsSrc = fs.readFileSync(new URL('../src/sim/trains-peds-life.js', import.meta.url), 'utf8');
+test('4. Source contracts: rendered NavField stairs/crosswalks, zero-jaywalking guards, transit door release, Meso crowd & 10k vehicle cap', () => {
+  const presSrc = fs.readFileSync(new URL('../src/sim/pedestrian/rendering/presenter.js', import.meta.url), 'utf8');
+  const hSimSrc = fs.readFileSync(new URL('../src/sim/pedestrian/mobility/transit-handoff.js', import.meta.url), 'utf8')
+    + '\n' + fs.readFileSync(new URL('../src/sim/pedestrian/index.js', import.meta.url), 'utf8');
+  const navSrc = fs.readFileSync(new URL('../src/sim/nav-world-tiles.js', import.meta.url), 'utf8');
   const tjSrc = fs.readFileSync(new URL('../src/sim/transjakarta-npc-events.js', import.meta.url), 'utf8');
   const railSrc = fs.readFileSync(new URL('../src/sim/station-commuter-sim.js', import.meta.url), 'utf8');
   const trSrc = fs.readFileSync(new URL('../src/sim/traffic.js', import.meta.url), 'utf8');
 
-  assert.match(pedsSrc, /bestSw\.midJpos\.push/, 'JPO stairs must attach mid-block onto passing sidewalks via midJpos');
-  assert.match(pedsSrc, /start\.jpoFarX = farX/, 'JPO stairs must precompute far-side bridge landing for goal-directed climbing');
-  assert.match(pedsSrc, /pedMesh\.userData\.geoLo = pedGeoLo/, 'pedMesh must attach outward sculpted geoLo for DYN shadows');
-  assert.doesNotMatch(pedsSrc, /function stepMesoCrowd/, 'Duplicate non-ledger _mesoCrowd spawner must NOT exist');
-  assert.match(pedsSrc, /pedMesoMesh\.name = 'pedMesoUnifiedLod'/, 'pedMesoMesh must strictly be unified distance LOD of CitizenPopulationLedger PEDS');
-  assert.match(pedsSrc, /createPedContactShadowResources/, 'Unified NPCs must render grounded contact shadows');
-  assert.match(pedsSrc, /tjNpcCtrl\.stepHalteNpc\(p, dt\)/, 'TJ must advance the existing pedestrian');
-  assert.match(pedsSrc, /railCtrl\.stepRailPed\(p, dt,/, 'Rail must advance the existing pedestrian');
-  assert.match(pedsSrc, /bv\._macroRiders = Math\.min/, 'Demoting TJ riders must preserve macro riders on live bus');
-  assert.match(pedsSrc, /tr\._macroRiders = Math\.min/, 'Demoting rail riders must preserve macro riders on live train');
+  assert.match(navSrc, /SURF_FORBIDDEN_BUSWAY/, 'NavField must hard-block busway lanes');
+  assert.match(navSrc, /SURF_STAIR_FLIGHT/, 'NavField must model 3D stair flights in multi-level stack');
+  assert.match(presSrc, /pedMesh\.userData\.geoLo = pedGeoLo/, 'pedMesh must attach outward sculpted geoLo for DYN shadows');
+  assert.doesNotMatch(presSrc, /function stepMesoCrowd/, 'Duplicate non-ledger _mesoCrowd spawner must NOT exist');
+  assert.match(presSrc, /pedMesoMesh\.name = 'pedMesoUnifiedLod'/, 'pedMesoMesh must strictly be unified distance LOD of CitizenPopulationLedger PEDS');
+  assert.match(presSrc, /createPedContactShadowResources/, 'Unified NPCs must render grounded contact shadows');
+  assert.match(hSimSrc, /ST_BOARDING_TRANSIT/, 'Clean human sim must execute physical transit boarding state');
+  assert.match(hSimSrc, /findArrivingBusNear/, 'Clean human sim must couple boarding to real arriving BUS_DWELLS');
+  assert.match(hSimSrc, /findArrivingTrainNear/, 'Clean human sim must couple rail boarding to real arriving TRAINS');
   assert.match(tjSrc, /Math\.hypot\(p\.x - p\._alightDoorX, p\.z - p\._alightDoorZ\) >= 2\.4/, 'TJ alight must release door interlock at 2.4m threshold');
   assert.match(railSrc, /Math\.hypot\(p\.x - p\._railDoorX, p\.z - p\._railDoorZ\) >= 2\.6/, 'Rail alight must release door interlock at 2.6m threshold');
   assert.match(trSrc, /new TrafficInterpPool\(CFG\.mobileLite \? 3800 : 12000\)/, 'Desktop visible vehicle pool must scale to 12,000');

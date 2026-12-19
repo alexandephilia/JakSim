@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { tubeBetween } from '../arch/tectonic-kernel.js';
 import { put3DText } from './text-3d.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 /**
  * Overhaul menyeluruh kawasan GANG & JALANAN KEMANGGISAN JAYA – JL. ARJUNA I A – JL. TAMAN ANGGREK
@@ -73,22 +74,13 @@ export function initKemanggisanJayaOverhaul(ctx, shared) {
     return best;
   };
 
-  /* Helper skuter/motor parkir khas gang Jakarta */
   const emitMotorbike = (mx, mz, ang, colMat) => {
-    const fm = frame(mx, mz, ang);
-    LMK.put(matDarkCharc, box(fm, -0.58, 0, 0.24, 0.52, 0.48, 0.14), -1); // Ban belakang
-    LMK.put(matDarkCharc, box(fm,  0.58, 0, 0.24, 0.52, 0.48, 0.14), -1); // Ban depan
-    LMK.put(colMat,       box(fm, -0.08, 0, 0.44, 1.32, 0.42, 0.44), -1); // Bodi skuter
-    LMK.put(matDarkCharc, box(fm, -0.22, 0, 0.84, 0.72, 0.14, 0.36), -1); // Jok hitam
-    LMK.put(colMat,       box(fm,  0.48, 0, 0.78, 0.26, 0.48, 0.38), -1); // Batok stang
-    LMK.put(matGalvSteel, box(fm,  0.48, 0, 1.12, 0.10, 0.08, 0.68), -1); // Setang
+    const c = colMat?.color;
+    parkVehicle(ctx, mx, mz, -ang, 0.08, 'moto', c ? [c.r, c.g, c.b] : null);
   };
 
-  /* Helper mobil parkir / mobil bersarung perak khas pinggir gang Jakarta */
   const emitGangCar = (cx, cz, ang, bodyMat, covered = false) => {
-    const fc = frame(cx, cz, ang);
-    LMK.put(covered ? matCoolGrey : bodyMat, box(fc, 0, 0, 0.40, 4.05, 0.66, 1.72), -1);
-    LMK.put(covered ? matCoolGrey : matDarkCharc, box(fc, -0.15, 0, 1.02, 2.05, 0.48, 1.48), -1);
+    parkVehicle(ctx, cx, cz, -ang, 0.08, 'car');
   };
 
   /* Helper plang nama jalan hijau-putih resmi DKI Jakarta */
@@ -200,20 +192,52 @@ export function initKemanggisanJayaOverhaul(ctx, shared) {
      2) 21 BANGUNAN & PARSEL UTAMA KAWASAN KEMANGGISAN JAYA – ARJUNA I – TAMAN ANGGREK
      ============================================================================ */
 
-  /* 2A) M2 ENTERTAINMENT (w500604169, 71 Jl. Kemanggisan Jaya — VERIFIED Apr 2025 step_229_shot_1!) */
+  /* Helper ZERO-Z-FIGHT recessed shell untuk seluruh bangunan Kemanggisan Jaya (inti kaca inset 0.44 m + spandrel disjoint!) */
+  const emitKmjShell = (ring, fid, H, wallM, roofM, opts = {}) => {
+    const {
+      plinthM = matAndesite, y0 = 0.42, floorH = 3.2, spandrelH = 1.15,
+      crownM = wallM, crownH = 0.65, flat = false, pilasterM = matCoolGrey,
+    } = opts;
+    const c0 = centroid(ring);
+    const core = safeInset(ring, 0.44) || ring;
+    const yBodyTop = H - crownH;
+    LMK.put(plinthM, ext([ring], -0.15, y0), fid);
+    LMK.put(matAplGlass, ext([core], y0, yBodyTop), fid);
+    LMK.put(wallM, ext([ring], y0, Math.min(yBodyTop, y0 + 0.35)), fid);
+    for (let y = y0 + floorH; y < yBodyTop - 0.3; y += floorH) {
+      LMK.put(wallM, ext([ring], y, Math.min(yBodyTop, y + spandrelH)), fid);
+    }
+    LMK.put(crownM, ext([ring], yBodyTop, H), fid);
+    for (const e of edges(ring, 5.5)) {
+      const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
+      let nx = e.n[0], nz = e.n[1];
+      if ((mx - c0[0]) * nx + (mz - c0[1]) * nz < 0) { nx = -nx; nz = -nz; }
+      const fE = frame(e.a[0], e.a[1], Math.atan2(e.t[1], e.t[0]));
+      const sOut = (fE.v[0] * nx + fE.v[1] * nz) >= 0 ? 1 : -1;
+      const nP = Math.max(2, Math.floor(e.l / 5.0));
+      for (let k = 0; k <= nP; k++) {
+        LMK.put(pilasterM, box(fE, (k / nP) * e.l, sOut * 0.14, y0, 0.34, H - y0, 0.38), fid);
+      }
+    }
+    if (flat) {
+      LMK.put(matCoolGrey, ext([safeInset(ring, 1.0) || core], H - 0.25, H + 0.14), fid);
+      LMK.put(crownM,      hollowParapet(ring, H - 0.02, H + 0.95, 0.14, 0.68), fid);
+      const fRf = frame(c0[0], c0[1], 0);
+      LMK.put(matDarkCharc, box(fRf, -1.6, 0, H + 0.14, 2.2, 0.90, 1.3), fid);
+      LMK.put(spbuBlu,      cyl(...fRf.P(1.8, 1.1), H + 0.14, 1.25, 0.52, 0.52, 8), fid);
+    } else {
+      LMK.put(roofM, polyLimasan(ring, H - 0.02, 2.3, 0.26), fid);
+    }
+  };
+
+  /* 2A) M2 ENTERTAINMENT (w500604169, 71 Jl. Kemanggisan Jaya — ZERO z-fighting!) */
   addDet('w500604169', ({ fid, ring }) => {
-    const H = 8.4;
-    LMK.put(matAndesite,  ext([ring], -0.15, 0.45), fid);
-    LMK.put(matDarkCharc, ext([ring], 0.45, H), fid); // Dinding cat arang gelap khas M2 Entertainment!
-    LMK.put(matCoolGrey,  ext([safeInset(ring, 0.9) || ring], H - 0.2, H + 0.14), fid);
-    LMK.put(matDarkCharc, hollowParapet(ring, H - 0.25, H + 0.95, 0.14, 0.65), fid);
+    emitKmjShell(ring, fid, 8.4, matDarkCharc, matDarkCharc, { flat: true, pilasterM: matDarkCharc });
     const fr = pickEdgeDir(ring, -1, 0);
     if (fr) {
       const { e, fE, sOut, nx, nz } = fr;
-      LMK.put(matAplGlass,   box(fE, e.l * 0.5, sOut * 0.06, 0.90, e.l - 2.0, 2.55, 0.14), fid);
-      LMK.put(matAplGlass,   box(fE, e.l * 0.5, sOut * 0.06, 4.45, e.l - 2.0, 2.15, 0.14), fid);
-      LMK.put(matWhiteClean, box(fE, e.l * 0.5, sOut * 0.72, 3.85, e.l + 0.2, 0.28, 1.45), fid); // Balkon + teras depan
-      LMK.put(matDarkCharc,  box(fE, e.l * 0.5, sOut * 1.38, 4.12, e.l,       0.92, 0.08), fid); // Pagar balkon besi hitam
+      LMK.put(matWhiteClean, box(fE, e.l * 0.5, sOut * 0.72, 3.85, e.l + 0.2, 0.28, 1.45), fid);
+      LMK.put(matDarkCharc,  box(fE, e.l * 0.5, sOut * 1.38, 4.12, e.l,       0.92, 0.08), fid);
       const matM2 = mkGlowSignMat(512, 128, 'kmjM2Ent', (c, w, h) => {
         c.fillStyle = '#14171d'; c.fillRect(0, 0, w, h);
         c.strokeStyle = '#f2be1a'; c.lineWidth = 6; c.strokeRect(8, 8, w - 16, h - 16);
@@ -221,13 +245,12 @@ export function initKemanggisanJayaOverhaul(ctx, shared) {
         c.textAlign = 'center'; c.textBaseline = 'middle';
         c.fillText('M2 ENTERTAINMENT', w * 0.5, h * 0.52);
       }, 0.36);
-      const [sx, sz] = fE.P(e.l * 0.5, sOut * 0.26);
+      const [sx, sz] = fE.P(e.l * 0.5, sOut * 0.34);
       putPanel(matM2, sx, 7.25, sz, Math.min(e.l * 0.78, 7.2), 1.35, nx, nz);
     }
   });
 
-  /* 2B) DERET WARUNG & RUKO 69 JL. KEMANGGISAN JAYA + SISI TIMUR PARKIR PT PUPUK INDONESIA
-         (w500617443, w500617442, w500604368, w500604310, w500604249, w500604218, w500604191) */
+  /* 2B) DERET WARUNG & RUKO 69 JL. KEMANGGISAN JAYA + SISI TIMUR PARKIR PT PUPUK INDONESIA */
   for (const [wid, H, wallM, roofM, awningM, label, bgHex, dirX, dirZ] of [
     ['w500617443', 6.2, matMegaCream, matShopRust,  spbuBlu,       'WARKOP & KOPI 69',  '#144a8a',  1,  0],
     ['w500617442', 6.4, matCoolGrey,  matShopRust,  matOrangeWarm, 'BENGKEL & PARKIR',  '#b83a22',  0,  1],
@@ -238,15 +261,11 @@ export function initKemanggisanJayaOverhaul(ctx, shared) {
     ['w500604191', 9.4, matWhiteClean, matDarkCharc, spbuBlu,      'KOST & KIOS 69B',   '#1a3a68', -1,  0],
   ]) {
     addDet(wid, ({ fid, ring }) => {
-      LMK.put(matConcEmb, ext([ring], -0.15, 0.38), fid);
-      LMK.put(wallM,      ext([ring], 0.38, H), fid);
-      LMK.put(roofM,      polyLimasan(ring, H - 0.05, 2.0, 0.24), fid);
+      emitKmjShell(ring, fid, H, wallM, roofM, { plinthM: matConcEmb, y0: 0.38, floorH: 3.1, spandrelH: 1.05, pilasterM: wallM });
       const fr = pickEdgeDir(ring, dirX, dirZ);
       if (fr) {
         const { e, fE, sOut, nx, nz } = fr;
-        LMK.put(matDarkCharc, box(fE, e.l * 0.5, sOut * 0.06, 0.38, e.l - 1.4, 2.65, 0.14), fid); // Rolling door / etalase
-        LMK.put(awningM,      box(fE, e.l * 0.5, sOut * 0.85, 3.15, e.l - 0.4, 0.14, 1.75), fid); // Kanopi seng/terpal warung
-        if (H >= 8.5) LMK.put(matAplGlass, box(fE, e.l * 0.5, sOut * 0.05, 4.6, e.l - 1.8, 1.85, 0.14), fid);
+        LMK.put(awningM, box(fE, e.l * 0.5, sOut * 0.85, 3.15, e.l - 0.4, 0.14, 1.75), fid);
         const matSg = mkGlowSignMat(512, 128, 'kmjShop_' + wid, (c, w, h) => {
           c.fillStyle = bgHex; c.fillRect(0, 0, w, h);
           c.fillStyle = '#f8e6a0'; c.fillRect(0, h - 16, w, 16);
@@ -254,27 +273,21 @@ export function initKemanggisanJayaOverhaul(ctx, shared) {
           c.textAlign = 'center'; c.textBaseline = 'middle';
           c.fillText(label, w * 0.5, h * 0.46);
         }, 0.22);
-        const [sx, sz] = fE.P(e.l * 0.5, sOut * 0.28);
+        const [sx, sz] = fE.P(e.l * 0.5, sOut * 0.36);
         putPanel(matSg, sx, 4.15, sz, Math.min(e.l * 0.80, 6.2), 1.15, nx, nz);
       }
     });
   }
 
-  /* 2C) JL. KEMANGGISAN JAYA NO. 6 (w500625386 — VERIFIED Apr 2025 step_235_shot_2!):
-         Rumah/kantor 3F krem-terakota + gerbang besi tempa PUTIH + pos satpam krem sudut + tembok bougainvillea/air mata pengantin! */
+  /* 2C) JL. KEMANGGISAN JAYA NO. 6 (w500625386) */
   addDet('w500625386', ({ fid, ring }) => {
-    const H = 10.2;
-    LMK.put(matAndesite,  ext([ring], -0.15, 0.50), fid);
-    LMK.put(matMegaCream, ext([ring], 0.50, H), fid);
-    LMK.put(matTerra,     polyLimasan(ring, H - 0.06, 3.2, 0.36), fid);
+    emitKmjShell(ring, fid, 10.2, matMegaCream, matTerra, { pilasterM: matWhiteClean });
     const fr = pickEdgeDir(ring, 0, -1);
     if (fr) {
       const { e, fE, sOut, nx, nz } = fr;
-      for (const y of [1.2, 4.6, 7.6]) LMK.put(matAplGlass, box(fE, e.l * 0.5, sOut * 0.05, y, e.l - 2.6, 1.75, 0.14), fid);
-      /* Tembok putih keliling + gerbang besi tempa putih + pos satpam krem sudut + tanaman rambat pink! */
-      LMK.put(matWhiteClean,  box(fE, e.l * 0.5, sOut * 2.8, -0.15, e.l + 0.6, 2.25, 0.32), -1);
-      LMK.put(matBougainPink, box(fE, e.l * 0.22, sOut * 3.05, 1.15, e.l * 0.32, 1.35, 0.42), -1); // Air mata pengantin pink!
-      LMK.put(matMegaCream,   box(fE, e.l * 0.84, sOut * 2.4, -0.15, 2.8, 3.0, 2.6), -1); // Pos satpam sudut!
+      LMK.put(matWhiteClean,  box(fE, e.l * 0.5, sOut * 2.8, -0.15, e.l + 0.4, 2.25, 0.32), -1);
+      LMK.put(matBougainPink, box(fE, e.l * 0.22, sOut * 3.05, 1.15, e.l * 0.32, 1.35, 0.42), -1);
+      LMK.put(matMegaCream,   box(fE, e.l * 0.84, sOut * 2.4, -0.15, 2.8, 3.0, 2.6), -1);
       LMK.put(matAplGlass,    box(fE, e.l * 0.84, sOut * 3.72, 1.15, 2.2, 1.15, 0.12), -1);
       const matNo6 = mkGlowSignMat(384, 128, 'kmjNo6Sign', (c, w, h) => {
         c.fillStyle = '#181a1e'; c.fillRect(0, 0, w, h);
@@ -288,8 +301,7 @@ export function initKemanggisanJayaOverhaul(ctx, shared) {
     }
   });
 
-  /* 2D) WERHOUSE JAGA CITRA INTI (w500625353 & w500628178) + GANTANGAN ARJUNA (w500628160)
-         + LAUNDRY UCUP BADER & KOST 27 WSBR (w500628167 & w500628156) — FULL 4-FACADE ARTICULATION (NOL dinding polos!) */
+  /* 2D) WERHOUSE JAGA CITRA INTI + GANTANGAN ARJUNA + LAUNDRY UCUP BADER + KOST 27 WSBR — ZERO Z-FIGHTING! */
   for (const [wid, H, wallM, roofM, label, signBg] of [
     ['w500625353', 10.4, matMegaCream,  matShopRust,  'JAGA CITRA INTI',  '#283848'],
     ['w500628178', 10.8, matWhiteClean, matDarkCharc, 'WERHOUSE CITRA',   '#1c2c44'],
@@ -298,26 +310,7 @@ export function initKemanggisanJayaOverhaul(ctx, shared) {
     ['w500628156',  9.8, matMegaCream,  matTerra,     'KOST 27 WSBR',     '#b83824'],
   ]) {
     addDet(wid, ({ fid, ring }) => {
-      const c0 = centroid(ring);
-      LMK.put(matAndesite, ext([ring], -0.15, 0.45), fid);
-      LMK.put(wallM,       ext([ring], 0.45, H), fid);
-      LMK.put(roofM,       polyLimasan(ring, H - 0.05, 2.6, 0.28), fid);
-      /* Artikulasi jendela, pita lantai, & pilaster di KE-4 sisi gedung (whole-assembly!) */
-      for (const e of edges(ring, 5.5)) {
-        const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
-        let nx = e.n[0], nz = e.n[1];
-        if ((mx - c0[0]) * nx + (mz - c0[1]) * nz < 0) { nx = -nx; nz = -nz; }
-        const fE = frame(e.a[0], e.a[1], Math.atan2(e.t[1], e.t[0]));
-        const sOut = (fE.v[0] * nx + fE.v[1] * nz) >= 0 ? 1 : -1;
-        for (let y = 1.2; y < H - 1.2; y += 3.15) {
-          LMK.put(matAplGlass,   box(fE, e.l * 0.5, sOut * 0.05, y, e.l - 2.2, 1.65, 0.14), fid);
-          LMK.put(matWhiteClean, box(fE, e.l * 0.5, sOut * 0.18, y - 0.30, e.l + 0.12, 0.28, 0.34), fid);
-        }
-        const nP = Math.max(2, Math.floor(e.l / 5.2));
-        for (let k = 0; k <= nP; k++) {
-          LMK.put(matCoolGrey, box(fE, (k / nP) * e.l, sOut * 0.16, 0.45, 0.36, H - 0.5, 0.36), fid);
-        }
-      }
+      emitKmjShell(ring, fid, H, wallM, roofM, { pilasterM: matCoolGrey });
       const fr = pickEdgeDir(ring, 1, -0.4);
       if (fr) {
         const { e, fE, sOut, nx, nz } = fr;
@@ -328,7 +321,7 @@ export function initKemanggisanJayaOverhaul(ctx, shared) {
           c.textAlign = 'center'; c.textBaseline = 'middle';
           c.fillText(label, w * 0.5, h * 0.52);
         }, 0.22);
-        const [sx, sz] = fE.P(e.l * 0.5, sOut * 0.28);
+        const [sx, sz] = fE.P(e.l * 0.5, sOut * 0.34);
         putPanel(matL, sx, 4.45, sz, Math.min(e.l * 0.72, 6.4), 1.15, nx, nz);
       }
     });
@@ -346,73 +339,48 @@ export function initKemanggisanJayaOverhaul(ctx, shared) {
     for (let k = 0; k < 5; k++) {
       emitMotorbike(-3946.0 + k * 0.45, 206.0 + k * 2.4, 0.15, [spbuRed, matDarkCharc, spbuBlu, matWhiteClean, matOrangeWarm][k]);
     }
-    emitGangCar(-3952.5, 212.5, 1.32, matWhiteClean, false);
-    emitGangCar(-3949.0, 222.0, 1.32, matCoolGrey, true);
+    emitGangCar(-3944.0, 210.0, 1.32, matWhiteClean, false);
+    emitGangCar(-3942.0, 216.0, 1.32, matCoolGrey, true);
     if (ctx.state?.EXTRA_TREES) {
       ctx.state.EXTRA_TREES.push([-3949.5, 195.0, 'ketapang_tier', 0.86, 0.9, 4, 0.10]);
       ctx.state.EXTRA_TREES.push([-3945.5, 202.5, 'tabebuya',      0.82, 0.9, 4, 0.10]);
     }
   }
 
-  /* 2E) 53 JL. ARJUNA I — KABAYAN KOST BIRU CERAH (w500617440) & KOST BATU ALAM (w500617439)
-         (1:1 Street View step_243_shot_2.png!) */
+  /* 2E) 53 JL. ARJUNA I — KABAYAN KOST BIRU CERAH (w500617440) & KOST BATU ALAM (w500617439) — ZERO Z-FIGHTING! */
   addDet('w500617440', ({ fid, ring }) => {
-    const H = 7.8;
-    LMK.put(matConcEmb,   ext([ring], -0.15, 0.40), fid);
-    LMK.put(matRoyalBlue, ext([ring], 0.40, H), fid); // Cat biru royal cerah khas 53 Jl. Arjuna I!
-    LMK.put(matCoolGrey,  ext([ring], H - 0.45, H + 0.25), fid);
-    LMK.put(matTerra,     polyLimasan(ring, H + 0.15, 2.2, 0.26), fid);
+    emitKmjShell(ring, fid, 7.8, matRoyalBlue, matTerra, { plinthM: matConcEmb, crownM: matCoolGrey, crownH: 0.55, pilasterM: matRoyalBlue });
     const fr = pickEdgeDir(ring, -1, 0);
     if (fr) {
       const { e, fE, sOut, nx, nz } = fr;
-      LMK.put(matDarkCharc, box(fE, e.l * 0.5, sOut * 0.08, 0.40, e.l - 1.8, 2.6, 0.14), fid); // Carport + pagar geser hitam
-      LMK.put(matCoolGrey,  box(fE, e.l * 0.5, sOut * 0.55, 3.65, e.l + 0.15, 0.28, 1.15), fid); // Balkon lantai 2
+      LMK.put(matCoolGrey,  box(fE, e.l * 0.5, sOut * 0.55, 3.65, e.l + 0.15, 0.28, 1.15), fid);
       LMK.put(matDarkCharc, box(fE, e.l * 0.5, sOut * 1.08, 3.92, e.l - 0.6, 0.90, 0.08), fid);
-      LMK.put(matAplGlass,  box(fE, e.l * 0.5, sOut * 0.05, 4.15, e.l - 2.0, 1.95, 0.14), fid);
-      const [kx, kz] = fE.P(e.l * 0.5, sOut * 0.30);
+      const [kx, kz] = fE.P(e.l * 0.5, sOut * 0.34);
       put3DText(LMK, matWhiteClean, 'KABAYAN KOST', kx, 6.85, kz, nx, nz, 0.42, 0.08, fid, 0.08, 0.04);
     }
   });
   addDet('w500617439', ({ fid, ring }) => {
-    const H = 7.6;
-    LMK.put(matAndesite,  ext([ring], -0.15, 0.40), fid);
-    LMK.put(matStoneClad, ext([ring], 0.40, H), fid); // Fasad batu alam abu-hangat (persis step_243_shot_2 kanan!)
-    LMK.put(matDarkCharc, polyLimasan(ring, H - 0.05, 2.1, 0.24), fid);
+    emitKmjShell(ring, fid, 7.6, matStoneClad, matDarkCharc, { pilasterM: matStoneClad });
     const fr = pickEdgeDir(ring, -1, 0);
     if (fr) {
       const { e, fE, sOut } = fr;
-      LMK.put(matAplGlass,  box(fE, e.l * 0.5, sOut * 0.05, 4.2, e.l - 2.0, 1.9, 0.14), fid);
-      LMK.put(matDarkCharc, box(fE, e.l * 0.5, sOut * 0.50, 0.40, e.l - 1.2, 2.1, 0.12), fid);
+      LMK.put(matDarkCharc, box(fE, e.l * 0.5, sOut * 0.52, 0.40, e.l - 1.2, 2.1, 0.12), fid);
     }
   });
 
-  /* 2F) RUMDI PM (w500604068, w500604111, w500604160) & PT GONUSA PRIMA DISTRIBUSI (w500603964, w500603928)
-         sepanjang Jl. Taman Anggrek */
+  /* 2F) RUMDI PM (w500604068, w500604111, w500604160) & PT GONUSA PRIMA DISTRIBUSI (w500603964, w500603928) */
   for (const wid of ['w500604068', 'w500604111', 'w500604160']) {
     addDet(wid, ({ fid, ring }) => {
-      const H = 8.4;
-      LMK.put(matAndesite,  ext([ring], -0.15, 0.45), fid);
-      LMK.put(matMegaCream, ext([ring], 0.45, H), fid);
-      LMK.put(matTerra,     polyLimasan(ring, H - 0.05, 2.8, 0.34), fid);
-      const fr = pickEdgeDir(ring, 1, 0);
-      if (fr) {
-        const { e, fE, sOut } = fr;
-        LMK.put(matAplGlass, box(fE, e.l * 0.5, sOut * 0.05, 1.2, e.l - 2.4, 1.9, 0.14), fid);
-        LMK.put(matAplGlass, box(fE, e.l * 0.5, sOut * 0.05, 4.8, e.l - 2.4, 1.9, 0.14), fid);
-      }
+      emitKmjShell(ring, fid, 8.4, matMegaCream, matTerra, { pilasterM: matWhiteClean });
     });
   }
   for (const [wid, H, label] of [['w500603964', 10.6, 'PT GONUSA PRIMA'], ['w500603928', 11.4, 'GONUSA DISTRIBUSI']]) {
     addDet(wid, ({ fid, ring }) => {
-      LMK.put(matAndesite,  ext([ring], -0.15, 0.50), fid);
-      LMK.put(matPusriDark, ext([ring], 0.50, H), fid);
-      LMK.put(matCoolGrey,  ext([safeInset(ring, 1.1) || ring], H - 0.25, H + 0.14), fid);
-      LMK.put(matDarkCharc, hollowParapet(ring, H - 0.30, H + 1.05, 0.16, 0.72), fid);
-      LMK.put(w1SkyGlass,   ext([safeInset(ring, 5.5) || ring], H + 0.14, H + 1.25), fid); // Monitor skylight gudang distribusi!
+      emitKmjShell(ring, fid, H, matPusriDark, matDarkCharc, { flat: true, crownM: matDarkCharc, pilasterM: matPusriDark });
+      LMK.put(w1SkyGlass, ext([safeInset(ring, 5.5) || ring], H + 0.14, H + 1.25), fid);
       const fr = pickEdgeDir(ring, 1, 0);
       if (fr) {
         const { e, fE, sOut, nx, nz } = fr;
-        LMK.put(matAplGlass,  box(fE, e.l * 0.5, sOut * 0.06, 4.8, e.l - 2.4, 2.4, 0.14), fid);
         LMK.put(matGalvSteel, box(fE, e.l * 0.5, sOut * 1.35, 3.9, e.l * 0.65, 0.24, 2.6), fid);
         const [gx, gz] = fE.P(e.l * 0.5, sOut * 0.34);
         put3DText(LMK, matWhiteClean, label, gx, H - 0.9, gz, nx, nz, 0.58, 0.10, fid, 0.09, 0.04);
@@ -614,5 +582,282 @@ export function initKemanggisanJayaOverhaul(ctx, shared) {
     const fM = frame(mx, mz, mang);
     LMK.put(matOrangeWarm, box(fM, 0, 0, 2.55, 0.68, 0.68, 0.10), -1);
     LMK.put(matGalvSteel,  box(fM, 0, 0.06, 2.55, 0.56, 0.56, 0.06), -1);
+  }
+
+  /* ============================================================================
+     4) OVERHAUL TOTAL BLOK SEGITIGA TAMAN KELURAHAN KEMANGGISAN & KOMPLEKS VILLA
+        JL. TAMAN ANGGREK – TOL MERAK – KALI GROGOL (-6.18379, 106.79228)
+        VERIFIED Google Maps Satellite (step_325/328) & Street View Mei 2025 (step_343)!
+        - Hapus "rumah nyasar" & 3 gedung kotak putih 4 lantai palsu -> ganti 7 villa/paviliun
+          asli 1–2 lantai beratap limasan arang gelap & terakota dalam satu parsel bertembok rapi!
+        - Taman Kelurahan Kemanggisan (tangga hijau, bollard kuning-putih, bangku kuning,
+          huruf 3D KELURAHAN KEMANGGISAN, billboard kuning Dynamic Media, & plang Sentra Anggrek!)
+     ============================================================================ */
+  {
+    /* 4A) 7 Bangunan Asli Kompleks Villa (100% reses kaca 0.42 m -> NOL z-fighting!) */
+    const emitCompoundVilla = (ring, fid, H, wallM, roofM, rise, withPortico = false) => {
+      emitKmjShell(ring, fid, H, wallM, roofM, {
+        plinthM: matAndesite, y0: 0.44, floorH: 3.1, spandrelH: 1.0,
+        crownM: matWhiteClean, crownH: 0.52, pilasterM: matWhiteClean,
+      });
+      if (withPortico) {
+        const fr = pickEdgeDir(ring, 0.72, 0.68); // Menghadap tenggara ke halaman paving & Kali Grogol!
+        if (fr) {
+          const { e, fE, sOut } = fr;
+          LMK.put(matWhiteClean, box(fE, e.l * 0.5, sOut * 2.1, 3.35, Math.min(e.l * 0.52, 8.4), 0.34, 4.2), fid);
+          for (const uP of [e.l * 0.5 - 3.2, e.l * 0.5 + 3.2]) {
+            LMK.put(matWhiteClean, cyl(...fE.P(uP, sOut * 3.8), -0.14, 3.50, 0.22, 0.20, 8), fid);
+          }
+        }
+      }
+    };
+    addDet('w500600873', ({ fid, ring }) => emitCompoundVilla(ring, fid, 3.8, matWhiteClean, matTerra,     1.9, false));
+    addDet('w500598132', ({ fid, ring }) => emitCompoundVilla(ring, fid, 4.2, matWhiteClean, matTerra,     2.2, false));
+    addDet('w500598149', ({ fid, ring }) => emitCompoundVilla(ring, fid, 5.4, matMegaCream,  matDarkCharc, 3.6, true));
+    addDet('w500598186', ({ fid, ring }) => emitCompoundVilla(ring, fid, 5.2, matMegaCream,  matDarkCharc, 3.2, true));
+    addDet('w500598225', ({ fid, ring }) => emitCompoundVilla(ring, fid, 6.2, matMegaCream,  matDarkCharc, 4.6, true));
+    addDet('w500598167', ({ fid, ring }) => emitCompoundVilla(ring, fid, 4.2, matWhiteClean, matDarkCharc, 1.9, false));
+    addDet('w500598077', ({ fid, ring }) => emitCompoundVilla(ring, fid, 4.0, matWhiteClean, matTerra,     1.9, false));
+
+    /* 4B) Parsel Kompleks Menyeluruh: hamparan taman rumput terawat + jalur driveway/courtyard conblock rapi */
+    const matCmpTurf = groundMat(1, { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -1 });
+    const gCmpLawn = (subdividedFlatPoly || flatPoly)([[
+      [-3909.5, 16.0], [-3846.0, -34.0], [-3809.5, -2.5], [-3873.5, 69.5], [-3897.5, 76.0], [-3907.5, 29.0],
+    ]], 0.065, -1);
+    const aCL = gCmpLawn.attributes.aRoad;
+    if (aCL) for (let i = 0; i < aCL.count; i++) aCL.setXYZ(i, 24, 1, 0);
+    const mCL = new THREE.Mesh(gCmpLawn, matCmpTurf);
+    mCL.receiveShadow = true; mCL.castShadow = false; mCL.userData.staticFreeze = true;
+    scene.add(mCL);
+
+    /* Halaman & driveway paving conblock terang membungkus sisi tenggara ke-3 villa utama + bundaran forecourt Balai Timur (persis step_325_shot_2!) */
+    const matCmpDrive = groundMat(3, { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 });
+    const gCmpDrive = (subdividedFlatPoly || flatPoly)([[
+      [-3888.0, 62.0], [-3872.0, 64.0], [-3850.0, 42.0], [-3826.0, 14.0], [-3816.0, -2.0],
+      [-3828.0, -14.0], [-3848.0, 10.0], [-3868.0, 34.0], [-3890.0, 56.0],
+    ]], 0.115, -1);
+    const aCD = gCmpDrive.attributes.aRoad;
+    if (aCD) for (let i = 0; i < aCD.count; i++) aCD.setXYZ(i, 24, 1, 0);
+    const mCD = new THREE.Mesh(gCmpDrive, matCmpDrive);
+    mCD.receiveShadow = true; mCD.castShadow = false; mCD.userData.staticFreeze = true;
+    scene.add(mCD);
+    /* Bundaran forecourt di depan Pendopo Timur w500598225 + jalur setapak batu ke gazebo & paviliun barat */
+    LMK.put(matAndesite, cyl(-3824.5, 4.0, 0.11, 0.32, 3.2, 3.4, 14), -1);
+    LMK.put(w1Green,     cyl(-3824.5, 4.0, 0.42, 0.36, 2.5, 2.5, 14), -1);
+    LMK.put(gg.mats.matPedGranite, box(frame(-3871.0, 10.0, 0.95), 0, 0, 0.08, 22.0, 0.06, 2.0), -1);
+    LMK.put(gg.mats.matPedGranite, box(frame(-3891.0, 22.0, -0.22), 0, 0, 0.08, 18.0, 0.06, 2.2), -1);
+
+    /* 4C) Tembok Keliling Putih + Gerbang Besi Putih (Jl. Taman Anggrek) + Gerbang Geser Abu Selatan (Komp. Golkar) */
+    const emitCmpWall = (pts, hWall = 2.55, wallMat = matWhiteClean) => {
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
+        const len = Math.hypot(bx - ax, bz - az), ang = Math.atan2(bz - az, bx - ax);
+        const fW = frame((ax + bx) * 0.5, (az + bz) * 0.5, ang);
+        LMK.put(matAndesite, box(fW, 0, 0, -0.15, len + 0.14, 0.55, 0.36), -1);
+        LMK.put(wallMat,     box(fW, 0, 0,  0.38, len + 0.10, hWall - 0.38, 0.28), -1);
+        LMK.put(matCoolGrey, box(fW, 0, 0,  hWall, len + 0.14, 0.14, 0.34), -1);
+        const nP = Math.max(2, Math.floor(len / 6.0));
+        for (let k = 0; k <= nP; k++) {
+          LMK.put(wallMat, box(fW, -len * 0.5 + (k / nP) * len, 0, -0.15, 0.44, hWall + 0.32, 0.44), -1);
+        }
+      }
+    };
+    /* Tembok sisi barat sepanjang Jl. Taman Anggrek (sisakan bukaan gerbang putih di z=24..29!) */
+    emitCmpWall([[-3908.2, 16.5], [-3907.5, 24.0]], 2.55, matWhiteClean);
+    emitCmpWall([[-3906.2, 29.8], [-3898.0, 74.0]], 2.55, matWhiteClean);
+    /* Gerbang besi putih horizontal + tanda merah "Dilarang Masuk" + tembok mural/coretan jalanan & bangku kayu sudut (persis step_343_shot_1!) */
+    {
+      const fGt = frame(-3906.8, 26.9, 1.38);
+      LMK.put(matWhiteClean, box(fGt, 0, 0, 0.10, 5.2, 2.25, 0.14), -1);
+      LMK.put(spbuRed,       cyl(...fGt.P(0, -0.12), 1.45, 0.08, 0.32, 0.32, 10), -1);
+      LMK.put(gg.mats.matPedGranite, box(fGt, 0, -1.6, 0.04, 6.2, 0.10, 3.2), -1, { keepMacro: true });
+      /* Panel coretan/mural tembok khas sudut Jakarta utara gerbang + meja-bangku kayu informal */
+      const matCornerGraf = mkGlowSignMat(512, 192, 'kmjCornerGrafWall', (c, w, h) => {
+        c.fillStyle = '#cfcbc2'; c.fillRect(0, 0, w, h);
+        c.fillStyle = '#2d3138'; c.fillRect(0, 0, w, 46);
+        c.fillStyle = '#383d46'; c.beginPath(); c.arc(165, 118, 34, 0, Math.PI * 2); c.fill();
+        c.strokeStyle = '#1b1e24'; c.lineWidth = 8;
+        c.beginPath(); c.moveTo(42, 130); c.bezierCurveTo(95, 70, 125, 165, 220, 105); c.stroke();
+        c.fillStyle = '#8b2c32'; c.font = 'italic 900 44px "Helvetica Neue", Arial, sans-serif';
+        c.fillText('ZALF · KMG', 260, 128);
+        c.fillStyle = '#265c96'; c.font = '800 28px "Helvetica Neue", Arial, sans-serif';
+        c.fillText('RT02/08', 56, 166);
+      }, 0.08);
+      const fGrW = frame(-3907.9, 20.2, 1.42);
+      const [gwx, gwz] = fGrW.P(0, -0.18);
+      putPanel(matCornerGraf, gwx, 1.35, gwz, 6.2, 2.1, -fGrW.v[0], -fGrW.v[1]);
+      LMK.put(matOrangeWarm, box(fGrW, -1.0, -0.95, 0.12, 1.45, 0.56, 0.52), -1); // Meja kayu nongkrong sudut
+      LMK.put(matOrangeWarm, box(fGrW,  0.9, -0.95, 0.12, 1.25, 0.42, 0.36), -1); // Bangku kayu
+    }
+    /* Tembok beton abu sisi selatan & tenggara (Komp. Golkar) + gerbang geser abu + tiang bendera Merah-Putih! */
+    emitCmpWall([[-3898.0, 74.0], [-3883.0, 70.5]], 2.45, matConcEmb);
+    emitCmpWall([[-3874.5, 67.5], [-3812.0,  2.5]], 2.45, matConcEmb);
+    {
+      const fGtS = frame(-3878.8, 69.0, -0.32);
+      LMK.put(matCoolGrey, box(fGtS, 0, 0, 0.10, 7.6, 2.35, 0.16), -1);
+      LMK.put(matGalvSteel, cyl(-3873.0, 62.0, -0.12, 9.2, 0.07, 0.045, 6), -1);
+      const fFl = frame(-3873.0, 62.0, -0.32);
+      LMK.put(spbuRed,       box(fFl, 0.75, 0, 8.45, 1.5, 0.46, 0.05), -1);
+      LMK.put(matWhiteClean, box(fFl, 0.75, 0, 7.99, 1.5, 0.46, 0.05), -1);
+    }
+
+    /* 4D) Pendopo / Gazebo Taman Terakota + Kursi Taman + 5 Mobil Parkir + 4 Motor + 6 Lampu Taman + UPK Palmerah & Odong-Odong Betawi! */
+    {
+      const [gx, gz] = [-3862.5, -5.5];
+      const fGz = frame(gx, gz, -0.68);
+      LMK.put(matAndesite, box(fGz, 0, 0, 0.06, 4.0, 0.28, 4.0), -1);
+      for (const du of [-1.5, 1.5]) for (const dv of [-1.5, 1.5]) {
+        LMK.put(matMegaCream, cyl(...fGz.P(du, dv), 0.30, 2.45, 0.12, 0.10, 8), -1);
+      }
+      LMK.put(matTerra, polyLimasan([fGz.P(-2.1, -2.1), fGz.P(2.1, -2.1), fGz.P(2.1, 2.1), fGz.P(-2.1, 2.1)], 2.72, 1.45, 0.18), -1);
+      LMK.put(matWhiteClean, box(fGz, 0, 0, 0.36, 1.4, 0.68, 1.4), -1); // Meja santai dalam gazebo
+    }
+    for (const [cx, cz, ang, col] of [
+      [-3876.0, 59.5, -0.78, matWhiteClean],
+      [-3868.5, 53.0, -0.78, spbuBlu],
+      [-3854.0, 41.0, -0.78, matWhiteClean],
+      [-3846.5, 33.5, -0.78, matDarkCharc],
+      [-3833.5, 18.0, -0.78, matCoolGrey],
+    ]) {
+      if (!ctx.roadNear?.(cx, cz, -1, 1.2) && !ctx.inBld?.(cx, cz, 0.8)) emitGangCar(cx, cz, ang, col, false);
+    }
+    for (const [mx, mz, col] of [
+      [-3882.0, 62.0, spbuRed], [-3880.5, 61.0, matDarkCharc],
+      [-3858.0, 44.5, spbuBlu], [-3856.8, 43.2, matOrangeWarm],
+    ]) {
+      if (!ctx.roadNear?.(mx, mz, -1, 0.8) && !ctx.inBld?.(mx, mz, 0.5)) emitMotorbike(mx, mz, 0.8, col);
+    }
+    for (const [lx, lz] of [[-3884, 58], [-3868, 56], [-3852, 34], [-3834, 14], [-3822, 0], [-3872, 12]]) {
+      LMK.put(matDarkCharc, cyl(lx, lz, 0.08, 3.2, 0.06, 0.045, 6), -1);
+      LMK.put(matTollGlow,  new THREE.SphereGeometry(0.19, 8, 6).translate(lx, 3.32, lz), -1);
+    }
+    /* Gerobak hias odong-odong Betawi & motor parkir di tepi jalan Komp. Golkar + pos jaga Saringan Sampah UPK Palmerah (step_353_shot_2!) */
+    for (let od = 0; od < 3; od++) {
+      const [ox, oz] = [-3873.0 + od * 3.4, 71.8 - od * 1.1];
+      if (!ctx.roadNear?.(ox, oz, -1, 0.55) && !ctx.inBld?.(ox, oz, 0.5)) {
+        const fOd = frame(ox, oz, -0.32);
+        LMK.put(od % 2 === 0 ? spbuRed : spbuYel, box(fOd, 0, 0, 0.42, 2.2, 0.85, 1.15), -1);
+        LMK.put(matBougainPink, box(fOd, 0, 0, 1.95, 2.4, 0.14, 1.35), -1); // Kanopi warna-warni odong-odong
+        for (const du of [-0.95, 0.95]) LMK.put(matGalvSteel, cyl(...fOd.P(du, 0), 1.25, 0.72, 0.03, 0.03, 6), -1);
+      }
+    }
+    /* Kios Bengkel Motor & Warung Kopi 17 Jl. Arjuna Selatan di seberang barat Jl. Taman Anggrek (step_340_shot_1!) */
+    if (!ctx.roadNear?.(-3916.5, 36.5, -1, 0.8) && !ctx.inBld?.(-3916.5, 36.5, 0.8)) {
+      const fBg = frame(-3916.5, 36.5, 1.38);
+      LMK.put(matShopRust,   box(fBg, 0, 0, 2.45, 5.2, 0.16, 2.8), -1); // Atap seng miring bengkel
+      LMK.put(matGalvSteel,  cyl(...fBg.P(-2.2, 1.1), -0.10, 2.55, 0.05, 0.05, 6), -1);
+      LMK.put(matGalvSteel,  cyl(...fBg.P( 2.2, 1.1), -0.10, 2.55, 0.05, 0.05, 6), -1);
+      LMK.put(spbuBlu,       box(fBg, -1.2, 0, 0.08, 1.6, 0.85, 0.85), -1); // Etalase warung kopi
+      emitMotorbike(...fBg.P(1.4, 0.6), 0.3, spbuRed);
+      emitMotorbike(...fBg.P(0.2, 1.1), 0.5, matDarkCharc);
+    }
+
+    /* 4E) TAMAN KELURAHAN KEMANGGISAN (Ujung NW sudut Underpass, persis Street View Mei 2025 step_343!)
+           Tangga beton hijau, 2 bollard kuning-putih, bangku kuning, huruf 3D KELURAHAN KEMANGGISAN,
+           billboard kuning Dynamic Media, & plang hitam SENTRA ANGGREK di seberang Jl. Taman Anggrek! */
+    {
+      const fTk = frame(-3906.8, 12.2, -0.68);
+      /* Tangga taman dicat hijau + 2 bollard kerucut kuning-putih + bangku kayu kuning + platform planter */
+      for (let st = 0; st < 4; st++) {
+        LMK.put(matFenceGreen, box(fTk, 0, -st * 0.55, 0.08 + st * 0.24, 1.65, 0.24, 0.62), -1);
+      }
+      for (const du of [-1.15, 1.15]) {
+        const [bx, bz] = fTk.P(du, 0.45);
+        LMK.put(spbuYel,       cyl(bx, bz, 0.08, 0.55, 0.14, 0.09, 8), -1);
+        LMK.put(matWhiteClean, cyl(bx, bz, 0.63, 0.20, 0.09, 0.06, 8), -1);
+      }
+      LMK.put(spbuYel,      box(fTk, 2.4, 0.2, 0.08, 1.85, 0.46, 0.58), -1); // Bangku kayu kuning
+      LMK.put(matWhiteClean, box(fTk, -2.5, -0.4, 0.08, 0.95, 1.25, 0.55), -1); // Kotak panel utilitas putih
+      put3DText(LMK, spbuYel, 'KELURAHAN KEMANGGISAN', ...fTk.P(0, -1.8), 1.65, fTk.v[0], fTk.v[1], 0.46, 0.10, -1, 0.08, 0.04);
+
+      /* Billboard Kedua di belakangnya: Wuling Air EV gelap di tanggul tol (-3889.0, -4.5, persis step_343_shot_2!) */
+      if (!ctx.roadNear?.(-3889.0, -4.5, -1, 1.2)) {
+        const fBbW = frame(-3889.0, -4.5, -0.58);
+        LMK.put(matDarkCharc, cyl(-3889.0, -4.5, -0.15, 11.4, 0.34, 0.28, 8), -1);
+        LMK.put(matDarkCharc, box(fBbW, 0, 0, 10.6, 8.2, 4.4, 0.44), -1);
+        const matBbWul = mkGlowSignMat(512, 256, 'kmjBbWulingEV', (c, w, h) => {
+          c.fillStyle = '#141922'; c.fillRect(0, 0, w, h);
+          c.fillStyle = '#e0342c'; c.fillRect(0, 0, w, 26);
+          c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+          c.font = '900 44px "Helvetica Neue", Arial, sans-serif';
+          c.fillText('AIR EV · YOUR EVERYDAY', w * 0.5, 96);
+          c.fillStyle = '#70d6ff'; c.font = '800 32px "Helvetica Neue", Arial, sans-serif';
+          c.fillText('MULAI RP 184 JUTAAN', w * 0.5, 174);
+        }, 0.26);
+        for (const sd of [-1, 1]) {
+          const [px, pz] = fBbW.P(0, sd * 0.26);
+          putPanel(matBbWul, px, 12.8, pz, 7.8, 4.0, fBbW.v[0] * sd, fBbW.v[1] * sd);
+        }
+      }
+
+      /* Billboard Kuning Dynamic Media menjulang di belakang taman sudut (-3902.5, 6.5 -> bebas jalan & bangunan!) */
+      if (!ctx.roadNear?.(-3902.5, 6.5, -1, 1.2)) {
+        const fBbY = frame(-3902.5, 6.5, -0.58);
+        LMK.put(matDarkCharc, cyl(-3902.5, 6.5, -0.15, 10.6, 0.34, 0.28, 8), -1);
+        LMK.put(matDarkCharc, box(fBbY, 0, 0, 9.4, 5.2, 7.2, 0.44), -1);
+        const matBbDyn = mkGlowSignMat(256, 384, 'kmjBbDynYel', (c, w, h) => {
+          c.fillStyle = '#e5da2a'; c.fillRect(0, 0, w, h);
+          c.fillStyle = '#1b3868'; c.fillRect(28, 36, 118, 168);
+          c.fillStyle = '#f8f9fa'; c.fillRect(162, 36, 68, 68);
+          c.fillStyle = '#1c3a8a'; c.font = '800 22px "Helvetica Neue", Arial, sans-serif';
+          c.textAlign = 'center'; c.textBaseline = 'middle';
+          c.fillText('STATIC BILLBOARD', w * 0.5, 250);
+          c.fillStyle = '#c81c28'; c.font = '800 20px "Helvetica Neue", Arial, sans-serif';
+          c.fillText('SPACE AVAILABLE', w * 0.5, 295);
+          c.fillStyle = '#14181e'; c.font = '900 24px "Helvetica Neue", Arial, sans-serif';
+          c.fillText('0812 8564 3382', w * 0.5, 342);
+        }, 0.24);
+        for (const sd of [-1, 1]) {
+          const [px, pz] = fBbY.P(0, sd * 0.26);
+          putPanel(matBbDyn, px, 13.0, pz, 4.8, 6.8, fBbY.v[0] * sd, fBbY.v[1] * sd);
+        }
+      }
+
+      /* Plang Oktagonal Hitam "SENTRA ANGGREK & TANAMAN HIAS JAKBAR" di seberang Jl. Taman Anggrek (step_343_shot_1!) */
+      if (!ctx.roadNear?.(-3915.2, 29.5, -1, 0.6)) {
+        const fSa = frame(-3915.2, 29.5, 1.38);
+        LMK.put(matDarkCharc, cyl(-3915.2, 29.5, -0.15, 5.2, 0.08, 0.07, 6), -1);
+        LMK.put(matDarkCharc, box(fSa, 0, 0, 3.85, 2.25, 1.35, 0.14), -1);
+        const matSentra = mkGlowSignMat(512, 256, 'kmjSentraAnggrek', (c, w, h) => {
+          c.fillStyle = '#1a1c20'; c.fillRect(0, 0, w, h);
+          c.strokeStyle = '#e8ecf0'; c.lineWidth = 10; c.strokeRect(10, 10, w - 20, h - 20);
+          c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+          c.font = '900 42px "Helvetica Neue", Arial, sans-serif';
+          c.fillText('SENTRA ANGGREK', w * 0.5, h * 0.30);
+          c.font = '800 32px "Helvetica Neue", Arial, sans-serif';
+          c.fillText('DAN TANAMAN HIAS', w * 0.5, h * 0.58);
+          c.font = '700 28px "Helvetica Neue", Arial, sans-serif';
+          c.fillText('JAKARTA BARAT', w * 0.5, h * 0.82);
+        }, 0.18);
+        for (const sd of [-1, 1]) {
+          const [px, pz] = fSa.P(0, sd * 0.10);
+          putPanel(matSentra, px, 4.52, pz, 2.05, 1.18, fSa.v[0] * sd, fSa.v[1] * sd);
+        }
+      }
+    }
+
+    /* 4F) Layar Pohon Glodokan Tiang Sepanjang Tanggul Tol NW + Pohon Rindang Kompleks & Kali Grogol! */
+    window.__EXTRA_SHRUBS = window.__EXTRA_SHRUBS || [];
+    for (const [sx, sz, col] of [
+      [-3906.0, 14.5, [0.44, 0.14, 0.42]], [-3904.5, 12.0, [0.18, 0.52, 0.18]], // Rhoeo ungu & semak Taman Kelurahan
+      [-3878.0, 62.0, [0.84, 0.24, 0.40]], [-3842.0, 26.0, [0.18, 0.52, 0.18]],
+    ]) {
+      window.__EXTRA_SHRUBS.push([sx, 0.16, sz, 0.2, 2.0, 0.72, 1.4, col[0], col[1], col[2], 'shrubBloom']);
+    }
+    if (ctx.state?.EXTRA_TREES) {
+      for (const [tx, tz, sp, sc] of [
+        // Barisan glodokan tiang rapat menyaring dinding Tol Jakarta-Merak (persis step_348_shot_2!)
+        [-3898.0,  11.0, 'ketapang_tier', 1.02], [-3891.0,   6.0, 'glodokan', 0.96],
+        [-3884.0,   0.5, 'glodokan',      0.98], [-3877.0,  -5.5, 'glodokan', 0.96],
+        [-3870.0, -11.5, 'glodokan',      0.98], [-3863.0, -17.5, 'glodokan', 0.96],
+        [-3855.0, -24.0, 'glodokan',      0.98], [-3847.0, -30.5, 'glodokan', 0.96],
+        // Pohon rindang di halaman villa & tepi tenggara Kali Grogol
+        [-3888.0,  38.0, 'ketapang_tier', 0.94], [-3892.0,  64.0, 'tabebuya', 0.90],
+        [-3866.0,  60.0, 'ketapang_tier', 0.96], [-3842.0,  34.0, 'palem',    0.90],
+        [-3826.0,  16.0, 'ketapang_tier', 0.94], [-3818.0,  -4.0, 'palem',    0.88],
+      ]) {
+        ctx.state.EXTRA_TREES.push([tx, tz, sp, sc, 0.85, 3, 0.08]);
+      }
+    }
   }
 }

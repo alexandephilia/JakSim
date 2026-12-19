@@ -1,3 +1,4 @@
+import { buildImmanuel, IMMANUEL_HOST } from './immanuel-gambir.js';
 import { landmarkDrawGroups } from '../spatial-split.js';
 import { indexStaticTriangles } from '../index-static-triangles.js';
 import * as THREE from 'three';
@@ -17,6 +18,8 @@ import {
 } from '../arch/tectonic-kernel.js';
 import { createGeoAuditSession } from '../arch/geo-audit.js';
 import { cleanCoplanarAndInternalFaces, inferSemanticRoleRank } from '../arch/face-dedup.js';
+import { registerWalkSurface, registerWorldObstacleBox, OBS_WALL, OBS_PROP } from '../../sim/local-crowd-nav.js';
+import { ensureWorldSimRegistry } from '../arch/world-sim-registry.js';
 
 // Standard landmark materials sample these maps through Three's per-texture UV channel.
 const UV_MAPS = ['map', 'alphaMap', 'aoMap', 'lightMap', 'bumpMap', 'normalMap', 'displacementMap', 'emissiveMap', 'metalnessMap', 'roughnessMap'];
@@ -258,7 +261,7 @@ const _archGlassMergedBase = (() => {
         int _gfid = clamp(int(floor(aGlassFid + 0.5)), 0, 262143);
         vBldgOcc = texelFetch(uBldgOccTex, ivec2(_gfid & 511, _gfid >> 9), 0);
       } else {
-        vBldgOcc = vec4(0.55, 1.0, 0.68, 1.0);
+        vBldgOcc = vec4(0.0);
       }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec4 vGlassM;\nvarying vec3 vArchWN;\nflat varying vec4 vBldgOcc;');
     sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
@@ -318,7 +321,8 @@ const _archGlassMergedBase = (() => {
         float _skyVisAG = mix(0.42 + 0.58 * textureLod(uHeightTex, mapUV(vWPos), 0.0).b, 1.0, smoothstep(14.0, 56.0, vWPos.y));
         float _zoomAG = mix(0.74, 1.0, smoothstep(0.35, 1.05, uZoom));
         float _skyOccAG = mix(1.0, 0.36, clamp((uRainOn < 0.005 && uOvercast < 0.02) ? 0.0 : max(sampleWeatherLUT(vWPos.xz).a, uOvercast * 0.90), 0.0, 1.0));
-        float _boostAG = (1.0 - _gFrame) * (0.44 + vGlassM.z * _fresAG) * _skyVisAG * _zoomAG * _skyOccAG * (1.0 - uCel * 0.72);
+        float _closeDampAG = 1.0 - 0.16 * _paneFade * _ndvAG * (1.0 - uNight);
+        float _boostAG = (1.0 - _gFrame) * (0.44 + vGlassM.z * _fresAG) * _skyVisAG * _zoomAG * _skyOccAG * _closeDampAG * (1.0 - uCel * 0.72);
         radiance *= clamp(1.0 + _boostAG, 1.0, 2.20); }
       #endif`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
@@ -348,7 +352,7 @@ const _archGlassMergedBase = (() => {
         reflectedLight.indirectSpecular += _skyTint * _fresS * (1.0 - _gFrame) * (0.12 + 0.08 * _agWet) * (0.72 + 0.28 * _zoomS) * (1.0 - uCel * 0.8); }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       float _gNightLit = abs(vGlassM.w);
-      if (_gNightLit > 0.01 && (uNight > 0.01 || uStormDark > 0.05 || _paneFade > 0.02)) {
+      if (_gNightLit > 0.01 && (uNight > 0.01 || uStormDark > 0.05 || _paneFade > 0.02 || _mullFade > 0.02)) {
         vec3 _gTint = vGlassM.w < 0.0 ? vec3(1.18, 0.88, 0.42) : vec3(1.05, 0.84, 0.56);
         vec3 _aWN2 = normalize(vArchWN);
         vec3 _aT = normalize(abs(_aWN2.y) > 0.85 ? vec3(1.0, 0.0, 0.0) : vec3(-_aWN2.z, 0.0, _aWN2.x));
@@ -378,11 +382,13 @@ const _archGlassMergedBase = (() => {
         float _mDuskA = max(max(uNight, _stGlassA), smoothstep(17.12, 17.90, _hhA) * (1.0 - smoothstep(29.70, 30.15, _hhA)));
         float _occMask = smoothstep(0.46, 0.64, _rmOcc) * (0.24 + 0.76 * smoothstep(0.30, 0.74, _flHA));
         vec3 _macTint = mix(vec3(0.76, 0.88, 1.0), _gTint, step(0.42, hash12(vec2(_mColX * 1.7, _mRowY * 2.3) + _bSeedA)));
-        vec3 _intMac = _macTint * (0.42 + 0.68 * _rmOcc) * _occMask * _spandrelM * _bayGapM * _mStagA * _mDuskA * 0.88 * (0.28 + 1.05 * vBldgOcc.r) * vBldgOcc.a;
+        float _occGainA = smoothstep(0.0, 0.05, vBldgOcc.r) * min(1.38, 0.14 + 1.48 * vBldgOcc.r) * bldgOccAlive(vBldgOcc);
+        vec3 _intMac = _macTint * (0.42 + 0.68 * _rmOcc) * _occMask * _spandrelM * _bayGapM * _mStagA * _mDuskA * 0.88 * _occGainA;
         vec3 _intFinal = mix(_intMac, _int3D, _mullFade);
         float _ndvT = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
-        float _trans = mix(0.42 + 0.58 * _ndvT, 1.0, max(max(uNight, uStormDark * 0.88), _litA));
-        totalEmissiveRadiance += _intFinal * (1.0 - _gFrame) * (1.0 - _isRoofG) * (clamp(_gNightLit, 0.55, 1.05) * 0.58) * _trans;
+        float _darkAG = max(uNight, uStormDark);
+        float _trans = mix((0.70 + 0.30 * _ndvT) * (1.0 + 0.24 * _paneFade * (0.45 + 0.55 * _ndvT)), 1.0 + 0.16 * _paneFade, max(max(uNight, uStormDark * 0.88), _litA));
+        totalEmissiveRadiance += _intFinal * (1.0 - _gFrame) * (1.0 - _isRoofG) * (clamp(_gNightLit, 0.55, 1.15) * mix(1.04, 0.96, _darkAG)) * _trans;
       }`);
   });
 })();
@@ -469,7 +475,58 @@ const LMK = { bins: new Map(), lat: [],
     g = g.index ? g.toNonIndexed() : g;
     const _pArr = g.attributes?.position?.array;
     if (!_pArr || !_pArr.length) return;
-    for (let _i = 0; _i < _pArr.length; _i++) if (!Number.isFinite(_pArr[_i])) { g.dispose(); return; }
+    let _mnX = Infinity, _mnY = Infinity, _mnZ = Infinity, _mxX = -Infinity, _mxY = -Infinity, _mxZ = -Infinity;
+    const _pLen = _pArr.length - (_pArr.length % 3);
+    for (let _i = 0; _i < _pLen; _i += 3) {
+      const _px = _pArr[_i], _py = _pArr[_i + 1], _pz = _pArr[_i + 2];
+      if (!Number.isFinite(_px) || !Number.isFinite(_py) || !Number.isFinite(_pz)) { g.dispose(); return; }
+      if (_px < _mnX) _mnX = _px; if (_px > _mxX) _mxX = _px;
+      if (_py < _mnY) _mnY = _py; if (_py > _mxY) _mxY = _py;
+      if (_pz < _mnZ) _mnZ = _pz; if (_pz > _mxZ) _mxZ = _pz;
+    }
+    if (_pLen < _pArr.length) {
+      for (let _i = _pLen; _i < _pArr.length; _i++) if (!Number.isFinite(_pArr[_i])) { g.dispose(); return; }
+    }
+    if (ctx?.WORLD_ANCHORS && auditMeta?.noSpatial !== true && auditMeta?.spatial !== false && !mat?.polygonOffset && !mat?.transparent) {
+      const _sRole = auditMeta?.role || '';
+      const _sDx = _mxX - _mnX, _sDy = _mxY - _mnY, _sDz = _mxZ - _mnZ;
+      if (_sRole === 'ground' || _sRole === 'stair' || _sRole === 'stairs' || _sRole === 'landing' || _sRole === 'ramp' || _sRole === 'plaza' || _sRole === 'terrace' || _sRole === 'deck') {
+        const _sKey = mat?.userData?.origKey || mat?.userData?.patchKey || mat?.name || '';
+        if (_sDx >= 0.45 && _sDz >= 0.45 && _mxY >= 0.28 && _mxY <= 22.0 && _sDy <= 3.5 && _sDx <= 60.0 && _sDz <= 60.0
+          && !/(Soil|Mulch|Plant|Roof|Pool|Water|Mark|Stripe|Zebra)/i.test(_sKey)) {
+          const _wsSpec = {
+            kind: _sRole,
+            owner: auditMeta?.owner || (fid >= 0 ? `fid_${fid}` : 'landmark'),
+            x0: _mnX, x1: _mxX, z0: _mnZ, z1: _mxZ,
+            y: _mxY,
+            solidBelow: _sRole === 'stair' || _sRole === 'stairs',
+          };
+          registerWalkSurface(ctx, _wsSpec);
+          ensureWorldSimRegistry(ctx)?.emitWalkSurface(_wsSpec);
+        }
+      } else if (_sRole === 'planter' || _sRole === 'wall' || _sRole === 'fence' || _sRole === 'railing' || _sRole === 'bollard' || _sRole === 'kiosk' || _sRole === 'pillar' || _sRole === 'column') {
+        const _minW = Math.min(_sDx, _sDz), _maxW = Math.max(_sDx, _sDz);
+        if (_mnY < 16.0 && _mxY > 0.25 && _sDy >= 0.28 && _minW >= 0.14 && _minW <= 6.0 && _maxW <= 24.0) {
+          registerWorldObstacleBox(ctx, _mnX, _mnZ, _mxX, _mxZ, _mnY, _mxY, _sRole === 'bollard' ? OBS_PROP : OBS_WALL);
+          ensureWorldSimRegistry(ctx)?.emitSolidObstacle({
+            kind: _sRole,
+            owner: auditMeta?.owner || (fid >= 0 ? `fid_${fid}` : 'landmark'),
+            x0: _mnX, x1: _mxX, z0: _mnZ, z1: _mxZ, y0: _mnY, y1: _mxY,
+          });
+        }
+      } else if (_sRole === 'structure' && _pLen <= 288) {
+        // Bound generic structure AABBs so diagonal/merged facade shells never wall off courtyards.
+        const _minW = Math.min(_sDx, _sDz), _maxW = Math.max(_sDx, _sDz);
+        if (_mnY < 16.0 && _mxY > 0.35 && _sDy >= 0.28 && _sDy <= 6.0 && _minW >= 0.14 && _minW <= 2.8 && _maxW <= 8.0) {
+          registerWorldObstacleBox(ctx, _mnX, _mnZ, _mxX, _mxZ, _mnY, _mxY, OBS_WALL);
+          ensureWorldSimRegistry(ctx)?.emitSolidObstacle({
+            kind: 'structure',
+            owner: auditMeta?.owner || (fid >= 0 ? `fid_${fid}` : 'landmark'),
+            x0: _mnX, x1: _mxX, z0: _mnZ, z1: _mxZ, y0: _mnY, y1: _mxY,
+          });
+        }
+      }
+    }
     const uvMask = sampledUVMask(mat);
     for (const k of Object.keys(g.attributes)) {
       if (k === 'position' || k === 'normal' || (mat.vertexColors && k === 'color')) continue;
@@ -1613,50 +1670,26 @@ const ORN = (() => {
   const { frame, obbOf, box, cyl, tris, quad } = LK;
   let _li = 0;
   for (const r of REC.b) { if (!r.lm) continue; if ((++_li & 3) === 0) { loaderSet('Membangun landmark Jakarta…', 0.46 + Math.min(0.03, _li * 0.001)); await tick0(); } const fid = BID.get(r.id), rings = orient(r.r.map(pts2)), ring = rings[0], L = r.lm;
-    if (L.kind === 'rotunda') {
-      /* GPIB Immanuel (Willemskerk, 1839): rotunda Palladian di atas podium bundar ±3 m + tangga besar + serambi 6 kolom Doria & pediment + tambur berpilaster + kubah berusuk 16 + lentera 8 kolom + salib emas */
-      const [cx, cz] = centroid(ring), R = Math.sqrt(Math.abs(areaR(ring)) / Math.PI) * 0.68, V2 = (a, b) => new THREE.Vector2(a, b);
-      const podH = 2.8, bodyH = r.h - podH, drumY = r.h, drumH = 2.8, domeR = R * 0.84, domeH = domeR * 0.72;
-      /* podium bundar berprofil + dinding rotunda berpilaster + jendela lengkung keliling */
-      LMK.put(stoneLM, new THREE.LatheGeometry([V2(R * 1.18, 0), V2(R * 1.18, 0.5), V2(R * 1.12, 0.7), V2(R * 1.12, podH - 0.25), V2(R * 1.16, podH)], 36).translate(cx, 0, cz), fid);
-      LMK.put(marble, cyl(cx, cz, podH, bodyH, R * 0.98, R * 0.98, 36), fid);
-      /* kornis puncak dinding rotunda + balustrade keliling */
-      LMK.put(marble, new THREE.LatheGeometry([V2(R * 0.98, 0), V2(R * 1.09, 0.45), V2(R * 1.09, 0.85), V2(R * 0.95, 0.85)], 36).translate(cx, drumY - 0.65, cz), fid);
-      for (let k = 0; k < 16; k++) {
-        const a = k / 16 * Math.PI * 2, px = cx + Math.cos(a) * R * 0.99, pz = cz + Math.sin(a) * R * 0.99;
-        LMK.put(marble, new THREE.BoxGeometry(0.55, bodyH - 0.6, 0.42).rotateY(-a).translate(px, podH + (bodyH - 0.6) / 2, pz), fid);
-        const aw = a + Math.PI / 16, wx = cx + Math.cos(aw) * R * 0.99, wz = cz + Math.sin(aw) * R * 0.99;
-        LMK.put(winIstana, new THREE.BoxGeometry(0.16, 4.4, 1.55).rotateY(-aw).translate(wx, podH + 4.0, wz), fid);
-        LMK.put(marble, new THREE.BoxGeometry(0.32, 0.26, 2.0).rotateY(-aw).translate(wx, podH + 6.3, wz), fid);
-      }
-      /* tambur berpilaster + kubah setengah bola berusuk 16 meridian */
-      LMK.put(marble, cyl(cx, cz, drumY, drumH, domeR, domeR, 36), fid);
-      LMK.put(marble, cyl(cx, cz, drumY + drumH - 0.35, 0.45, domeR * 1.05, domeR * 1.05, 36), fid);
-      LMK.put(marble, new THREE.SphereGeometry(domeR, 36, 16, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.72, 1).translate(cx, drumY + drumH, cz), fid);
-      for (let k = 0; k < 16; k++) {
-        const a = k / 16 * Math.PI * 2;
-        const pts = []; for (let j = 0; j <= 10; j++) { const th = (j / 10) * Math.PI * 0.48; pts.push(new THREE.Vector3(cx + Math.cos(a) * Math.cos(th) * (domeR + 0.08), drumY + drumH + Math.sin(th) * domeH + 0.05, cz + Math.sin(a) * Math.cos(th) * (domeR + 0.08))); }
-        LMK.put(marble, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 10, 0.14, 5), fid);
-        LMK.put(marble, new THREE.BoxGeometry(0.28, drumH - 0.2, 0.38).rotateY(-a).translate(cx + Math.cos(a) * (domeR + 0.08), drumY + drumH / 2, cz + Math.sin(a) * (domeR + 0.08)), fid);
-      }
-      /* lentera kupola 8 kolom terbuka + kubah kecil + salib emas */
-      const lanY = drumY + drumH + domeH - 0.2, lanR = domeR * 0.22, lanH = Math.max(2.6, R * 0.28);
-      LMK.put(marble, cyl(cx, cz, lanY, 0.45, lanR * 1.15, lanR * 1.15, 16), fid);
-      LMK.put(winIstana, cyl(cx, cz, lanY + 0.4, lanH - 0.5, lanR * 0.68, lanR * 0.68, 12), fid);
-      for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; LMK.put(marble, cyl(cx + Math.cos(a) * lanR * 0.9, cz + Math.sin(a) * lanR * 0.9, lanY + 0.45, lanH - 0.55, 0.14, 0.12, 8), fid); }
-      LMK.put(marble, cyl(cx, cz, lanY + lanH - 0.15, 0.35, lanR * 1.18, lanR * 1.18, 16), fid);
-      LMK.put(spireM, new THREE.SphereGeometry(lanR * 1.05, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.85, 1).translate(cx, lanY + lanH + 0.2, cz), fid);
-      const topC = lanY + lanH + 0.2 + lanR * 0.9;
-      LMK.put(goldM, cyl(cx, cz, topC, 2.2, 0.08, 0.06, 6), fid);
-      LMK.put(goldM, new THREE.BoxGeometry(1.1, 0.14, 0.14).translate(cx, topC + 1.45, cz), fid);
-      /* serambi depan Palladian menghadap barat (Jl. Medan Merdeka Timur / Gambir) */
-      const pf = frame(cx, cz, Math.PI), pW = Math.min(15.5, R * 1.15), pU0 = R * 0.82, pU1 = R * 1.42;
-      LMK.put(stoneLM, box(pf, (pU0 + pU1) / 2, 0, 0, pU1 - pU0 + 0.6, podH, pW + 1.4), fid);
-      for (let k = 0; k < 7; k++) LMK.put(stoneLM, box(pf, pU1 + 0.35 + k * 0.52, 0, 0, 0.54, podH - k * (podH / 7), pW - 1.2 + k * 0.2), fid);
-      for (let k = 0; k < 6; k++) { const dv = -pW / 2 + 0.9 + (pW - 1.8) * k / 5, [qx, qz] = pf.P(pU1 - 0.6, dv);
-        ORN.col(qx, qz, podH, bodyH - 1.5, 0.42, 'doric', fid, marble, pf.ry); }
-      ORN.pediment(pf, pU0, pU1, 0, podH + bodyH - 1.5, pW, fid, { entH: 1.25, pH: pW * 0.16, medallion: true, roofMat: roofLM });
-      FT[fid].top = topC + 3;
+    if (r.id === IMMANUEL_HOST && L.kind === 'own') {
+      // Reuse the filtered world-space PBR roof program, not a second mesh for ribs.
+      const churchRoof=(hex,rough)=>{
+        const mat=roofLM.clone(); mat.color.setHex(hex); mat.roughness=rough; mat.metalness=.03;
+        mat.polygonOffset=false; mat.userData={...roofLM.userData};
+        mat.onBeforeCompile=roofLM.onBeforeCompile; mat.customProgramCacheKey=roofLM.customProgramCacheKey;
+        return mat;
+      };
+      // Real wood shingles: matte, uneven in tone, not the high-frequency emboss
+      // used on tiled service roofs. Let tiny courses disappear below a pixel.
+      const shingle=patch(new THREE.MeshStandardMaterial({color:0x433a39,roughness:.91,metalness:.015}), 'immanuelShingle', sh=>{
+        hoverable(sh);
+        sh.fragmentShader=rep(sh.fragmentShader,'#include <color_fragment>',`#include <color_fragment>
+          float course = vWPos.y * 3.0;
+          float readable = 1.0 - smoothstep(0.10, 0.28, fwidth(course));
+          diffuseColor.rgb *= 0.97 + 0.065*vnoise(vWPos.xz*.26) + .018*readable*cos(6.2831853*course);
+          diffuseColor.rgb *= 1.0 - .16*wetAt(vWPos.xz);`);
+      });
+      buildImmanuel({ctx, fid, LK, ORN, put:(mat,g)=>LMK.put(mat,g,fid),
+        m:{wall:marble,stone:stoneLM,roof:churchRoof(0x938879,.79),shingle,trims:stoneLM,window:winIstana,frame:woodLM}});
     }
     else if (L.kind === 'perahu') {
       /* Masjid Agung Sunda Kelapa (Gustaf Abbas, 1971): atap perahu beton cekung berusuk struktural, sirip penyangga beton miring tirus, layar kayu/kuningan & tangga serambi */

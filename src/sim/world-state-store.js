@@ -301,7 +301,8 @@ export class ResourceReservationLedger {
       return false;
     }
     if (this.state[slot] === RES_COMMITTED) {
-      if (staySec > 0) this.expiresAt[slot] = simT + staySec;
+      if (staySec === Infinity) this.expiresAt[slot] = Infinity;
+      else if (staySec > 0) this.expiresAt[slot] = simT + staySec;
       return true;
     }
     const eh = this.entityHandle[slot];
@@ -310,7 +311,7 @@ export class ResourceReservationLedger {
     const actC = (packed & 0xFFFF) + 1;
     this._entityCounts.set(eh, ((resC & 0xFFFF) << 16) | (actC & 0xFFFF));
     this.state[slot] = RES_COMMITTED;
-    this.expiresAt[slot] = staySec > 0 ? (simT + staySec) : (simT + 86400);
+    this.expiresAt[slot] = staySec === Infinity ? Infinity : (staySec > 0 ? (simT + staySec) : (simT + 1800));
     this.committedCount++;
     this.totalCommitted++;
     return true;

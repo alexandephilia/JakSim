@@ -2,6 +2,7 @@ import { buildBoulevard, buildPlazaSimas } from './fachrudin-sirih.js';
 import * as THREE from 'three';
 import { tubeBetween } from '../arch/tectonic-kernel.js';
 import { put3DText } from './text-3d.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 /**
  * Pasar Tanah Abang Core District & Underpass Tanah Abang Architectural Module
@@ -278,14 +279,8 @@ export function initTanahAbangCore(ctx, shared) {
       LMK.put(matDarkCharc,  cyl(...fr.P(u, v), y0 + 1.82, 0.22, 0.68, 0.68, 8), fid);
     }
   };
-  const roofCarMats = [matWhiteClean, matAluSilver, matDarkCharc, matTaBajajBlu, spbuRed, matTaSlate];
   const putRoofCar = (fr, du, dv, y0, yawOff, idx, fid) => {
-    const [px, pz] = fr.P(du, dv);
-    const fc = frame(px, pz, fr.a + yawOff);
-    const m = roofCarMats[idx % roofCarMats.length];
-    LMK.put(m, box(fc, 0, 0, y0 + 0.16, 4.0, 0.58, 1.68), fid);
-    LMK.put(m, box(fc, -0.15, 0, y0 + 0.74, 2.15, 0.46, 1.46), fid);
-    LMK.put(w1SkyGlass, box(fc, -0.15, 0, y0 + 0.76, 2.0, 0.38, 1.50), fid);
+    parkVehicle(ctx, ...fr.P(du, dv), -(fr.a + yawOff), y0);
   };
   const putNabawiCanopy = (fr, du, dv, y0, size, hCol, fid) => {
     const [px, pz] = fr.P(du, dv);
@@ -2000,20 +1995,11 @@ export function initTanahAbangCore(ctx, shared) {
       LMK.put(matDarkCharc,  cyl(...f.P(-0.78,  0.56), 0.16, 0.38, 0.24, 0.24, 8), -1);
     };
     const putMikrolet = (x, z, yaw) => {
-      const f = frame(x, z, yaw);
-      LMK.put(matTaMikroBlu, box(f, 0, 0, 0.42, 4.1, 1.45, 1.62), -1);
-      LMK.put(matWhiteClean, box(f, 0, 0, 1.18, 4.14, 0.22, 1.66), -1);
-      LMK.put(w1SkyGlass,    box(f, 0.1, 0, 1.28, 3.6, 0.48, 1.66), -1);
-      for (const dx of [-1.25, 1.25]) for (const dz of [-0.76, 0.76]) {
-        LMK.put(matDarkCharc, cyl(...f.P(dx, dz), 0.14, 0.46, 0.30, 0.30, 8), -1);
-      }
+      const c = matTaMikroBlu?.color;
+      parkVehicle(ctx, x, z, -yaw, 0.14, 'mikro', c ? [c.r, c.g, c.b] : null);
     };
     const putBluebird = (x, z, yaw) => {
-      const f = frame(x, z, yaw);
-      LMK.put(matTaBajajBlu, box(f, 0, 0, 0.38, 4.4, 0.68, 1.72), -1);
-      LMK.put(matTaBajajBlu, box(f, -0.15, 0, 1.04, 2.35, 0.52, 1.56), -1);
-      LMK.put(w1SkyGlass,    box(f, -0.15, 0, 1.06, 2.22, 0.44, 1.60), -1);
-      LMK.put(matWhiteClean, box(f, -0.10, 0, 1.56, 0.42, 0.18, 0.68), -1);
+      parkVehicle(ctx, x, z, -yaw, 0.14, 'taxi', [0.01, 0.22, 0.69]);
     };
     putBajaj(-1418, 567.5, -0.15); putBajaj(-1413, 568.5, -0.15);
     putBajaj(-1372.5, 558.5, 1.35); putBajaj(-1373.5, 562.5, 1.35);

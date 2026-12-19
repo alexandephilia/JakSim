@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { PLINTH_EMBED_Y, tubeBetween } from '../arch/tectonic-kernel.js';
 import { put3DText } from './text-3d.js';
 import { createJakartaUrbanProps } from './jakarta-urban-props.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 export const PETOJO_SCHOOL_CLUSTER_CURATION = Object.freeze({
   w501876125: { n: 'SMKS Bunda Mulia 1 · Gedung Utama', h: 10.5, st: 3, t: 'school', own: true, rf: 0, note: 'SMKS Bunda Mulia 1 (Jl. A.M. Sangaji No. 20, Google Maps -6.167241,106.813421): gedung kelas 3 lantai beratap membran gelap dengan service bulkhead, koridor putih-abu, aksen merah, dan utilitas atap; bukan kampus sport-club SBM Petojo di utara.' },
@@ -152,13 +153,8 @@ export function initPetojoSchoolCluster(ctx) {
   };
 
   const putScooter = (x, z, yaw, bodyMat, fid = -1) => {
-    const f = frame(x, z, yaw);
-    LMK.put(matDarkCharc, box(f, -0.55, 0, 0.20, 0.28, 0.42, 0.16), fid);
-    LMK.put(matDarkCharc, box(f,  0.55, 0, 0.20, 0.28, 0.42, 0.16), fid);
-    LMK.put(bodyMat,      box(f, 0, 0, 0.46, 1.10, 0.34, 0.34), fid);
-    LMK.put(matDarkCharc, box(f, -0.12, 0, 0.76, 0.66, 0.14, 0.38), fid);
-    LMK.put(matDarkCharc, box(f,  0.48, 0, 0.78, 0.12, 0.58, 0.10), fid);
-    LMK.put(matDarkCharc, box(f,  0.55, 0, 1.22, 0.55, 0.07, 0.07), fid);
+    const c = bodyMat?.color;
+    parkVehicle(ctx, x, z, -yaw, 0.10, 'moto', c ? [c.r, c.g, c.b] : null);
   };
 
   const putVendorCart = (x, z, yaw, canopyMat, fid = -1) => {
@@ -202,12 +198,7 @@ export function initPetojoSchoolCluster(ctx) {
   };
 
   const putCar = (x, z, yaw, bodyMat, fid = -1) => {
-    const f = frame(x, z, yaw);
-    LMK.put(bodyMat,       box(f, 0, 0, 0.30, 4.05, 0.72, 1.72), fid);
-    LMK.put(matBundaGlass, box(f, -0.18, 0, 0.92, 2.10, 0.64, 1.46), fid);
-    for (const du of [-1.32, 1.32]) for (const dv of [-0.82, 0.82]) {
-      LMK.put(matDarkCharc, box(f, du, dv, 0.10, 0.55, 0.48, 0.20), fid);
-    }
+    parkVehicle(ctx, x, z, -yaw, 0.10);
   };
 
   const putCourtMarkings = (f, y, L, W, fid) => {

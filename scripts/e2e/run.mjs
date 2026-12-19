@@ -189,6 +189,8 @@ async function runOne(engineName, profileName, baseUrl, scenes) {
           };
         })(),
         pageErrors: E.errs.slice(0, 8), ctxLost: E.ctxLost,
+        loopFaultCount: window.__worldClock?.().loopFaultCount ?? 0,
+        lastFaultMsg: window.__worldClock?.().lastFaultMsg ?? null,
       };
     }));
     res.scenes = {};
@@ -259,7 +261,19 @@ async function runOne(engineName, profileName, baseUrl, scenes) {
       res.warm.hydrated = warmHydrated;
       res.warm.loaderWallMs = Date.now() - tw0;
     }
-    res.ok = !!res.hydrated && res.firstRender.std > 6;
+    const faultRe = /\[JakSim tick fault|ReferenceError|TypeError|Circuit breaker|pageerror:/;
+    const finalClock = await page.evaluate(() => window.__worldClock?.() ?? null).catch(() => null);
+    if (finalClock) {
+      res.loopFaultCount = Math.max(res.loopFaultCount || 0, finalClock.loopFaultCount || 0);
+      if (finalClock.lastFaultMsg) res.lastFaultMsg = finalClock.lastFaultMsg;
+    }
+    const hasConsoleFault = res.console.some(m => faultRe.test(m)) || (res.pageErrors || []).length > 0;
+    const hasLoopFault = (res.loopFaultCount || 0) > 0;
+    res.ok = !!res.hydrated && res.firstRender.std > 6 && !hasConsoleFault && !hasLoopFault;
+    if (!res.ok && !res.error) {
+      if (hasLoopFault) res.error = `loopFaultCount=${res.loopFaultCount}: ${String(res.lastFaultMsg || '').slice(0, 180)}`;
+      else if (hasConsoleFault) res.error = `runtime fault: ${String(res.console.find(m => faultRe.test(m)) || res.pageErrors[0] || '').slice(0, 200)}`;
+    }
   } catch (e) {
     res.error = String(e?.message || e).split('\n')[0].slice(0, 300);
   } finally {

@@ -95,7 +95,15 @@ button:focus,button:focus-visible{outline:none!important}
 #dock input[type=range]::-webkit-slider-thumb{width:13px;height:13px;border:2.5px solid #101210;margin-top:-5px}
 #dockMore{margin-top:7px;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 #dockBody{overflow:hidden;min-height:0;padding-top:7px;border-top:1px solid rgba(255,255,255,.07)}
-#dockCity{display:flex;flex-direction:column;justify-content:space-between;gap:6px;height:138px;box-sizing:border-box}
+/* 02A Monas Parallax weather selector: 2-plane Jakarta skyline + wet reflection + sliding lime vernier. */
+#dock #wx.wx-horizon{position:relative;flex:1 1 100%;width:100%;height:74px;border-radius:9px;overflow:hidden;background:rgba(6,7,5,.78);box-shadow:inset 0 1px 0 rgba(246,247,242,.06);touch-action:none;cursor:pointer}
+#dock #wx.wx-horizon #wxCv{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;z-index:1}
+#dock #wx.wx-horizon .wx-labels{position:absolute;inset:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));z-index:2}
+#dock #wx.wx-horizon .wx-labels button{position:relative;width:100%;height:100%;min-width:0;min-height:0;padding:0 0 5px;margin:0;border:0;border-radius:0;background:none;display:flex;align-items:flex-end;justify-content:center;font-family:var(--menu);font-optical-sizing:auto;font-size:11px;font-weight:400;line-height:1;letter-spacing:-.005em;color:rgba(246,247,242,.40);cursor:pointer;white-space:nowrap;touch-action:none}
+#dock #wx.wx-horizon .wx-labels button[data-hover="true"]{color:rgba(246,247,242,.88)}
+#dock #wx.wx-horizon .wx-labels button[data-preview="true"]{color:var(--ink);font-weight:700}
+#dock #wx.wx-horizon .wx-labels button[aria-pressed="true"]{color:var(--lime);font-weight:700}
+#dockCity{display:flex;flex-direction:column;justify-content:space-between;gap:6px;height:184px;box-sizing:border-box}
 #dockCity[hidden]{display:none!important}
 #dockMore .row{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;width:100%}
 #dock .sched-btn{width:100%;height:28px;padding:0 9px;border-radius:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.08);color:var(--ink);font-weight:500;font-size:11.5px;line-height:1;font-family:var(--menu);font-optical-sizing:auto;letter-spacing:0;cursor:pointer;white-space:nowrap;transition:background .18s ease,border-color .18s ease,color .18s ease}
@@ -251,6 +259,8 @@ html,body,.ui,#tip,#dock,#mini,header{-webkit-user-select:none;user-select:none;
   #dock .ib{min-width:44px;width:44px;min-height:44px;height:44px}
   #dock .seg{height:50px;padding:2px}
   #dock .seg button{min-height:44px;height:44px;font-size:11.5px}
+  #dock #wx.wx-horizon{height:88px}
+  #dock #wx.wx-horizon .wx-labels button{min-height:44px;padding-bottom:6px;font-size:11.5px}
   #dock .pill-tog{min-height:44px;height:44px;font-size:12px}
   #dock .sched-btn{min-height:44px;height:44px;font-size:12px}
   #dockCity{height:auto;min-height:0}
@@ -334,13 +344,8 @@ html,body,.ui,#tip,#dock,#mini,header{-webkit-user-select:none;user-select:none;
   #dock :is(.pause-mark,.play-mark,.sound-on,.sound-off){transition:transform .22s var(--ease-panel),opacity .12s}
   #dock .seg .pill{transition:transform .32s var(--ease-panel)}
   #dock .seg button{transition:color .12s}
-  #wx button[aria-pressed=true] .drops{animation:shower .38s ease-out}
-  #wx button[aria-pressed=true] .bolt{animation:flash .32s ease-out}
-  #wx button[data-v="1"][aria-pressed=true] svg{transform:rotate(90deg);transition:transform .45s var(--ease-panel)}
-
+  #dock #wx.wx-horizon .wx-labels button{transition:color .18s ease}
 }
-@keyframes shower{from{transform:translate(1px,-4px);opacity:0}to{transform:none;opacity:1}}
-@keyframes flash{0%,45%{opacity:.2}25%,100%{opacity:1}}
 
 /* Unified bottom-left dock: #timecard (clock, slider, play, LIVE) & #dockTog stay
    100% REAL LIVE DOM above --liquid-clip-y while ONLY the clipped body below sweeps
@@ -350,14 +355,14 @@ html,body,.ui,#tip,#dock,#mini,header{-webkit-user-select:none;user-select:none;
 #dock.liquid-body #dockMore{pointer-events:none}
 #disaster-panel{
   --control:24px;
-  height:138px;
+  height:184px;
   box-sizing:border-box;
   padding:0;
   background:none;
   border:0;
 }
 #disaster-panel [hidden]{display:none!important}
-#disaster-panel:not([hidden]){display:grid;grid-template-columns:1fr;grid-template-rows:24px 28px 1fr 14px;gap:5px}
+#disaster-panel:not([hidden]){display:grid;grid-template-columns:1fr;grid-template-rows:24px 24px 1fr 14px;gap:5px}
 #disaster-panel[data-view="categories"]:not([hidden]){grid-template-rows:24px 1fr;gap:6px}
 #disaster-panel[data-view="categories"][data-failed="true"]:not([hidden]){grid-template-rows:24px 1fr 14px;gap:5px}
 #disaster-panel[data-view="categories"]:not([data-failed="true"]) #disaster-status{display:none}
@@ -372,72 +377,79 @@ html,body,.ui,#tip,#dock,#mini,header{-webkit-user-select:none;user-select:none;
 .disaster-heading button{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:var(--control);height:var(--control);padding:0 6px;border-radius:6px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);color:var(--ink)}
 .disaster-heading .disaster-back-btn{font-weight:500;font-size:11px;line-height:1;font-family:var(--menu);font-optical-sizing:auto;padding:0 7px 0 4px}
 .disaster-heading .disaster-back-btn svg{width:13px;height:13px}
-/* Step 1 category gate (Stepped Channel Split): two chamfered monoliths divided by a dogleg channel, oversized cropped overlays, zero icon transforms. */
+/* Step 1 category gate (Harmonic S-Blade): concentric rounded outer corners split by a continuous filleted S-curve channel, matched icon overlays, zero icon transforms. */
 #disaster-categories{position:relative;min-height:106px;height:100%}
 #disaster-panel #disaster-categories button{
   position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;
-  min-width:0;min-height:0;height:100%;padding:9px 10px;border-radius:0;overflow:hidden;
-  background:linear-gradient(180deg,rgba(246,247,242,.09),rgba(246,247,242,.025));border:0;color:var(--ink)
+  min-width:0;min-height:0;height:100%;padding:10px 11px;border-radius:0;overflow:hidden;
+  background-color:rgba(246,247,242,.06);border:0;color:var(--ink)
 }
+#disaster-panel #disaster-categories button::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:0}
 #disaster-panel #disaster-cat-realistic{
-  clip-path:polygon(0 9px,9px 0,56% 0,56% 42%,44% 58%,44% 100%,0 100%);
+  -webkit-clip-path:url(#dis-cat-real-clip);clip-path:url(#dis-cat-real-clip);
   align-items:flex-start;text-align:left
 }
+#disaster-panel #disaster-cat-realistic::before{background-image:radial-gradient(85% 95% at 18% 12%,rgba(201,242,59,.24),rgba(201,242,59,.05) 56%,transparent 100%)}
 #disaster-panel #disaster-cat-scifi{
-  clip-path:polygon(58% 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,46% 100%,46% 59%,58% 43%);
+  -webkit-clip-path:url(#dis-cat-sci-clip);clip-path:url(#dis-cat-sci-clip);
   align-items:flex-end;text-align:right
 }
-#disaster-categories .disaster-cat-ovl{position:absolute;pointer-events:none;width:104px;height:104px}
-#disaster-cat-realistic .disaster-cat-ovl{top:-20px;left:-12px}
-#disaster-cat-scifi .disaster-cat-ovl{top:-20px;right:-12px}
+#disaster-panel #disaster-cat-scifi::before{background-image:radial-gradient(85% 95% at 82% 12%,rgba(201,242,59,.24),rgba(201,242,59,.05) 56%,transparent 100%)}
+#disaster-categories .disaster-cat-ovl{position:absolute;top:-2px;pointer-events:none;width:136px;height:136px}
+#disaster-cat-realistic .disaster-cat-ovl{left:0}
+#disaster-cat-scifi .disaster-cat-ovl{right:0}
 #disaster-categories .disaster-cat-ovl svg{position:absolute;inset:0;width:100%;height:100%;display:block}
-#disaster-categories .disaster-cat-ovl .ovl-base{color:rgba(246,247,242,.15)}
-#disaster-categories .disaster-cat-ovl .ovl-lit{color:var(--lime);opacity:.44;clip-path:inset(100% 0 0 0)}
-#disaster-categories .disaster-cat-ovl .ovl-sig{color:var(--lime)}
-#disaster-categories .disaster-cat-ovl .sig-path{stroke-dasharray:26 140;stroke-dashoffset:166;opacity:0}
-#disaster-categories .disaster-cat-copy{position:relative;z-index:2;display:flex;flex-direction:column;gap:2px;max-width:44%;min-width:0}
-#disaster-categories .disaster-cat-name{font-weight:700;font-size:14px;line-height:1.1;font-family:var(--menu);font-optical-sizing:auto;letter-spacing:-.02em;color:var(--ink)}
-#disaster-categories .disaster-cat-sub{font-weight:400;font-size:10px;line-height:1.22;font-family:var(--menu);font-optical-sizing:auto;color:rgba(246,247,242,.68)}
+#disaster-categories .disaster-cat-ovl .ovl-base{color:var(--ink);opacity:.20}
+#disaster-categories .disaster-cat-ovl .ovl-lit{color:var(--lime);opacity:.68;clip-path:inset(100% 0 0 0)}
+#disaster-categories .disaster-cat-copy{position:relative;z-index:2;display:flex;flex-direction:column;gap:2px;min-width:0}
+#disaster-cat-realistic .disaster-cat-copy{max-width:41%}
+#disaster-cat-scifi .disaster-cat-copy{max-width:45%}
+#disaster-categories .disaster-cat-name{font-weight:700;font-size:13.5px;line-height:1.1;font-family:var(--menu);font-optical-sizing:auto;letter-spacing:-.02em;color:var(--ink)}
+#disaster-categories .disaster-cat-sub{font-weight:400;font-size:10px;line-height:1.22;font-family:var(--menu);font-optical-sizing:auto;color:rgba(246,247,242,.66)}
 #disaster-categories .disaster-cat-channel{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
-#disaster-categories .disaster-cat-channel path{fill:none;stroke:rgba(246,247,242,.24);stroke-width:1.2}
-#disaster-panel #disaster-categories button:hover{background:linear-gradient(180deg,rgba(201,242,59,.17),rgba(201,242,59,.04));color:var(--ink)}
-#disaster-panel #disaster-categories button:hover .disaster-cat-name{color:var(--lime)}
-#disaster-panel #disaster-categories button:hover .disaster-cat-sub{color:rgba(246,247,242,.90)}
-#disaster-panel #disaster-categories button:hover .ovl-lit{clip-path:inset(0 0 0 0)}
-#disaster-panel #disaster-categories button:hover .sig-path{opacity:.95}
-#disaster-categories:has(button:hover) .disaster-cat-channel path{stroke:var(--lime)}
-#disaster-categories:has(button:hover) .disaster-cat-channel path{stroke-width:2}
-@keyframes disSigSweep{0%{stroke-dashoffset:166}100%{stroke-dashoffset:0}}
-/* Proportional flex sub-tab rail: flex-shrink:0 guarantees tab labels can never collide or clip. */
-#disaster-families{
-  display:flex;align-items:center;gap:2px;
-  padding:2px;border-radius:7px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.07);
-  overflow-x:auto;scrollbar-width:none;scroll-snap-type:x proximity
-}
+#disaster-categories .disaster-cat-channel .seam-rest{fill:none;stroke:url(#dis-seam-rest-g);stroke-width:1;stroke-linecap:round}
+#disaster-categories .disaster-cat-channel .seam-lit{fill:none;stroke:url(#dis-seam-lit-g);stroke-width:1.8;stroke-linecap:round;opacity:0;stroke-dasharray:100;stroke-dashoffset:100}
+#disaster-panel #disaster-categories button:is(:hover,:focus-visible){background-color:rgba(246,247,242,.09);color:var(--ink)}
+#disaster-panel #disaster-categories button:is(:hover,:focus-visible)::before{opacity:1}
+#disaster-panel #disaster-categories button:is(:hover,:focus-visible) .disaster-cat-name{color:var(--lime)}
+#disaster-panel #disaster-categories button:is(:hover,:focus-visible) .disaster-cat-sub{color:rgba(246,247,242,.90)}
+#disaster-panel #disaster-categories button:is(:hover,:focus-visible) .ovl-base{opacity:.06}
+#disaster-panel #disaster-categories button:is(:hover,:focus-visible) .ovl-lit{clip-path:inset(0 0 0 0)}
+#disaster-categories:has(#disaster-cat-realistic:is(:hover,:focus-visible)) #disaster-cat-scifi,
+#disaster-categories:has(#disaster-cat-scifi:is(:hover,:focus-visible)) #disaster-cat-realistic{background-color:rgba(246,247,242,.03)}
+#disaster-categories:has(#disaster-cat-realistic:is(:hover,:focus-visible)) .seam-real,
+#disaster-categories:has(#disaster-cat-scifi:is(:hover,:focus-visible)) .seam-sci{opacity:1;stroke-dashoffset:0}
+/* Concept 01 — Tectonic Strata Deck: diagonal interlocked family blades, compact horizontal archetype rows (zero dead vertical gap), and live telemetry cutaway chamber. */
+#disaster-families{display:flex;align-items:stretch;gap:2px;height:24px;padding:0;background:none;border:0;overflow-x:auto;scrollbar-width:none;scroll-snap-type:x proximity}
 #disaster-families::-webkit-scrollbar{display:none}
-#disaster-families button{
-  flex:1 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:24px;height:24px;
-  padding:0 7px;border-radius:5px;color:var(--dim);
-  font-weight:600;font-size:11px;line-height:1;font-family:var(--menu);font-optical-sizing:auto;scroll-snap-align:start;white-space:nowrap
-}
+#disaster-families button{flex:1 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:24px;height:24px;padding:0 9px;border-radius:0;background:rgba(246,247,242,.05);color:var(--dim);font-weight:700;font-size:10.5px;line-height:1;font-family:var(--menu);font-optical-sizing:auto;scroll-snap-align:start;white-space:nowrap;clip-path:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%)}
+#disaster-families button:first-child{clip-path:polygon(0 0,100% 0,calc(100% - 6px) 100%,0 100%);border-radius:4px 0 0 4px;padding-left:7px}
+#disaster-families button[data-family="quake"],#disaster-families[data-solo="true"] button:last-child{border-radius:0 4px 4px 0}
+#disaster-families button[data-family="quake"]{clip-path:polygon(6px 0,100% 0,100% 100%,0 100%);padding-right:7px}
+#disaster-families[data-solo="true"] button{clip-path:none;border-radius:4px;padding:0 10px}
 #disaster-families button svg{width:14px;height:14px}
-#disaster-families button:hover{background:rgba(255,255,255,.08);color:var(--ink)}
+#disaster-families button:hover{background:rgba(246,247,242,.10);color:var(--ink)}
 #disaster-families button[aria-selected=true]{background:rgba(201,242,59,.15);color:var(--lime)}
-/* Fixed-height variant slot matches #dockCity cleanly with zero vertical jump across tabs. */
-#disaster-sizes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;min-height:52px;height:100%}
-#disaster-sizes[data-family="nuclear"]{grid-template-columns:repeat(2,minmax(0,1fr))}
-#disaster-panel #disaster-sizes button{
-  display:grid;justify-items:center;align-content:center;gap:2px;min-width:0;
-  background:rgba(255,255,255,.05);color:var(--ink);padding:4px 2px;border-radius:7px
-}
-#disaster-sizes button svg{width:18px;height:18px}
+#disaster-deck{display:grid;grid-template-columns:minmax(0,1fr) 86px;gap:4px;min-height:0;height:100%}
+#disaster-sizes{display:flex;flex-direction:column;gap:3px;min-height:0;min-width:0;height:100%}
+#disaster-panel #disaster-sizes button{flex:1 1 0;display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;justify-items:start;gap:7px;min-width:0;min-height:0;padding:0 11px 0 7px;background:rgba(246,247,242,.05);color:var(--ink);border-radius:4px 0 0 4px;clip-path:polygon(0 0,100% 0,calc(100% - 6px) 100%,0 100%);text-align:left}
+#disaster-sizes button svg{width:21px;height:21px;justify-self:center}
+#disaster-panel #disaster-sizes[data-family="nuclear"] button{grid-template-columns:28px minmax(0,1fr) auto}
+#disaster-sizes[data-family="nuclear"] button svg{width:26px;height:26px}
+#disaster-sizes .dis-row-name{font-weight:700;font-size:11px;line-height:1;font-family:var(--menu);font-optical-sizing:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 #disaster-sizes .meteor-rock{fill:currentColor;stroke-width:1.2}
-#disaster-sizes .meteor-diameter,#disaster-status{font-weight:400;font-size:10px;line-height:1.2;font-family:var(--menu);font-optical-sizing:auto;color:var(--dim);font-variant-numeric:tabular-nums}
+#disaster-sizes .meteor-diameter,#disaster-status{font-weight:400;font-size:10px;line-height:1.15;font-family:var(--menu);font-optical-sizing:auto;color:var(--dim);font-variant-numeric:tabular-nums}
+#disaster-sizes .meteor-diameter{justify-self:end;white-space:nowrap}
+#disaster-tele{background:rgba(246,247,242,.04);border-radius:6px;padding:5px 4px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;min-width:0;min-height:0;overflow:hidden}
+#disaster-tele-canvas{width:72px;height:64px;display:block;flex:none}
+.disaster-tele-read{display:flex;flex-direction:column;align-items:center;gap:1px;min-width:0;width:100%}
+#disaster-tele-reach{font-weight:700;font-size:10.5px;line-height:1.1;font-family:var(--menu);font-optical-sizing:auto;color:var(--lime);font-variant-numeric:tabular-nums;text-align:center;white-space:nowrap}
+#disaster-tele-note{font-weight:400;font-size:9px;line-height:1.15;font-family:var(--menu);font-optical-sizing:auto;color:var(--dim);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 #disaster-status{padding:1px 2px 0;height:14px;line-height:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#disaster-panel :is(.disaster-heading button,#disaster-sizes button):hover{background-color:rgba(255,255,255,.12);color:var(--ink)}
+#disaster-panel :is(.disaster-heading button,#disaster-sizes button):hover{background-color:rgba(246,247,242,.11);color:var(--ink)}
 #disaster-panel .disaster-heading button:hover{border-color:rgba(201,242,59,.42);color:var(--lime)}
-#disaster-panel #disaster-sizes button[aria-pressed=true]{background:rgba(201,242,59,.15);color:var(--lime);box-shadow:inset 0 0 0 1px rgba(201,242,59,.46)}
-#disaster-sizes button[aria-pressed=true] .meteor-diameter{color:inherit}
+#disaster-panel #disaster-sizes button[aria-pressed=true]{background:rgba(201,242,59,.15);color:var(--lime)}
+#disaster-panel #disaster-sizes button[aria-pressed=true] .meteor-diameter{color:var(--lime)}
 #disaster-panel button:disabled{cursor:default;opacity:.45}
 body.disaster-aim #gl:not(.drag){cursor:crosshair}
 body.disaster-aim #labels{visibility:hidden}
@@ -445,10 +457,10 @@ body.disaster-aim #coords{visibility:hidden}
 @media(prefers-reduced-motion:no-preference){
   #disaster-panel button:not([data-size]){transition:background-color .16s,color .16s,border-color .16s,box-shadow .16s}
   #disaster-panel button:not([data-size]):active{filter:brightness(.82)}
+  #disaster-panel #disaster-categories button::before{transition:opacity .28s cubic-bezier(.22,1,.36,1)}
+  #disaster-categories .disaster-cat-ovl .ovl-base{transition:opacity .26s ease}
   #disaster-categories .disaster-cat-ovl .ovl-lit{transition:clip-path .38s cubic-bezier(.22,1,.36,1),opacity .24s ease}
-  #disaster-categories .disaster-cat-ovl .sig-path{transition:opacity .2s ease}
-  #disaster-categories .disaster-cat-channel path{transition:stroke .22s ease,stroke-width .22s ease}
-  #disaster-panel #disaster-categories button:hover .sig-path{animation:disSigSweep 1.35s cubic-bezier(.4,0,.2,1) infinite}
+  #disaster-categories .disaster-cat-channel .seam-lit{transition:stroke-dashoffset .38s cubic-bezier(.22,1,.36,1),opacity .28s ease}
 }
 @media(pointer:coarse){
   #disaster-panel{--control:38px;height:auto;min-height:0}
@@ -457,8 +469,13 @@ body.disaster-aim #coords{visibility:hidden}
   #disaster-panel[data-view="categories"][data-failed="true"]:not([hidden]){grid-template-rows:auto 1fr 14px}
   #disaster-categories{min-height:118px}
   #disaster-panel #disaster-categories button{min-height:118px}
+  #disaster-categories .disaster-cat-ovl{width:120px;height:120px;top:-4px}
+  #disaster-cat-realistic .disaster-cat-ovl{left:-2px}
+  #disaster-cat-scifi .disaster-cat-ovl{right:-2px}
   #disaster-families button{min-height:36px;height:36px;font-size:11px}
-  #disaster-sizes{min-height:68px}
+  #disaster-deck{grid-template-columns:minmax(0,1fr) 88px;min-height:114px}
+  #disaster-sizes{min-height:114px}
+  #disaster-panel #disaster-sizes button{min-height:36px}
 }
 
 /* Ultra-slim 34px concentric floating corner vernier selector (A2-1 + inner ruler ticks)

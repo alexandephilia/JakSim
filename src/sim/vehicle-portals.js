@@ -55,8 +55,45 @@ function cellKey(gx, gz) {
  * for a vehicle portal at normalized parameter `u01 in [0, 1]`.
  * Writes `[x, z, tx, tz]` into `out` and returns elevation `y`.
  */
-export function evalPortalPathInto(portal, u01, isEntering, out) {
+export function evalPortalPathInto(portal, u01, isEntering, out, reverse = false) {
   const u = clamp(u01, 0, 1);
+  if (!isEntering && portal._reverseExit) {
+    const uSplit = portal._revSplit || 0.58;
+    const backPull = portal._revBackPull ?? 2.6;
+    const mx = portal.curbX - portal.edgeTx * backPull;
+    const mz = portal.curbZ - portal.edgeTz * backPull;
+    if (u <= uSplit) {
+      const s = u / uSplit;
+      const s2 = s * s;
+      const s3 = s2 * s;
+      const h00 = 2 * s3 - 3 * s2 + 1;
+      const h10 = s3 - 2 * s2 + s;
+      const h01 = -2 * s3 + 3 * s2;
+      const h11 = s3 - s2;
+      const dh00 = 6 * s2 - 6 * s;
+      const dh10 = 3 * s2 - 4 * s + 1;
+      const dh01 = -6 * s2 + 6 * s;
+      const dh11 = 3 * s2 - 2 * s;
+      const m1 = Math.max(3.2, Math.hypot(mx - portal.throatX, mz - portal.throatZ) * 0.72);
+      const t0x = portal.outX * m1, t0z = portal.outZ * m1;
+      const t1x = -portal.edgeTx * m1, t1z = -portal.edgeTz * m1;
+      out[0] = h00 * portal.throatX + h10 * t0x + h01 * mx + h11 * t1x;
+      out[1] = h00 * portal.throatZ + h10 * t0z + h01 * mz + h11 * t1z;
+      const dx = dh00 * portal.throatX + dh10 * t0x + dh01 * mx + dh11 * t1x;
+      const dz = dh00 * portal.throatZ + dh10 * t0z + dh01 * mz + dh11 * t1z;
+      const dl = Math.hypot(dx, dz) || 1;
+      const sign = reverse ? -1 : 1;
+      out[2] = (dx / dl) * sign;
+      out[3] = (dz / dl) * sign;
+    } else {
+      const s = (u - uSplit) / Math.max(1e-4, 1 - uSplit);
+      out[0] = mx + (portal.curbX - mx) * s;
+      out[1] = mz + (portal.curbZ - mz) * s;
+      out[2] = portal.edgeTx;
+      out[3] = portal.edgeTz;
+    }
+    return portal.yThroat + (portal.yCurb - portal.yThroat) * u;
+  }
   const u2 = u * u;
   const u3 = u2 * u;
   const h00 = 2 * u3 - 3 * u2 + 1;
@@ -101,8 +138,9 @@ export function evalPortalPathInto(portal, u01, isEntering, out) {
   const dx = dh00 * p0x + dh10 * t0x + dh01 * p1x + dh11 * t1x;
   const dz = dh00 * p0z + dh10 * t0z + dh01 * p1z + dh11 * t1z;
   const dl = Math.hypot(dx, dz) || 1;
-  out[2] = dx / dl;
-  out[3] = dz / dl;
+  const sign = reverse ? -1 : 1;
+  out[2] = (dx / dl) * sign;
+  out[3] = (dz / dl) * sign;
   return y0 + (y1 - y0) * u;
 }
 
@@ -571,7 +609,7 @@ export function createVehiclePortalRegistry() {
   }
 
   /** Find an upcoming driveway/garage/parking portal along edge `edgeIdx` ahead of `sNow` to turn into and park! */
-  function findEnterPortalAhead(edgeIdx, sNow, type, simT, maxAheadM = 48) {
+  function findEnterPortalAhead(edgeIdx, sNow, type, simT, maxAheadM = 48, minDs = -0.35) {
     const list = byEdge.get(edgeIdx);
     if (!list || !list.length) return null;
     const bit = VTYPE_BIT[type] || VTYPE_BIT.car;
@@ -581,7 +619,7 @@ export function createVehiclePortalRegistry() {
       if ((p.allowedMask & bit) === 0) continue;
       if (simT < p.cooldownUntil) continue;
       const ds = p.edgeS - sNow;
-      if (ds >= 4.0 && ds < bestDs) { bestDs = ds; best = p; }
+      if (ds >= minDs && ds < bestDs) { bestDs = ds; best = p; }
     }
     return best;
   }

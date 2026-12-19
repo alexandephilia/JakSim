@@ -3,6 +3,7 @@ import { createGroundGrammar } from './ground-grammar.js';
 import { put3DText } from './text-3d.js';
 import { getRoadCorridorIntel, samplePolylineAt } from '../road-corridor-intel.js';
 import { computeWallAlignedOBB, offR, pointInRing } from '../arch/tectonic-kernel.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 /**
  * Contextual Urban Environment Modeling: Rear Central Park, Mall Taman Anggrek,
@@ -251,14 +252,12 @@ export function initTanjungDurenSelatanPrecinct(ctx, helpers = {}) {
 
   const emitCar = (cx, cz, ang, ci = 0, y0 = 0.06) => {
     if (helpers.addParkedCar) { helpers.addParkedCar(cx, cz, ang, ci, y0); return; }
-    const f = frame(cx, cz, ang);
-    LMK.put(ci % 2 === 0 ? matWhiteClean : matDarkCharc, box(f, 0, 0, y0 + 0.24, 4.1, 0.72, 1.72), -1, keep);
-    LMK.put(w1SkyGlass, box(f, -0.15, 0, y0 + 0.94, 2.1, 0.54, 1.52), -1, keep);
+    parkVehicle(ctx, cx, cz, -ang, y0, ci % 3 === 1 ? 'suv' : 'car');
   };
   const emitMoto = (cx, cz, ang, ci = 0, y0 = 0.06) => {
     if (helpers.addParkedMoto) { helpers.addParkedMoto(cx, cz, ang, ci, y0); return; }
-    const f = frame(cx, cz, ang);
-    LMK.put(ci % 2 === 0 ? matDarkCharc : spbuRed, box(f, 0, 0, y0 + 0.24, 1.72, 0.76, 0.54), -1, keep);
+    const c = (ci % 2 === 0 ? matDarkCharc : spbuRed)?.color;
+    parkVehicle(ctx, cx, cz, -ang, y0, 'moto', c ? [c.r, c.g, c.b] : null);
   };
 
   const putSignPlate = (mat, wP, hP, px, py, pz, nx, nz) => {

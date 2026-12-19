@@ -38,9 +38,11 @@ import {
   LEG_POI_ACTIVITY,
   LEG_EVAC,
   LEG_SHELTER,
+  selectGoapTravelMode,
 } from './unified-agent-kernel.js';
 
 import {
+  CitywideAffordanceRegistry,
   AFF_HOME,
   AFF_APARTMENT,
   AFF_RUKO,
@@ -60,15 +62,53 @@ import {
   AFF_STATION,
   AFF_PKL,
   AFF_SPBU,
+  ROLE_NONE,
+  ROLE_DESK,
+  ROLE_MEETING,
+  ROLE_PANTRY,
+  ROLE_OVERTIME,
+  ROLE_CLEANING,
+  ROLE_SECURITY,
+  ROLE_SHOP,
+  ROLE_DINE,
+  ROLE_REST,
+  ROLE_SLEEP,
+  ROLE_PRAYER,
+  ROLE_STUDY,
+  ROLE_PATIENT,
+  ROLE_COUNT,
+  ROLE_NAMES,
+  ROLE_LABELS,
   isAffordanceOpen,
   isMosquePrayerWindow,
 } from './citywide-world-intelligence.js';
+
+export {
+  ROLE_NONE,
+  ROLE_DESK,
+  ROLE_MEETING,
+  ROLE_PANTRY,
+  ROLE_OVERTIME,
+  ROLE_CLEANING,
+  ROLE_SECURITY,
+  ROLE_SHOP,
+  ROLE_DINE,
+  ROLE_REST,
+  ROLE_SLEEP,
+  ROLE_PRAYER,
+  ROLE_STUDY,
+  ROLE_PATIENT,
+  ROLE_COUNT,
+  ROLE_NAMES,
+  ROLE_LABELS,
+};
 
 import {
   BLDG_ZONE_GROUND_PUBLIC,
   BLDG_ZONE_MID_WORK_STUDY,
   BLDG_ZONE_UPPER_RES_GUEST,
   BLDG_ZONE_STAFF_DUTY,
+  BLDG_ZONE_COUNT,
 } from './world-state-store.js';
 
 import { resetHazardSample } from './world-context.js';
@@ -135,12 +175,28 @@ export const GOAL_HOTEL_STAY   = 8;
 export const GOAL_ESCORT_SD    = 9;
 export const GOAL_NIGHTLIFE    = 10;
 export const GOAL_EVACUATE     = 11;
+export const GOAL_EVAC         = GOAL_EVACUATE;
 export const GOAL_SHELTER_RAIN = 12;
 
 export const GOAL_NAMES = Object.freeze([
   'REST_HOME', 'WORK_SHIFT', 'STUDY_CLASS', 'DINE_LUNCH', 'SHOP_MALL',
   'PRAY_MOSQUE', 'PARK_LEISURE', 'WALK_PET', 'HOTEL_STAY', 'ESCORT_SD',
   'NIGHTLIFE', 'EVACUATE', 'SHELTER_RAIN',
+]);
+
+export const ARCH_NAMES = Object.freeze([
+  'COMMUTER', 'OFFICE', 'STUDENT', 'SHOPPER', 'RESIDENT',
+  'JOGGER', 'NIGHTLIFE', 'VENDOR', 'STAFF',
+]);
+
+export const LOC_MODE_NAMES = Object.freeze([
+  'INDOOR', 'WALK', 'TRANSIT_TJ', 'TRANSIT_RAIL', 'RIDE_HAIL',
+  'EVAC', 'SHELTER', 'PRIVATE_VEH', 'MIKRO',
+]);
+
+const LOC_MODE_KEYS = Object.freeze([
+  'indoor', 'walk', 'transit_tj', 'transit_rail', 'ride_hail',
+  'evac', 'shelter', 'private_veh', 'mikro',
 ]);
 
 /* Stationary Wait Reason Codes (Zero Meaningless Idle!) */
@@ -170,6 +226,76 @@ const WHEEL_MASK = WHEEL_SLOTS - 1;
 const WHEEL_STEP_SEC = 0.5;
 const CELL_SIZE = 256;
 const INV_CELL = 1 / CELL_SIZE;
+const NEED_TICK_HZ = 2; // 0.5 s resolution in Uint16Array (wraps every ~9.1 hours)
+
+const TRAIT_SALT_RAIN_TRANSIT = 811;
+const TRAIT_SALT_OVERTIME     = 821;
+const TRAIT_SALT_PUNCTUALITY  = 823;
+const TRAIT_SALT_SOCIAL       = 827;
+const TRAIT_SALT_SHIFT        = 829;
+
+const _IGNORE_CAP_OPTS = Object.freeze({ ignoreCapacity: true });
+const _REG_PROTO_ENTER = CitywideAffordanceRegistry.prototype.enterBuilding;
+
+function _isWeekendCtx(wCtx) {
+  if (!wCtx) return false;
+  const dm = wCtx.dayMode;
+  return dm === 2 || dm === 'cfd' || dm === 'weekend' || dm === 'sunday' || Boolean(wCtx.isWeekend) || wCtx.dayModeCode === 2;
+}
+
+function _isFridayCtx(wCtx) {
+  if (!wCtx) return false;
+  const dm = wCtx.dayMode;
+  return dm === 1 || dm === 'friday' || dm === 'jumat' || Boolean(wCtx.isFriday) || wCtx.dayModeCode === 1;
+}
+
+function _parseIdx(prop, cap) {
+  if (typeof prop !== 'string' || prop.length === 0) return -1;
+  const c0 = prop.charCodeAt(0);
+  if (c0 < 48 || c0 > 57) return -1;
+  const n = Number(prop);
+  return (Number.isInteger(n) && n >= 0 && n < cap) ? n : -1;
+}
+
+function _makeTypedView(protoArr, cap, getter, setter, bulkFill = null) {
+  const bpe = protoArr.BYTES_PER_ELEMENT;
+  let view;
+  const fillFn = (val, start = 0, end = cap) => {
+    const s = Math.max(0, start | 0);
+    const e = Math.min(cap, end | 0);
+    if (bulkFill && s === 0 && e === cap) {
+      bulkFill(val);
+      return view;
+    }
+    for (let i = s; i < e; i++) setter(i, val);
+    return view;
+  };
+  view = new Proxy(protoArr, {
+    get(t, prop) {
+      if (prop === 'length') return cap;
+      if (prop === 'byteLength') return cap * bpe;
+      if (prop === 'fill') return fillFn;
+      if (prop === Symbol.iterator) {
+        return function* iter() {
+          for (let i = 0; i < cap; i++) yield getter(i);
+        };
+      }
+      const idx = _parseIdx(prop, cap);
+      if (idx >= 0) return getter(idx);
+      const val = Reflect.get(t, prop, t);
+      return typeof val === 'function' ? val.bind(t) : val;
+    },
+    set(_t, prop, val) {
+      const idx = _parseIdx(prop, cap);
+      if (idx >= 0) {
+        setter(idx, val);
+        return true;
+      }
+      return true;
+    },
+  });
+  return view;
+}
 
 /* Deterministic fast hash PRNG (zero Math.random()) */
 function hashU32(a, b = 0) {
@@ -244,6 +370,12 @@ export function normalizeBbox(raw) {
 }
 
 const _census = { res: 0, jobs: 0, stu: 0, vis: 0 };
+const REAL_CITY_REGISTRY_MIN = 500;
+const _RES_OVERFLOW_KINDS = [AFF_HOME, AFF_APARTMENT, AFF_RUKO];
+const _ALL_OVERFLOW_KINDS = [
+  AFF_HOME, AFF_APARTMENT, AFF_RUKO, AFF_OFFICE, AFF_MALL,
+  AFF_HOTEL, AFF_CIVIC, AFF_SCHOOL, AFF_UNIVERSITY, AFF_HOSPITAL,
+];
 function buildingPopulationWeight(it) {
   censusOf(it, _census);
   /* Hotels contribute guest-bed/job demand separately; permanent households anchor on residential buildings */
@@ -251,8 +383,116 @@ function buildingPopulationWeight(it) {
   return _census.res + 0.65 * _census.jobs + 0.45 * _census.stu + 0.35 * _census.vis;
 }
 
-function zoneForActivity(aff, arch, goalCode) {
+/**
+ * Deterministically assign a per-citizen interior activity role (`ROLE_*`) from building kind,
+ * active goal, clock hour, shift/overtime traits (0..255), and unit hash (`0..1`).
+ */
+export function computeInteriorRole(kind, goalCode, hour, traitShift, traitOvertime, hash01Val, arch = ARCH_RESIDENT, jitterH = 0) {
+  const j = Number.isFinite(jitterH) ? clamp(jitterH, -0.45, 0.45) : 0;
+  const h = (((hour + j) % 24) + 24) % 24;
+  const r = clamp(hash01Val, 0, 0.999999);
+  const isStaff = arch === ARCH_STAFF;
+  const isNightShift = isStaff ? traitShift >= 148 : traitShift >= 214;
+  const isOvertime = traitOvertime >= 174;
+
+  if (kind === AFF_OFFICE || kind === AFF_CIVIC) {
+    if (h >= 22.5 || h < 5.5) {
+      return r < 0.55 ? ROLE_SECURITY : ROLE_CLEANING;
+    }
+    if (h >= 19.0 && h < 22.5) {
+      if (isStaff || isNightShift) return r < 0.52 ? ROLE_CLEANING : ROLE_SECURITY;
+      if (isOvertime || r < 0.68) return r < 0.08 ? ROLE_PANTRY : ROLE_OVERTIME;
+      return r < 0.84 ? ROLE_CLEANING : ROLE_SECURITY;
+    }
+    if (h >= 5.5 && h < 7.0) {
+      if (r < 0.44) return ROLE_CLEANING;
+      if (r < 0.78) return ROLE_SECURITY;
+      return ROLE_DESK;
+    }
+    if (h >= 11.75 && h <= 13.4) {
+      if (r < 0.44) return ROLE_PANTRY;
+      if (r < 0.54) return ROLE_MEETING;
+      if (r < 0.94) return ROLE_DESK;
+      return r < 0.97 ? ROLE_SECURITY : ROLE_CLEANING;
+    }
+    if (h >= 7.0 && h < 8.5) {
+      if (r < 0.72) return ROLE_DESK;
+      if (r < 0.86) return ROLE_PANTRY;
+      if (r < 0.94) return ROLE_MEETING;
+      return ROLE_SECURITY;
+    }
+    if (h >= 17.5 && h < 19.0) {
+      if (isOvertime) return r < 0.60 ? ROLE_OVERTIME : ROLE_DESK;
+      if (r < 0.48) return ROLE_DESK;
+      if (r < 0.64) return ROLE_OVERTIME;
+      return r < 0.84 ? ROLE_CLEANING : ROLE_SECURITY;
+    }
+    if (isStaff && r < 0.55) return r < 0.28 ? ROLE_SECURITY : ROLE_CLEANING;
+    if (r < 0.18) return ROLE_MEETING;
+    if (r < 0.24) return ROLE_PANTRY;
+    if (r < 0.97) return ROLE_DESK;
+    return ROLE_SECURITY;
+  }
+  if (kind === AFF_HOME || kind === AFF_APARTMENT) {
+    if (isStaff && kind === AFF_APARTMENT && r < 0.22) return r < 0.12 ? ROLE_SECURITY : ROLE_CLEANING;
+    if (h >= 22.0 || h < 5.5) return (isNightShift && r < 0.28) ? ROLE_REST : ROLE_SLEEP;
+    if (h >= 5.5 && h < 7.0) return r < 0.45 ? ROLE_SLEEP : ROLE_REST;
+    if (isNightShift && h >= 8.0 && h <= 15.0) return ROLE_SLEEP;
+    return r < 0.08 ? ROLE_SLEEP : ROLE_REST;
+  }
+  if (kind === AFF_HOTEL) {
+    if (goalCode === GOAL_HOTEL_STAY || goalCode === GOAL_REST_HOME) {
+      return (h >= 22.5 || h < 6.5) ? ROLE_SLEEP : ROLE_REST;
+    }
+    if (goalCode === GOAL_DINE_LUNCH) return ROLE_DINE;
+    return r < 0.38 ? ROLE_CLEANING : (r < 0.68 ? ROLE_SECURITY : ROLE_DESK);
+  }
+  if (kind === AFF_MOSQUE) return ROLE_PRAYER;
+  if (kind === AFF_SCHOOL || kind === AFF_UNIVERSITY) {
+    if (goalCode === GOAL_STUDY_CLASS || arch === ARCH_STUDENT) return ROLE_STUDY;
+    if (h >= 21.5 || h < 6.0) return r < 0.50 ? ROLE_SECURITY : ROLE_CLEANING;
+    return r < 0.70 ? ROLE_DESK : (r < 0.85 ? ROLE_CLEANING : ROLE_SECURITY);
+  }
+  if (kind === AFF_HOSPITAL) {
+    if (goalCode === GOAL_WORK_SHIFT || isStaff) {
+      if (h >= 21.5 || h < 6.5) return r < 0.55 ? ROLE_SECURITY : ROLE_CLEANING;
+      return r < 0.50 ? ROLE_DESK : (r < 0.76 ? ROLE_SECURITY : ROLE_CLEANING);
+    }
+    return ROLE_PATIENT;
+  }
+  if (kind === AFF_CAFE) {
+    if (goalCode === GOAL_WORK_SHIFT || isStaff || arch === ARCH_VENDOR) {
+      return r < 0.55 ? ROLE_CLEANING : ROLE_PANTRY;
+    }
+    return ROLE_DINE;
+  }
+  if (kind === AFF_MALL) {
+    if (goalCode === GOAL_DINE_LUNCH) return ROLE_DINE;
+    if (goalCode === GOAL_WORK_SHIFT || isStaff) {
+      return r < 0.35 ? ROLE_SECURITY : (r < 0.70 ? ROLE_CLEANING : ROLE_SHOP);
+    }
+    return r < 0.30 ? ROLE_DINE : ROLE_SHOP;
+  }
+  if (kind === AFF_RUKO) {
+    if (goalCode === GOAL_REST_HOME || h >= 22.0 || h < 6.0) return (h >= 22.5 || h < 5.5) ? ROLE_SLEEP : ROLE_REST;
+    if (goalCode === GOAL_DINE_LUNCH) return ROLE_DINE;
+    if (goalCode === GOAL_WORK_SHIFT) return ROLE_DESK;
+    return r < 0.45 ? ROLE_DINE : ROLE_SHOP;
+  }
+  if (kind === AFF_MARKET || kind === AFF_MINIMARKET || kind === AFF_SPBU) {
+    if (goalCode === GOAL_DINE_LUNCH) return ROLE_DINE;
+    if (goalCode === GOAL_WORK_SHIFT && (h >= 22.0 || h < 6.0)) return r < 0.50 ? ROLE_SECURITY : ROLE_CLEANING;
+    return ROLE_SHOP;
+  }
+  if (kind === AFF_HALTE || kind === AFF_STATION) {
+    return (goalCode === GOAL_WORK_SHIFT || isStaff) ? ROLE_SECURITY : ROLE_REST;
+  }
+  return ROLE_REST;
+}
+
+function zoneForActivity(aff, arch, goalCode, role = ROLE_NONE) {
   if (!aff) return BLDG_ZONE_GROUND_PUBLIC;
+  if (role === ROLE_CLEANING || role === ROLE_SECURITY) return BLDG_ZONE_STAFF_DUTY;
   const k = aff.kind;
   if (arch === ARCH_STAFF || arch === ARCH_VENDOR) return BLDG_ZONE_STAFF_DUTY;
   if (k === AFF_HOME || k === AFF_APARTMENT) return BLDG_ZONE_UPPER_RES_GUEST;
@@ -318,9 +558,11 @@ class ActiveTripPool {
     this.cellKey       = new Int32Array(m).fill(-1);
     this.cellNext      = new Int32Array(m).fill(-1); // stores next citizenId in outdoor cell!
     this.cellPrev      = new Int32Array(m).fill(-1); // stores prev citizenId in outdoor cell!
-    this.waitReason    = new Uint8Array(m);
-    this.routeCursor   = new Uint16Array(m);
-    this.dirtyMacro    = new Uint8Array(m);
+    this.waitReason      = new Uint8Array(m);
+    this.routeCursor     = new Uint16Array(m);
+    this.planBoardDeckId = new Int16Array(m).fill(-1);
+    this.planAlightDeckId = new Int16Array(m).fill(-1);
+    this.dirtyMacro      = new Uint8Array(m);
 
     this._freeStack    = new Int32Array(m);
     for (let i = 0; i < m; i++) this._freeStack[i] = m - 1 - i;
@@ -342,6 +584,8 @@ class ActiveTripPool {
     this.cellPrev[slot] = -1;
     this.waitReason[slot] = WAIT_NONE;
     this.routeCursor[slot] = 0;
+    this.planBoardDeckId[slot] = -1;
+    this.planAlightDeckId[slot] = -1;
     this.dirtyMacro[slot] = 1;
     this.activeCount++;
     return slot;
@@ -355,6 +599,8 @@ class ActiveTripPool {
     this.cellPrev[slot] = -1;
     this.resTxId[slot] = 0;
     this.waitReason[slot] = WAIT_NONE;
+    this.planBoardDeckId[slot] = -1;
+    this.planAlightDeckId[slot] = -1;
     this.dirtyMacro[slot] = 1;
     this.activeCount = Math.max(0, this.activeCount - 1);
     this._freeStack[this._freeTop++] = slot;
@@ -368,6 +614,7 @@ class ActiveTripPool {
       this.tripEndT.byteLength + this.segId.byteLength + this.tripChainId.byteLength +
       this.resTxId.byteLength + this.cellKey.byteLength + this.cellNext.byteLength +
       this.cellPrev.byteLength + this.waitReason.byteLength + this.routeCursor.byteLength +
+      this.planBoardDeckId.byteLength + this.planAlightDeckId.byteLength +
       this.dirtyMacro.byteLength + this._freeStack.byteLength
     );
   }
@@ -381,6 +628,7 @@ export class CitizenPopulationLedger {
     maxTrips = null,
     registry = null,
     worldStore = null,
+    vehicleLedger = null,
     baseSeed = 20260717,
   } = {}) {
     const cap = Math.max(64, (capacity || (mobile ? DEFAULT_MOBILE_CITIZENS : DEFAULT_DESKTOP_CITIZENS)) | 0);
@@ -400,19 +648,20 @@ export class CitizenPopulationLedger {
     this.baseSeed = baseSeed >>> 0;
     this.registry = registry;
     this.worldStore = worldStore;
+    this.vehicleLedger = vehicleLedger || null;
 
-    /* ---- 1. Compact 52-Byte Per-Citizen Core SoA (~27 MB @ 520k / ~52 MB @ 1M!) ---- */
+    /* ---- 1. Compact Core SoA (fits 1M citizens < 80 MiB RAM with zero V8 Set/Map heap!) ---- */
     this.seed           = new Uint32Array(cap);         // 4 B
     this.householdId    = new Uint32Array(cap);         // 4 B
     this.workAffId      = new Int32Array(cap).fill(-1); // 4 B
     this.destAffId      = new Int32Array(cap).fill(-1); // 4 B
     this.insideAffId    = new Int32Array(cap).fill(-1); // 4 B
     this.tripSlot       = new Int32Array(cap).fill(-1); // 4 B (-1 when indoor; >=0 in ActiveTripPool!)
-    this.needsPacked    = new Uint32Array(cap);         // 4 B [energy, hunger, duty, social]
+    this.needsPacked    = new Uint32Array(cap);         // 4 B [energy, hunger, work, social]
     this.posX           = new Float32Array(cap);        // 4 B
     this.posZ           = new Float32Array(cap);        // 4 B
     this.intrusiveNext  = new Int32Array(cap).fill(-1); // 4 B (building indoor list off registry.affHead)
-    this._wheelNext     = new Int32Array(cap).fill(-1); // 4 B (lazy-cancel timing wheel chain)
+    this._wheelNext     = new Int32Array(cap).fill(-2); // -2 unlinked, -1 tail
     this.nextEventT     = new Float32Array(cap);        // 4 B
 
     this.arch           = new Uint8Array(cap);          // 1 B
@@ -421,13 +670,46 @@ export class CitizenPopulationLedger {
     this.locMode        = new Uint8Array(cap);          // 1 B
     this.tier           = new Uint8Array(cap);          // 1 B
     this.tripLeg        = new Uint8Array(cap);          // 1 B
-    this.insideZone     = new Uint8Array(cap);          // 1 B
     this.goalCode       = new Uint8Array(cap);          // 1 B
+    this.needComfort    = new Uint8Array(cap);          // 1 B (0..255 comfort; rain/heat decay)
+    this.interiorRole   = new Uint8Array(cap);          // 1 B (ROLE_* 0..13)
+    this._zonePacked    = new Uint8Array((cap + 3) >>> 2); // 0.25 B (4x 2-bit BLDG_ZONE_*)
+    this._needStamp     = new Uint16Array(cap);         // 2 B (0.5 s quantized last-need-update tick)
     this.activeSlot     = new Int16Array(cap).fill(-1); // 2 B
-    this.lastDisasterId = new Uint16Array(cap);         // 2 B
     this.lastExitAffId  = new Int32Array(cap).fill(-1); // 4 B
     this.lastExitSimT   = new Float32Array(cap).fill(-999); // 4 B
     this.vaporized      = new Uint8Array(cap);          // 1 B
+
+    /* Lazy sparse stores (0 B at rest; allocated only on disaster/delay/override/indoor plan) */
+    this._lastDisasterMap = null;
+    this._traitOv         = null; // [5] lazy Map<cid, uint8> overrides (default: deterministic hash of seed[cid])
+    this._indoorPlanMap   = null; // lazy Map<cid, uint32> packing (board+1) | ((alight+1)<<16) when indoor
+    this._memSlotByCid    = null;
+    this._memCap          = 0;
+    this._memCount        = 0;
+    this._memAvoidAffId   = null;
+    this._memAvoidUntilT  = null;
+    this._memLastDelaySec = null;
+    this._memHazardCount  = null;
+    this._ownerVehByCid   = null;
+    this._ownerVehIndex   = null;
+    this._ownerVehIndexSrc = null;
+    this._ownerVehIndexCount = -1;
+    this._ownerVehIndexBound = false;
+    this._transitPlanner  = null;
+    this._cellHalteId     = null;
+    this._cellStationId   = null;
+    this._cellInv         = INV_CELL;
+    this._cellKeyFn       = cellKeyOf;
+    this._cachedHalteLen  = -1;
+    this._cachedStationLen = -1;
+    this._lastWCtx        = null;
+    this._lastHour        = 9.0;
+    this._lastRoleBucket  = -1;
+    this._roleSweepActive = false;
+    this._roleSweepCursor = 0;
+    this._roleSweepRemaining = 0;
+    this._strandedCids    = null; // lazy Set<cid> (0 B unless every building is unavailable/full)
 
     /* ---- 2. Household & In-Flight Active Trip Pools ---- */
     this.households = new HouseholdLedger(hhCap);
@@ -436,7 +718,7 @@ export class CitizenPopulationLedger {
     /* ---- 3. Outdoor Spatial 256 m Grid (ONLY outdoor/casualty citizens -> 10x faster sync!) ---- */
     this._cellHeads = new Map(); // cellKey -> head citizenId (linked via trips.cellNext/cellPrev)
 
-    /* ---- 4. Singly-Linked Lazy-Cancel Event Wheel (4,096 x 0.5 s buckets) ---- */
+    /* ---- 4. Singly-Linked Event Wheel (4,096 x 0.5 s buckets) ---- */
     this._wheelHead   = new Int32Array(WHEEL_SLOTS).fill(-1);
     this._wheelCursor = 0;
     this._lastSimT    = 0;
@@ -465,8 +747,18 @@ export class CitizenPopulationLedger {
     this._preemptD2   = new Float32Array(32);
     this._cmpCandDist = (a, b) => this._candScore[a] - this._candScore[b];
     this._hazScratch  = resetHazardSample({});
+    this._modeScratch = { locMode: LOC_WALK, leg: LEG_WALK, spd: 1.35 };
+    this._modeOpts    = {
+      distM: 0, rain: 0, jamK: 0.3, arch: 0, hasCar: false, hasMoto: false,
+      hasHalte: false, hasStation: false, hasUmbrella: false, injured: false,
+      comfort01: 0.75, traitRainTransit01: 0.5, lastDelaySec: 0, spread01: 0.5,
+    };
+    this._transitScratch = { halte: null, station: null };
     this._syncResult  = { promoted: 0, demoted: 0, activeCount: 0, microCount: 0, mesoCount: 0, macroCount: 0 };
     this._stepCount   = 0;
+    this._isRealCityRegistry = false;
+    this._lastPopScale = 0.1;
+    this._seedCapCursor = 0;
 
     /* ---- 8. Zero-Memory Backward-Compat Accessor Views for Tests & Legacy Callers ---- */
     const self = this;
@@ -519,6 +811,160 @@ export class CitizenPopulationLedger {
     this.segId        = mkTripView('segId', -1);
     this.tripChainId  = mkTripView('tripChainId', -1);
     this.routeCursor  = mkTripView('routeCursor', 0);
+
+    /* TypedArray-backed zero-bloat views (`instanceof` matches exact TypedArray class!) */
+    const mkNeedByteView = (shift) => {
+      const mask = ~(0xFF << shift);
+      return _makeTypedView(
+        new Uint8Array(0),
+        cap,
+        (cid) => (self.needsPacked[cid] >>> shift) & 255,
+        (cid, val) => {
+          const v = val < 0 ? 0 : val > 255 ? 255 : (val | 0);
+          self.needsPacked[cid] = ((self.needsPacked[cid] & mask) | (v << shift)) >>> 0;
+        },
+        (val) => {
+          const v = (val < 0 ? 0 : val > 255 ? 255 : (val | 0)) << shift;
+          const arr = self.needsPacked;
+          for (let i = 0; i < cap; i++) arr[i] = ((arr[i] & mask) | v) >>> 0;
+        },
+      );
+    };
+    const mkTraitView = (tIdx, salt) => _makeTypedView(
+      new Uint8Array(0),
+      cap,
+      (cid) => self._getTrait(cid, tIdx, salt),
+      (cid, val) => self._setTrait(cid, tIdx, val),
+      (val) => {
+        const v = val < 0 ? 0 : val > 255 ? 255 : (val | 0);
+        if (!self._traitOv) self._traitOv = [null, null, null, null, null];
+        let m = self._traitOv[tIdx];
+        if (!m) { m = new Map(); self._traitOv[tIdx] = m; }
+        for (let i = 0; i < self.count; i++) m.set(i, v);
+      },
+    );
+    this.needEnergy = mkNeedByteView(0);
+    this.needHunger = mkNeedByteView(8);
+    this.needWork   = mkNeedByteView(16);
+    this.needSocial = mkNeedByteView(24);
+    this.traitRainTransit = mkTraitView(0, TRAIT_SALT_RAIN_TRANSIT);
+    this.traitOvertime    = mkTraitView(1, TRAIT_SALT_OVERTIME);
+    this.traitPunctuality = mkTraitView(2, TRAIT_SALT_PUNCTUALITY);
+    this.traitSocial      = mkTraitView(3, TRAIT_SALT_SOCIAL);
+    this.traitShift       = mkTraitView(4, TRAIT_SALT_SHIFT);
+    this.insideZone = _makeTypedView(
+      new Uint8Array(0),
+      cap,
+      (cid) => self._getInsideZone(cid),
+      (cid, val) => self._setInsideZone(cid, val),
+      (val) => {
+        const b = val & 3;
+        self._zonePacked.fill(b | (b << 2) | (b << 4) | (b << 6));
+      },
+    );
+    this.lastDisasterId = _makeTypedView(
+      new Uint16Array(0),
+      cap,
+      (cid) => self._getLastDisasterId(cid),
+      (cid, val) => self._setLastDisasterId(cid, val),
+      (val) => {
+        if ((val | 0) === 0) { self._lastDisasterMap?.clear(); return; }
+        for (let i = 0; i < self.count; i++) self._setLastDisasterId(i, val);
+      },
+    );
+    this.memAvoidAffId = _makeTypedView(
+      new Int32Array(0),
+      cap,
+      (cid) => self._getMemAvoidAffId(cid),
+      (cid, val) => {
+        const v = val | 0;
+        if (v < 0 && (!self._memSlotByCid || !self._memSlotByCid.has(cid))) return;
+        const sl = self._ensureMemSlot(cid);
+        self._memAvoidAffId[sl] = v;
+      },
+      (val) => {
+        if ((val | 0) < 0 && self._memAvoidAffId) { self._memAvoidAffId.fill(-1); return; }
+        for (let i = 0; i < self.count; i++) {
+          const sl = self._ensureMemSlot(i);
+          self._memAvoidAffId[sl] = val | 0;
+        }
+      },
+    );
+    this.memAvoidUntilT = _makeTypedView(
+      new Float32Array(0),
+      cap,
+      (cid) => self._getMemAvoidUntilT(cid),
+      (cid, val) => {
+        const v = Number.isFinite(val) ? val : 0;
+        if (v === 0 && (!self._memSlotByCid || !self._memSlotByCid.has(cid))) return;
+        const sl = self._ensureMemSlot(cid);
+        self._memAvoidUntilT[sl] = v;
+      },
+      (val) => {
+        if (val === 0 && self._memAvoidUntilT) { self._memAvoidUntilT.fill(0); return; }
+        for (let i = 0; i < self.count; i++) {
+          const sl = self._ensureMemSlot(i);
+          self._memAvoidUntilT[sl] = val;
+        }
+      },
+    );
+    this.memLastDelaySec = _makeTypedView(
+      new Uint16Array(0),
+      cap,
+      (cid) => self._getMemLastDelaySec(cid),
+      (cid, val) => {
+        const v = clamp(val | 0, 0, 65535);
+        if (v === 0 && (!self._memSlotByCid || !self._memSlotByCid.has(cid))) return;
+        const sl = self._ensureMemSlot(cid);
+        self._memLastDelaySec[sl] = v;
+      },
+      (val) => {
+        if ((val | 0) === 0 && self._memLastDelaySec) { self._memLastDelaySec.fill(0); return; }
+        for (let i = 0; i < self.count; i++) {
+          const sl = self._ensureMemSlot(i);
+          self._memLastDelaySec[sl] = clamp(val | 0, 0, 65535);
+        }
+      },
+    );
+    this.memHazardCount = _makeTypedView(
+      new Uint8Array(0),
+      cap,
+      (cid) => self._getMemHazardCount(cid),
+      (cid, val) => {
+        const v = clamp(val | 0, 0, 255);
+        if (v === 0 && (!self._memSlotByCid || !self._memSlotByCid.has(cid))) return;
+        const sl = self._ensureMemSlot(cid);
+        self._memHazardCount[sl] = v;
+      },
+      (val) => {
+        if ((val | 0) === 0 && self._memHazardCount) { self._memHazardCount.fill(0); return; }
+        for (let i = 0; i < self.count; i++) {
+          const sl = self._ensureMemSlot(i);
+          self._memHazardCount[sl] = clamp(val | 0, 0, 255);
+        }
+      },
+    );
+    this.planBoardDeckId = _makeTypedView(
+      new Int16Array(0),
+      cap,
+      (cid) => self._getPlanBoardDeck(cid),
+      (cid, val) => self._setTransitPlan(cid, val | 0, self._getPlanAlightDeck(cid)),
+      (val) => {
+        const v = clamp(val | 0, -1, 32767);
+        self.trips.planBoardDeckId.fill(v);
+        if (v < 0) self._indoorPlanMap?.clear();
+      },
+    );
+    this.planAlightDeckId = _makeTypedView(
+      new Int16Array(0),
+      cap,
+      (cid) => self._getPlanAlightDeck(cid),
+      (cid, val) => self._setTransitPlan(cid, self._getPlanBoardDeck(cid), val | 0),
+      (val) => {
+        const v = clamp(val | 0, -1, 32767);
+        self.trips.planAlightDeckId.fill(v);
+      },
+    );
     /* Expose `_cellNext` compat proxy for any caller traversing `_cellHeads` */
     this._cellNext = new Proxy({}, {
       get(_t, prop) {
@@ -537,11 +983,16 @@ export class CitizenPopulationLedger {
       regionsLoaded: 0,
       disasterInterrupts: 0,
       completedTrips: 0,
+      enterBuildingRejected: 0,
       cameraMutations: 0, // Strictly 0 invariant!
     };
   }
 
   getMemoryBytes() {
+    const memPoolBytes = this._memCap > 0
+      ? (this._memAvoidAffId.byteLength + this._memAvoidUntilT.byteLength +
+         this._memLastDelaySec.byteLength + this._memHazardCount.byteLength)
+      : 0;
     return (
       this.seed.byteLength + this.householdId.byteLength + this.workAffId.byteLength +
       this.destAffId.byteLength + this.insideAffId.byteLength + this.tripSlot.byteLength +
@@ -549,11 +1000,251 @@ export class CitizenPopulationLedger {
       this.intrusiveNext.byteLength + this._wheelNext.byteLength + this.nextEventT.byteLength +
       this.arch.byteLength + this.flags.byteLength + this.healthState.byteLength +
       this.locMode.byteLength + this.tier.byteLength + this.tripLeg.byteLength +
-      this.insideZone.byteLength + this.goalCode.byteLength + this.activeSlot.byteLength +
-      this.lastDisasterId.byteLength + this._wheelHead.byteLength +
+      this.goalCode.byteLength + this.needComfort.byteLength + this.interiorRole.byteLength +
+      this._zonePacked.byteLength + this._needStamp.byteLength +
+      this.activeSlot.byteLength + this._wheelHead.byteLength +
       this._slotToCitizen.byteLength + this._freeSlots.byteLength + this._activeListIdx.byteLength +
-      this.households.getMemoryBytes() + this.trips.getMemoryBytes()
+      memPoolBytes + this.households.getMemoryBytes() + this.trips.getMemoryBytes()
     );
+  }
+
+  /* ---- Compact Packed Internal Accessors (Zero-GC, Zero Proxy Overhead in Hot Loops) ---- */
+
+  _getInsideZone(cid) {
+    return (this._zonePacked[cid >>> 2] >>> ((cid & 3) << 1)) & 3;
+  }
+
+  _setInsideZone(cid, z) {
+    const bi = cid >>> 2;
+    const sh = (cid & 3) << 1;
+    this._zonePacked[bi] = (this._zonePacked[bi] & ~(3 << sh)) | ((z & 3) << sh);
+  }
+
+  _getLastDisasterId(cid) {
+    return this._lastDisasterMap ? (this._lastDisasterMap.get(cid) || 0) : 0;
+  }
+
+  _setLastDisasterId(cid, val) {
+    const v = val & 0xFFFF;
+    if (v === 0) {
+      if (this._lastDisasterMap) this._lastDisasterMap.delete(cid);
+      return;
+    }
+    if (!this._lastDisasterMap) this._lastDisasterMap = new Map();
+    this._lastDisasterMap.set(cid, v);
+  }
+
+  _getTrait(cid, tIdx, salt) {
+    if (this._traitOv) {
+      const m = this._traitOv[tIdx];
+      if (m) {
+        const v = m.get(cid);
+        if (v !== undefined) return v;
+      }
+    }
+    return hashU32(this.seed[cid], salt) & 255;
+  }
+
+  _setTrait(cid, tIdx, val) {
+    const v = val < 0 ? 0 : val > 255 ? 255 : (val | 0);
+    if (!this._traitOv) this._traitOv = [null, null, null, null, null];
+    let m = this._traitOv[tIdx];
+    if (!m) { m = new Map(); this._traitOv[tIdx] = m; }
+    m.set(cid, v);
+  }
+
+  _getTraitRainTransit(cid) { return this._getTrait(cid, 0, TRAIT_SALT_RAIN_TRANSIT); }
+  _getTraitOvertime(cid)    { return this._getTrait(cid, 1, TRAIT_SALT_OVERTIME); }
+  _getTraitPunctuality(cid) { return this._getTrait(cid, 2, TRAIT_SALT_PUNCTUALITY); }
+  _getTraitSocial(cid)      { return this._getTrait(cid, 3, TRAIT_SALT_SOCIAL); }
+  _getTraitShift(cid)       { return this._getTrait(cid, 4, TRAIT_SALT_SHIFT); }
+
+  _isNightShiftCitizen(cid, arch = this.arch[cid]) {
+    const ts = this._getTraitShift(cid);
+    return (arch === ARCH_STAFF && ts >= 148) || ((arch === ARCH_OFFICE || arch === ARCH_COMMUTER) && ts >= 214);
+  }
+
+  _ensureMemSlot(cid) {
+    if (!this._memSlotByCid) this._memSlotByCid = new Map();
+    let sl = this._memSlotByCid.get(cid);
+    if (sl !== undefined) return sl;
+    if (this._memCount >= this._memCap) {
+      const nextCap = this._memCap === 0 ? 256 : Math.min(this.capacity, this._memCap * 2);
+      const nAvoid = new Int32Array(nextCap).fill(-1);
+      const nUntil = new Float32Array(nextCap);
+      const nDelay = new Uint16Array(nextCap);
+      const nHaz   = new Uint8Array(nextCap);
+      if (this._memCap > 0) {
+        nAvoid.set(this._memAvoidAffId);
+        nUntil.set(this._memAvoidUntilT);
+        nDelay.set(this._memLastDelaySec);
+        nHaz.set(this._memHazardCount);
+      }
+      this._memAvoidAffId = nAvoid;
+      this._memAvoidUntilT = nUntil;
+      this._memLastDelaySec = nDelay;
+      this._memHazardCount = nHaz;
+      this._memCap = nextCap;
+    }
+    sl = this._memCount++;
+    this._memSlotByCid.set(cid, sl);
+    return sl;
+  }
+
+  _getMemAvoidAffId(cid) {
+    const sl = this._memSlotByCid ? this._memSlotByCid.get(cid) : undefined;
+    return sl !== undefined ? this._memAvoidAffId[sl] : -1;
+  }
+
+  _getMemAvoidUntilT(cid) {
+    const sl = this._memSlotByCid ? this._memSlotByCid.get(cid) : undefined;
+    return sl !== undefined ? this._memAvoidUntilT[sl] : 0;
+  }
+
+  _getMemLastDelaySec(cid) {
+    const sl = this._memSlotByCid ? this._memSlotByCid.get(cid) : undefined;
+    return sl !== undefined ? this._memLastDelaySec[sl] : 0;
+  }
+
+  _getMemHazardCount(cid) {
+    const sl = this._memSlotByCid ? this._memSlotByCid.get(cid) : undefined;
+    return sl !== undefined ? this._memHazardCount[sl] : 0;
+  }
+
+  recordDelayMemory(cid, affId, delaySec, simT = this._lastSimT) {
+    if (cid < 0 || cid >= this.count) return;
+    const add = Math.max(0, Math.round(Number.isFinite(delaySec) ? delaySec : 0));
+    const sl = this._ensureMemSlot(cid);
+    this._memLastDelaySec[sl] = Math.min(65535, this._memLastDelaySec[sl] + add);
+    if (affId >= 0 && add >= 30) {
+      const dur = clamp(add * 3, 120, 900);
+      this._memAvoidAffId[sl] = affId | 0;
+      const until = (Number.isFinite(simT) ? simT : this._lastSimT) + dur;
+      if (until > this._memAvoidUntilT[sl]) this._memAvoidUntilT[sl] = until;
+    }
+  }
+
+  recordHazardMemory(cid, affId, simT = this._lastSimT, avoidDurationSec = 900) {
+    if (cid < 0 || cid >= this.count) return;
+    const sl = this._ensureMemSlot(cid);
+    if (this._memHazardCount[sl] < 255) this._memHazardCount[sl]++;
+    if (affId >= 0) {
+      this._memAvoidAffId[sl] = affId | 0;
+      const until = (Number.isFinite(simT) ? simT : this._lastSimT) + Math.max(60, avoidDurationSec || 900);
+      if (until > this._memAvoidUntilT[sl]) this._memAvoidUntilT[sl] = until;
+    }
+    const c = this.needComfort[cid];
+    this.needComfort[cid] = c > 40 ? (c - 40) : 0;
+  }
+
+  _getPlanBoardDeck(cid) {
+    const ts = this.tripSlot[cid];
+    if (ts >= 0) return this.trips.planBoardDeckId[ts];
+    const pk = this._indoorPlanMap ? this._indoorPlanMap.get(cid) : undefined;
+    return pk !== undefined ? ((pk & 0xFFFF) - 1) : -1;
+  }
+
+  _getPlanAlightDeck(cid) {
+    const ts = this.tripSlot[cid];
+    if (ts >= 0) return this.trips.planAlightDeckId[ts];
+    const pk = this._indoorPlanMap ? this._indoorPlanMap.get(cid) : undefined;
+    return pk !== undefined ? (((pk >>> 16) & 0xFFFF) - 1) : -1;
+  }
+
+  _setTransitPlan(cid, boardDeckId, alightDeckId) {
+    const b = clamp(boardDeckId | 0, -1, 32767);
+    const a = clamp(alightDeckId | 0, -1, 32767);
+    const ts = this.tripSlot[cid];
+    if (ts >= 0) {
+      this.trips.planBoardDeckId[ts] = b;
+      this.trips.planAlightDeckId[ts] = a;
+      if (this._indoorPlanMap) this._indoorPlanMap.delete(cid);
+      return;
+    }
+    if (b < 0 && a < 0) {
+      if (this._indoorPlanMap) this._indoorPlanMap.delete(cid);
+      return;
+    }
+    if (!this._indoorPlanMap) this._indoorPlanMap = new Map();
+    this._indoorPlanMap.set(cid, ((b + 1) & 0xFFFF) | (((a + 1) & 0xFFFF) << 16));
+  }
+
+  _clearTransitPlan(cid) {
+    const ts = this.tripSlot[cid];
+    if (ts >= 0) {
+      this.trips.planBoardDeckId[ts] = -1;
+      this.trips.planAlightDeckId[ts] = -1;
+    }
+    if (this._indoorPlanMap) this._indoorPlanMap.delete(cid);
+  }
+
+  setTransitPlanner(fn) {
+    this._transitPlanner = typeof fn === 'function' ? fn : null;
+  }
+
+  setVehicleLedger(vl) {
+    this.vehicleLedger = vl || null;
+    this._ownerVehIndex = null;
+    this._ownerVehIndexSrc = null;
+    this._ownerVehIndexCount = -1;
+    this._ownerVehIndexBound = false;
+  }
+
+  bindOwnedVehicle(cid, vid, isCar = false) {
+    if (cid < 0 || cid >= this.count) return false;
+    const v = vid | 0;
+    if (v < 0) {
+      if (this._ownerVehByCid) this._ownerVehByCid.delete(cid);
+      return true;
+    }
+    if (!this._ownerVehByCid) this._ownerVehByCid = new Map();
+    this._ownerVehByCid.set(cid, v);
+    const hh = this.householdId[cid];
+    if (hh < this.households.capacity) {
+      if (isCar) {
+        this.households.carVehId[hh] = v;
+        this.households.flags[hh] |= HH_HAS_CAR;
+      } else {
+        this.households.motoVehId[hh] = v;
+        this.households.flags[hh] |= HH_HAS_MOTO;
+      }
+    }
+    return true;
+  }
+
+  getOwnerVehicleId(cid, vehicleLedger = null, allowBuildIndex = true) {
+    if (cid < 0 || cid >= this.count) return -1;
+    if (this._ownerVehByCid) {
+      const direct = this._ownerVehByCid.get(cid);
+      if (direct !== undefined) return direct;
+    }
+    const hh = this.householdId[cid];
+    if (hh < this.households.capacity) {
+      const mv = this.households.motoVehId[hh];
+      if (mv >= 0) return mv;
+      const cv = this.households.carVehId[hh];
+      if (cv >= 0) return cv;
+    }
+    const vl = vehicleLedger || this.vehicleLedger || this.worldStore?.vehicles || null;
+    if (!vl) return -1;
+    if (typeof vl.getVehicleByOwner === 'function') return vl.getVehicleByOwner(cid);
+    if (!vl.ownerCitizenId || !(vl.count > 0)) return -1;
+    const isBound = Boolean(vl._citizensBound);
+    if (this._ownerVehIndexSrc !== vl || this._ownerVehIndexCount !== vl.count || this._ownerVehIndexBound !== isBound) {
+      if (!allowBuildIndex) return -1;
+      const idx = new Map();
+      const owners = vl.ownerCitizenId;
+      for (let vid = 0; vid < vl.count; vid++) {
+        const oc = owners[vid];
+        if (oc >= 0 && !idx.has(oc)) idx.set(oc, vid);
+      }
+      this._ownerVehIndex = idx;
+      this._ownerVehIndexSrc = vl;
+      this._ownerVehIndexCount = vl.count;
+      this._ownerVehIndexBound = isBound;
+    }
+    const found = this._ownerVehIndex ? this._ownerVehIndex.get(cid) : undefined;
+    return found !== undefined ? found : -1;
   }
 
   /* ---- ActiveTripPool & Outdoor 256 m Cell Management ---- */
@@ -569,6 +1260,14 @@ export class CitizenPopulationLedger {
     this.trips.destX[ts] = this.posX[cid];
     this.trips.destZ[ts] = this.posZ[cid];
     this.trips.posY[ts] = 0.24;
+    if (this._indoorPlanMap) {
+      const pk = this._indoorPlanMap.get(cid);
+      if (pk !== undefined) {
+        this.trips.planBoardDeckId[ts] = (pk & 0xFFFF) - 1;
+        this.trips.planAlightDeckId[ts] = ((pk >>> 16) & 0xFFFF) - 1;
+        this._indoorPlanMap.delete(cid);
+      }
+    }
     this._cellInsert(cid, this.posX[cid], this.posZ[cid]);
     return ts;
   }
@@ -631,87 +1330,86 @@ export class CitizenPopulationLedger {
     this._cellInsert(cid, x, z);
   }
 
-  /* ---- Singly-Linked Lazy-Cancel Event Wheel (O(1) insert, zero _wheelPrev RAM!) ---- */
+  /* ---- Singly-Linked Event Wheel (O(1) insert, zero _wheelPrev RAM!) ---- */
 
   _scheduleEvent(cid, targetT) {
     if (this.tier[cid] !== TIER_MACRO) return;
     if (this.healthState[cid] === HEALTH_CASUALTY || this.healthState[cid] === HEALTH_INCAPACITATED) return;
     const safeT = Math.max(this._lastSimT + 0.05, Number.isFinite(targetT) ? targetT : (this._lastSimT + 10.0));
-    /* If already queued on wheel, just update nextEventT (wheel pop re-buckets lazily if later, or pushes now if sooner) */
-    const prevT = this.nextEventT[cid];
-    this.nextEventT[cid] = safeT;
-    if (this._wheelNext[cid] !== -2 && prevT > this._lastSimT && safeT >= prevT) {
-      return;
+    // Bucket the stored Float32 deadline. A floor bucket can retire before its last fractional deadline.
+    const due = Math.fround(safeT);
+    const slot = Math.ceil(due / WHEEL_STEP_SEC) & WHEEL_MASK;
+    if (this._wheelNext[cid] !== -2) {
+      if ((Math.ceil(this.nextEventT[cid] / WHEEL_STEP_SEC) & WHEEL_MASK) === slot) {
+        this.nextEventT[cid] = due;
+        return;
+      }
+      this._unlinkEvent(cid);
     }
-    if (this._wheelNext[cid] !== -2) return; // already linked on wheel; will re-evaluate at old slot
-    const slot = Math.floor(safeT / WHEEL_STEP_SEC) & WHEEL_MASK;
+    this.nextEventT[cid] = due;
     this._wheelNext[cid] = this._wheelHead[slot];
     this._wheelHead[slot] = cid;
   }
 
+  _unlinkEvent(cid) {
+    if (this._wheelNext[cid] === -2) return;
+    const slot = Math.ceil(this.nextEventT[cid] / WHEEL_STEP_SEC) & WHEEL_MASK;
+    let prev = -1;
+    for (let cur = this._wheelHead[slot]; cur >= 0; cur = this._wheelNext[cur]) {
+      if (cur === cid) {
+        if (prev < 0) this._wheelHead[slot] = this._wheelNext[cid];
+        else this._wheelNext[prev] = this._wheelNext[cid];
+        this._wheelNext[cid] = -2;
+        return;
+      }
+      prev = cur;
+    }
+  }
+
   _unscheduleEvent(cid) {
-    /* Lazy cancellation: mark nextEventT = -1; popped item is discarded O(1) when cursor passes */
+    this._unlinkEvent(cid);
     this.nextEventT[cid] = -1;
   }
 
-  /* ---- Authoritative 4-Zone Indoor Occupancy Coupling (Zero V8 Set/Map Heap!) ---- */
+  /* ---- Authoritative 4-Zone Indoor Occupancy & Interior Role Coupling (Zero V8 Set/Map Heap!) ---- */
 
-  enterBuilding(cid, affId, simT = this._lastSimT, staySec = 180, zoneOverride = -1) {
-    if (cid < 0 || cid >= this.count || !this.registry) return false;
-    if (this.healthState[cid] === HEALTH_CASUALTY) return false;
-    const aff = this.registry.items[affId];
-    if (!aff || aff.destroyed || aff.burning || aff.contaminated) return false;
-
-    const prevId = this.insideAffId[cid];
-    if (prevId === affId && this.locMode[cid] === LOC_INDOOR) return true;
-    if (prevId >= 0) this.exitBuilding(cid);
-
-    const zIdx = zoneOverride >= 0 ? zoneOverride : zoneForActivity(aff, this.arch[cid], this.goalCode[cid]);
-
-    /* Release outdoor trip slot and link cleanly into authoritative TypedArray building occupancy */
-    const wasInTrip = this.tripSlot[cid] >= 0;
-    if (wasInTrip) {
-      this._releaseTripSlot(cid);
-      this.inTripCount = Math.max(0, this.inTripCount - 1);
+  _resolveHour(opts = null) {
+    if (opts && Number.isFinite(opts.hour)) return opts.hour;
+    if (opts && opts.wCtx && Number.isFinite(opts.wCtx.hour)) return opts.wCtx.hour;
+    if (this._lastWCtx && Number.isFinite(this._lastWCtx.hour)) return this._lastWCtx.hour;
+    if (this.worldStore?.worldContext && Number.isFinite(this.worldStore.worldContext.hour)) {
+      return this.worldStore.worldContext.hour;
     }
-
-    if (this.registry._liveAuthoritativeOccupancy) {
-      this.registry.adjustZoneOccupancy(affId, zIdx, +1);
-      if (this.registry.affHead[affId] !== cid && this.intrusiveNext[cid] === -1) {
-        this.intrusiveNext[cid] = this.registry.affHead[affId];
-        this.registry.affHead[affId] = cid;
-      }
-    } else {
-      if (!this.registry.enterBuilding(cid, affId)) return false;
-      this.registry.adjustZoneOccupancy(affId, zIdx, +1);
-    }
-
-    this.insideAffId[cid] = affId;
-    this.insideZone[cid] = zIdx;
-    this.destAffId[cid] = affId;
-    this.locMode[cid] = LOC_INDOOR;
-    this.tripLeg[cid] = LEG_POI_ACTIVITY;
-    this.posX[cid] = aff.x;
-    this.posZ[cid] = aff.z;
-    this.indoorCount++;
-
-    if (this.tier[cid] === TIER_MACRO) {
-      this._scheduleEvent(cid, simT + Math.max(12, staySec));
-    }
-    return true;
+    return this._lastHour;
   }
 
-  exitBuilding(cid) {
-    if (cid < 0 || cid >= this.count) return null;
+  _isBlackoutClosed(aff, wCtx) {
+    if (!aff) return false;
+    if (aff.blackout) return true;
+    const wc = wCtx || this._lastWCtx || this.worldStore?.worldContext || null;
+    if (!wc || typeof wc.isOutageAt !== 'function') return false;
+    const k = aff.kind;
+    if (k !== AFF_MALL && k !== AFF_OFFICE && k !== AFF_STATION) return false;
+    return wc.isOutageAt(aff.x, aff.z);
+  }
+
+  _unlinkIndoor(cid, skipRegExit = false) {
     const prevId = this.insideAffId[cid];
     if (prevId < 0) return null;
     const aff = this.registry ? this.registry.items[prevId] : null;
+    const oldRole = this.interiorRole[cid];
     if (this.registry) {
-      this.registry.adjustZoneOccupancy(prevId, this.insideZone[cid], -1);
+      if (oldRole > ROLE_NONE) {
+        if (typeof this.registry.adjustRoleCount === 'function') {
+          this.registry.adjustRoleCount(prevId, oldRole, -1);
+        } else if (aff && aff._roleCounts && oldRole < aff._roleCounts.length) {
+          aff._roleCounts[oldRole] = aff._roleCounts[oldRole] > 0 ? (aff._roleCounts[oldRole] - 1) : 0;
+        }
+      }
+      this.registry.adjustZoneOccupancy(prevId, this._getInsideZone(cid), -1);
       if (!this.registry._liveAuthoritativeOccupancy) {
-        this.registry.exitBuilding(cid);
+        if (!skipRegExit) this.registry.exitBuilding(cid);
       } else {
-        /* Unlink cid cleanly whether at head or mid-list (prevents intrusiveNext cycle on re-entry; 0 extra RAM) */
         let cur = this.registry.affHead[prevId];
         let prev = -1;
         let guard = 0;
@@ -728,10 +1426,133 @@ export class CitizenPopulationLedger {
         this.intrusiveNext[cid] = -1;
       }
     }
+    this.interiorRole[cid] = ROLE_NONE;
     this.insideAffId[cid] = -1;
+    this._setInsideZone(cid, 0);
     this.lastExitAffId[cid] = prevId;
     this.lastExitSimT[cid] = this._lastSimT;
     this.indoorCount = Math.max(0, this.indoorCount - 1);
+    return aff;
+  }
+
+  _assignRoleForCitizen(cid, aff, hour) {
+    const hVal = hash01(this.seed[cid], 911 ^ Math.imul(aff.id + 1, 131));
+    const jitterH = (hash01(this.seed[cid], 919) - 0.5) * 0.60;
+    return computeInteriorRole(
+      aff.kind,
+      this.goalCode[cid],
+      hour,
+      this._getTraitShift(cid),
+      this._getTraitOvertime(cid),
+      hVal,
+      this.arch[cid],
+      jitterH,
+    );
+  }
+
+  enterBuilding(cid, affId, simT = this._lastSimT, staySec = 180, zoneOverride = -1, opts = null) {
+    if (cid < 0 || cid >= this.count || !this.registry) {
+      this.stats.enterBuildingRejected++;
+      return false;
+    }
+    if (this.healthState[cid] === HEALTH_CASUALTY) {
+      this.stats.enterBuildingRejected++;
+      return false;
+    }
+    const aff = this.registry.items[affId];
+    const effWCtx = (opts && opts.wCtx) || null;
+    const allowSchedAfterHours = Boolean(
+      aff && aff.isClosed && aff._schedClosed
+      && (this.workAffId[cid] === affId || this.households.homeAffId[this.householdId[cid]] === affId),
+    );
+    if (!aff || aff.destroyed || aff.burning || aff.contaminated || (aff.isClosed && !allowSchedAfterHours) || this._isBlackoutClosed(aff, effWCtx)) {
+      this.stats.enterBuildingRejected++;
+      return false;
+    }
+
+    const prevId = this.insideAffId[cid];
+    if (prevId === affId && this.locMode[cid] === LOC_INDOOR) return true;
+
+    const ignoreCap = Boolean(opts && opts.ignoreCapacity);
+    const liveAuth = Boolean(this.registry._liveAuthoritativeOccupancy);
+    const liveCap = this._isRealCityRegistry
+      ? Math.max(aff.capacity | 0, aff.expectedLiveCap | 0)
+      : (aff.capacity | 0);
+    if (!ignoreCap && liveCap > 0) {
+      const soaOcc = liveAuth
+        ? (affId < this.registry._occArrayCap ? this.registry.affTotalOcc[affId] : 0)
+        : 0;
+      const legOcc = aff._occ ? aff._occ.size : 0;
+      const curOcc = liveAuth ? (soaOcc + legOcc) : (aff._occ ? legOcc : (aff.occCount | 0));
+      if (curOcc >= liveCap) {
+        this.stats.enterBuildingRejected++;
+        return false;
+      }
+    }
+
+    /* Validate registry.enterBuilding BEFORE mutating any prior indoor state or releasing tripSlot */
+    const customEnter = this.registry.enterBuilding !== _REG_PROTO_ENTER;
+    if (!liveAuth || customEnter) {
+      if (!this.registry.enterBuilding(cid, affId)) {
+        this.stats.enterBuildingRejected++;
+        return false;
+      }
+    }
+
+    const hour = this._resolveHour(opts);
+    const role = this._assignRoleForCitizen(cid, aff, hour);
+    const zIdx = zoneOverride >= 0 ? (zoneOverride & 3) : zoneForActivity(aff, this.arch[cid], this.goalCode[cid], role);
+
+    if (prevId >= 0) {
+      /* Direct building-to-building transfer skips transient tripSlot allocation; reg.enterBuilding already moved legacy map */
+      this._unlinkIndoor(cid, !liveAuth);
+    } else if (this.tripSlot[cid] >= 0) {
+      this._releaseTripSlot(cid);
+      this.inTripCount = Math.max(0, this.inTripCount - 1);
+    } else if (this._strandedCids && this._strandedCids.delete(cid)) {
+      this.inTripCount = Math.max(0, this.inTripCount - 1);
+    }
+
+    this.registry.adjustZoneOccupancy(affId, zIdx, +1);
+    if (liveAuth) {
+      if (this.registry.affHead[affId] !== cid && this.intrusiveNext[cid] === -1) {
+        this.intrusiveNext[cid] = this.registry.affHead[affId];
+        this.registry.affHead[affId] = cid;
+      }
+    }
+    if (typeof this.registry.adjustRoleCount === 'function') {
+      this.registry.adjustRoleCount(affId, role, +1);
+    } else if (role > ROLE_NONE) {
+      if (!aff._roleCounts) aff._roleCounts = new Uint16Array(ROLE_COUNT);
+      aff._roleCounts[role] = Math.min(65535, aff._roleCounts[role] + 1);
+    }
+
+    this.insideAffId[cid] = affId;
+    this._setInsideZone(cid, zIdx);
+    this.interiorRole[cid] = role;
+    this.destAffId[cid] = affId;
+    this.locMode[cid] = LOC_INDOOR;
+    this.tripLeg[cid] = LEG_POI_ACTIVITY;
+    this.posX[cid] = aff.x;
+    this.posZ[cid] = aff.z;
+    this._clearTransitPlan(cid);
+    this._needStamp[cid] = ((Math.max(0, Number.isFinite(simT) ? simT : this._lastSimT) * NEED_TICK_HZ) | 0) & 0xFFFF;
+    this.indoorCount++;
+
+    if (this.tier[cid] === TIER_MACRO) {
+      this._scheduleEvent(cid, simT + Math.max(12, staySec));
+    } else {
+      this.nextEventT[cid] = simT + Math.max(12, staySec);
+    }
+    return true;
+  }
+
+  exitBuilding(cid, displaced = false) {
+    if (cid < 0 || cid >= this.count) return null;
+    if (this.insideAffId[cid] < 0) return null;
+    if (!displaced && this.healthState[cid] !== HEALTH_CASUALTY && this.tripSlot[cid] < 0 && this.trips._freeTop <= 0) return null;
+    const aff = this._unlinkIndoor(cid, false);
+    if (this.locMode[cid] === LOC_INDOOR) this.locMode[cid] = LOC_WALK;
 
     if (aff) {
       this.posX[cid] = aff.x;
@@ -750,9 +1571,85 @@ export class CitizenPopulationLedger {
           this.trips.destZ[ts] = aff.z;
           this._updateCitizenCell(cid, aff.x, aff.z);
         }
+      } else {
+        if (!this._strandedCids) this._strandedCids = new Set();
+        this._strandedCids.add(cid);
+        this.inTripCount++;
+        this.destAffId[cid] = -1;
+        this.locMode[cid] = LOC_EVAC;
       }
     }
     return aff;
+  }
+
+  _refreshSingleIndoorRole(cid, hour) {
+    const affId = this.insideAffId[cid];
+    if (affId < 0 || !this.registry) return false;
+    const aff = this.registry.items[affId];
+    if (!aff) return false;
+    const oldRole = this.interiorRole[cid];
+    const newRole = this._assignRoleForCitizen(cid, aff, hour);
+    if (newRole === oldRole) return false;
+    if (typeof this.registry.adjustRoleCount === 'function') {
+      if (oldRole > ROLE_NONE) this.registry.adjustRoleCount(affId, oldRole, -1);
+      if (newRole > ROLE_NONE) this.registry.adjustRoleCount(affId, newRole, +1);
+    } else if (aff._roleCounts) {
+      if (oldRole > ROLE_NONE && aff._roleCounts[oldRole] > 0) aff._roleCounts[oldRole]--;
+      if (newRole > ROLE_NONE) aff._roleCounts[newRole] = Math.min(65535, aff._roleCounts[newRole] + 1);
+    }
+    this.interiorRole[cid] = newRole;
+    const oldZone = this._getInsideZone(cid);
+    const newZone = zoneForActivity(aff, this.arch[cid], this.goalCode[cid], newRole);
+    if (newZone !== oldZone) {
+      if (typeof this.registry.moveZoneOccupancy === 'function') {
+        this.registry.moveZoneOccupancy(affId, oldZone, newZone);
+      } else {
+        this.registry.adjustZoneOccupancy(affId, oldZone, -1);
+        this.registry.adjustZoneOccupancy(affId, newZone, +1);
+      }
+      this._setInsideZone(cid, newZone);
+    }
+    return true;
+  }
+
+  /**
+   * Rotate indoor citizens' `interiorRole` & `aff._roleCounts` to reflect the current hour/context
+   * (e.g. desk <-> meeting <-> pantry <-> overtime <-> cleaning/security).
+   * Pass `maxScan > 0` for amortized chunked sweeps, or omit to refresh every indoor citizen immediately.
+   */
+  refreshIndoorRoles(simT = this._lastSimT, wCtx = this._lastWCtx, maxScan = -1) {
+    if (!this.registry || this.count === 0) return 0;
+    if (wCtx) {
+      this._lastWCtx = wCtx;
+      if (Number.isFinite(wCtx.hour)) this._lastHour = wCtx.hour;
+    }
+    const hour = this._resolveHour(wCtx ? { wCtx } : null);
+    this._lastRoleBucket = Math.floor((((hour % 24) + 24) % 24) * 4);
+    const n = this.count;
+    let changed = 0;
+    if (maxScan < 0 || maxScan >= n) {
+      for (let cid = 0; cid < n; cid++) {
+        if (this.insideAffId[cid] >= 0 && this._refreshSingleIndoorRole(cid, hour)) changed++;
+      }
+      this._roleSweepActive = false;
+      this._roleSweepCursor = 0;
+      this._roleSweepRemaining = 0;
+      if (Number.isFinite(simT)) this._lastSimT = Math.max(this._lastSimT, simT);
+      return changed;
+    }
+    const rem = this._roleSweepRemaining > 0 ? this._roleSweepRemaining : n;
+    const steps = Math.min(maxScan | 0, rem, n);
+    let cur = this._roleSweepCursor % n;
+    if (cur < 0) cur += n;
+    for (let i = 0; i < steps; i++) {
+      if (this.insideAffId[cur] >= 0 && this._refreshSingleIndoorRole(cur, hour)) changed++;
+      cur++;
+      if (cur >= n) cur = 0;
+    }
+    this._roleSweepCursor = cur;
+    this._roleSweepRemaining = Math.max(0, rem - steps);
+    if (this._roleSweepRemaining === 0) this._roleSweepActive = false;
+    return changed;
   }
 
   /* ---- Proportional Citywide Seeding Across ALL 51.48 km² (Households + Hotel Separation!) ---- */
@@ -945,7 +1842,7 @@ export class CitizenPopulationLedger {
       const mosqueId = nearestKind(AFF_MOSQUE, gx0, gz0, cx, cz, 2600);
       const stationId = nearestKind(AFF_STATION, gx0, gz0, cx, cz, 2200);
       const halteId = nearestKind(AFF_HALTE, gx0, gz0, cx, cz, 1400);
-      const transitId = stationId >= 0 ? stationId : halteId;
+      const transitId = halteId >= 0 ? halteId : stationId;
       let parkPool = collectKindRing(AFF_PARK, gx0, gz0, cx, cz, 2400, 14, isTinyUnnamedPark);
       if (parkPool.length < 4) {
         const allParks = collectKindRing(AFF_PARK, gx0, gz0, cx, cz, 2800, 14);
@@ -961,6 +1858,8 @@ export class CitizenPopulationLedger {
       cache.set(ck, {
         mosqueId,
         transitId,
+        stationId,
+        halteId,
         parkPool,
         schoolPool,
         uniPool,
@@ -1023,25 +1922,112 @@ export class CitizenPopulationLedger {
     return 75 + r * 120;
   }
 
-  _initCitizenInitialPlacement(cid, wCtx, simT) {
+  _hasBuildingRoom(aff, wCtx = null) {
+    if (!aff || aff.destroyed || aff.burning || aff.contaminated || aff.isClosed) return false;
+    if (aff.kind === AFF_PARK || aff.kind === AFF_PKL) return false;
+    if (this._isBlackoutClosed(aff, wCtx)) return false;
+    const reg = this.registry;
+    const liveCap = this._isRealCityRegistry
+      ? Math.max(aff.capacity | 0, aff.expectedLiveCap | 0)
+      : (aff.capacity | 0);
+    if (liveCap <= 0) return true;
+    const liveAuth = Boolean(reg && reg._liveAuthoritativeOccupancy);
+    const soaOcc = (liveAuth && aff.id < reg._occArrayCap) ? reg.affTotalOcc[aff.id] : 0;
+    const legOcc = aff._occ ? aff._occ.size : 0;
+    const curOcc = liveAuth ? (soaOcc + legOcc) : (aff._occ ? legOcc : (aff.occCount | 0));
+    return curOcc < liveCap;
+  }
+
+  _findUnderCapBuilding(cid, anchor, preferRes = true, allowGlobalScan = false, wCtx = null) {
+    const reg = this.registry;
+    if (!reg || !reg.items.length) return null;
+    const items = reg.items;
+    const s = this.seed[cid] >>> 0;
+    if (anchor && reg.byCellAndKind) {
+      const inv = reg.invCell || INV_CELL;
+      const hasKeyFn = typeof reg._cellKey === 'function';
+      const gx0 = Math.floor(anchor.x * inv);
+      const gz0 = Math.floor(anchor.z * inv);
+      const kinds = preferRes ? _RES_OVERFLOW_KINDS : _ALL_OVERFLOW_KINDS;
+      let checked = 0;
+      for (let ring = 0; ring <= 1 && checked < 28; ring++) {
+        for (let dx = -ring; dx <= ring && checked < 28; dx++) {
+          for (let dz = -ring; dz <= ring && checked < 28; dz++) {
+            if (ring > 0 && Math.abs(dx) !== ring && Math.abs(dz) !== ring) continue;
+            const ck = hasKeyFn ? reg._cellKey(gx0 + dx, gz0 + dz) : cellKeyOf(gx0 + dx, gz0 + dz);
+            for (let ki = 0; ki < kinds.length && checked < 28; ki++) {
+              const kMap = reg.byCellAndKind.get(kinds[ki]);
+              if (!kMap) continue;
+              const list = kMap.get(ck);
+              if (!list || !list.length) continue;
+              const n = list.length;
+              const start = (s + ki * 17 + dx * 7 + dz * 13) & 0x7fffffff;
+              const stepMax = Math.min(n, 4);
+              for (let t = 0; t < stepMax && checked < 28; t++, checked++) {
+                const cand = items[list[(start + t) % n]];
+                if (this._hasBuildingRoom(cand, wCtx)) return cand;
+              }
+            }
+          }
+        }
+      }
+    }
+    if (!allowGlobalScan) return null;
+    const n = items.length;
+    let cur = this._seedCapCursor % n;
+    if (cur < 0) cur += n;
+    for (let i = 0; i < n; i++) {
+      const idx = (cur + i) % n;
+      const cand = items[idx];
+      if (!cand) continue;
+      if (preferRes && cand.kind !== AFF_HOME && cand.kind !== AFF_APARTMENT && cand.kind !== AFF_RUKO) continue;
+      if (this._hasBuildingRoom(cand, wCtx)) {
+        this._seedCapCursor = idx;
+        return cand;
+      }
+    }
+    this._seedCapCursor = cur;
+    return null;
+  }
+
+  _initCitizenInitialPlacement(cid, wCtx, simT, allowOverCap = false) {
     const s = this.seed[cid];
     const h = wCtx ? (wCtx.hour ?? 9) : 9;
     const lateNight = wCtx ? (wCtx.lateNight || 0) : 0;
+    const lunchK = wCtx ? (wCtx.lunchK ?? (h >= 11.4 && h <= 13.6 ? 0.75 : 0)) : 0;
+    const isWeekend = _isWeekendCtx(wCtx);
+    const lebaranK = wCtx ? (wCtx.lebaranK || 0) : 0;
     const arch = this.arch[cid];
     const hh = this.householdId[cid];
     const homeId = this.households.homeAffId[hh];
     const workId = this.workAffId[cid];
+    const favId = this.households.favAffId[hh];
     const home = homeId >= 0 ? this.registry.items[homeId] : null;
     const work = workId >= 0 ? this.registry.items[workId] : null;
+    const fav = favId >= 0 ? this.registry.items[favId] : null;
     const isGuest = (this.flags[cid] & FLAG_HOTEL_GUEST) !== 0;
     const roll = hash01(s, 71);
+    const enterOpts = allowOverCap ? _IGNORE_CAP_OPTS : null;
 
     /* Realistic Jakarta daytime vs nighttime indoor/outdoor ratio:
        ~85% indoors at late night, ~72-82% indoors during midday/work (so at 520k citizens,
        ~80,000-115,000 citizens are genuinely in transit/outdoors — plenty to fill all 827 cells
        with zero camera-coupled spawning!) */
+    const isNightShift = this._isNightShiftCitizen(cid, arch);
+    const tOT = this._getTraitOvertime(cid) / 255;
+    const tPunc = this._getTraitPunctuality(cid) / 255;
+    const tSoc = this._getTraitSocial(cid) / 255;
+    const arrShift = (0.5 - tPunc) * 1.9;
+    const workStart = 7.4 + arrShift;
+    const seatedWorkStart = Math.max(8.05, workStart + 0.65);
+    const workEnd = 17.5 + arrShift * 0.5;
+    const inOvertime = !isGuest && !isWeekend && lebaranK < 0.5 && tOT > 0.68
+      && (arch === ARCH_OFFICE || arch === ARCH_COMMUTER)
+      && h >= 19.0 && h < (19.4 + (tOT - 0.68) * 9.6);
+    const inNightWin = !isGuest && isNightShift && (h >= 21.5 || h <= 6.2);
+
     const indoorProb = lateNight > 0.55
-      ? (arch === ARCH_NIGHTLIFE || arch === ARCH_STAFF ? 0.55 : 0.92)
+      ? (arch === ARCH_NIGHTLIFE || arch === ARCH_STAFF || isNightShift ? 0.55 : 0.92)
       : (this.capacity >= 100000
         ? (wCtx && (wCtx.morningCommute > 0.35 || wCtx.eveningRush > 0.35) ? 0.75 : 0.79)
         : (wCtx && (wCtx.morningCommute > 0.35 || wCtx.eveningRush > 0.35) ? 0.42 : 0.52));
@@ -1049,14 +2035,34 @@ export class CitizenPopulationLedger {
     if (roll < indoorProb && (home || work)) {
       let targetAff = home || work;
       let gCode = isGuest ? GOAL_HOTEL_STAY : GOAL_REST_HOME;
-      if (!isGuest && h >= 8.5 && h <= 17.0 && work && isAffordanceOpen(work.kind, h, wCtx) && hash01(s, 73) < 0.72) {
+      const workIntact = work && !work.destroyed && !work.burning && !work.contaminated && !work.isClosed;
+      if (inNightWin && workIntact && hash01(s, 73) < 0.68) {
         targetAff = work;
-        gCode = arch === ARCH_STUDENT ? GOAL_STUDY_CLASS : GOAL_WORK_SHIFT;
+        gCode = GOAL_WORK_SHIFT;
+      } else if (inOvertime && workIntact && hash01(s, 73) < 0.74) {
+        targetAff = work;
+        gCode = GOAL_WORK_SHIFT;
+      } else if (!isGuest && !isWeekend && !isNightShift && h >= seatedWorkStart && h <= workEnd && workIntact && isAffordanceOpen(work.kind, h, wCtx)) {
+        const atWorkProb = (lunchK > 0.35 && (arch === ARCH_OFFICE || arch === ARCH_COMMUTER))
+          ? clamp(0.46 - tSoc * 0.22, 0.22, 0.50)
+          : 0.72;
+        if (hash01(s, 73) < atWorkProb) {
+          targetAff = work;
+          gCode = arch === ARCH_STUDENT ? GOAL_STUDY_CLASS : GOAL_WORK_SHIFT;
+        } else if (lunchK > 0.35 && fav && !fav.destroyed && !fav.burning && fav.kind !== AFF_PARK && isAffordanceOpen(fav.kind, h, wCtx) && hash01(s, 75) < 0.55) {
+          targetAff = fav;
+          gCode = GOAL_DINE_LUNCH;
+        }
       }
       this.goalCode[cid] = gCode;
       const staySec = 2.0 + hash01(s, 79) * this._selectRealisticStaySec(targetAff, arch, gCode, s);
-      if (targetAff && this.enterBuilding(cid, targetAff.id, simT, staySec)) {
+      if (targetAff && this.enterBuilding(cid, targetAff.id, simT, staySec, -1, enterOpts)) {
         return;
+      }
+      if (!allowOverCap) {
+        if (home && targetAff !== home && this.enterBuilding(cid, home.id, simT, staySec, -1, null)) return;
+        const alt = this._findUnderCapBuilding(cid, targetAff === home ? home : (home || targetAff), true, false, wCtx);
+        if (alt && this.enterBuilding(cid, alt.id, simT, staySec, -1, null)) return;
       }
     }
 
@@ -1073,12 +2079,15 @@ export class CitizenPopulationLedger {
     const pz = oz + (dz - oz) * progress;
 
     const dist = Math.hypot(dx - ox, dz - oz);
-    const { locMode, leg, spd } = this._selectMacroTravelMode(cid, dist, wCtx, hash01(s, 103));
+    this.posX[cid] = px;
+    this.posZ[cid] = pz;
+    const ms = this._selectMacroTravelModeInto(cid, dist, wCtx, hash01(s, 103), this._modeScratch, ox, oz, dx, dz);
+    const locMode = ms.locMode;
+    const leg = ms.leg;
+    const spd = ms.spd;
     const totalDur = Math.max(12, dist / Math.max(0.8, spd));
     const elapsed = totalDur * progress;
 
-    this.posX[cid] = px;
-    this.posZ[cid] = pz;
     this.destAffId[cid] = destAff ? destAff.id : -1;
     this.insideAffId[cid] = -1;
     this.locMode[cid] = locMode;
@@ -1099,9 +2108,20 @@ export class CitizenPopulationLedger {
       this.trips.dirtyMacro[ts] = 1;
       this._updateCitizenCell(cid, px, pz);
       this._scheduleEvent(cid, Math.min(this.trips.tripEndT[ts], simT + 0.5 + hash01(s, 107) * 6.5));
-    } else if (home) {
-      /* Trip pool saturated -> keep citizen safely indoors (preserves exact conservation!) */
-      this.enterBuilding(cid, home.id, simT, 30 + hash01(s, 109) * 120);
+    } else if (home || origAff) {
+      /* Trip pool saturated -> place strictly inside an under-capacity building on real city registries;
+         only bypass capacity if every eligible building is full (preserves exact conservation!). */
+      const holdSec = 30 + hash01(s, 109) * 120;
+      const anchor = home || origAff;
+      if (!allowOverCap) {
+        if (home && this.enterBuilding(cid, home.id, simT, holdSec, -1, null)) return;
+        const altRes = this._findUnderCapBuilding(cid, anchor, true, true, wCtx);
+        if (altRes && this.enterBuilding(cid, altRes.id, simT, holdSec, -1, null)) return;
+        const altAny = this._findUnderCapBuilding(cid, anchor, false, true, wCtx);
+        if (altAny && this.enterBuilding(cid, altAny.id, simT, holdSec, -1, null)) return;
+      }
+      if (home) this.enterBuilding(cid, home.id, simT, holdSec, -1, _IGNORE_CAP_OPTS);
+      else this.enterBuilding(cid, origAff.id, simT, holdSec, -1, _IGNORE_CAP_OPTS);
     }
   }
 
@@ -1112,10 +2132,16 @@ export class CitizenPopulationLedger {
     const targetCount = Math.min(this.capacity, (opts.count ?? this.capacity) | 0);
     const simT = opts.simT ?? this._lastSimT;
     this._lastSimT = simT;
+    if (wCtx) {
+      this._lastWCtx = wCtx;
+      if (Number.isFinite(wCtx.hour)) this._lastHour = wCtx.hour;
+    }
+    this._lastRoleBucket = Math.floor((((this._lastHour % 24) + 24) % 24) * 4);
     this._wheelCursor = Math.floor(simT / WHEEL_STEP_SEC);
     this.lastExitAffId.fill(-1);
     this.lastExitSimT.fill(-999);
     this.vaporized.fill(0);
+    const initStamp = ((Math.max(0, simT) * NEED_TICK_HZ) | 0) & 0xFFFF;
 
     /* Separate true residential homes from hotels & compute total logical census for GPU occupancy normalization */
     const resIds = [], resCumW = [];
@@ -1146,7 +2172,13 @@ export class CitizenPopulationLedger {
     }
 
     /* Calibrate each building's expectedLiveCap proportional to seededPop / totalLogicalCensus */
+    const isRealCity = registry.items.length >= REAL_CITY_REGISTRY_MIN;
+    this._isRealCityRegistry = isRealCity;
+    this._seedCapCursor = 0;
     const popScale = totalLogicalPop > 0 ? clamp(targetCount / totalLogicalPop, 0.015, 1.0) : 0.1;
+    this._lastPopScale = popScale;
+    let totalRawCap = 0;
+    let totalEffCap = 0;
     for (let i = 0; i < registry.items.length; i++) {
       const it = registry.items[i];
       if (!it) continue;
@@ -1155,9 +2187,46 @@ export class CitizenPopulationLedger {
       it.expectedLiveCap = Math.max(1, Math.round(rawPeak * popScale));
       it._liveAuthoritative = true;
       it._liveRegistry = registry;
+      if (!it.destroyed && !it.burning && !it.contaminated && !it.isClosed && it.kind !== AFF_PARK && it.kind !== AFF_PKL) {
+        totalRawCap += it.capacity || 0;
+        if (isRealCity) totalEffCap += Math.max(it.capacity | 0, it.expectedLiveCap | 0);
+      }
     }
+    if (isRealCity) {
+      if (totalEffCap > 0 && totalEffCap < targetCount * 1.25) {
+        const capBoost = (targetCount * 1.25) / totalEffCap;
+        for (let i = 0; i < registry.items.length; i++) {
+          const it = registry.items[i];
+          if (!it || it.destroyed || it.kind === AFF_PARK || it.kind === AFF_PKL) continue;
+          const baseCap = Math.max(1, it.capacity | 0, it.expectedLiveCap | 0);
+          it.expectedLiveCap = Math.max(it.expectedLiveCap | 0, Math.ceil(baseCap * capBoost));
+        }
+      }
+      for (let i = 0; i < registry.items.length; i++) {
+        const it = registry.items[i];
+        if (!it || it.destroyed || it.kind === AFF_PARK || it.kind === AFF_PKL) continue;
+        if (it.expectedLiveCap > it.capacity) it.capacity = it.expectedLiveCap | 0;
+      }
+    }
+    /* Only tiny synthetic stress registries (< 500 affordances, e.g. 130 buildings x 12 cap for 520k/1M tests)
+       bypass capacity during boot seed; real city registries always enforce occCount <= max(capacity, expectedLiveCap). */
+    const allowSeedOverCap = !isRealCity && totalRawCap < targetCount * 1.15;
 
     const cellCache = this._buildCellAnchorCache(registry);
+    const regInvCellInit = registry.invCell || INV_CELL;
+    const regKeyOfInit = typeof registry._cellKey === 'function'
+      ? (gx, gz) => registry._cellKey(gx, gz)
+      : cellKeyOf;
+    this._cellInv = regInvCellInit;
+    this._cellKeyFn = regKeyOfInit;
+    this._cellHalteId = new Map();
+    this._cellStationId = new Map();
+    for (const [ck, anchor] of cellCache.entries()) {
+      this._cellHalteId.set(ck, anchor.halteId);
+      this._cellStationId.set(ck, anchor.stationId);
+    }
+    this._cachedHalteLen = registry.byKind.get(AFF_HALTE)?.length || 0;
+    this._cachedStationLen = registry.byKind.get(AFF_STATION)?.length || 0;
     const jobWeight = (it) => {
       censusOf(it, _census);
       const base = Math.max(1, _census.jobs || 0, Math.round((it.capacity || 4) * 0.25));
@@ -1200,7 +2269,7 @@ export class CitizenPopulationLedger {
       ? (gx, gz) => registry._cellKey(gx, gz)
       : cellKeyOf;
     const emptyAnchor = {
-      mosqueId: -1, transitId: -1,
+      mosqueId: -1, transitId: -1, stationId: -1, halteId: -1,
       parkPool: [], schoolPool: [], uniPool: [],
       workBuckets: [], shopBuckets: [], vendorBuckets: [], staffBuckets: [],
     };
@@ -1259,7 +2328,10 @@ export class CitizenPopulationLedger {
         this.households.homeAffId[hhIdx] = homeAff.id;
         this.households.mosqueAffId[hhIdx] = cellAnchor.mosqueId;
         this.households.parkAffId[hhIdx] = chosenParkId;
-        this.households.transitAffId[hhIdx] = cellAnchor.transitId;
+        const chosenTransit = (cellAnchor.halteId >= 0 && cellAnchor.stationId >= 0)
+          ? ((hashU32(s0, 59) % 10) < 6 ? cellAnchor.halteId : cellAnchor.stationId)
+          : cellAnchor.transitId;
+        this.households.transitAffId[hhIdx] = chosenTransit;
         this.households.favAffId[hhIdx] = chosenFavId;
         this.households.flags[hhIdx] = hhFlags;
         this.households.count = hhIdx + 1;
@@ -1324,18 +2396,24 @@ export class CitizenPopulationLedger {
         this.healthState[cid] = HEALTH_ALIVE;
         this.tier[cid] = TIER_MACRO;
         this.activeSlot[cid] = -1;
-        this.lastDisasterId[cid] = 0;
         this.insideAffId[cid] = -1;
+        this.interiorRole[cid] = ROLE_NONE;
+        this._setInsideZone(cid, 0);
         this.tripSlot[cid] = -1;
+        this._needStamp[cid] = initStamp;
+        const hSeed = this._lastHour;
+        const enBias = (hSeed >= 21.5 || hSeed < 5.0) ? -0.22 : (hSeed >= 6.0 && hSeed <= 10.0 ? 0.12 : 0);
+        const huBias = (hSeed >= 11.4 && hSeed <= 13.4) || (hSeed >= 18.0 && hSeed <= 19.8) ? 0.22 : 0;
         this.needsPacked[cid] = packNeeds(
-          0.55 + hash01(s, 61) * 0.40,
-          0.15 + hash01(s, 62) * 0.45,
+          clamp(0.55 + hash01(s, 61) * 0.40 + enBias, 0.08, 1.0),
+          clamp(0.15 + hash01(s, 62) * 0.45 + huBias, 0.0, 1.0),
           0.45 + hash01(s, 63) * 0.45,
           0.30 + hash01(s, 64) * 0.45,
         );
+        this.needComfort[cid] = clamp(((0.66 + hash01(s, 65) * 0.30) * 255 + 0.5) | 0, 0, 255);
 
         this.count = cid + 1;
-        this._initCitizenInitialPlacement(cid, wCtx, simT);
+        this._initCitizenInitialPlacement(cid, wCtx, simT, allowSeedOverCap);
       }
     }
     return this.count - startId;
@@ -1386,12 +2464,24 @@ export class CitizenPopulationLedger {
       const it = this.registry.items[newIds[i]];
       if (!it || it.destroyed) continue;
       it._liveAuthoritative = this.registry._liveAuthoritativeOccupancy;
+      it._liveRegistry = this.registry;
+      if (this._isRealCityRegistry && it.kind !== AFF_PARK && it.kind !== AFF_PKL) {
+        censusOf(it, _census);
+        const rawPeak = Math.max(2, _census.res + _census.jobs + _census.stu + _census.vis * 0.25);
+        it.expectedLiveCap = Math.max(1, Math.round(rawPeak * this._lastPopScale));
+        if (it.expectedLiveCap > it.capacity) it.capacity = it.expectedLiveCap | 0;
+      }
       if (it.kind === AFF_MOSQUE) localMosques.push(it.id);
       else if (it.kind === AFF_PARK) localParks.push(it.id);
       else if (it.kind === AFF_HALTE || it.kind === AFF_STATION) localTransit.push(it.id);
       else if (it.kind === AFF_SCHOOL || it.kind === AFF_UNIVERSITY) localSchools.push(it.id);
       if (it.kind === AFF_OFFICE || it.kind === AFF_MALL || it.kind === AFF_HOTEL || it.kind === AFF_UNIVERSITY || it.kind === AFF_CIVIC || it.kind === AFF_HOSPITAL || it.kind === AFF_RUKO) localWork.push(it.id);
       if (it.kind === AFF_MALL || it.kind === AFF_CAFE || it.kind === AFF_MARKET || it.kind === AFF_MINIMARKET || it.kind === AFF_PKL) localShop.push(it.id);
+    }
+
+    if (localTransit.length) {
+      this._cachedHalteLen = -1;
+      this._cachedStationLen = -1;
     }
 
     /* Update existing households inside bbox to bind newly streamed local anchors (NEVER respawn casualties!) */
@@ -1443,10 +2533,20 @@ export class CitizenPopulationLedger {
         this.tier[cid] = TIER_MACRO;
         this.activeSlot[cid] = -1;
         this.insideAffId[cid] = -1;
+        this.interiorRole[cid] = ROLE_NONE;
+        this._setInsideZone(cid, 0);
         this.tripSlot[cid] = -1;
         this._wheelNext[cid] = -2;
+        this._needStamp[cid] = ((Math.max(0, simT) * NEED_TICK_HZ) | 0) & 0xFFFF;
+        this.needsPacked[cid] = packNeeds(
+          0.55 + hash01(s, 61) * 0.40,
+          0.15 + hash01(s, 62) * 0.45,
+          0.45 + hash01(s, 63) * 0.45,
+          0.30 + hash01(s, 64) * 0.45,
+        );
+        this.needComfort[cid] = clamp(((0.66 + hash01(s, 65) * 0.30) * 255 + 0.5) | 0, 0, 255);
         this.count = cid + 1;
-        this._initCitizenInitialPlacement(cid, opts.wCtx || null, simT);
+        this._initCitizenInitialPlacement(cid, opts.wCtx || null, simT, false);
         spawnedCount++;
       }
     }
@@ -1455,26 +2555,157 @@ export class CitizenPopulationLedger {
     return { reboundCount, spawnedCount, bbox: effBbox };
   }
 
-  /* ---- Unified 9-Stage Macro Goal & Travel Mode Selection (Needs + Shift + 5-Waktu + Hotel!) ---- */
+  /* ---- Per-Citizen Needs Integration, Utility AI Activity & GOAP-Lite Multimodal Travel ---- */
+
+  updateCitizenNeeds(cid, dtSec, wCtx = this._lastWCtx) {
+    if (cid < 0 || cid >= this.count || !(dtSec > 0)) return;
+    if (this.healthState[cid] === HEALTH_CASUALTY) return;
+    const np = this.needsPacked[cid] >>> 0;
+    let en = np & 255;
+    let hu = (np >>> 8) & 255;
+    let wk = (np >>> 16) & 255;
+    let so = (np >>> 24) & 255;
+    let co = this.needComfort[cid];
+
+    const dtU = clamp(dtSec / 300, 0, 6);
+    const h = wCtx && Number.isFinite(wCtx.hour) ? (((wCtx.hour % 24) + 24) % 24) : this._lastHour;
+    const rain = wCtx ? clamp(wCtx.rainIntensity ?? wCtx.rain ?? 0, 0, 1) : 0;
+    const ramadanK = wCtx ? (wCtx.ramadanK || 0) : 0;
+    const iftarK = wCtx ? (wCtx.iftarK || 0) : 0;
+    const isWeekend = _isWeekendCtx(wCtx);
+    const mode = this.locMode[cid];
+    const role = this.interiorRole[cid];
+    const gCode = this.goalCode[cid];
+    const fl = this.flags[cid];
+    const isNightShift = this._isNightShiftCitizen(cid);
+    const inWorkWin = isNightShift ? (h >= 21.5 || h <= 6.0) : (!isWeekend && h >= 6.8 && h <= 17.5);
+    let isDining = false;
+    let isWorking = false;
+
+    if (mode === LOC_INDOOR) {
+      if (role === ROLE_SLEEP || gCode === GOAL_REST_HOME || gCode === GOAL_HOTEL_STAY) {
+        const restMul = role === ROLE_SLEEP ? 1.0 : 0.72;
+        en += dtU * 52 * restMul;
+        hu += dtU * 14;
+        co += dtU * 46;
+        so += dtU * 8;
+        wk += dtU * (inWorkWin ? 26 : 6);
+      } else if (role === ROLE_DINE || role === ROLE_PANTRY || gCode === GOAL_DINE_LUNCH) {
+        isDining = true;
+        hu -= dtU * 118;
+        so -= dtU * 32;
+        en += dtU * 14;
+        co += dtU * 26;
+      } else if (role === ROLE_DESK || role === ROLE_MEETING || role === ROLE_OVERTIME || role === ROLE_STUDY
+        || gCode === GOAL_WORK_SHIFT || gCode === GOAL_STUDY_CLASS) {
+        isWorking = true;
+        const ot = role === ROLE_OVERTIME;
+        en -= dtU * (ot ? 44 : 28);
+        hu += dtU * 34;
+        wk -= dtU * (ot ? 48 : 34);
+        so += dtU * (role === ROLE_MEETING ? -8 : 16);
+        co += dtU * (ot ? -10 : 8);
+      } else if (role === ROLE_CLEANING || role === ROLE_SECURITY) {
+        isWorking = true;
+        en -= dtU * 32;
+        hu += dtU * 30;
+        wk -= dtU * 36;
+        co -= dtU * 4;
+      } else if (role === ROLE_SHOP || gCode === GOAL_SHOP_MALL || gCode === GOAL_NIGHTLIFE) {
+        so -= dtU * 68;
+        en -= dtU * 20;
+        hu += dtU * 24;
+        co += dtU * 16;
+      } else if (role === ROLE_PRAYER || gCode === GOAL_PRAY_MOSQUE) {
+        co += dtU * 30;
+        en += dtU * 10;
+        hu += dtU * 12;
+      } else {
+        en += dtU * 18;
+        hu += dtU * 18;
+        co += dtU * 20;
+      }
+    } else {
+      en -= dtU * (mode === LOC_WALK ? 26 : (mode === LOC_EVAC ? 56 : 14));
+      hu += dtU * 24;
+      const heat = (h >= 11.5 && h <= 15.0) ? 0.55 : ((h >= 10.0 && h <= 16.5) ? 0.25 : 0);
+      if (mode === LOC_WALK || mode === LOC_EVAC) {
+        const cover = (fl & FLAG_HAS_UMBRELLA) ? 0.35 : ((fl & FLAG_HAS_PONCHO) ? 0.50 : 1.0);
+        co -= dtU * (rain * cover * 96 + heat * 24);
+      } else {
+        co -= dtU * (rain * 10 + heat * 8);
+      }
+      if (gCode === GOAL_PARK_LEISURE || gCode === GOAL_WALK_PET) so -= dtU * 42;
+    }
+
+    if (!isDining && h >= 11.2 && h <= 13.5) hu += dtU * 28 * (1 - ramadanK * 0.6);
+    if (!isDining && iftarK > 0.25) hu += dtU * 48;
+    if (!isWorking && inWorkWin && this.arch[cid] !== ARCH_RESIDENT) wk += dtU * 28;
+    if (h >= 22.0 || h < 5.0) {
+      if (!isNightShift && mode !== LOC_INDOOR) en -= dtU * 18;
+    }
+
+    const eI = clamp((en + 0.5) | 0, 0, 255);
+    const hI = clamp((hu + 0.5) | 0, 0, 255);
+    const wI = clamp((wk + 0.5) | 0, 0, 255);
+    const sI = clamp((so + 0.5) | 0, 0, 255);
+    this.needsPacked[cid] = (eI | (hI << 8) | (wI << 16) | (sI << 24)) >>> 0;
+    this.needComfort[cid] = clamp((co + 0.5) | 0, 0, 255);
+  }
 
   _usableAff(affId, hour, wCtx) {
     if (affId < 0 || !this.registry) return null;
     const it = this.registry.items[affId];
-    if (!it || it.destroyed || it.burning || it.contaminated) return null;
+    if (!it || it.destroyed || it.burning || it.contaminated || it.isClosed) return null;
     if (wCtx && typeof wCtx.isOutageAt === 'function' && it.kind !== AFF_PARK && it.kind !== AFF_HOME && wCtx.isOutageAt(it.x, it.z)) {
       if (it.kind === AFF_MALL || it.kind === AFF_OFFICE || it.kind === AFF_STATION) return null;
     }
-    if (hour >= 0 && !isAffordanceOpen(it.kind, hour, wCtx)) return null;
+    if (hour >= 0 && !isAffordanceOpen(it, hour, wCtx)) return null;
     return it;
   }
 
+  _findAltAffordance(kind, x, z, maxR, hour, wCtx, avoidAffId, curAffId) {
+    if (!this.registry) return null;
+    const kList = this.registry.byKind.get(kind);
+    if (!kList || !kList.length) return null;
+    const nearest = this.registry.findNearest(x, z, maxR, kind, hour, wCtx);
+    if (nearest && nearest.id !== avoidAffId && nearest.id !== curAffId) return nearest;
+    if (kList.length <= 2400) {
+      let best = null, bestD2 = maxR * maxR;
+      for (let i = 0; i < kList.length; i++) {
+        const it = this.registry.items[kList[i]];
+        if (!it || it.id === avoidAffId || it.id === curAffId) continue;
+        if (!this.registry.isAffordanceUsable(it, hour, wCtx)) continue;
+        const d2 = (it.x - x) * (it.x - x) + (it.z - z) * (it.z - z);
+        if (d2 < bestD2) { bestD2 = d2; best = it; }
+      }
+      return best;
+    }
+    return null;
+  }
+
+  _selectNextActivity(cid, wCtx, rand01) {
+    return this._chooseNextDestination(cid, wCtx, rand01);
+  }
+
   _chooseNextDestination(cid, wCtx, rand01) {
-    const h = wCtx ? (wCtx.hour ?? 10) : 10;
+    const h = wCtx && Number.isFinite(wCtx.hour) ? (((wCtx.hour % 24) + 24) % 24) : 10;
     const dis = wCtx ? (wCtx.disasterSeverity ?? wCtx.disaster ?? 0) : 0;
     const rain = wCtx ? (wCtx.rainIntensity ?? wCtx.rain ?? 0) : 0;
     const cfd = wCtx ? (wCtx.cfdActive ?? wCtx.cfdK ?? 0) : 0;
-    const lateNight = wCtx ? (wCtx.lateNight || 0) : 0;
-    const lunchK = wCtx ? (wCtx.lunchK ?? 0) : 0;
+    const lateNight = wCtx ? (wCtx.lateNight || 0) : ((h >= 23.0 || h < 5.0) ? 0.9 : 0);
+    const lunchK = wCtx ? (wCtx.lunchK ?? (h >= 11.4 && h <= 13.6 ? 0.72 : 0)) : 0;
+    const isWeekend = _isWeekendCtx(wCtx);
+    const isFriday = _isFridayCtx(wCtx);
+    const lebaranK = wCtx ? (wCtx.lebaranK || 0) : 0;
+    const eidPrayerK = wCtx ? (wCtx.eidPrayerK || 0) : 0;
+    const iftarK = wCtx ? (wCtx.iftarK || 0) : 0;
+    const tarawihK = wCtx ? (wCtx.tarawihK || 0) : 0;
+    const ngabuburitK = wCtx ? (wCtx.ngabuburitK || 0) : 0;
+    const satNightK = wCtx ? (wCtx.satNightK || 0) : 0;
+    const gbkEventK = wCtx ? (wCtx.gbkEventK || 0) : 0;
+    const simT = (wCtx && Number.isFinite(wCtx.simTimeSec)) ? Math.max(this._lastSimT, wCtx.simTimeSec) : this._lastSimT;
+
     const arch = this.arch[cid];
     const fl = this.flags[cid];
     const hh = this.householdId[cid];
@@ -1483,160 +2714,391 @@ export class CitizenPopulationLedger {
     const parkId = this.households.parkAffId[hh];
     const favId = this.households.favAffId[hh];
     const workId = this.workAffId[cid];
+    const curAffId = this.insideAffId[cid];
+    const px = this.posX[cid];
+    const pz = this.posZ[cid];
+
+    const avoidAff = this._getMemAvoidAffId(cid);
+    const avoidActive = avoidAff >= 0 && simT < this._getMemAvoidUntilT(cid);
+    const avoidId = avoidActive ? avoidAff : -1;
 
     if (dis > 0.55) {
       this.goalCode[cid] = GOAL_EVACUATE;
-      const sh = this.registry.findNearestShelter(this.posX[cid], this.posZ[cid], 220);
-      if (sh) return sh;
-      return this._usableAff(homeId, -1, wCtx);
+      if (curAffId >= 0) this.recordHazardMemory(cid, curAffId, simT);
+      else if (this.destAffId[cid] >= 0) this.recordHazardMemory(cid, this.destAffId[cid], simT);
+      const sh = this.registry.findNearestShelter(px, pz, 280);
+      if (sh && sh.id !== avoidId) return sh;
+      return this._usableAff(homeId, -1, wCtx) || sh;
     }
 
-    /* 5-waktu Jakarta mosque prayer + Friday Jumat + Ramadan Tarawih */
-    const prayerLvl = isMosquePrayerWindow(h, wCtx);
-    if (prayerLvl > 0 && rand01 < (prayerLvl === 2 ? 0.42 : 0.14)) {
-      const mq = this._usableAff(mosqueId, h, wCtx);
-      if (mq) { this.goalCode[cid] = GOAL_PRAY_MOSQUE; return mq; }
-    }
+    const np = this.needsPacked[cid] >>> 0;
+    const en = (np & 255) / 255;
+    const hu = ((np >>> 8) & 255) / 255;
+    const wk = ((np >>> 16) & 255) / 255;
+    const so = ((np >>> 24) & 255) / 255;
+    const co = this.needComfort[cid] / 255;
 
-    /* Household dog-walking morning (05:30..08:30) / afternoon (16:00..18:30) / CFD */
-    if ((fl & FLAG_OWNS_PET) && (this.households.flags[hh] & HH_HAS_DOG) && rain < 0.25 && ((h >= 5.5 && h <= 8.5) || (h >= 16.0 && h <= 18.5) || cfd > 0.45) && rand01 < 0.35) {
-      const pk = this._usableAff(parkId, h, wCtx);
-      if (pk) { this.goalCode[cid] = GOAL_WALK_PET; return pk; }
-    }
+    const tOT = this._getTraitOvertime(cid) / 255;
+    const tPunc = this._getTraitPunctuality(cid) / 255;
+    const tSoc = this._getTraitSocial(cid) / 255;
+    const tShift = this._getTraitShift(cid) / 255;
+    const isGuest = (fl & FLAG_HOTEL_GUEST) !== 0;
+    const isSd = (fl & FLAG_IS_SD_CHILD) !== 0;
+    const isUni = (fl & FLAG_IS_UNI_STU) !== 0;
+    const hasDog = (fl & FLAG_OWNS_PET) !== 0 && (this.households.flags[hh] & HH_HAS_DOG) !== 0;
+    const hasRainCover = (fl & (FLAG_HAS_UMBRELLA | FLAG_HAS_PONCHO)) !== 0;
+    const isNightShift = this._isNightShiftCitizen(cid, arch);
 
-    /* Dedicated Hotel Guest itinerary (check-in / room stay / midday excursion / evening dining) */
-    if (fl & FLAG_HOTEL_GUEST) {
-      if (lateNight > 0.45 || h >= 21.5 || h < 7.5) {
-        this.goalCode[cid] = GOAL_HOTEL_STAY;
-        return this._usableAff(homeId, -1, wCtx);
+    const arrShift = (0.5 - tPunc) * 2.1; // shifts start across ~06:20..08:30
+    const workStart = 7.35 + arrShift;
+    const baseWorkEnd = 17.65 + arrShift * 0.65; // staggered departure ~16:50..18:30
+    const isOvertimeWorker = !isGuest && !isWeekend && lebaranK < 0.5 && tOT > 0.68 && (arch === ARCH_OFFICE || arch === ARCH_COMMUTER);
+    const overtimeEnd = isOvertimeWorker ? (19.4 + (tOT - 0.68) * 9.6) : baseWorkEnd; // up to ~22:30
+    const inOvertime = isOvertimeWorker && h > baseWorkEnd && h <= overtimeEnd;
+    const inNightWin = !isGuest && isNightShift && (h >= 21.5 || h <= 6.2);
+
+    const r = clamp(Number.isFinite(rand01) ? rand01 : 0.5, 0, 0.999999);
+    const jOf = (mult, bias) => ((((r * mult + bias) % 1) - 0.5) * 0.28);
+
+    let bestGoal = GOAL_REST_HOME;
+    let bestScore = -9.0;
+    let bestAff = null;
+
+    const consider = (goal, score, aff) => {
+      if (!aff || (aff.id !== curAffId && !this.registry.hasFreeCapacity(aff))) return;
+      const pen = (avoidId >= 0 && aff.id === avoidId) ? -1.95 : 0;
+      const sTot = score + pen;
+      if (sTot > bestScore) {
+        bestScore = sTot;
+        bestGoal = goal;
+        bestAff = aff;
       }
-      if (rand01 < 0.58) {
-        if (rain < 0.28 && h >= 8.0 && h <= 21.0 && hash01(this.seed[cid], 317) < 0.34) {
-          const pk = this._usableAff(parkId, h, wCtx);
-          if (pk) { this.goalCode[cid] = GOAL_PARK_LEISURE; return pk; }
-        }
-        this.goalCode[cid] = GOAL_SHOP_MALL;
-        const fav = this._usableAff(favId, h, wCtx) || this._usableAff(workId, h, wCtx);
-        if (fav) return fav;
-      }
-      this.goalCode[cid] = GOAL_HOTEL_STAY;
-      return this._usableAff(homeId, -1, wCtx);
+    };
+
+    /* 1) Heavy rain shelter when exposed outdoors */
+    if (this.locMode[cid] !== LOC_INDOOR && rain > 0.45 && !hasRainCover && co < 0.52) {
+      const sh = this.registry.findNearestShelter(px, pz, 120);
+      consider(GOAL_SHELTER_RAIN, 1.08 + rain * 0.55 + (1 - co) * 0.45, sh);
     }
 
-    /* All-day & evening park / plaza / sports court / playground recreation (05:30..21:45) */
+    /* 2) Mosque prayer (5-waktu + Friday Jumat + Ramadan Tarawih + Lebaran Eid) */
+    const winJit = (hash01(this.seed[cid], 743) - 0.5) * 0.56;
+    const hWin = (((h + winJit) % 24) + 24) % 24;
+    const prayerLvl = isMosquePrayerWindow(hWin, wCtx);
+    const effPrayer = eidPrayerK > 0.35 ? 2 : (isFriday && hWin >= 11.7 && hWin <= 13.15 ? 2 : prayerLvl);
+    if (effPrayer > 0) {
+      let mq = this._usableAff(mosqueId, h, wCtx);
+      if ((!mq || mq.id === avoidId) && avoidId >= 0) {
+        mq = this._findAltAffordance(AFF_MOSQUE, px, pz, 1600, h, wCtx, avoidId, curAffId) || mq;
+      }
+      const pBase = eidPrayerK > 0.35 ? 1.18
+        : (effPrayer === 2 ? (0.98 + tarawihK * 0.14) : 0.46);
+      consider(GOAL_PRAY_MOSQUE, pBase + jOf(1.618, 0.11), mq);
+    }
+
+    /* 3) Household dog walk (morning / afternoon / CFD) */
+    if (hasDog && rain < 0.25 && ((hWin >= 5.5 && hWin <= 8.5) || (hWin >= 16.0 && hWin <= 18.5) || cfd > 0.45)) {
+      let pk = this._usableAff(parkId, h, wCtx);
+      if ((!pk || pk.id === avoidId) && avoidId >= 0) {
+        pk = this._findAltAffordance(AFF_PARK, px, pz, 1200, h, wCtx, avoidId, curAffId) || pk;
+      }
+      consider(GOAL_WALK_PET, 0.88 + cfd * 0.24 + jOf(2.414, 0.23), pk);
+    }
+
+    /* 4) Hotel guest stay vs excursion */
+    const homeAff = this._usableAff(homeId, -1, wCtx);
+    let favAff = this._usableAff(favId, h, wCtx);
+    if (avoidId >= 0 && favAff && favAff.id === avoidId) {
+      favAff = this._findAltAffordance(AFF_CAFE, px, pz, 900, h, wCtx, avoidId, curAffId)
+        || this._findAltAffordance(AFF_MALL, px, pz, 1400, h, wCtx, avoidId, curAffId)
+        || this._findAltAffordance(AFF_RUKO, px, pz, 800, h, wCtx, avoidId, curAffId)
+        || favAff;
+    }
+
+    if (isGuest) {
+      const stayU = (lateNight > 0.45 || h >= 21.5 || h < 7.5)
+        ? (1.12 + (1 - en) * 0.45)
+        : (0.48 + (1 - en) * 0.55 + jOf(3.302, 0.07));
+      consider(GOAL_HOTEL_STAY, stayU, homeAff);
+    } else {
+      const nightRestU = inNightWin ? 0 : lateNight * 0.92;
+      const daySleepU = (isNightShift && h >= 8.0 && h <= 15.5) ? 0.82 : 0;
+      const eveU = (!inOvertime && !inNightWin && h >= baseWorkEnd) ? clamp((h - baseWorkEnd) * 0.22 + 0.18, 0, 0.46) : 0;
+      const resU = arch === ARCH_RESIDENT ? 0.18 : (arch === ARCH_NIGHTLIFE && (h >= 19.0 || h < 2.0) ? -0.28 : 0);
+      const rainHomeU = rain > 0.35 ? (0.14 + (1 - co) * 0.38) : 0;
+      const wkndLateWake = (isWeekend && h < 8.5) ? 0.42 : 0;
+      const homeU = 0.24 + (1 - en) * 0.76 + (1 - co) * 0.24 + nightRestU + daySleepU + eveU + resU + rainHomeU + wkndLateWake + jOf(1.324, 0.31);
+      consider(GOAL_REST_HOME, homeU, homeAff);
+    }
+
+    /* 5) Park / plaza / GBK / CFD recreation */
     if (rain < 0.35 && h >= 5.5 && h <= 21.75) {
-      const isWeekend = !!(wCtx && wCtx.dayMode === 2);
-      let parkChance = 0;
-      if ((arch === ARCH_JOGGER || cfd > 0.45) && ((h >= 5.5 && h <= 9.5) || (h >= 16.0 && h <= 18.5))) {
-        parkChance = 0.85;
-      } else if (arch === ARCH_STUDENT && h >= 12.33 && h <= 18.25) {
-        const isSd = (fl & FLAG_IS_SD_CHILD) !== 0;
-        const isUni = (fl & FLAG_IS_UNI_STU) !== 0;
-        if (isWeekend || isSd || (!isUni && h >= 15.1)) parkChance = isSd ? 0.46 : 0.38;
-        else if (isUni && lunchK > 0.25) parkChance = 0.20;
-      } else if (arch === ARCH_SHOPPER || arch === ARCH_RESIDENT || arch === ARCH_JOGGER) {
-        if (h >= 5.5 && h <= 9.5) parkChance = isWeekend ? 0.38 : 0.24;
-        else if (h >= 9.5 && h < 17.0) parkChance = isWeekend ? 0.34 : 0.20;
-        else parkChance = isWeekend ? 0.40 : 0.28;
-      } else if ((arch === ARCH_OFFICE || arch === ARCH_COMMUTER) && lunchK > 0.30) {
-        parkChance = 0.16;
-      } else if (h >= 17.0 && h <= 21.75) {
-        parkChance = arch === ARCH_NIGHTLIFE ? 0.28 : 0.18;
+      let pk = this._usableAff(parkId, h, wCtx);
+      if ((!pk || pk.id === avoidId) && avoidId >= 0) {
+        pk = this._findAltAffordance(AFF_PARK, px, pz, 1400, h, wCtx, avoidId, curAffId) || pk;
       }
-      if (parkChance > 0 && hash01(this.seed[cid], (++this._stepCount) + 331) < parkChance) {
-        const pk = this._usableAff(parkId, h, wCtx);
-        if (pk) { this.goalCode[cid] = GOAL_PARK_LEISURE; return pk; }
-      }
-    }
-
-    /* Late night -> return home (except nightlife & 24h staff shifts) */
-    if (lateNight > 0.55) {
-      if (arch === ARCH_NIGHTLIFE) {
-        const fav = this._usableAff(favId, h, wCtx);
-        if (fav) { this.goalCode[cid] = GOAL_NIGHTLIFE; return fav; }
-      }
-      if (arch === ARCH_STAFF) {
-        const wk = this._usableAff(workId, h, wCtx);
-        if (wk) { this.goalCode[cid] = GOAL_WORK_SHIFT; return wk; }
-      }
-      this.goalCode[cid] = GOAL_REST_HOME;
-      return this._usableAff(homeId, -1, wCtx);
-    }
-
-    /* Distinct Anak SD (06:15..12:15), SMP/SMA (06:20..15:00), and Mahasiswa UNTAR/Trisakti (07:00..21:00) */
-    if (arch === ARCH_STUDENT) {
-      const isSd = (fl & FLAG_IS_SD_CHILD) !== 0;
-      const isUni = (fl & FLAG_IS_UNI_STU) !== 0;
-      const inClass = isSd ? (h >= 6.1 && h <= 12.2) : isUni ? (h >= 7.0 && h <= 21.0) : (h >= 6.2 && h <= 15.1);
-      if (inClass && (!wCtx || wCtx.dayMode !== 2)) {
-        if (isUni && lunchK > 0.30 && rand01 < 0.38) {
-          const fav = this._usableAff(favId, h, wCtx);
-          if (fav) { this.goalCode[cid] = GOAL_DINE_LUNCH; return fav; }
+      if (pk) {
+        const wkdayMorningWork = !isWeekend && cfd <= 0.45 && arch !== ARCH_JOGGER && h >= 6.2 && h < 11.2;
+        let parkU = (wkdayMorningWork ? 0.04 : 0.22) + (tSoc - 0.5) * 0.22 + so * 0.20 + ngabuburitK * 0.35 + gbkEventK * 0.32 - rain * 0.45;
+        if ((arch === ARCH_JOGGER || cfd > 0.45) && ((h >= 5.5 && h <= 10.2) || (h >= 16.0 && h <= 18.8))) {
+          parkU += 0.78 + cfd * 0.25;
+        } else if (isWeekend) {
+          parkU += 0.42;
+        } else if (arch === ARCH_STUDENT && h >= 12.33 && h <= 18.25 && (isSd || (!isUni && h >= 15.1) || (isUni && lunchK > 0.25))) {
+          parkU += isSd ? 0.46 : 0.34;
+        } else if (arch === ARCH_SHOPPER || arch === ARCH_RESIDENT || arch === ARCH_JOGGER) {
+          parkU += 0.20;
+        } else if ((arch === ARCH_OFFICE || arch === ARCH_COMMUTER) && lunchK > 0.30) {
+          parkU += 0.14;
+        } else if (h >= 17.0 && h <= 21.75) {
+          parkU += arch === ARCH_NIGHTLIFE ? 0.28 : 0.18;
         }
+        consider(GOAL_PARK_LEISURE, parkU + jOf(4.236, 0.41), pk);
+      }
+    }
+
+    /* 6) School / University study (SD / SMP-SMA / Mahasiswa, weekday only) */
+    if (arch === ARCH_STUDENT && !isWeekend && lebaranK < 0.5) {
+      const inClass = isSd ? (hWin >= 6.1 && hWin <= 12.2) : isUni ? (hWin >= 7.0 && hWin <= 21.0) : (hWin >= 6.2 && hWin <= 15.1);
+      if (inClass) {
         const sc = this._usableAff(workId, h, wCtx);
-        if (sc) { this.goalCode[cid] = GOAL_STUDY_CLASS; return sc; }
+        const studyU = 0.86 + wk * 0.34 - (isUni && lunchK > 0.30 ? 0.22 : 0) + jOf(2.236, 0.53);
+        consider(GOAL_STUDY_CLASS, studyU, sc);
       }
-      this.goalCode[cid] = GOAL_REST_HOME;
-      return this._usableAff(homeId, -1, wCtx);
     }
 
-    /* Midday lunch break excursion for workers */
-    if (lunchK > 0.35 && (arch === ARCH_OFFICE || arch === ARCH_COMMUTER) && rand01 < 0.44) {
-      const fav = this._usableAff(favId, h, wCtx);
-      if (fav) { this.goalCode[cid] = GOAL_DINE_LUNCH; return fav; }
-    }
-
-    /* Workday shift window (07:00..17:30) */
-    if (h >= 6.8 && h <= 17.5 && (!wCtx || wCtx.dayMode !== 2) && (arch === ARCH_OFFICE || arch === ARCH_COMMUTER || arch === ARCH_STAFF || arch === ARCH_VENDOR)) {
-      const wk = this._usableAff(workId, h, wCtx);
-      if (wk) { this.goalCode[cid] = GOAL_WORK_SHIFT; return wk; }
-    }
-
-    /* Evening return / dinner / mall leisure */
-    if (h >= 17.0 && h <= 22.0) {
-      const homeBias = arch === ARCH_RESIDENT ? 0.68 : arch === ARCH_NIGHTLIFE ? 0.18 : 0.54;
-      if (rand01 < homeBias) {
-        this.goalCode[cid] = GOAL_REST_HOME;
-        const hm = this._usableAff(homeId, -1, wCtx);
-        if (hm) return hm;
+    /* 7) Workday shift + Overtime (19:00..22:30) + Night shift (21:30..06:30) */
+    const rawWork = workId >= 0 ? this.registry.items[workId] : null;
+    const isWorker = arch === ARCH_OFFICE || arch === ARCH_COMMUTER || arch === ARCH_STAFF || arch === ARCH_VENDOR;
+    if (!isGuest && arch !== ARCH_STUDENT && rawWork) {
+      const allowAfterHours = inOvertime || inNightWin;
+      const wkAff = this._usableAff(workId, allowAfterHours ? -1 : h, wCtx);
+      if (wkAff) {
+        let workU = -9.0;
+        if (inNightWin) {
+          workU = 0.92 + tShift * 0.28 + wk * 0.26;
+        } else if (inOvertime) {
+          workU = 0.82 + tOT * 0.34 + wk * 0.24 - (1 - en) * 0.22;
+        } else if (!isWeekend && lebaranK < 0.5 && !isNightShift && h >= workStart && h <= baseWorkEnd && isWorker) {
+          workU = 0.80 + wk * 0.38 - (lunchK > 0.35 && (arch === ARCH_OFFICE || arch === ARCH_COMMUTER) ? 0.26 : 0);
+        } else if (arch === ARCH_STAFF && (wkAff.kind === AFF_HOSPITAL || wkAff.kind === AFF_HOTEL || wkAff.kind === AFF_STATION) && lateNight <= 0.55) {
+          workU = 0.72 + wk * 0.24;
+        }
+        if (workU > -5.0) {
+          consider(GOAL_WORK_SHIFT, workU + jOf(1.732, 0.61), wkAff);
+        }
       }
-      const fav = this._usableAff(favId, h, wCtx);
-      if (fav) { this.goalCode[cid] = GOAL_SHOP_MALL; return fav; }
     }
 
-    const fav = this._usableAff(favId, h, wCtx);
-    if (fav && rand01 < 0.45) { this.goalCode[cid] = GOAL_SHOP_MALL; return fav; }
-    this.goalCode[cid] = GOAL_REST_HOME;
-    return this._usableAff(homeId, -1, wCtx) || this._usableAff(workId, h, wCtx);
+    /* 8) Lunch / Iftar / Dining (hunger + social + lunch window) */
+    const dineNeed = hu * 0.72 + lunchK * 0.54 + iftarK * 0.72 + tSoc * (lunchK > 0.25 ? 0.32 : 0.14);
+    if (dineNeed > 0.42 && (lateNight <= 0.55 || inNightWin || iftarK > 0.25)) {
+      let dineAff = (favAff && favAff.id !== curAffId) ? favAff : null;
+      if (!dineAff && (lunchK > 0.30 || iftarK > 0.25 || hu > 0.78)) {
+        dineAff = this._findAltAffordance(AFF_CAFE, px, pz, 800, h, wCtx, avoidId, curAffId)
+          || this._findAltAffordance(AFF_MALL, px, pz, 1200, h, wCtx, avoidId, curAffId)
+          || this._findAltAffordance(AFF_RUKO, px, pz, 700, h, wCtx, avoidId, curAffId);
+      }
+      consider(GOAL_DINE_LUNCH, dineNeed + jOf(2.645, 0.73), dineAff || favAff);
+    }
+
+    /* 9) Shopping / Mall / Cafe social errand */
+    if (hWin >= 9.0 && hWin <= 22.0 && favAff) {
+      const shopBase = 0.26
+        + (arch === ARCH_SHOPPER ? 0.36 : 0.10)
+        + (isWeekend ? 0.34 : 0)
+        + (hWin >= 17.5 && hWin <= 21.5 ? 0.22 : 0)
+        + so * 0.28 + (tSoc - 0.5) * 0.28
+        + (isGuest ? 0.36 : 0)
+        + ngabuburitK * 0.30;
+      consider(GOAL_SHOP_MALL, shopBase + jOf(3.162, 0.83), favAff);
+    }
+
+    /* 10) Nightlife (19:30..02:30) */
+    if ((hWin >= 19.5 || hWin < 2.5) && favAff && (arch === ARCH_NIGHTLIFE || satNightK > 0.35 || (tSoc > 0.72 && !inNightWin))) {
+      const nlU = (arch === ARCH_NIGHTLIFE ? 0.96 : 0.42) + satNightK * 0.36 + (tSoc - 0.5) * 0.34 + so * 0.20 + jOf(2.828, 0.19);
+      consider(GOAL_NIGHTLIFE, nlU, favAff);
+    }
+
+    if (bestAff) {
+      this.goalCode[cid] = bestGoal;
+      return bestAff;
+    }
+    this.goalCode[cid] = isGuest ? GOAL_HOTEL_STAY : GOAL_REST_HOME;
+    if (homeAff && (homeAff.id === curAffId || this.registry.hasFreeCapacity(homeAff))) return homeAff;
+    const backupWork = this._usableAff(workId, h, wCtx);
+    if (backupWork && (backupWork.id === curAffId || this.registry.hasFreeCapacity(backupWork))) return backupWork;
+    return favAff && (favAff.id === curAffId || this.registry.hasFreeCapacity(favAff)) ? favAff : null;
   }
 
-  _selectMacroTravelMode(cid, dist, wCtx, rand01) {
+  _findNearbyHalte(px, pz, maxR = 1100) {
+    const reg = this.registry;
+    if (!reg) return null;
+    const hList = reg.byKind.get(AFF_HALTE);
+    const hLen = hList ? hList.length : 0;
+    if (hLen === 0) return null;
+    if (hLen !== this._cachedHalteLen) {
+      this._cellHalteId = new Map();
+      this._cellInv = reg.invCell || INV_CELL;
+      this._cellKeyFn = typeof reg._cellKey === 'function' ? (gx, gz) => reg._cellKey(gx, gz) : cellKeyOf;
+      this._cachedHalteLen = hLen;
+    }
+    const ck = this._cellKeyFn(Math.floor(px * this._cellInv), Math.floor(pz * this._cellInv));
+    let id = this._cellHalteId.get(ck);
+    if (id === undefined) {
+      const found = reg.findNearest(px, pz, maxR, AFF_HALTE);
+      id = found ? found.id : -1;
+      this._cellHalteId.set(ck, id);
+    }
+    if (id >= 0) {
+      const it = reg.items[id];
+      if (it && !it.destroyed && !it.burning && !it.contaminated && !it.isClosed) return it;
+      const alt = reg.findNearest(px, pz, maxR, AFF_HALTE);
+      this._cellHalteId.set(ck, alt ? alt.id : -1);
+      return alt || null;
+    }
+    return null;
+  }
+
+  _findNearbyStation(px, pz, maxR = 1800) {
+    const reg = this.registry;
+    if (!reg) return null;
+    const sList = reg.byKind.get(AFF_STATION);
+    const sLen = sList ? sList.length : 0;
+    if (sLen === 0) return null;
+    if (sLen !== this._cachedStationLen) {
+      this._cellStationId = new Map();
+      this._cellInv = reg.invCell || INV_CELL;
+      this._cellKeyFn = typeof reg._cellKey === 'function' ? (gx, gz) => reg._cellKey(gx, gz) : cellKeyOf;
+      this._cachedStationLen = sLen;
+    }
+    const ck = this._cellKeyFn(Math.floor(px * this._cellInv), Math.floor(pz * this._cellInv));
+    let id = this._cellStationId.get(ck);
+    if (id === undefined) {
+      const found = reg.findNearest(px, pz, maxR, AFF_STATION);
+      id = found ? found.id : -1;
+      this._cellStationId.set(ck, id);
+    }
+    if (id >= 0) {
+      const it = reg.items[id];
+      if (it && !it.destroyed && !it.burning && !it.contaminated && !it.isClosed) return it;
+      const alt = reg.findNearest(px, pz, maxR, AFF_STATION);
+      this._cellStationId.set(ck, alt ? alt.id : -1);
+      return alt || null;
+    }
+    return null;
+  }
+
+  _findNearbyTransitInto(cid, px, pz, out) {
+    out.halte = null;
+    out.station = null;
+    const reg = this.registry;
+    if (!reg) return out;
+    const hh = this.householdId[cid];
+    const hhTid = this.households.transitAffId[hh];
+    if (hhTid >= 0) {
+      const tr = reg.items[hhTid];
+      if (tr && !tr.destroyed && !tr.burning && !tr.contaminated && !tr.isClosed) {
+        if (tr.kind === AFF_STATION) out.station = tr;
+        else if (tr.kind === AFF_HALTE || tr.kind === 'bus_stop') out.halte = tr;
+      }
+    }
+    if (!out.halte) out.halte = this._findNearbyHalte(px, pz, 1100);
+    if (!out.station) out.station = this._findNearbyStation(px, pz, 1800);
+    return out;
+  }
+
+  _assignTransitPlan(cid, ox, oz, dx, dz, boardHalte) {
+    const planner = this._transitPlanner || this.worldStore?.tjNpcCtrl?.findBestTransitPlan || null;
+    if (planner && Number.isFinite(ox) && Number.isFinite(dx)) {
+      const plan = planner(ox, oz, dx, dz, 480);
+      if (plan && Number.isInteger(plan.boardDeckId) && plan.boardDeckId >= 0) {
+        this._setTransitPlan(cid, plan.boardDeckId, Number.isInteger(plan.alightDeckId) ? plan.alightDeckId : -1);
+        return;
+      }
+    }
+    if (boardHalte && Number.isInteger(boardHalte.deckId) && boardHalte.deckId >= 0 && Number.isFinite(dx)) {
+      const alightHalte = this._findNearbyHalte(dx, dz, 950);
+      if (alightHalte && Number.isInteger(alightHalte.deckId) && alightHalte.deckId >= 0 && alightHalte.deckId !== boardHalte.deckId) {
+        const directD = Math.hypot(dx - ox, dz - oz);
+        const walkD = Math.hypot(boardHalte.x - ox, boardHalte.z - oz) + Math.hypot(dx - alightHalte.x, dz - alightHalte.z);
+        if (directD - walkD >= 140) {
+          this._setTransitPlan(cid, boardHalte.deckId, alightHalte.deckId);
+          return;
+        }
+      }
+    }
+    this._clearTransitPlan(cid);
+  }
+
+  _selectMacroTravelModeInto(cid, dist, wCtx, rand01, out, ox = NaN, oz = NaN, dx = NaN, dz = NaN) {
     const jamK = wCtx ? (wCtx.jamK || 0.3) : 0.3;
     const rain = wCtx ? (wCtx.rainIntensity ?? wCtx.rain ?? 0) : 0;
+    const simT = (wCtx && Number.isFinite(wCtx.simTimeSec)) ? Math.max(this._lastSimT, wCtx.simTimeSec) : this._lastSimT;
     const arch = this.arch[cid];
     const hh = this.householdId[cid];
     const hhFlags = this.households.flags[hh];
-    const injuredMul = this.healthState[cid] === HEALTH_INJURED ? 0.55 : 1.0;
+    const fl = this.flags[cid];
+    const injured = this.healthState[cid] === HEALTH_INJURED;
+    const injuredMul = injured ? 0.55 : 1.0;
 
-    if (dist <= 460 && !(rain > 0.35 && (hhFlags & HH_HAS_CAR))) {
-      const spd = (arch === ARCH_JOGGER && rain < 0.35 ? 2.25 : 1.35) * injuredMul;
-      return { locMode: LOC_WALK, leg: LEG_WALK, spd };
+    const px = Number.isFinite(ox) ? ox : this.posX[cid];
+    const pz = Number.isFinite(oz) ? oz : this.posZ[cid];
+    const tr = this._findNearbyTransitInto(cid, px, pz, this._transitScratch);
+    const avoidAff = this._getMemAvoidAffId(cid);
+    const avoidActive = avoidAff >= 0 && simT < this._getMemAvoidUntilT(cid);
+    const halteOk = Boolean(tr.halte && !(avoidActive && tr.halte.id === avoidAff));
+    const stationOk = Boolean(tr.station && !(avoidActive && tr.station.id === avoidAff));
+
+    const mo = this._modeOpts;
+    mo.distM = dist;
+    mo.rain = rain;
+    mo.jamK = jamK;
+    mo.arch = arch;
+    mo.hasCar = (hhFlags & HH_HAS_CAR) !== 0;
+    mo.hasMoto = (hhFlags & HH_HAS_MOTO) !== 0;
+    mo.hasHalte = halteOk;
+    mo.hasStation = stationOk;
+    mo.hasUmbrella = (fl & (FLAG_HAS_UMBRELLA | FLAG_HAS_PONCHO)) !== 0;
+    mo.injured = injured;
+    mo.comfort01 = this.needComfort[cid] / 255;
+    mo.traitRainTransit01 = this._getTraitRainTransit(cid) / 255;
+    mo.lastDelaySec = this._getMemLastDelaySec(cid);
+    mo.spread01 = rand01;
+
+    const mCode = selectGoapTravelMode(mo);
+    if (mCode === 1) {
+      out.locMode = LOC_PRIVATE_VEH;
+      out.leg = LEG_RIDE_HAIL;
+      out.spd = Math.max(3.4, 8.8 * (1 - jamK * 0.48));
+      this._clearTransitPlan(cid);
+    } else if (mCode === 2) {
+      out.locMode = LOC_TRANSIT_TJ;
+      out.leg = LEG_RIDE_TJ;
+      out.spd = Math.max(3.2, 6.8 * (1 - jamK * 0.35));
+      this._assignTransitPlan(cid, px, pz, dx, dz, tr.halte);
+    } else if (mCode === 3) {
+      out.locMode = LOC_TRANSIT_RAIL;
+      out.leg = LEG_RIDE_RAIL;
+      out.spd = 11.5;
+      this._clearTransitPlan(cid);
+    } else if (mCode === 4) {
+      out.locMode = LOC_RIDE_HAIL;
+      out.leg = LEG_RIDE_HAIL;
+      out.spd = Math.max(3.0, 8.2 * (1 - jamK * 0.52));
+      this._clearTransitPlan(cid);
+    } else {
+      out.locMode = LOC_WALK;
+      out.leg = LEG_WALK;
+      out.spd = (dist <= 460 && arch === ARCH_JOGGER && rain < 0.35 ? 2.25 : 1.38) * injuredMul;
+      this._clearTransitPlan(cid);
     }
-    if ((hhFlags & (HH_HAS_CAR | HH_HAS_MOTO)) && dist > 420 && rand01 < 0.38) {
-      return { locMode: LOC_PRIVATE_VEH, leg: LEG_RIDE_HAIL, spd: Math.max(3.4, 8.8 * (1 - jamK * 0.48)) };
-    }
-    const transitId = this.households.transitAffId[hh];
-    if (transitId >= 0 && rand01 < 0.52) {
-      const tr = this.registry.items[transitId];
-      if (tr && !tr.destroyed && tr.kind === AFF_STATION) {
-        return { locMode: LOC_TRANSIT_RAIL, leg: LEG_RIDE_RAIL, spd: 11.5 };
-      }
-      return { locMode: LOC_TRANSIT_TJ, leg: LEG_RIDE_TJ, spd: Math.max(3.2, 6.8 * (1 - jamK * 0.35)) };
-    }
-    if (dist > 600 && rand01 < (0.72 + rain * 0.18)) {
-      return { locMode: LOC_RIDE_HAIL, leg: LEG_RIDE_HAIL, spd: Math.max(3.0, 8.2 * (1 - jamK * 0.52)) };
-    }
-    return { locMode: LOC_WALK, leg: LEG_WALK, spd: 1.38 * injuredMul };
+    return out;
+  }
+
+  _selectMacroTravelMode(cid, dist, wCtx, rand01) {
+    const res = { locMode: LOC_WALK, leg: LEG_WALK, spd: 1.35 };
+    return this._selectMacroTravelModeInto(cid, dist, wCtx, rand01, res);
   }
 
   sampleMacroPositionAt(cid, simT) {
@@ -1663,6 +3125,15 @@ export class CitizenPopulationLedger {
     const r1 = hash01(this.seed[cid], (++this._stepCount) + cid);
     const mode = this.locMode[cid];
 
+    /* 0) Integrate needs over elapsed sim time (0.5 s quantized stamp, wrap-safe) */
+    const nowStamp = ((Math.max(0, simT) * NEED_TICK_HZ) | 0) & 0xFFFF;
+    const prevStamp = this._needStamp[cid];
+    const dTicks = (nowStamp - prevStamp) & 0xFFFF;
+    if (dTicks > 0 && dTicks < 32768) {
+      this._needStamp[cid] = nowStamp;
+      this.updateCitizenNeeds(cid, dTicks / NEED_TICK_HZ, wCtx);
+    }
+
     /* 1) Check live disaster hazard when active */
     const dis = wCtx ? (wCtx.disasterSeverity ?? wCtx.disaster ?? 0) : 0;
     if (dis > 0.08 && wCtx && typeof wCtx.sampleHazard === 'function') {
@@ -1679,29 +3150,39 @@ export class CitizenPopulationLedger {
     if (mode === LOC_INDOOR) {
       const curAffId = this.insideAffId[cid];
       const curAff = curAffId >= 0 ? this.registry?.items[curAffId] : null;
-      if (curAff && (curAff.destroyed || curAff.burning || curAff.contaminated)) {
+      const hardClosed = curAff && curAff.isClosed && !curAff._schedClosed;
+      if (curAff && (curAff.destroyed || curAff.burning || curAff.contaminated || hardClosed || this._isBlackoutClosed(curAff, wCtx))) {
+        this.recordHazardMemory(cid, curAff.id, simT);
         this.exitBuilding(cid);
         this._beginEvacLeg(cid, curAff.x, curAff.z, 220, simT);
         return;
       }
       const nextAff = this._chooseNextDestination(cid, wCtx, r1);
       if (!nextAff || nextAff.id === curAffId) {
+        if (curAff) {
+          this._refreshSingleIndoorRole(cid, wCtx && Number.isFinite(wCtx.hour) ? wCtx.hour : this._lastHour);
+        }
         const hold = this._selectRealisticStaySec(curAff, this.arch[cid], this.goalCode[cid], this.seed[cid]);
         this._scheduleEvent(cid, simT + hold);
+        return;
+      }
+      /* Check trip pool BEFORE leaving doorway so saturated pools never trigger exit+overflow re-entry */
+      if (this.tripSlot[cid] < 0 && this.trips._freeTop <= 0) {
+        this._scheduleEvent(cid, simT + 35 + r1 * 45);
         return;
       }
       /* Physical doorway exit -> start travel leg toward next destination */
       const exited = this.exitBuilding(cid);
       const ts = this.tripSlot[cid];
       if (ts < 0) {
-        /* Trip pool temporarily full -> remain indoors cleanly until next wake */
-        if (curAffId >= 0) this.enterBuilding(cid, curAffId, simT, 35 + r1 * 45);
+        if (curAffId >= 0) this.enterBuilding(cid, curAffId, simT, 35 + r1 * 45, -1, _IGNORE_CAP_OPTS);
         return;
       }
       const ox = exited ? exited.x : this.posX[cid];
       const oz = exited ? exited.z : this.posZ[cid];
       const dist = Math.hypot(nextAff.x - ox, nextAff.z - oz);
-      const { locMode, leg, spd } = this._selectMacroTravelMode(cid, dist, wCtx, hash01(this.seed[cid], this._stepCount + 13));
+      const ms = this._selectMacroTravelModeInto(cid, dist, wCtx, hash01(this.seed[cid], this._stepCount + 13), this._modeScratch, ox, oz, nextAff.x, nextAff.z);
+      const locMode = ms.locMode, leg = ms.leg, spd = ms.spd;
       const dur = Math.max(8, dist / Math.max(0.8, spd));
 
       this.trips.originX[ts] = ox;
@@ -1722,8 +3203,23 @@ export class CitizenPopulationLedger {
     }
 
     /* 3) Outdoor / Transit / Evac leg progression */
-    const ts = this.tripSlot[cid];
-    if (ts < 0) return;
+    let ts = this.tripSlot[cid];
+    if (ts < 0) {
+      if (this.insideAffId[cid] >= 0) this.locMode[cid] = LOC_INDOOR;
+      else if (mode === LOC_EVAC) {
+        this._beginEvacLeg(cid, this.posX[cid], this.posZ[cid], 220, simT);
+        return;
+      } else {
+        const target = this._chooseNextDestination(cid, wCtx, r1);
+        if (target && (ts = this._ensureTripSlot(cid)) >= 0) {
+          this._strandedCids?.delete(cid);
+          this._startAlternativeTrip(cid, ts, target, simT, wCtx, r1);
+          return;
+        }
+      }
+      this._scheduleEvent(cid, simT + 18 + hash01(this.seed[cid], 461 + this._stepCount) * 35);
+      return;
+    }
     this.sampleMacroPositionAt(cid, simT);
     if (simT + 0.25 < this.trips.tripEndT[ts]) {
       this._scheduleEvent(cid, Math.min(this.trips.tripEndT[ts], simT + 6.5));
@@ -1734,8 +3230,13 @@ export class CitizenPopulationLedger {
     this.posX[cid] = this.trips.destX[ts];
     this.posZ[cid] = this.trips.destZ[ts];
     this._updateCitizenCell(cid, this.posX[cid], this.posZ[cid]);
-    this.completedTrips++;
-    this.stats.completedTrips = this.completedTrips;
+
+    if ((mode === LOC_TRANSIT_TJ || mode === LOC_TRANSIT_RAIL) && this._memSlotByCid) {
+      const mSl = this._memSlotByCid.get(cid);
+      if (mSl !== undefined && this._memLastDelaySec[mSl] > 0) {
+        this._memLastDelaySec[mSl] = (this._memLastDelaySec[mSl] * 3) >>> 2;
+      }
+    }
 
     if (mode === LOC_EVAC) {
       this.locMode[cid] = LOC_SHELTER;
@@ -1751,7 +3252,10 @@ export class CitizenPopulationLedger {
 
     const destId = this.destAffId[cid];
     const destAff = destId >= 0 ? this.registry?.items[destId] : null;
-    if (destAff && !destAff.destroyed && !destAff.burning && !destAff.contaminated) {
+    if (destAff && (destAff.destroyed || destAff.burning || destAff.contaminated || this._isBlackoutClosed(destAff, wCtx))) {
+      this.recordHazardMemory(cid, destAff.id, simT);
+    } else if (destAff && (!destAff.isClosed || (destAff._schedClosed &&
+      (destId === this.workAffId[cid] || destId === this.households.homeAffId[this.householdId[cid]])))) {
       const staySec = this._selectRealisticStaySec(destAff, this.arch[cid], this.goalCode[cid], this.seed[cid]);
       if (destAff.kind === AFF_PARK || destAff.kind === AFF_PKL) {
         /* Outdoor park/PKL activity: walk 2..3 bounded sub-legs across subAnchors/activityRadius before moving on! */
@@ -1791,32 +3295,61 @@ export class CitizenPopulationLedger {
           return;
         }
         this.trips.routeCursor[ts] = 0;
+        this.stats.completedTrips = ++this.completedTrips;
       } else if (this.enterBuilding(cid, destAff.id, simT, staySec)) {
+        this.stats.completedTrips = ++this.completedTrips;
         return;
       }
     }
 
     /* Destination became unavailable -> pick fresh intact target */
     const alt = this._chooseNextDestination(cid, wCtx, hash01(this.seed[cid], this._stepCount + 29));
-    if (alt) {
-      const dist = Math.hypot(alt.x - this.posX[cid], alt.z - this.posZ[cid]);
-      const { locMode, leg, spd } = this._selectMacroTravelMode(cid, dist, wCtx, r1);
-      const dur = Math.max(8, dist / Math.max(0.8, spd));
+    if (alt && destAff && alt.id === destAff.id) {
+      const hold = 30 + hash01(this.seed[cid], 463 + this._stepCount) * 30;
       this.trips.originX[ts] = this.posX[cid];
       this.trips.originZ[ts] = this.posZ[cid];
-      this.trips.destX[ts] = alt.x;
-      this.trips.destZ[ts] = alt.z;
-      this.trips.yaw[ts] = Math.atan2(-(alt.z - this.posZ[cid]), alt.x - this.posX[cid]);
-      this.trips.speed[ts] = spd;
+      this.trips.destX[ts] = this.posX[cid];
+      this.trips.destZ[ts] = this.posZ[cid];
+      this.trips.speed[ts] = 0;
       this.trips.tripStartT[ts] = simT;
-      this.trips.tripEndT[ts] = simT + dur;
+      this.trips.tripEndT[ts] = simT + hold;
       this.trips.dirtyMacro[ts] = 1;
-      this.destAffId[cid] = alt.id;
-      this.locMode[cid] = locMode;
-      this.tripLeg[cid] = leg;
       this.trips.routeCursor[ts] = 0;
-      this._scheduleEvent(cid, Math.min(this.trips.tripEndT[ts], simT + 6.5));
+      this._scheduleEvent(cid, simT + hold);
+    } else if (alt) {
+      this._startAlternativeTrip(cid, ts, alt, simT, wCtx, r1);
+    } else {
+      const retryDelay = 18 + hash01(this.seed[cid], 467 + this._stepCount) * 35;
+      this._releaseTripSlot(cid);
+      if (!this._strandedCids) this._strandedCids = new Set();
+      this._strandedCids.add(cid);
+      this.destAffId[cid] = -1;
+      this.locMode[cid] = LOC_SHELTER;
+      this.tripLeg[cid] = LEG_SHELTER;
+      this._scheduleEvent(cid, simT + retryDelay);
     }
+  }
+
+  _startAlternativeTrip(cid, ts, alt, simT, wCtx, r1) {
+    const ox = this.posX[cid], oz = this.posZ[cid];
+    const dist = Math.hypot(alt.x - ox, alt.z - oz);
+    const ms = this._selectMacroTravelModeInto(cid, dist, wCtx, r1, this._modeScratch, ox, oz, alt.x, alt.z);
+    const locMode = ms.locMode, leg = ms.leg, spd = ms.spd;
+    const dur = Math.max(8, dist / Math.max(0.8, spd));
+    this.trips.originX[ts] = this.posX[cid];
+    this.trips.originZ[ts] = this.posZ[cid];
+    this.trips.destX[ts] = alt.x;
+    this.trips.destZ[ts] = alt.z;
+    this.trips.yaw[ts] = Math.atan2(-(alt.z - this.posZ[cid]), alt.x - this.posX[cid]);
+    this.trips.speed[ts] = spd;
+    this.trips.tripStartT[ts] = simT;
+    this.trips.tripEndT[ts] = simT + dur;
+    this.trips.dirtyMacro[ts] = 1;
+    this.destAffId[cid] = alt.id;
+    this.locMode[cid] = locMode;
+    this.tripLeg[cid] = leg;
+    this.trips.routeCursor[ts] = 0;
+    this._scheduleEvent(cid, Math.min(this.trips.tripEndT[ts], simT + 6.5));
   }
 
   stepMacro(simT, dtOrWCtx = null, wCtxOrMax = null, maxProcessArg = 700) {
@@ -1832,6 +3365,18 @@ export class CitizenPopulationLedger {
     const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
     const nowT = Math.max(this._lastSimT, Number.isFinite(simT) ? simT : this._lastSimT);
     this._lastSimT = nowT;
+    if (wCtx) {
+      this._lastWCtx = wCtx;
+      if (Number.isFinite(wCtx.hour)) {
+        this._lastHour = wCtx.hour;
+        const rBucket = Math.floor((((wCtx.hour % 24) + 24) % 24) * 4);
+        if (rBucket !== this._lastRoleBucket) {
+          this._lastRoleBucket = rBucket;
+          this._roleSweepActive = true;
+          this._roleSweepRemaining = this.count;
+        }
+      }
+    }
     const targetAbs = Math.floor(nowT / WHEEL_STEP_SEC);
     if (targetAbs < this._wheelCursor) this._wheelCursor = targetAbs;
 
@@ -1860,7 +3405,7 @@ export class CitizenPopulationLedger {
         const isDue = dueT <= nowT + 1e-4;
         if (!isDue) {
           /* Re-bucket to future slot if moved out, or keep on current slot for next rotation */
-          const tgtSlot = Math.floor(dueT / WHEEL_STEP_SEC) & WHEEL_MASK;
+          const tgtSlot = Math.ceil(dueT / WHEEL_STEP_SEC) & WHEEL_MASK;
           if (tgtSlot !== slot) {
             this._wheelNext[cid] = this._wheelHead[tgtSlot];
             this._wheelHead[tgtSlot] = cid;
@@ -1885,9 +3430,15 @@ export class CitizenPopulationLedger {
 
       if (deferredHead >= 0) {
         if (hadCapDefer && targetAbs - absSlot > 24) {
-          const dstSlot = (targetAbs + 1) & WHEEL_MASK;
-          this._wheelNext[deferredTail] = this._wheelHead[dstSlot];
-          this._wheelHead[dstSlot] = deferredHead;
+          let dcid = deferredHead;
+          while (dcid >= 0) {
+            const dnext = this._wheelNext[dcid];
+            if (this.nextEventT[dcid] <= nowT) this.nextEventT[dcid] = (targetAbs + 1 + (dcid & 7)) * WHEEL_STEP_SEC;
+            const dstSlot = Math.ceil(this.nextEventT[dcid] / WHEEL_STEP_SEC) & WHEEL_MASK;
+            this._wheelNext[dcid] = this._wheelHead[dstSlot];
+            this._wheelHead[dstSlot] = dcid;
+            dcid = dnext;
+          }
           continue;
         }
         this._wheelNext[deferredTail] = this._wheelHead[slot];
@@ -1901,6 +3452,12 @@ export class CitizenPopulationLedger {
     }
     this._wheelCursor = nextCursor;
 
+    if (this._roleSweepActive && this.count > 0) {
+      const todRate = wCtx && Number.isFinite(wCtx.todRate) ? wCtx.todRate : (this._lastWCtx?.todRate || 0);
+      const batch = Math.min(todRate > 0.05 ? 2048 : 512, this.count);
+      this.refreshIndoorRoles(nowT, wCtx || this._lastWCtx, batch);
+    }
+
     const elapsedMs = typeof performance !== 'undefined' ? (performance.now() - t0) : 0;
     this.stats.macroEventsProcessed += processed;
     this.stats.lastMacroStepMs = elapsedMs;
@@ -1909,16 +3466,65 @@ export class CitizenPopulationLedger {
 
   onTimeScrub(simT, wCtx) {
     const n = this.count;
-    this._wheelHead.fill(-1);
-    this._wheelCursor = Math.floor(simT / WHEEL_STEP_SEC);
+    const prevSimT = this._lastSimT;
+    const newCursor = Math.floor(simT / WHEEL_STEP_SEC);
+    const jumpedBack = simT < prevSimT - 0.5;
+    let needWheelRelink = jumpedBack || (newCursor - this._wheelCursor >= WHEEL_SLOTS);
+    if (jumpedBack || newCursor > this._wheelCursor + WHEEL_SLOTS) {
+      this._wheelCursor = newCursor;
+    }
+    if (wCtx) {
+      this._lastSimT = simT;
+      this._lastWCtx = wCtx;
+      if (Number.isFinite(wCtx.hour)) this._lastHour = wCtx.hour;
+    }
+    const scrubHour = wCtx && Number.isFinite(wCtx.hour) ? wCtx.hour : this._lastHour;
+    const doRoles = Boolean(wCtx && this.registry);
+    if (doRoles) {
+      this._lastRoleBucket = Math.floor((((scrubHour % 24) + 24) % 24) * 4);
+      this._roleSweepActive = false;
+      this._roleSweepRemaining = 0;
+    }
+    const stamp = ((Math.max(0, simT) * NEED_TICK_HZ) | 0) & 0xFFFF;
+    const resetStamp = jumpedBack || (simT - prevSimT >= 16000);
+    const horizonT = simT + 180.0;
+    const items = this.registry?.items || null;
     for (let cid = 0; cid < n; cid++) {
-      this._wheelNext[cid] = -2;
+      if (resetStamp) this._needStamp[cid] = stamp;
+      const inId = this.insideAffId[cid];
+      if (doRoles && inId >= 0) {
+        this._refreshSingleIndoorRole(cid, scrubHour);
+      }
       if (this.tier[cid] !== TIER_MACRO) continue;
       if (this.healthState[cid] === HEALTH_CASUALTY || this.healthState[cid] === HEALTH_INCAPACITATED) continue;
-      const delay = 1.0 + hash01(this.seed[cid], 401) * 28.0;
-      this._scheduleEvent(cid, simT + delay);
+      const inAff = (inId >= 0 && items) ? items[inId] : null;
+      const closedIndoor = Boolean(
+        inAff && (inAff.destroyed || inAff.burning || inAff.contaminated || inAff.isClosed
+          || (wCtx && !isAffordanceOpen(inAff, scrubHour, wCtx))),
+      );
+      const curNext = this.nextEventT[cid];
+      const unlinked = this._wheelNext[cid] === -2;
+      if (closedIndoor || curNext > horizonT || curNext < simT || unlinked) {
+        const targetT = simT + 8.0 + hash01(this.seed[cid], 401) * 172.0;
+        this.nextEventT[cid] = targetT;
+        needWheelRelink = true;
+      }
     }
-    if (wCtx) this._lastSimT = simT;
+    if (needWheelRelink) {
+      this._wheelHead.fill(-1);
+      this._wheelCursor = newCursor;
+      for (let cid = 0; cid < n; cid++) {
+        this._wheelNext[cid] = -2;
+        if (this.tier[cid] !== TIER_MACRO) continue;
+        if (this.healthState[cid] === HEALTH_CASUALTY || this.healthState[cid] === HEALTH_INCAPACITATED) continue;
+        const nt = this.nextEventT[cid];
+        if (!(nt >= 0)) continue;
+        this.nextEventT[cid] = Math.max(simT + 0.05, nt);
+        const slot = Math.ceil(this.nextEventT[cid] / WHEEL_STEP_SEC) & WHEEL_MASK;
+        this._wheelNext[cid] = this._wheelHead[slot];
+        this._wheelHead[slot] = cid;
+      }
+    }
   }
 
   /* ---- Instant Disaster Interrupts for Offscreen & Indoor Macro Citizens ---- */
@@ -1936,12 +3542,14 @@ export class CitizenPopulationLedger {
           this.trips.speed[this.tripSlot[cid]] = 0;
           this.trips.waitReason[this.tripSlot[cid]] = WAIT_INJURED;
           this.trips.dirtyMacro[this.tripSlot[cid]] = 1;
+        } else if (this._strandedCids && this._strandedCids.delete(cid)) {
+          this.inTripCount = Math.max(0, this.inTripCount - 1);
         }
         this.casualtyCount++;
       }
     }
     const evToken = normalizeEventId(eventId);
-    if (evToken > 0) this.lastDisasterId[cid] = evToken;
+    if (evToken > 0) this._setLastDisasterId(cid, evToken);
     if (this.healthState[cid] === HEALTH_CASUALTY || this.healthState[cid] === HEALTH_INCAPACITATED) {
       const ts = this.tripSlot[cid];
       if (ts >= 0) {
@@ -1956,9 +3564,13 @@ export class CitizenPopulationLedger {
 
   _beginEvacLeg(cid, hazardX, hazardZ, safeDistM, simT) {
     if (this.healthState[cid] === HEALTH_CASUALTY || this.healthState[cid] === HEALTH_INCAPACITATED) return;
-    if (this.insideAffId[cid] >= 0) this.exitBuilding(cid);
+    if (this.insideAffId[cid] >= 0) this.exitBuilding(cid, true);
     const ts = this._ensureTripSlot(cid);
-    if (ts < 0) return;
+    if (ts < 0) {
+      this._scheduleEvent(cid, simT + 1);
+      return;
+    }
+    this._strandedCids?.delete(cid);
     const px = this.posX[cid], pz = this.posZ[cid];
     let dx = px - hazardX, dz = pz - hazardZ;
     let d = Math.hypot(dx, dz);
@@ -1985,6 +3597,7 @@ export class CitizenPopulationLedger {
     this.locMode[cid] = LOC_EVAC;
     this.tripLeg[cid] = LEG_EVAC;
     this.goalCode[cid] = GOAL_EVACUATE;
+    this._clearTransitPlan(cid);
     if (this.tier[cid] === TIER_MACRO) {
       this._scheduleEvent(cid, Math.min(this.trips.tripEndT[ts], simT + 10.0));
     }
@@ -1993,7 +3606,7 @@ export class CitizenPopulationLedger {
   _applyHazardToCitizen(cid, haz, simT, causeX, causeZ, outerRadius) {
     if (this.healthState[cid] === HEALTH_CASUALTY) return false;
     const evToken = normalizeEventId(haz.eventId ?? 1);
-    const sameEvent = evToken > 0 && this.lastDisasterId[cid] === evToken;
+    const sameEvent = evToken > 0 && this._getLastDisasterId(cid) === evToken;
     const srcX = Number.isFinite(haz.sourceX) ? haz.sourceX : causeX;
     const srcZ = Number.isFinite(haz.sourceZ) ? haz.sourceZ : causeZ;
 
@@ -2035,7 +3648,9 @@ export class CitizenPopulationLedger {
         this.exitBuilding(cid);
       }
       if (this.locMode[cid] !== LOC_EVAC) {
-        if (evToken > 0) this.lastDisasterId[cid] = evToken;
+        const hazAff = this.insideAffId[cid] >= 0 ? this.insideAffId[cid] : this.destAffId[cid];
+        if (hazAff >= 0) this.recordHazardMemory(cid, hazAff, simT);
+        if (evToken > 0) this._setLastDisasterId(cid, evToken);
         this._beginEvacLeg(cid, srcX, srcZ, outerRadius, simT);
         this.stats.disasterInterrupts++;
         return true;
@@ -2065,7 +3680,8 @@ export class CitizenPopulationLedger {
       const cid = ids[i];
       if (cid < 0 || cid >= this.count) continue;
       res.totalDisplaced++;
-      if (this.insideAffId[cid] >= 0) this.exitBuilding(cid);
+      if (this.insideAffId[cid] >= 0) this.exitBuilding(cid, true);
+      this.recordHazardMemory(cid, aff.id, simT);
       this.posX[cid] = aff.x;
       this.posZ[cid] = aff.z;
       this._updateCitizenCell(cid, aff.x, aff.z);
@@ -2255,18 +3871,37 @@ export class CitizenPopulationLedger {
     this.lastExitAffId.fill(-1);
     this.lastExitSimT.fill(-999);
     this.vaporized.fill(0);
+    if (this._lastDisasterMap) this._lastDisasterMap.clear();
+    if (this._memSlotByCid) {
+      this._memSlotByCid.clear();
+      this._memCount = 0;
+      if (this._memAvoidAffId) this._memAvoidAffId.fill(-1);
+      if (this._memAvoidUntilT) this._memAvoidUntilT.fill(0);
+      if (this._memLastDelaySec) this._memLastDelaySec.fill(0);
+      if (this._memHazardCount) this._memHazardCount.fill(0);
+    }
     for (let cid = 0; cid < this.count; cid++) {
       if (this.healthState[cid] !== HEALTH_ALIVE || this.locMode[cid] === LOC_EVAC || this.locMode[cid] === LOC_SHELTER) {
         const wasCas = this.healthState[cid] === HEALTH_CASUALTY;
         this.healthState[cid] = HEALTH_ALIVE;
-        this.lastDisasterId[cid] = 0;
         if (wasCas) {
           this.casualtyCount = Math.max(0, this.casualtyCount - 1);
           if (this.tripSlot[cid] >= 0) this.inTripCount++;
           else if (this.insideAffId[cid] < 0) {
             const hh = this.householdId[cid];
             const homeId = this.households.homeAffId[hh];
-            if (homeId >= 0) this.enterBuilding(cid, homeId, simT, 20 + hash01(this.seed[cid], 711) * 40);
+            const holdSec = 20 + hash01(this.seed[cid], 711) * 40;
+            if (homeId >= 0) {
+              if (!this.enterBuilding(cid, homeId, simT, holdSec, -1, null)) {
+                const homeAff = this.registry?.items[homeId] || null;
+                const alt = this._isRealCityRegistry
+                  ? (this._findUnderCapBuilding(cid, homeAff, true, true) || this._findUnderCapBuilding(cid, homeAff, false, true))
+                  : null;
+                if (!alt || !this.enterBuilding(cid, alt.id, simT, holdSec, -1, null)) {
+                  this.enterBuilding(cid, homeId, simT, holdSec, -1, _IGNORE_CAP_OPTS);
+                }
+              }
+            }
           }
         }
         if (this.locMode[cid] === LOC_EVAC || this.locMode[cid] === LOC_SHELTER) {
@@ -2277,8 +3912,6 @@ export class CitizenPopulationLedger {
           this._scheduleEvent(cid, simT + 2.0 + hash01(this.seed[cid], 709) * 20.0);
         }
         restored++;
-      } else {
-        this.lastDisasterId[cid] = 0;
       }
     }
     return restored;
@@ -2303,7 +3936,7 @@ export class CitizenPopulationLedger {
     out.isUniStudent = (fl & FLAG_IS_UNI_STU) !== 0;
     out.ownsPet = (fl & FLAG_OWNS_PET) !== 0;
     out.healthState = this.healthState[cid];
-    out.lastDisasterId = this.lastDisasterId[cid];
+    out.lastDisasterId = this._getLastDisasterId(cid);
     out.locMode = this.locMode[cid];
     out.tier = this.tier[cid];
     out.tripLeg = this.tripLeg[cid];
@@ -2315,6 +3948,17 @@ export class CitizenPopulationLedger {
     out.transitAffId = this.households.transitAffId[hh];
     out.destAffId = this.destAffId[cid];
     out.insideAffId = this.insideAffId[cid];
+    out.interiorRole = this.interiorRole[cid];
+    out.ownerVehId = this.getOwnerVehicleId(cid, null, false);
+    const bDeck = this._getPlanBoardDeck(cid);
+    if (bDeck >= 0) {
+      const tp = out._transitPlan || (out._transitPlan = { boardDeckId: -1, alightDeckId: -1 });
+      tp.boardDeckId = bDeck;
+      tp.alightDeckId = this._getPlanAlightDeck(cid);
+      out.transitPlan = tp;
+    } else {
+      out.transitPlan = null;
+    }
     out.tripChainId = ts >= 0 ? this.trips.tripChainId[ts] : -1;
     out.segId = ts >= 0 ? this.trips.segId[ts] : -1;
     out.routeCursor = ts >= 0 ? this.trips.routeCursor[ts] : 0;
@@ -2353,10 +3997,19 @@ export class CitizenPopulationLedger {
       this.trips.dirtyMacro[ts] = 1;
     }
     if (typeof src.destAffId === 'number') this.destAffId[cid] = src.destAffId;
-    if (typeof src.insideAffId === 'number') this.insideAffId[cid] = src.insideAffId;
+    // Only admission and exit can change membership in the occupancy chains.
+    if (this.insideAffId[cid] >= 0) {
+      this.locMode[cid] = LOC_INDOOR;
+      if (this.tier[cid] !== TIER_MACRO && Number.isFinite(src.stT) && src.st === 'inside_portal') this.nextEventT[cid] = this._lastSimT + Math.max(0, src.stT);
+    }
     if (typeof src.tripLeg === 'number') this.tripLeg[cid] = src.tripLeg;
-    if (typeof src.locMode === 'number') this.locMode[cid] = src.locMode;
+    if (typeof src.locMode === 'number' && src.locMode !== LOC_INDOOR && this.insideAffId[cid] < 0) this.locMode[cid] = src.locMode;
     if (typeof src.goalCode === 'number') this.goalCode[cid] = src.goalCode;
+    if (src.transitPlan === null) {
+      this._clearTransitPlan(cid);
+    } else if (src.transitPlan && typeof src.transitPlan.boardDeckId === 'number') {
+      this._setTransitPlan(cid, src.transitPlan.boardDeckId, typeof src.transitPlan.alightDeckId === 'number' ? src.transitPlan.alightDeckId : -1);
+    }
     if (typeof src.healthState === 'number') {
       this.setCitizenHealth(cid, src.healthState, src.lastDisasterId || 0);
     }
@@ -2372,7 +4025,7 @@ export class CitizenPopulationLedger {
     if (this._freeTop <= 0) return -1;
 
     this.sampleMacroPositionAt(cid, simT);
-    this._unscheduleEvent(cid);
+    this._unlinkEvent(cid);
 
     const slot = this._freeSlots[--this._freeTop];
     this.activeSlot[cid] = slot;
@@ -2418,7 +4071,8 @@ export class CitizenPopulationLedger {
       if (this.locMode[cid] === LOC_INDOOR) {
         const aff = this.insideAffId[cid] >= 0 ? this.registry?.items[this.insideAffId[cid]] : null;
         const stay = this._selectRealisticStaySec(aff, this.arch[cid], this.goalCode[cid], this.seed[cid]);
-        this._scheduleEvent(cid, simT + stay);
+        const due = this.nextEventT[cid];
+        this._scheduleEvent(cid, due > 0 ? Math.max(simT + 0.05, due) : simT + stay);
       } else {
         const ts = this.tripSlot[cid];
         if (ts >= 0) {
@@ -2457,6 +4111,7 @@ export class CitizenPopulationLedger {
     const isInInnerView = typeof opts.isInInnerView === 'function' ? opts.isInInnerView : null;
     const allowMidHydrate = opts.allowVisibleMidTripHydrate !== false;
     const demoteR2 = demoteR * demoteR;
+    const hardDemoteR2 = (mesoR + 180) * (mesoR + 180);
     const microR2 = microR * microR;
     const microOutR2 = microOutR * microOutR;
     const mesoR2 = mesoR * mesoR;
@@ -2471,7 +4126,10 @@ export class CitizenPopulationLedger {
       const d2 = dx * dx + dz * dz;
       const isHiddenIndoor = this.locMode[cid] === LOC_INDOOR && this.insideAffId[cid] >= 0;
       const isPrivateVeh = this.locMode[cid] === LOC_PRIVATE_VEH && this.healthState[cid] === HEALTH_ALIVE;
-      if (d2 > demoteR2 || isHiddenIndoor || isPrivateVeh) {
+      const keepVisible = !isHiddenIndoor && !isPrivateVeh && isInInnerView
+        && d2 <= hardDemoteR2 && this.activeCitizens.length < maxActive
+        && isInInnerView(this.posX[cid], this.posZ[cid]);
+      if ((d2 > demoteR2 && !keepVisible) || isHiddenIndoor || isPrivateVeh) {
         this.demoteCitizen(cid, simT, null, onDemote);
         demoted++;
       } else {
@@ -2524,7 +4182,16 @@ export class CitizenPopulationLedger {
             }
             const exitAge = simT - this.lastExitSimT[cid];
             const isRecentExit = this.lastExitAffId[cid] >= 0 && exitAge >= -0.05 && exitAge <= 3.5;
-            if (!isRecentExit && uTrip > 0.06 && !allowMidHydrate && isInInnerView && hs === HEALTH_ALIVE && lm !== LOC_EVAC && isInInnerView(px, pz)) {
+            let hasDoorOrigin = false;
+            if (uTrip <= 0.06 && !isRecentExit && this.lastExitAffId[cid] >= 0 && this.registry) {
+              const oAff = this.registry.items[this.lastExitAffId[cid]];
+              if (oAff && oAff.kind !== AFF_PARK && oAff.kind !== AFF_PKL) {
+                const odx = this.trips.originX[ts] - oAff.x;
+                const odz = this.trips.originZ[ts] - oAff.z;
+                hasDoorOrigin = (odx * odx + odz * odz) <= 6.25;
+              }
+            }
+            if (!isRecentExit && !hasDoorOrigin && !allowMidHydrate && isInInnerView && hs === HEALTH_ALIVE && lm !== LOC_EVAC && isInInnerView(px, pz)) {
               cid = next;
               continue;
             }
@@ -2579,6 +4246,7 @@ export class CitizenPopulationLedger {
           const adx = this.posX[acid] - camX, adz = this.posZ[acid] - camZ;
           const ad2 = adx * adx + adz * adz;
           if (ad2 <= preemptMinR2) continue;
+          if (isInInnerView && ad2 <= hardDemoteR2 && isInInnerView(this.posX[acid], this.posZ[acid])) continue;
           if (pN < preemptCap) {
             let pos = pN++;
             while (pos > 0 && pD2[pos - 1] < ad2) {
@@ -2628,6 +4296,157 @@ export class CitizenPopulationLedger {
     out.mesoCount = mesoCount;
     out.macroCount = this.count - this.activeCitizens.length;
     return out;
+  }
+
+  getBuildingActivitySummary(affId) {
+    const reg = this.registry;
+    if (!reg) return null;
+    const aff = typeof reg._resolveAffordance === 'function' ? reg._resolveAffordance(affId) : reg.items[affId];
+    if (!aff) return null;
+    const id = aff.id;
+    const inCap = id >= 0 && id < reg._occArrayCap && reg.affZoneOcc;
+    const zb = id * BLDG_ZONE_COUNT;
+    const zArr = reg.affZoneOcc;
+    const zones = {
+      groundPublic: inCap ? (zArr[zb + BLDG_ZONE_GROUND_PUBLIC] | 0) : (aff._zone0 | 0),
+      midWorkStudy: inCap ? (zArr[zb + BLDG_ZONE_MID_WORK_STUDY] | 0) : (aff._zone1 | 0),
+      upperResGuest: inCap ? (zArr[zb + BLDG_ZONE_UPPER_RES_GUEST] | 0) : (aff._zone2 | 0),
+      staffDuty: inCap ? (zArr[zb + BLDG_ZONE_STAFF_DUTY] | 0) : (aff._zone3 | 0),
+    };
+    const roleCounts = new Uint16Array(ROLE_COUNT);
+    const roles = {};
+    let roleTotal = 0;
+    const rc = aff._roleCounts;
+    if (rc) {
+      for (let r = 1; r < ROLE_COUNT; r++) {
+        const c = rc[r] | 0;
+        roleCounts[r] = c;
+        if (c > 0) {
+          roles[ROLE_NAMES[r]] = c;
+          roleTotal += c;
+        }
+      }
+    }
+    const occCount = (reg._liveAuthoritativeOccupancy && id >= 0 && id < reg._occArrayCap)
+      ? ((reg.affTotalOcc[id] | 0) + (aff._occ ? aff._occ.size : 0))
+      : (aff.occCount | 0);
+    const effCap = this._isRealCityRegistry
+      ? Math.max(aff.capacity | 0, aff.expectedLiveCap | 0)
+      : aff.capacity;
+    return {
+      affId: id,
+      osmId: aff.osmId,
+      name: aff.name || '',
+      kind: aff.kind,
+      occCount,
+      capacity: effCap,
+      expectedLiveCap: aff.expectedLiveCap,
+      destroyed: Boolean(aff.destroyed),
+      burning: Boolean(aff.burning),
+      contaminated: Boolean(aff.contaminated),
+      isClosed: Boolean(aff.isClosed),
+      zones,
+      roles,
+      roleCounts,
+      roleTotal,
+    };
+  }
+
+  getCitizenCausalState(cid, out = null, vehicleLedger = null) {
+    if (cid < 0 || cid >= this.count) return null;
+    const res = out || {};
+    const hh = this.householdId[cid];
+    const ts = this.tripSlot[cid];
+    const arch = this.arch[cid];
+    const gCode = this.goalCode[cid];
+    const lMode = this.locMode[cid];
+    const hState = this.healthState[cid];
+    const wCode = ts >= 0 ? this.trips.waitReason[ts] : WAIT_NONE;
+    const inAffId = this.insideAffId[cid];
+    const dstAffId = this.destAffId[cid];
+    const role = this.interiorRole[cid];
+    const reg = this.registry;
+    const inAff = (reg && inAffId >= 0) ? reg.items[inAffId] : null;
+    const dstAff = (reg && dstAffId >= 0) ? reg.items[dstAffId] : null;
+
+    const np = this.needsPacked[cid] >>> 0;
+    const en = np & 255;
+    const hu = (np >>> 8) & 255;
+    const wk = (np >>> 16) & 255;
+    const so = (np >>> 24) & 255;
+    const co = this.needComfort[cid];
+
+    res.citizenId = cid;
+    res.householdId = hh;
+    res.seed = this.seed[cid];
+    res.arch = arch;
+    res.archName = ARCH_NAMES[arch] || 'UNKNOWN';
+    res.goalCode = gCode;
+    res.goalName = GOAL_NAMES[gCode] || 'UNKNOWN';
+    res.locMode = lMode;
+    res.mode = LOC_MODE_KEYS[lMode] || 'walk';
+    res.modeName = LOC_MODE_NAMES[lMode] || 'UNKNOWN';
+    res.tripLeg = this.tripLeg[cid];
+    res.tier = this.tier[cid];
+    res.healthState = hState;
+    res.healthName = HEALTH_NAMES[hState] || 'ALIVE';
+    res.waitReasonCode = wCode;
+    res.waitReasonName = WAIT_REASON_NAMES[wCode] || 'NONE';
+    res.waitReason = wCode > 0 ? (WAIT_REASON_NAMES[wCode] || '') : '';
+    res.x = this.posX[cid];
+    res.y = ts >= 0 ? this.trips.posY[ts] : 0.24;
+    res.z = this.posZ[cid];
+    res.needsScale = 100;
+    res.homeAffId = this.households.homeAffId[hh];
+    res.workAffId = this.workAffId[cid];
+    res.destAffId = dstAffId;
+    res.destName = dstAff ? (dstAff.name || dstAff.osmId || '') : '';
+    res.insideAffId = inAffId;
+    res.insideName = inAff ? (inAff.name || inAff.osmId || '') : '';
+    res.insideZone = inAffId >= 0 ? this._getInsideZone(cid) : -1;
+    res.interiorRole = role;
+    res.interiorRoleName = ROLE_NAMES[role] || 'NONE';
+    res.interiorRoleLabel = ROLE_LABELS[role] || 'None';
+    res.ownerVehId = this.getOwnerVehicleId(cid, vehicleLedger, true);
+    res.nextEventT = this.nextEventT[cid];
+
+    const bDeck = this._getPlanBoardDeck(cid);
+    if (bDeck >= 0) {
+      const tp = res._transitPlan || (res._transitPlan = { boardDeckId: -1, alightDeckId: -1 });
+      tp.boardDeckId = bDeck;
+      tp.alightDeckId = this._getPlanAlightDeck(cid);
+      res.transitPlan = tp;
+    } else {
+      res.transitPlan = null;
+    }
+
+    const needs = res.needs || (res.needs = { hunger: 0, energy: 0, work: 0, social: 0, comfort: 0, raw: null });
+    needs.hunger = Math.round((hu / 255) * 100);
+    needs.energy = Math.round((en / 255) * 100);
+    needs.work = Math.round((wk / 255) * 100);
+    needs.social = Math.round((so / 255) * 100);
+    needs.comfort = Math.round((co / 255) * 100);
+    const raw = needs.raw || (needs.raw = { hunger: 0, energy: 0, work: 0, social: 0, comfort: 0 });
+    raw.hunger = hu;
+    raw.energy = en;
+    raw.work = wk;
+    raw.social = so;
+    raw.comfort = co;
+
+    const traits = res.traits || (res.traits = { rainTransit: 0, overtime: 0, punctuality: 0, social: 0, shift: 0 });
+    traits.rainTransit = this._getTraitRainTransit(cid);
+    traits.overtime = this._getTraitOvertime(cid);
+    traits.punctuality = this._getTraitPunctuality(cid);
+    traits.social = this._getTraitSocial(cid);
+    traits.shift = this._getTraitShift(cid);
+
+    const memory = res.memory || (res.memory = { avoidAffId: -1, avoidUntilT: 0, lastDelaySec: 0, hazardCount: 0 });
+    memory.avoidAffId = this._getMemAvoidAffId(cid);
+    memory.avoidUntilT = this._getMemAvoidUntilT(cid);
+    memory.lastDelaySec = this._getMemLastDelaySec(cid);
+    memory.hazardCount = this._getMemHazardCount(cid);
+
+    return res;
   }
 
   getStats() {

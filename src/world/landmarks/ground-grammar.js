@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getRoadCorridorIntel } from '../road-corridor-intel.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 /* ============================================================================
    JAKSIM ARCHITECTURAL LAND-USE GROUND GRAMMAR & BIODIVERSE PLANTING ENGINE
@@ -1175,18 +1176,14 @@ export function createGroundGrammar(ctx) {
       emitBollard(bx, bz, y0 + 0.08, fid, true);
     }
 
-    /* 4) Optional parked white logistics box trucks backed flush to dock bumpers */
+    /* 4) Optional parked white logistics box trucks backed flush to dock bumpers (nose faces +fr.v) */
     const nTrucks = Math.min(nBays, spec.trucks ?? 1);
+    const truckRy = Math.atan2(-fr.v[1], fr.v[0]);
+    const truckRgb = [0.92, 0.92, 0.90];
     for (let t = 0; t < nTrucks; t++) {
       const tu = -((nBays - 1) * 0.5) * bayW + t * bayW;
-      const tv = dockD + 4.4;
-      /* Cargo box + cab + windshield + 4 wheels */
-      LMK.put(matWhiteClean, box(fr, tu, tv - 1.25, y0 + 1.05, 2.35, 2.45, 5.2), fid);
-      LMK.put(matWhiteClean, box(fr, tu, tv + 2.35, y0 + 0.58, 2.20, 2.10, 1.85), fid);
-      LMK.put(matDarkCharc,  box(fr, tu, tv + 3.28, y0 + 1.48, 2.02, 0.82, 0.10), fid);
-      for (const [wu, wv] of [[-1.05, tv - 2.6], [1.05, tv - 2.6], [-1.05, tv + 2.2], [1.05, tv + 2.2]]) {
-        LMK.put(matDarkCharc, box(fr, tu + wu, wv, y0 + 0.08, 0.28, 0.82, 0.82), fid);
-      }
+      const [tx, tz] = fr.P(tu, dockD + 2.80);
+      parkVehicle(ctx, tx, tz, truckRy, y0 + 0.08, 'boxvan', truckRgb);
     }
   };
 

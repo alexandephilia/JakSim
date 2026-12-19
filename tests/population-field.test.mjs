@@ -5,6 +5,7 @@ import zlib from 'node:zlib';
 import { CitywideAffordanceRegistry, CANONICAL_RAIL_PORTALS } from '../src/sim/citywide-world-intelligence.js';
 import { createPopulationField, censusOf, VEH_CLASSES } from '../src/sim/population-field.js';
 import { evaluateWorldContext } from '../src/sim/unified-agent-kernel.js';
+import { createBuildingOccupancyGpu } from '../src/sim/building-occupancy-gpu.js';
 
 /* The real 51 km2 dataset with true footprint areas: the field must stand on world data alone. */
 const RAW = JSON.parse(zlib.gunzipSync(fs.readFileSync('public/data/jakpus.json.gz')).toString());
@@ -158,11 +159,17 @@ test('building occupancy: one daily rhythm, damage from the field dims the GPU t
   const people = pf.res[i] + pf.jobs[i] + pf.stu[i] + pf.vis[i] * 0.35;
   pf.scheduleFn = (aff, w, out) => { out[0] = 128; return out; };
   assert.ok(Math.abs(pf.occupancyAt(i, { hour: 10 }) - people * 128 / 255) < 1e-3, 'field counts people with the injected window schedule');
+  const office = {...REG.items[i], id: i, occCount: 20};
+  const gpu = createBuildingOccupancyGpu({BID: new Map([[office.osmId, 0]]), populationField: pf}, {items: [office]});
+  gpu.update({hour: 10}, 1);
+  const before = gpu.texture.image.data[0];
   pf.onAffordanceDamaged(i, 2, { hour: 10 }, 0);
+  pf.flushDamage();
+  gpu.update({hour: 10}, 0);
+  const after = gpu.texture.image.data[0];
+  gpu.dispose();
+  assert.ok(before > 0 && after < before * 0.4, `damage must dim the occupied office immediately: ${before} -> ${after}`);
   assert.ok(pf.occupancyAt(i, { hour: 10 }) < people * 0.5 * 0.4, 'heavy damage removes most occupants');
-  const gpu = fs.readFileSync('src/sim/building-occupancy-gpu.js', 'utf8');
   const life = fs.readFileSync('src/sim/trains-peds-life.js', 'utf8');
-  assert.match(gpu, /const pfK = pf \? _pfPresenceK\(pf, aff\.id\) : 1;/);
-  assert.match(gpu, /\(ctx\.populationField\?\._damageEpoch \|\| 0\) !== _lastPfEpoch/);
   assert.match(life, /populationField\.scheduleFn = computeBuildingOccTexel;/);
 });

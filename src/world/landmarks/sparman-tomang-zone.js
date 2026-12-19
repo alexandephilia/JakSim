@@ -265,31 +265,11 @@ export function initSparmanTomangZone(ctx) {
 
   const carPalette = [matCarWht, matCarSilv, matCarBlk, matCarNavy, matCarMaroon];
   const putVehicle = (wx, wz, yaw, variant = 'sedan', bodyMat = matCarSilv, yBase = 0.28) => {
-    if (variant !== 'van') return parkVehicle(ctx, wx, wz, -yaw, yBase);
-    const fc = frame(wx, wz, yaw);
-    const isVan = variant === 'van';
-    const isSuv = variant === 'suv' || variant === 'mpv';
-    const len = isVan ? 4.55 : isSuv ? 4.45 : 4.25;
-    const wid = isVan ? 1.88 : 1.82;
-    const bodyH = isVan ? 0.92 : isSuv ? 0.72 : 0.62;
-    const cabH = isVan ? 0.86 : isSuv ? 0.62 : 0.52;
-    const cabLen = isVan ? 3.55 : isSuv ? 2.75 : 2.25;
-    const cabOff = isVan ? -0.18 : isSuv ? -0.22 : -0.16;
-
-    LMK.put(bodyMat, box(fc, 0, 0, yBase + 0.24, len, bodyH, wid), -1);
-    LMK.put(matDarkCharc, box(fc, cabOff, 0, yBase + 0.24 + bodyH, cabLen, cabH, wid * 0.84), -1);
-    LMK.put(bodyMat, box(fc, cabOff, 0, yBase + 0.24 + bodyH + cabH, cabLen * 0.88, 0.08, wid * 0.80), -1);
-    if (isVan) {
-      // Telkom Akses / corporate service van side red stripe & roof ladder rack
-      LMK.put(matTelkomRed, box(fc, -0.35, 0, yBase + 0.42, len * 0.76, 0.24, wid + 0.04), -1);
-      LMK.put(matCoolSilver, box(fc, -0.20, 0, yBase + 0.34 + bodyH + cabH, 2.4, 0.08, 1.15), -1);
+    if (variant === 'van') {
+      const c = bodyMat?.color;
+      return parkVehicle(ctx, wx, wz, -yaw, yBase, 'boxvan', c ? [c.r, c.g, c.b] : null);
     }
-    // Headlights & taillights
-    LMK.put(lbGlow,  box(fc, len * 0.5 + 0.02, 0, yBase + 0.46, 0.04, 0.14, wid * 0.72), -1);
-    LMK.put(spbuRed, box(fc, -len * 0.5 - 0.02, 0, yBase + 0.46, 0.04, 0.14, wid * 0.72), -1);
-    for (const du of [-len * 0.30, len * 0.30]) for (const dv of [-wid * 0.46, wid * 0.46]) {
-      LMK.put(matAndesite, box(fc, du, dv, yBase, 0.54, 0.42, 0.22), -1);
-    }
+    return parkVehicle(ctx, wx, wz, -yaw, yBase);
   };
   const putParkedCar = (wx, wz, yaw, bodyMat, yBase = 0.30) => parkVehicle(ctx, wx, wz, -yaw, yBase);
 
@@ -313,13 +293,8 @@ export function initSparmanTomangZone(ctx) {
   };
 
   const putMotorcycle = (wx, wz, yaw, bodyMat = matCarBlk, yBase = 0.16) => {
-    const fm = frame(wx, wz, yaw);
-    LMK.put(matAndesite, box(fm, -0.58, 0, yBase, 0.44, 0.44, 0.14), -1);
-    LMK.put(matAndesite, box(fm,  0.58, 0, yBase, 0.44, 0.44, 0.14), -1);
-    LMK.put(bodyMat,     box(fm,  0.04, 0, yBase + 0.28, 1.18, 0.34, 0.36), -1);
-    LMK.put(matDarkCharc,box(fm, -0.22, 0, yBase + 0.62, 0.66, 0.14, 0.30), -1);
-    LMK.put(matCoolSilver, box(fm, 0.48, 0, yBase + 0.72, 0.14, 0.26, 0.64), -1);
-    LMK.put(lbGlow,      box(fm,  0.58, 0, yBase + 0.68, 0.06, 0.12, 0.16), -1);
+    const c = bodyMat?.color;
+    parkVehicle(ctx, wx, wz, -yaw, yBase, 'moto', c ? [c.r, c.g, c.b] : null);
   };
 
   const putMotoParkingShelter = (fr, uC, vC, len = 10.0, wid = 4.2, yBase = 0.28, opts = {}) => {

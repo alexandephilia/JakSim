@@ -164,13 +164,15 @@ test('3. Citywide VehiclePortalRegistry builds house/building/parking/terminal/d
 });
 
 test('4. Source contracts: zero duplicate Meso spawner, zero mid-road pop-in bypasses, hard crosswalk/ped yield & disaster indoor handoff', () => {
-  const pedsSrc = fs.readFileSync(new URL('../src/sim/trains-peds-life.js', import.meta.url), 'utf8');
+  const pedsSrc = fs.readFileSync(new URL('../src/sim/trains-peds-life.js', import.meta.url), 'utf8')
+    + '\n' + fs.readFileSync(new URL('../src/sim/pedestrian/locomotion/motion-commit.js', import.meta.url), 'utf8')
+    + '\n' + fs.readFileSync(new URL('../src/sim/pedestrian/rendering/presenter.js', import.meta.url), 'utf8');
   const trSrc = fs.readFileSync(new URL('../src/sim/traffic.js', import.meta.url), 'utf8');
   const mobSrc = fs.readFileSync(new URL('../src/disaster/mobility.js', import.meta.url), 'utf8');
 
   assert.doesNotMatch(pedsSrc, /function _spawnMesoSlot/, 'fake disconnected _spawnMesoSlot must remain deleted');
   assert.doesNotMatch(pedsSrc, /function stepMesoCrowd/, 'fake disconnected stepMesoCrowd must remain deleted');
-  assert.match(pedsSrc, /resolveVehicleObbPoint/, 'PEDS must enforce hard 3D vehicle OBB separation across grounded states');
+  assert.match(pedsSrc, /queryVehicleBlock/, 'PEDS must enforce hard 3D vehicle OBB separation across grounded states');
   assert.match(pedsSrc, /ctx\.PED_SPATIAL = PED_SPATIAL/, 'trains-peds-life must publish live PED_SPATIAL for traffic yielding');
 
   assert.match(trSrc, /const inStrictFrustum =/, 'traffic.js must enforce strict frustum guard without perspective maxD blind gap');

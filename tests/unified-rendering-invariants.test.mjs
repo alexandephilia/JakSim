@@ -127,7 +127,7 @@ test('unified celestial, nighttime PJU optics, wet-road AA, and contextual vehic
   const veg = read('src/world/vegetation/trees-wind-bakes.js');
   const gnd = read('src/world/ground.js');
   const trf = read('src/sim/traffic.js');
-  const trn = read('src/sim/trains-peds-life.js');
+  const trn = read('src/sim/rail/rail-engine.js');
 
   assert.match(sky, /float ovSky = clamp\(uOvercast, 0\.0, 1\.0\);/, 'sky overcast must not be locked to slow-drying ground uWet');
   assert.match(sky, /const warmAM = \(1 - THREE\.MathUtils\.smoothstep\(sinE, 0\.02, 0\.56\)\) \* \(1 - isPM\);/, 'warmAM must cover 07:00-08:30 golden morning sunlight instead of cutting off at 08:00');

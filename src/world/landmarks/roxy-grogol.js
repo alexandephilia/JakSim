@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 export function initRoxyGrogol(ctx) {
   const { frame, hollowParapet, polyLimasan, safeInset } = ctx.LK;
@@ -1314,13 +1315,8 @@ export function initRoxyGrogol(ctx) {
       LMK.put(matDarkCharc, cyl(x, z, y0, 0.88, 0.09, 0.08, 6), -1);
       LMK.put(lbGlow,       cyl(x, z, y0 + 0.84, 0.16, 0.10, 0.10, 6), -1);
     };
-    const putKtCar = (x, z, yaw, matBody, y0 = 0.16) => {
-      const fc = frame(x, z, yaw);
-      LMK.put(matBody,      box(fc, 0, 0, y0 + 0.26, 4.35, 0.72, 1.78), -1);
-      LMK.put(matDarkCharc, box(fc, -0.18, 0, y0 + 0.96, 2.35, 0.56, 1.56), -1);
-      for (const wx of [-1.35, 1.35]) for (const wz of [-0.88, 0.88]) {
-        LMK.put(matDarkCharc, cyl(...fc.P(wx, wz), y0 + 0.02, 0.28, 0.30, 0.30, 6), -1);
-      }
+    const putKtCar = (x, z, yaw, matBody, y0 = 0.16, kind = 'car') => {
+      parkVehicle(ctx, x, z, -yaw, y0, kind);
     };
     const putKtPlanter = (x, z, w, d, yaw = -0.068, wantPalm = false) => {
       const fp = frame(x, z, yaw);
@@ -1354,7 +1350,7 @@ export function initRoxyGrogol(ctx) {
       for (let k = 0; k < 7; k++) {
         const px = -3290 + k * 5.2;
         const pz = -1873.4 - k * 0.35;
-        putKtCar(px, pz, Math.PI * 0.5, k === 0 ? matWhiteClean : carMats[k % carMats.length]);
+        putKtCar(px, pz, Math.PI * 0.5, k === 0 ? matWhiteClean : carMats[k % carMats.length], 0.14, k === 0 ? 'ambulance' : 'car');
         LMK.put(matWhiteClean, box(frame(px + 2.5, pz, 0), 0, 0, 0.14, 0.10, 0.03, 5.0), -1);
       }
       // Kanopi selasar tunggu pasien & bangku teduh
@@ -1437,10 +1433,8 @@ export function initRoxyGrogol(ctx) {
        ======================================================================== */
     {
       const putRoxyMoto = (x, z, yaw, colMat, y0 = 0.14) => {
-        const fm = frame(x, z, yaw);
-        LMK.put(matDarkCharc, box(fm, 0, 0, y0 + 0.12, 1.72, 0.36, 0.42), -1);
-        LMK.put(colMat,       box(fm, 0.15, 0, y0 + 0.48, 0.92, 0.44, 0.48), -1);
-        LMK.put(matDarkCharc, box(fm, -0.32, 0, y0 + 0.54, 0.65, 0.18, 0.40), -1);
+        const c = colMat?.color;
+        parkVehicle(ctx, x, z, -yaw, y0, 'moto', c ? [c.r, c.g, c.b] : null);
       };
       const putRoxyBusShelter = (x, z, yaw, key, label) => {
         const fb = frame(x, z, yaw);

@@ -174,7 +174,7 @@ export function buildRusunKSTubun(ctx,b,m) {
     if(!clearPoint(ctx,ring,px,pz,2.60))continue;
     block(m.trim,at,px-1.42,pz,.086,.11,.025,4.72,'parking-divider');
     block(m.metal,at,px,pz-2.03,.086,1.08,.09,.16,'parking-stop');
-    if(ctx.WORLD_ANCHORS&&i!==1)parkVehicle(ctx,px,pz,0,.11,i===3?'motor':'car');
+    if(ctx.WORLD_ANCHORS&&i!==1)parkVehicle(ctx,px,pz,0,.11,i===3?'moto':'car');
   }
 }
 

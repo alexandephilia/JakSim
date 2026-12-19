@@ -35,8 +35,8 @@ export const THAMRIN_PRECINCT_NO_TREE_RECTS = Object.freeze([
   [-459.5, -422, 184, 277],
   // 3) Gedung Jaya west parking and adjacent canal
   [-624, -540, 278, 354],
-  // 4) Air Mancur Thamrin & Patung Kuda Arjuna Wijaya monument pools & plaza
-  [-542, -488, -424, -304],
+  // 4) Air Mancur Thamrin & Patung Kuda Arjuna Wijaya roundabout, pools & splitter islands
+  [-562, -468, -424, -278],
   // 5) Bank Indonesia South Botanical Park (real OSM lawns w655649081 & w655649079)
   [-702, -533, -158, -44],
   // Keep the patterned, low-planted rear ground between the two Cideng rows.

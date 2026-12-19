@@ -33,6 +33,18 @@ const PROFILE = Object.freeze({
 //                       spreads to, both x head radius;
 //   ringBand/ringTube   band width (x head radius) and tube thickness (x).
 const RING = Object.freeze({ ringDelay: 0, ringFade: 1.8, ringBase: 1.14, ringMax: 2.85, ringBand: .42, ringTube: 1 });
+export const MUSHROOM_SHAPES = Object.freeze({
+  tower: Object.freeze({ width: .84, height: 1.14, thickness: 1.16, lobes: 1.55 }),
+  vortex: Object.freeze({ width: 1.06, height: 1.05, thickness: 1.38, lobes: 1.55 }),
+  pyro: Object.freeze({ width: 1.04, height: 1.09, thickness: 1.16, lobes: 1.62 }),
+});
+
+// One clock for the GPU dust sources, raymarched skirt and fallback billows.
+export function groundSpread(age, cloud) {
+  const u = Math.min(1, Math.max(0, age / Math.max(.1, cloud.domeDur + cloud.roll * .8)));
+  return u * (2 - u);
+}
+
 const CLOUD = Object.freeze({
   localized: Object.freeze({ domeDur: 2.3, fireball: 5.2, fireballRate: 3.1, lift: .088, heatDecay: .095,
     umbrella: .026, spin: 1, stemMin: .11, stemMax: .16, layerMin: .66, layerMax: .76, ringPush: 11, ringGrow: 11,

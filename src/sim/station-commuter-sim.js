@@ -15,13 +15,40 @@
  */
 import { stepDampedYaw, clamp } from './unified-agent-kernel.js';
 import {
+  MAX_TRAIN_CAPACITY,
   createTripTransactionManager,
   buildMultiSegmentVerticalPath,
   sampleVerticalPathInto,
+  stepVerticalPathHeadway,
+  removeVerticalPathHeadway,
 } from './trip-transactions.js';
 
 const _stairSample = { x: 0, y: 0, z: 0, dx: 0, dz: 0, slope: 0, done: false };
 const _railSteerTmp = { dirX: 0, dirZ: 0, blocked: false, clearSide: 0, hitKind: 0 };
+const _railHwTmp = { nextS: 0, speed: 0, slowed: false };
+const _railRes = { handled: true, mv: 0, actM: 0, visible: true, slope: 0 };
+const _ugSchedTmp = { doorsOpen: false, consistId: 0, waitSec: 0, stationIdx: 0, mod: 0, cycle: 0 };
+const MRT_CONSIST_BOARD_CAP = 40;
+
+function _setRailRes(mv, actM, visible, slope = 0) {
+  _railRes.mv = mv;
+  _railRes.actM = actM;
+  _railRes.visible = visible;
+  _railRes.slope = slope;
+  return _railRes;
+}
+
+function _isRailState(st) {
+  return (
+    st === 'rail_stair_in' || st === 'rail_tap_in' ||
+    st === 'rail_wait' || st === 'rail_board' ||
+    st === 'riding_rail' || st === 'rail_alight' ||
+    st === 'rail_tap_out' || st === 'rail_stair_out'
+  );
+}
+
+const _railPedHwId = (p) => (typeof p.id === 'number' && Number.isFinite(p.id) ? p.id : (typeof p.citizenId === 'number' && Number.isFinite(p.citizenId) ? p.citizenId : -1));
+const _railHwKey = (rSt, isExit) => (((rSt?._stairKey ?? 0) | 0) << 1) | (isExit ? 1 : 0);
 
 /* Authoritative Rail Station Platform Anchors (exact verified OSM coordinates across KRL, MRT, LRT, ARS, KAI) */
 export const RAIL_STATION_PORTALS = [
@@ -156,18 +183,39 @@ export function initStationCommuterSim(ctx) {
   const _openByTrainId = new Map();
   const _trainPosById = new Map();
   const _pendingAlightByTrain = new Map();
+  const _stairHeadway = new Map();
+  const _lastTrainSeenByStation = new Map();
+  const _lastTrainArrivalByStation = new Map();
+  const _lastTrainIdByStation = new Map();
+  const _avgHeadwayByStation = new Map();
+  const _openInfoPool = [];
+  const _openListPool = [];
+  const _trainPosPool = [];
+  /* Fixed per-(underground station x direction) boarding counters for current MRT dwell (6 stations x 2 dirs <= 16) */
+  const _ugSlotConsist = new Int32Array(16).fill(-1);
+  const _ugSlotBoarded = new Uint16Array(16);
+  let _openInfoUsed = 0;
+  let _openListUsed = 0;
+  let _trainPosUsed = 0;
+  let _simT = 0;
+  let _nextStairKey = 1;
   let ticks = 0;
 
   /* Merge verified core portals + dynamically discovered OSM RAIL_STATIONS (strictly excluding Depo Tanah Abang!) */
   const STATIONS = RAIL_STATION_PORTALS.map(s => {
     const entry = {
       ...s,
+      _stairKey: _nextStairKey++,
+      _platSurfaceId: `rail_plat:${s.id}`,
+      _stairSurfaceId: `rail_stair:${s.id}`,
       portals: s.portals ? s.portals.map(pt => ({ ...pt })) : null,
     };
     entry.stairPath = _buildStationStairPath(entry);
     if (entry.portals) {
       for (let i = 0; i < entry.portals.length; i++) {
         entry.portals[i].stairPath = _buildStationStairPath(entry, entry.portals[i].x, entry.portals[i].z);
+        entry.portals[i]._stairKey = _nextStairKey++;
+        entry.portals[i]._stairSurfaceId = `rail_stair:${s.id}:${entry.portals[i].ref || i}`;
       }
     }
     return entry;
@@ -188,8 +236,9 @@ export function initStationCommuterSim(ctx) {
         }
       }
       if (!dup) {
+        const stId = rs.id || `osm_st_${i}`;
         const st = {
-          id: rs.id || `osm_st_${i}`,
+          id: stId,
           name: rs.name || 'Stasiun Kereta',
           x: rs.x + 14,
           z: rs.z + 8,
@@ -199,6 +248,9 @@ export function initStationCommuterSim(ctx) {
           yPlat: rs.y ?? 1.35,
           mode: rs.mode || rs.kind || 'krl',
           underground: false,
+          _stairKey: _nextStairKey++,
+          _platSurfaceId: `rail_plat:${stId}`,
+          _stairSurfaceId: `rail_stair:${stId}`,
         };
         st.stairPath = _buildStationStairPath(st);
         STATIONS.push(st);
@@ -215,6 +267,7 @@ export function initStationCommuterSim(ctx) {
     openDoorTrains: 0,
     activeBoarding: 0,
     activeAlighting: 0,
+    abortedBoards: 0,
     ridingTrains: 0,
     turnstileTaps: 0,
     emergencyEgresses: 0,
@@ -258,14 +311,36 @@ export function initStationCommuterSim(ctx) {
    * (`T.doorOpen > 0.35`) to its matching station portal, keeping `T.passengersCrossing` authoritative
    * for door-interlock safety BEFORE `stepTrain` evaluates departures!
    */
+  function _stationPlatSurfaceId(rSt) {
+    return rSt?._platSurfaceId || 'rail_platform';
+  }
+
+  function _stationStairSurfaceId(rSt) {
+    return rSt?._stairSurfaceId || 'rail_stair';
+  }
+
   function beginRailFrame(TRAINS, dt = 0.05) {
+    const safeDt = (Number.isFinite(dt) && dt > 0) ? dt : 0;
+    const prevSimT = _simT;
+    _simT += safeDt;
+    const extSimT = ctx.state?.simT;
+    if (Number.isFinite(extSimT) && Math.abs(_simT - extSimT) > 0.5) {
+      if (extSimT < prevSimT - 5.0) {
+        _ugSlotConsist.fill(-1);
+        _ugSlotBoarded.fill(0);
+      }
+      _simT = extSimT;
+    }
     _openByStation.clear();
     _openByTrainId.clear();
     _trainPosById.clear();
     _pendingAlightByTrain.clear();
+    _openInfoUsed = 0;
+    _openListUsed = 0;
+    _trainPosUsed = 0;
     audit.openStops.length = 0;
 
-    txMgr.beginRailFrame(TRAINS, dt);
+    txMgr.beginRailFrame(TRAINS, safeDt);
 
     let openCnt = 0;
     if (TRAINS && TRAINS.length) {
@@ -273,7 +348,16 @@ export function initStationCommuterSim(ctx) {
         const T = TRAINS[ti];
         if (!T) continue;
         if (Number.isFinite(T._headX) && Number.isFinite(T._headZ)) {
-          _trainPosById.set(T.id, { x: T._headX, y: T._headY ?? 1.35, z: T._headZ, mode: T.service || T.kind || 'krl' });
+          let tp;
+          if (_trainPosUsed < _trainPosPool.length) {
+            tp = _trainPosPool[_trainPosUsed++];
+            tp.x = T._headX; tp.y = T._headY ?? 1.35; tp.z = T._headZ; tp.mode = T.service || T.kind || 'krl';
+          } else {
+            tp = { x: T._headX, y: T._headY ?? 1.35, z: T._headZ, mode: T.service || T.kind || 'krl' };
+            _trainPosPool.push(tp);
+            _trainPosUsed++;
+          }
+          _trainPosById.set(T.id, tp);
         }
         if (T.doorOpen > 0.35 && T.doorSpots && T.doorSpots.length > 0 && !T._braking && !T._wreck) {
           openCnt++;
@@ -287,9 +371,43 @@ export function initStationCommuterSim(ctx) {
           }
           if (bestSt) {
             txMgr.bindTrainToStation(T.id, bestSt.id);
-            const info = { train: T, station: bestSt, spots: T.doorSpots };
+            const prevId = _lastTrainIdByStation.get(bestSt.id);
+            const prevSeen = _lastTrainSeenByStation.get(bestSt.id);
+            if (prevId !== T.id || prevSeen === undefined || (_simT - prevSeen) > 12.0) {
+              const prevArr = _lastTrainArrivalByStation.get(bestSt.id);
+              if (prevArr !== undefined) {
+                const gap = _simT - prevArr;
+                if (gap >= 15.0 && gap <= 1200.0) {
+                  const prevAvg = _avgHeadwayByStation.get(bestSt.id);
+                  _avgHeadwayByStation.set(bestSt.id, prevAvg === undefined ? gap : (prevAvg * 0.7 + gap * 0.3));
+                }
+              }
+              _lastTrainArrivalByStation.set(bestSt.id, _simT);
+              _lastTrainIdByStation.set(bestSt.id, T.id);
+            }
+            _lastTrainSeenByStation.set(bestSt.id, _simT);
+
+            let info;
+            if (_openInfoUsed < _openInfoPool.length) {
+              info = _openInfoPool[_openInfoUsed++];
+              info.train = T; info.station = bestSt; info.spots = T.doorSpots;
+            } else {
+              info = { train: T, station: bestSt, spots: T.doorSpots };
+              _openInfoPool.push(info);
+              _openInfoUsed++;
+            }
             let list = _openByStation.get(bestSt.id);
-            if (!list) { list = []; _openByStation.set(bestSt.id, list); }
+            if (!list) {
+              if (_openListUsed < _openListPool.length) {
+                list = _openListPool[_openListUsed++];
+                list.length = 0;
+              } else {
+                list = [];
+                _openListPool.push(list);
+                _openListUsed++;
+              }
+              _openByStation.set(bestSt.id, list);
+            }
             list.push(info);
             _openByTrainId.set(T.id, info);
             audit.openStops.push(bestSt.name);
@@ -325,6 +443,8 @@ export function initStationCommuterSim(ctx) {
         z: bestPortal.z,
         portalRef: bestPortal.ref,
         stairPath: bestPortal.stairPath || best.stairPath,
+        _stairKey: bestPortal._stairKey ?? best._stairKey,
+        _stairSurfaceId: bestPortal._stairSurfaceId || best._stairSurfaceId,
       };
     }
     return best;
@@ -343,29 +463,50 @@ export function initStationCommuterSim(ctx) {
    * Strictly non-levitating multi-segment 3D stairs (<= 30 deg slope), smooth platform-to-door elevation,
    * alight-before-board ordering, and working door-interlock safety!
    */
+  function _abortRailBoardingToWait(p, rSt, reason, rr) {
+    if (p.railTrainId >= 0) {
+      txMgr.abortRailBoard(p.railTrainId, p.id);
+      p.railTrainId = -1;
+    }
+    audit.activeBoarding = Math.max(0, audit.activeBoarding - 1);
+    audit.abortedBoards++;
+    p.railDoorSpot = null;
+    p.railTargetY = NaN;
+    if (Number.isFinite(rSt.yPlat)) p.y = rSt.yPlat;
+    p.st = 'rail_wait';
+    p.stT = rr ? rr(90, 160) : _rr(90, 160);
+    if (!Number.isFinite(p._railWaitSec)) p._railWaitSec = 0;
+    p.surfaceKind = 'rail_platform';
+    p.surfaceId = _stationPlatSurfaceId(rSt);
+    p.waitReason = reason || 'Missed train, waiting for next train';
+  }
+
   function stepRailPed(p, dt, R, rr, findNearestWalkSeg, projectOnSeg) {
     let st = p.st;
-    const isRailState = (
-      st === 'rail_stair_in' || st === 'rail_tap_in' ||
-      st === 'rail_wait' || st === 'rail_board' ||
-      st === 'riding_rail' || st === 'rail_alight' ||
-      st === 'rail_tap_out' || st === 'rail_stair_out'
-    );
-    if (!isRailState) return null;
+    if (!_isRailState(st)) return null;
 
     const rSt = p.railStation;
     if (!rSt) {
-      p.st = 'walk'; p.stT = rr(12, 24);
+      p.surfaceKind = 'sidewalk'; p.surfaceId = ''; p.waitReason = '';
+      p.st = 'walk'; p.stT = rr ? rr(12, 24) : _rr(12, 24);
       return null;
     }
 
     const hazard = ctx.disasterMobility;
     if (hazard && st !== 'riding_rail' && st !== 'rail_stair_out' && hazard.danger(p.x, p.z)) {
-      if (st === 'rail_board' && p.railTrainId >= 0) {
+      if (st === 'rail_stair_in') {
+        removeVerticalPathHeadway(_stairHeadway, _railHwKey(rSt, false), _railPedHwId(p));
+        p._railOnStair = false;
+      } else if (st === 'rail_board' && p.railTrainId >= 0) {
         txMgr.abortRailBoard(p.railTrainId, p.id);
+        p.railTrainId = -1;
+        p.railDoorSpot = null;
+        p.railTargetY = NaN;
         audit.activeBoarding = Math.max(0, audit.activeBoarding - 1);
+        audit.abortedBoards++;
       } else if (st === 'rail_alight' && p.railTrainId >= 0) {
         txMgr.finishRailAlight(p.railTrainId, p.id);
+        p.railTrainId = -1;
         audit.activeAlighting = Math.max(0, audit.activeAlighting - 1);
       }
       if (hazard.sampleHazard) {
@@ -373,6 +514,9 @@ export function initStationCommuterSim(ctx) {
         if (hz && hz.overpressure > 0.45) p.disasterPose = hz.overpressure > 0.9 ? 'fall_prone' : 'duck_cover';
       }
       p._railStairS = 0;
+      p.surfaceKind = 'rail_stair';
+      p.surfaceId = _stationStairSurfaceId(rSt);
+      p.waitReason = 'Evacuating station';
       p.st = st = 'rail_stair_out';
       p.stT = 18;
     }
@@ -380,36 +524,82 @@ export function initStationCommuterSim(ctx) {
     /* 1) Ground approach -> multi-segment stairs/escalator ascent/descent */
     if (st === 'rail_stair_in') {
       p.stT -= dt;
+      p.surfaceKind = 'rail_stair';
+      p.surfaceId = _stationStairSurfaceId(rSt);
+      const hwKey = _railHwKey(rSt, false);
+      const hwId = _railPedHwId(p);
       if (!p._railOnStair) {
-        const gdx = rSt.x - p.x, gdz = rSt.z - p.z, gDist = Math.hypot(gdx, gdz);
+        p.waitReason = 'Entering station';
+        const gdx0 = rSt.x - p.x, gdz0 = rSt.z - p.z, gDist = Math.hypot(gdx0, gdz0);
+        const moved = Number.isFinite(p._railLastX) ? Math.hypot(p.x - p._railLastX, p.z - p._railLastZ) : 1.0;
+        p._railLastX = p.x; p._railLastZ = p.z;
+        if (moved < 0.015 && gDist > 2.2) p._railStuckT = (p._railStuckT || 0) + dt;
+        else p._railStuckT = Math.max(0, (p._railStuckT || 0) - dt * 2.0);
         p.y = rSt.yGround ?? 0.24;
-        if (gDist < 1.25 || p.stT <= 0) {
+        if (gDist >= 5.0 && (p._railStuckT || 0) > 3.8) {
+          /* Blocked behind wall/fence on approach: gracefully abort back to sidewalk walking instead of moonwalking! */
+          p.railStation = null;
+          p._railStuckT = 0;
+          p._railCooldownT = 20.0;
+          p.surfaceKind = 'sidewalk'; p.surfaceId = ''; p.waitReason = '';
+          p.st = 'walk';
+          p.stT = rr(8, 16);
+          return null;
+        }
+        if (p.stT <= 0 && gDist > 4.0) {
+          /* Timed out far from stair foot: abort cleanly back to walk instead of snapping onto the stair! */
+          p.railStation = null;
+          p._railOnStair = false;
+          p._railStairS = 0;
+          p._railStuckT = 0;
+          p._railLastX = NaN;
+          p._railCooldownT = 20.0;
+          p.surfaceKind = 'sidewalk'; p.surfaceId = ''; p.waitReason = '';
+          p.st = 'walk';
+          p.stT = rr ? rr(8, 16) : _rr(8, 16);
+          return null;
+        }
+        if (gDist < 2.2 || (gDist < 5.0 && (p._railStuckT || 0) > 2.0) || (p.stT <= 0 && gDist <= 4.0)) {
           p._railOnStair = true;
           p._railStairS = 0;
+          p._railStuckT = 0;
           const totalLen = rSt.stairPath ? rSt.stairPath.totalLen : Math.hypot((rSt.platX ?? rSt.x) - rSt.x, (rSt.platZ ?? rSt.z) - rSt.z);
           p.stT = Math.max(22.0, totalLen / 0.95 + 8.0);
         } else {
           const spd = 1.34;
-          let ux = gdx / gDist, uz = gdz / gDist;
+          /* Deterministic per-commuter lateral spread prevents funneling into a single-point blob at the MRT awning */
+          const invD = 1.0 / Math.max(0.01, gDist);
+          const spread = gDist > 3.0 ? (((Math.abs(p.id || 0) % 5) - 2) * 0.42) : 0;
+          const tgtX = rSt.x + (-gdz0 * invD) * spread;
+          const tgtZ = rSt.z + (gdx0 * invD) * spread;
+          const gdx = tgtX - p.x, gdz = tgtZ - p.z, tDist = Math.hypot(gdx, gdz) || gDist;
+          let ux = gdx / tDist, uz = gdz / tDist;
           if (ctx.localCrowdNav?.steerAroundStaticInto) {
             if ((p._steerHoldT || 0) > 0) p._steerHoldT = Math.max(0, p._steerHoldT - dt);
             const pref = (p._steerHoldT || 0) > 0 ? (p._steerSide || 0) : 0;
-            ctx.localCrowdNav.steerAroundStaticInto(_railSteerTmp, p.x, p.y, p.z, gdx, gdz, Math.min(2.4, gDist), 0.30, rSt.x, rSt.z, 1.15, pref);
+            ctx.localCrowdNav.steerAroundStaticInto(_railSteerTmp, p.x, p.y, p.z, gdx, gdz, Math.min(2.6, tDist), 0.30, rSt.x, rSt.z, 2.25, pref);
             ux = _railSteerTmp.dirX; uz = _railSteerTmp.dirZ;
             if (_railSteerTmp.blocked && _railSteerTmp.clearSide) { p._steerSide = _railSteerTmp.clearSide; p._steerHoldT = 0.85; }
           }
-          const stepM = Math.min(gDist, spd * dt);
+          const stepM = Math.min(tDist, spd * dt);
           p.x += ux * stepM;
           p.z += uz * stepM;
           p.yaw = stepDampedYaw(p.yaw, Math.atan2(-uz, ux), dt, 7.0, 5.2);
-          return { handled: true, mv: 1.0, actM: 0, visible: true };
+          return _setRailRes(1.0, 0, true, 0);
         }
       }
 
       const stairPath = rSt.stairPath;
       const spd = rSt.yPlat > 3.0 || rSt.underground ? 1.24 : 1.34;
+      p._railStairS = stepVerticalPathHeadway(_stairHeadway, hwKey, hwId, p._railStairS || 0, spd, dt, ticks, _railHwTmp, 0.75);
+      if (_railHwTmp.slowed) {
+        p.waitReason = 'Following crowd on stairs';
+        p.stT += dt * clamp(1 - _railHwTmp.speed / spd, 0, 0.55);
+      } else {
+        p.waitReason = rSt.underground ? 'Descending to station' : 'Climbing to platform';
+      }
+      const mvNorm = clamp(_railHwTmp.speed / spd, 0, 1);
       if (stairPath) {
-        p._railStairS = (p._railStairS || 0) + spd * dt;
         sampleVerticalPathInto(stairPath, p._railStairS, false, _stairSample);
         p.x = _stairSample.x;
         p.y = _stairSample.y;
@@ -419,54 +609,90 @@ export function initStationCommuterSim(ctx) {
         }
         const vis = !rSt.underground || p.y > -1.8;
         if (_stairSample.done || p.stT <= 0) {
+          removeVerticalPathHeadway(_stairHeadway, hwKey, hwId);
           p._railOnStair = false;
           p._railStairS = 0;
           p.x = rSt.underground ? _stairSample.x : (rSt.platX + (R() - 0.5) * 1.6);
           p.z = rSt.underground ? _stairSample.z : (rSt.platZ + (R() - 0.5) * 1.6);
           p.y = rSt.yPlat;
+          p.surfaceKind = 'rail_platform';
+          p.surfaceId = _stationPlatSurfaceId(rSt);
+          p.waitReason = 'Tapping in at turnstile';
           p.st = 'rail_tap_in';
           p.stT = rr(0.55, 0.85);
           audit.turnstileTaps++;
-          return { handled: true, mv: 0, actM: 2, visible: !rSt.underground };
+          return _setRailRes(0, 2, !rSt.underground, 0);
         }
-        return { handled: true, mv: 1.0, actM: 0, visible: vis, slope: _stairSample.slope };
+        return _setRailRes(mvNorm, 0, vis, _stairSample.slope);
       }
 
       const dx = rSt.platX - p.x, dz = rSt.platZ - p.z, dist = Math.hypot(dx, dz);
       const span = Math.max(2.0, Math.hypot(rSt.platX - rSt.x, rSt.platZ - rSt.z));
       p.y = rSt.yGround + (rSt.yPlat - rSt.yGround) * clamp(1 - dist / span, 0, 1);
-      if (dist < 0.85 || p.stT <= 0) {
+      if (p.stT <= 0 && dist > 4.0) {
+        removeVerticalPathHeadway(_stairHeadway, hwKey, hwId);
+        p.railStation = null;
+        p._railOnStair = false;
+        p._railStairS = 0;
+        p._railStuckT = 0;
+        p._railLastX = NaN;
+        p._railCooldownT = 20.0;
+        p.surfaceKind = 'sidewalk'; p.surfaceId = ''; p.waitReason = '';
+        p.st = 'walk'; p.stT = rr ? rr(8, 16) : _rr(8, 16);
+        return null;
+      }
+      if (dist < 0.85 || (p.stT <= 0 && dist <= 4.0)) {
+        removeVerticalPathHeadway(_stairHeadway, hwKey, hwId);
         p._railOnStair = false;
         p.x = rSt.platX + (R() - 0.5) * 2.0;
         p.z = rSt.platZ + (R() - 0.5) * 2.0;
         p.y = rSt.yPlat;
+        p.surfaceKind = 'rail_platform';
+        p.surfaceId = _stationPlatSurfaceId(rSt);
+        p.waitReason = 'Tapping in at turnstile';
         p.st = 'rail_tap_in';
         p.stT = rr(0.55, 0.85);
         audit.turnstileTaps++;
-        return { handled: true, mv: 0, actM: 2, visible: !rSt.underground };
+        return _setRailRes(0, 2, !rSt.underground, 0);
       }
-      p.x += (dx / dist) * Math.min(dist, spd * dt);
-      p.z += (dz / dist) * Math.min(dist, spd * dt);
+      p.x += (dx / dist) * Math.min(dist, _railHwTmp.speed * dt);
+      p.z += (dz / dist) * Math.min(dist, _railHwTmp.speed * dt);
       p.yaw = stepDampedYaw(p.yaw, Math.atan2(-dz, dx), dt, 7.0, 5.2);
-      return { handled: true, mv: 1.0, actM: 0, visible: !rSt.underground, slope: (rSt.yPlat - rSt.yGround) / span };
+      const px0 = Number.isFinite(rSt.x) ? rSt.x : rSt.platX;
+      const pz0 = Number.isFinite(rSt.z) ? rSt.z : rSt.platZ;
+      const portalDist = Math.hypot(px0 - p.x, pz0 - p.z);
+      const pastPortalDeep = p.y <= -1.8 && ((p.x - px0) * (rSt.platX - px0) + (p.z - pz0) * (rSt.platZ - pz0)) > 0;
+      const fallbackVis = !rSt.underground || (portalDist >= 2.2 && !pastPortalDeep);
+      return _setRailRes(mvNorm, 0, fallbackVis, (rSt.yPlat - rSt.yGround) / span);
     }
 
     /* 2) Station Turnstile Tap-In (KMT / JakLingko / MRT Card) */
     if (st === 'rail_tap_in') {
       p.stT -= dt;
+      p.surfaceKind = 'rail_platform';
+      p.surfaceId = _stationPlatSurfaceId(rSt);
+      p.waitReason = 'Tapping in at turnstile';
       if (p.stT <= 0) {
         p.railDestSt = _pickDestRailStation(rSt, p.goalX, p.goalZ);
+        p._railWaitSec = 0;
+        p.waitReason = rSt.underground ? 'Waiting for MRT Ratangga' : 'Waiting for train';
         p.st = 'rail_wait';
         p.stT = rSt.underground ? rr(8, 18) : rr(90, 160);
-        return { handled: true, mv: 0, actM: 4, visible: !rSt.underground };
+        return _setRailRes(0, 4, !rSt.underground, 0);
       }
-      return { handled: true, mv: 0, actM: 2, visible: !rSt.underground };
+      return _setRailRes(0, 2, !rSt.underground, 0);
     }
 
     /* 3) Waiting on Platform (Strict Alight-Before-Board + Underground MRT Schedule!) */
     if (st === 'rail_wait') {
       p.stT -= dt;
+      p._railWaitSec = (Number.isFinite(p._railWaitSec) ? p._railWaitSec : 0) + (dt > 0 ? dt : 0);
+      p.surfaceKind = 'rail_platform';
+      p.surfaceId = _stationPlatSurfaceId(rSt);
       const blackout = _resolveOutage(rSt.platX ?? rSt.x, rSt.platZ ?? rSt.z);
+      if (blackout) {
+        p.waitReason = 'Station power outage';
+      }
       if (!blackout && rSt.underground) {
         /* Real scheduled underground MRT Ratangga consist (90s headway, 16s platform dwell, directional NB/SB!) */
         const destSt = p.railDestSt && p.railDestSt.mode === 'mrt'
@@ -475,83 +701,152 @@ export function initStationCommuterSim(ctx) {
         const origIdx = Math.max(0, MRT_UG_ORDER.indexOf(rSt.id));
         const destIdx = Math.max(0, MRT_UG_ORDER.indexOf(destSt.id));
         const dirSign = destIdx >= origIdx ? 1 : -1;
-        const sched = _evalUndergroundMrtSchedule(rSt.id, dirSign, ctx.state?.simT || 0);
+        const hasExtSimT = Number.isFinite(ctx.state?.simT);
+        const sched = _evalUndergroundMrtScheduleInto(rSt.id, dirSign, hasExtSimT ? ctx.state.simT : 0, _ugSchedTmp);
         if (sched.doorsOpen) {
+          const jitterS = _ugBoardJitterSec(p);
+          const dwellElapsed = hasExtSimT ? sched.mod : p._railWaitSec;
+          if (dwellElapsed < jitterS) {
+            p.waitReason = 'Waiting to board MRT Ratangga';
+            return _setRailRes(0, 4, false, 0);
+          }
+          const ugSlot = ((origIdx & 7) << 1) | (dirSign >= 0 ? 0 : 1);
+          if (_ugSlotConsist[ugSlot] !== sched.consistId) {
+            _ugSlotConsist[ugSlot] = sched.consistId;
+            _ugSlotBoarded[ugSlot] = 0;
+          }
+          if (_ugSlotBoarded[ugSlot] >= MRT_CONSIST_BOARD_CAP) {
+            p.waitReason = 'MRT train full, waiting for next train';
+            return _setRailRes(0, 4, false, 0);
+          }
+          _ugSlotBoarded[ugSlot]++;
           p.railOriginId = rSt.id;
           p.railDestSt = destSt;
-          p.railTrainId = sched.consistId; // authoritative scheduled Ratangga consist (>= 9000, zero -2 hack!)
+          p.railTrainId = sched.consistId; // authoritative scheduled Ratangga consist (>= 9000)
           const hops = Math.max(1, Math.abs(destIdx - origIdx));
           p.railUndergroundRideT = Math.max(14, hops * MRT_LEG_TRAVEL_S);
+          p._railWaitSec = 0;
+          p.surfaceKind = 'vehicle';
+          p.surfaceId = `train:${sched.consistId}`;
+          p.waitReason = 'Riding MRT Ratangga';
           p.st = 'riding_rail';
           p.stT = p.railUndergroundRideT;
           audit.ridingTrains++;
-          return { handled: true, mv: 0, actM: 0, visible: false };
+          return _setRailRes(0, 0, false, 0);
         }
-        return { handled: true, mv: 0, actM: 4, visible: false };
+        p.waitReason = 'Waiting for MRT Ratangga';
+        return _setRailRes(0, 4, false, 0);
       }
 
       const openList = !blackout ? _openByStation.get(rSt.id) : null;
+      let sawFullTrain = false;
+      let sawAlightingTrain = false;
       if (openList && openList.length) {
         for (let oi = 0; oi < openList.length; oi++) {
           const open = openList[oi];
           if (!open || !open.spots.length) continue;
-          const pendingAlight = _pendingAlightByTrain.get(open.train.id) || 0;
+          const trId = open.train.id;
+          const trState = txMgr.getTrainState(trId);
+          if (!trState || trState.doorOpen <= 0.35 || trState.wrecked) continue;
+          const pendingAlight = _pendingAlightByTrain.get(trId) || 0;
+          if (trState.alightingPeds.size > 0 || pendingAlight > 0) { sawAlightingTrain = true; continue; }
+          if (trState.passengers.size + trState.boardingPeds.size >= MAX_TRAIN_CAPACITY) { sawFullTrain = true; continue; }
           /* STRICT ALIGHT-BEFORE-BOARD: wait until alighting riders clear train doorway threshold! */
-          if (txMgr.canBoardTrain(open.train.id, pendingAlight) && txMgr.beginRailBoard(open.train.id, p.id)) {
+          if (txMgr.canBoardTrain(trId, pendingAlight) && txMgr.beginRailBoard(trId, p.id)) {
             const sp = open.spots[Math.abs(p.id || 0) % open.spots.length];
-            p.railTrainId = open.train.id;
+            p.railTrainId = trId;
             p.railDoorSpot = sp;
             p.tx = sp[0];
             p.tz = sp[2];
             /* Smooth elevation target (NO instant p.y = sp[1] 1.20 m vertical pop!) */
             p.railTargetY = sp[1];
+            p.waitReason = 'Boarding train';
             p.st = 'rail_board';
             p.stT = 6.0;
             audit.activeBoarding++;
             open.train.passengersCrossing = (open.train.passengersCrossing || 0) + 1;
-            return { handled: true, mv: 1.0, actM: 6, visible: true };
+            return _setRailRes(1.0, 6, true, 0);
           }
         }
       }
-      if (p.stT <= 0) {
+      if (!blackout) {
+        if (sawFullTrain) p.waitReason = 'Train full, waiting for next train';
+        else if (sawAlightingTrain) p.waitReason = 'Yielding to alighting passengers';
+        else if (typeof p.waitReason !== 'string' || !p.waitReason || p.waitReason === 'Station power outage' || p.waitReason === 'Train full, waiting for next train' || p.waitReason === 'Yielding to alighting passengers' || p.waitReason === 'Tapping in at turnstile') {
+          p.waitReason = 'Waiting for train';
+        }
+      }
+      if (p.stT <= 0 && !sawFullTrain && !sawAlightingTrain) {
         p._railStairS = 0;
+        p.surfaceKind = 'rail_stair';
+        p.surfaceId = _stationStairSurfaceId(rSt);
+        p.waitReason = 'Exiting station';
         p.st = 'rail_stair_out'; p.stT = 18.0;
       }
-      return { handled: true, mv: 0, actM: 4, visible: !rSt.underground };
+      return _setRailRes(0, 4, !rSt.underground, 0);
     }
 
-    /* 4) Physical Boarding Across Open Train Doors (With Door-Interlock & Smooth Elevation!) */
+    /* 4) Physical Boarding Across Open Train Doors (ZERO timer-forced ghost boarding!) */
     if (st === 'rail_board') {
       p.stT -= dt;
+      p.surfaceKind = 'rail_platform';
+      p.surfaceId = _stationPlatSurfaceId(rSt);
+      p.waitReason = 'Boarding train';
       const open = _openByTrainId.get(p.railTrainId);
-      if (open && open.train) {
-        open.train.passengersCrossing = (open.train.passengersCrossing || 0) + 1;
+      const trState = txMgr.getTrainState(p.railTrainId);
+      const doorStillOpen = !!(open && open.train && open.station?.id === rSt.id
+        && (open.train.doorOpen || 0) > 0.35 && !open.train._braking && !open.train._wreck
+        && trState && trState.doorOpen > 0.35 && !trState.wrecked);
+      if (!doorStillOpen) {
+        _abortRailBoardingToWait(p, rSt, open?.train?._wreck ? 'Train halted, waiting for next train' : 'Train doors closed, waiting for next train', rr);
+        return _setRailRes(0, 4, !rSt.underground, 0);
       }
+      open.train.passengersCrossing = (open.train.passengersCrossing || 0) + 1;
       const dx = p.tx - p.x, dz = p.tz - p.z, dist = Math.hypot(dx, dz);
       if (Number.isFinite(p.railTargetY)) {
         p.y += (p.railTargetY - p.y) * Math.min(1, dt * 8.0);
       }
-      if (dist < 0.55 || p.stT <= 0) {
-        txMgr.completeRailBoard(p.railTrainId, p.id, p.destAffId ?? -1, p.goalX, p.goalZ);
+      if (dist < 0.55) {
+        const ok = txMgr.completeRailBoard(p.railTrainId, p.id, p.destAffId ?? -1, p.goalX, p.goalZ);
+        if (!ok) {
+          _abortRailBoardingToWait(p, rSt, 'Train full or closed, waiting for next train', rr);
+          return _setRailRes(0, 4, !rSt.underground, 0);
+        }
         audit.activeBoarding = Math.max(0, audit.activeBoarding - 1);
         audit.ridingTrains++;
         p.railOriginId = rSt.id;
+        p.railDoorSpot = null;
+        p.railTargetY = NaN;
+        p._railWaitSec = 0;
+        p.surfaceKind = 'vehicle';
+        p.surfaceId = `train:${p.railTrainId}`;
+        p.waitReason = 'Riding train';
         p.st = 'riding_rail';
         p.stT = 0;
-        return { handled: true, mv: 0, actM: 0, visible: false };
+        return _setRailRes(0, 0, false, 0);
+      }
+      if (p.stT <= 0) {
+        _abortRailBoardingToWait(p, rSt, 'Boarding timed out, waiting for next train', rr);
+        return _setRailRes(0, 4, !rSt.underground, 0);
       }
       const spd = 1.52;
       p.x += (dx / dist) * Math.min(dist, spd * dt);
       p.z += (dz / dist) * Math.min(dist, spd * dt);
       p.yaw = stepDampedYaw(p.yaw, Math.atan2(-dz, dx), dt, 7.5, 5.4);
-      return { handled: true, mv: 1.0, actM: 6, visible: true };
+      return _setRailRes(1.0, 6, true, 0);
     }
 
     /* 5) Riding Inside Live Train (Surface/Elevated KRL/MRT/LRT/ARS/KAI or Underground MRT) */
     if (st === 'riding_rail') {
+      if (p.surfaceKind !== 'vehicle') {
+        p.surfaceKind = 'vehicle';
+        p.surfaceId = `train:${p.railTrainId}`;
+      }
       /* Scheduled underground MRT Ratangga consist progression */
       if (p.railTrainId >= MRT_CONSIST_ID_BASE && p.railDestSt) {
-        if (!_resolveOutage(p.x, p.z)) p.stT -= dt;
+        const ugBlackout = _resolveOutage(p.x, p.z);
+        if (!ugBlackout) p.stT -= dt;
+        p.waitReason = ugBlackout ? 'Train held by power outage' : 'Riding MRT Ratangga';
         const frac = clamp(1 - p.stT / Math.max(1, p.railUndergroundRideT || 14), 0, 1);
         p.x = rSt.platX + (p.railDestSt.platX - rSt.platX) * frac;
         p.z = rSt.platZ + (p.railDestSt.platZ - rSt.platZ) * frac;
@@ -560,7 +855,15 @@ export function initStationCommuterSim(ctx) {
           const destSt = p.railDestSt;
           const exitPortal = _pickStationPortal(destSt, p.goalX ?? destSt.x, p.goalZ ?? destSt.z);
           const exitSt = exitPortal
-            ? { ...destSt, x: exitPortal.x, z: exitPortal.z, portalRef: exitPortal.ref, stairPath: exitPortal.stairPath || destSt.stairPath }
+            ? {
+              ...destSt,
+              x: exitPortal.x,
+              z: exitPortal.z,
+              portalRef: exitPortal.ref,
+              stairPath: exitPortal.stairPath || destSt.stairPath,
+              _stairKey: exitPortal._stairKey ?? destSt._stairKey,
+              _stairSurfaceId: exitPortal._stairSurfaceId || destSt._stairSurfaceId,
+            }
             : destSt;
           audit.ridingTrains = Math.max(0, audit.ridingTrains - 1);
           p.railStation = exitSt;
@@ -568,17 +871,21 @@ export function initStationCommuterSim(ctx) {
           p.x = exitSt.stairPath ? exitSt.stairPath.pts[exitSt.stairPath.pts.length - 1][0] : exitSt.platX;
           p.y = exitSt.yPlat;
           p.z = exitSt.stairPath ? exitSt.stairPath.pts[exitSt.stairPath.pts.length - 1][2] : exitSt.platZ;
+          p.surfaceKind = 'rail_platform';
+          p.surfaceId = _stationPlatSurfaceId(exitSt);
+          p.waitReason = 'Tapping out at turnstile';
           p.st = 'rail_tap_out';
           p.stT = rr(0.55, 0.85);
           audit.turnstileTaps++;
           p._visSnap = false;
-          return { handled: true, mv: 0, actM: 2, visible: false };
+          return _setRailRes(0, 2, false, 0);
         }
-        return { handled: true, mv: 0, actM: 0, visible: false };
+        return _setRailRes(0, 0, false, 0);
       }
 
       const train = ctx.TRAINS?.[p.railTrainId];
       const heldByDamage = !!(train?._wreck || train?._braking || hazard?.shocked?.(train || {}));
+      p.waitReason = heldByDamage ? 'Train halted by incident' : 'Riding train';
       /* Track live train world position while riding so agent identity stays physically inside its train! */
       const livePos = _trainPosById.get(p.railTrainId);
       if (livePos) { p.x = livePos.x; p.y = livePos.y; p.z = livePos.z; }
@@ -597,9 +904,12 @@ export function initStationCommuterSim(ctx) {
         }
         p.railStation = null;
         p.railTrainId = -1;
+        p.surfaceKind = 'sidewalk';
+        p.surfaceId = '';
+        p.waitReason = 'Emergency egress from train';
         p.st = 'walk'; p.stT = 12.0;
         p._visSnap = false;
-        return { handled: true, mv: 1.0, actM: 3, visible: true };
+        return _setRailRes(1.0, 3, true, 0);
       }
 
       if (!heldByDamage) p.stT = (p.stT || 0) + dt;
@@ -623,18 +933,24 @@ export function initStationCommuterSim(ctx) {
           p._railDoorZ = sp[2];
           p.tx = open.station.platX;
           p.tz = open.station.platZ;
+          p.surfaceKind = 'rail_platform';
+          p.surfaceId = _stationPlatSurfaceId(open.station);
+          p.waitReason = 'Alighting from train';
           p.st = 'rail_alight';
           p.stT = 7.0;
           p._visSnap = false;
-          return { handled: true, mv: 1.0, actM: 6, visible: true };
+          return _setRailRes(1.0, 6, true, 0);
         }
       }
-      return { handled: true, mv: 0, actM: 0, visible: false };
+      return _setRailRes(0, 0, false, 0);
     }
 
     /* 6) Alighting Commuter Stepping Clear of Train Doors -> Turnstile Tap-Out */
     if (st === 'rail_alight') {
       p.stT -= dt;
+      p.surfaceKind = 'rail_platform';
+      p.surfaceId = _stationPlatSurfaceId(rSt);
+      p.waitReason = 'Alighting from train';
       /* Release train door interlock once rider clears 2.6 m of doorway so platform queue boards in the SAME dwell! */
       if (p.railTrainId >= 0 && Number.isFinite(p._railDoorX)) {
         if (Math.hypot(p.x - p._railDoorX, p.z - p._railDoorZ) >= 2.6) {
@@ -654,41 +970,63 @@ export function initStationCommuterSim(ctx) {
           p.railTrainId = -1;
           audit.activeAlighting = Math.max(0, audit.activeAlighting - 1);
         }
+        p.waitReason = 'Tapping out at turnstile';
         p.st = 'rail_tap_out';
         p.stT = rr(0.45, 0.75);
         audit.turnstileTaps++;
-        return { handled: true, mv: 0, actM: 2, visible: true };
+        return _setRailRes(0, 2, true, 0);
       }
       const spd = 1.44;
       p.x += (dx / dist) * Math.min(dist, spd * dt);
       p.z += (dz / dist) * Math.min(dist, spd * dt);
       p.yaw = stepDampedYaw(p.yaw, Math.atan2(-dz, dx), dt, 7.2, 5.2);
-      return { handled: true, mv: 1.0, actM: 0, visible: true };
+      return _setRailRes(1.0, 0, true, 0);
     }
 
     /* 7) Station Turnstile Tap-Out */
     if (st === 'rail_tap_out') {
       p.stT -= dt;
+      p.surfaceKind = 'rail_platform';
+      p.surfaceId = _stationPlatSurfaceId(rSt);
+      p.waitReason = 'Tapping out at turnstile';
       if (p.stT <= 0) {
         p._railStairS = 0;
         const totalLen = rSt.stairPath ? rSt.stairPath.totalLen : Math.hypot((rSt.platX ?? rSt.x) - rSt.x, (rSt.platZ ?? rSt.z) - rSt.z);
+        p.surfaceKind = 'rail_stair';
+        p.surfaceId = _stationStairSurfaceId(rSt);
+        p.waitReason = 'Exiting station';
         p.st = 'rail_stair_out';
         p.stT = Math.max(18.0, totalLen / 0.95 + 6.0);
-        return { handled: true, mv: 1.0, actM: 0, visible: !rSt.underground };
+        return _setRailRes(1.0, 0, !rSt.underground, 0);
       }
-      return { handled: true, mv: 0, actM: 2, visible: !rSt.underground };
+      return _setRailRes(0, 2, !rSt.underground, 0);
     }
 
     /* 8) Multi-Segment Stairs/Escalator Exit Back to City Sidewalk */
     if (st === 'rail_stair_out') {
+      const hwKey = _railHwKey(rSt, true);
+      const hwId = _railPedHwId(p);
+      p.surfaceKind = 'rail_stair';
+      p.surfaceId = _stationStairSurfaceId(rSt);
       if (hazard && !hazard.clearPath(p.x, p.z, rSt.x, rSt.z, 0.4)) {
-        return { handled: true, mv: 0, actM: 4, visible: true };
+        stepVerticalPathHeadway(_stairHeadway, hwKey, hwId, p._railStairS || 0, 0, dt, ticks, _railHwTmp, 0.75);
+        p.waitReason = 'Exit blocked by hazard';
+        return _setRailRes(0, 4, true, 0);
       }
       p.stT -= dt;
       const stairPath = rSt.stairPath;
       const spd = rSt.yPlat > 3.0 || rSt.underground ? 1.28 : 1.36;
+      p._railStairS = stepVerticalPathHeadway(_stairHeadway, hwKey, hwId, p._railStairS || 0, spd, dt, ticks, _railHwTmp, 0.75);
+      if (_railHwTmp.slowed) {
+        p.stT += dt * clamp(1 - _railHwTmp.speed / spd, 0, 0.55);
+        if (typeof p.waitReason !== 'string' || !p.waitReason.startsWith('Evacuating')) {
+          p.waitReason = 'Following crowd on stairs';
+        }
+      } else if (typeof p.waitReason !== 'string' || !p.waitReason.startsWith('Evacuating')) {
+        p.waitReason = 'Exiting station';
+      }
+      const mvNorm = clamp(_railHwTmp.speed / spd, 0, 1);
       if (stairPath) {
-        p._railStairS = (p._railStairS || 0) + spd * dt;
         sampleVerticalPathInto(stairPath, p._railStairS, true, _stairSample);
         p.x = _stairSample.x;
         p.y = _stairSample.y;
@@ -698,21 +1036,23 @@ export function initStationCommuterSim(ctx) {
         }
         const vis = !rSt.underground || p.y > -1.8;
         if (_stairSample.done || p.stT <= 0) {
+          removeVerticalPathHeadway(_stairHeadway, hwKey, hwId);
           return _finishStationExit(p, rSt, hazard, rr, findNearestWalkSeg, projectOnSeg);
         }
-        return { handled: true, mv: 1.0, actM: 0, visible: vis, slope: _stairSample.slope };
+        return _setRailRes(mvNorm, 0, vis, _stairSample.slope);
       }
 
       const dx = rSt.x - p.x, dz = rSt.z - p.z, dist = Math.hypot(dx, dz);
       const span = Math.max(2.0, Math.hypot((rSt.platX ?? rSt.x) - rSt.x, (rSt.platZ ?? rSt.z) - rSt.z));
       p.y = (rSt.yPlat ?? 1.35) + ((rSt.yGround ?? 0.24) - (rSt.yPlat ?? 1.35)) * clamp(1 - dist / span, 0, 1);
       if (dist < 0.85 || p.stT <= 0) {
+        removeVerticalPathHeadway(_stairHeadway, hwKey, hwId);
         return _finishStationExit(p, rSt, hazard, rr, findNearestWalkSeg, projectOnSeg);
       }
-      p.x += (dx / dist) * Math.min(dist, spd * dt);
-      p.z += (dz / dist) * Math.min(dist, spd * dt);
+      p.x += (dx / dist) * Math.min(dist, _railHwTmp.speed * dt);
+      p.z += (dz / dist) * Math.min(dist, _railHwTmp.speed * dt);
       p.yaw = stepDampedYaw(p.yaw, Math.atan2(-dz, dx), dt, 7.0, 5.2);
-      return { handled: true, mv: 1.0, actM: 0, visible: true };
+      return _setRailRes(mvNorm, 0, true, 0);
     }
 
     return null;
@@ -726,7 +1066,8 @@ export function initStationCommuterSim(ctx) {
     if (sw && projectOnSeg) {
       const pr = projectOnSeg(sw, p.x, p.z);
       if (hazard && !hazard.clearPath(p.x, p.z, pr.x, pr.z, 0.4)) {
-        return { handled: true, mv: 0, actM: 4, visible: true };
+        p.waitReason = 'Exit blocked by hazard';
+        return _setRailRes(0, 4, true, 0);
       }
       p.seg = sw; p.s = pr.s;
       p.x = pr.x; p.z = pr.z; p.y = sw.y ?? (rSt.yGround ?? 0.24);
@@ -734,7 +1075,13 @@ export function initStationCommuterSim(ctx) {
     p.railStation = null;
     p.railDestSt = null;
     p._railStairS = 0;
-    p.st = 'walk'; p.stT = rr(18, 36);
+    p._railStuckT = 0;
+    p._railLastX = NaN;
+    p._railWaitSec = 0;
+    p.surfaceKind = 'sidewalk';
+    p.surfaceId = '';
+    p.waitReason = '';
+    p.st = 'walk'; p.stT = rr ? rr(18, 36) : _rr(18, 36);
     return null;
   }
 
@@ -744,16 +1091,26 @@ const MRT_SCHEDULE_DWELL_S = 16.0;
 const MRT_LEG_TRAVEL_S = 24.0;
 const MRT_CONSIST_ID_BASE = 9000;
 
-function _evalUndergroundMrtSchedule(stationId, directionSign, simT) {
+function _ugBoardJitterSec(p) {
+  const raw = _railPedHwId(p);
+  const pid = raw >= 0 ? Math.abs(raw | 0) : 0;
+  const h01 = (Math.imul(pid ^ 0x9e3779b9, 2654435761) >>> 0) / 4294967296;
+  return 0.2 + h01 * 4.3;
+}
+
+function _evalUndergroundMrtScheduleInto(stationId, directionSign, simT, out) {
   const idx = Math.max(0, MRT_UG_ORDER.indexOf(stationId));
   const phase = directionSign >= 0 ? (idx * MRT_LEG_TRAVEL_S) : ((MRT_UG_ORDER.length - 1 - idx) * MRT_LEG_TRAVEL_S);
   const shifted = Math.max(0, (simT || 0) - phase);
   const cycle = Math.floor(shifted / MRT_SCHEDULE_HEADWAY_S);
   const mod = shifted - cycle * MRT_SCHEDULE_HEADWAY_S;
-  const doorsOpen = mod <= MRT_SCHEDULE_DWELL_S;
-  const consistId = MRT_CONSIST_ID_BASE + (directionSign >= 0 ? 0 : 500) + (cycle % 400);
-  const waitSec = doorsOpen ? 0 : (MRT_SCHEDULE_HEADWAY_S - mod);
-  return { doorsOpen, consistId, waitSec, stationIdx: idx };
+  out.doorsOpen = mod <= MRT_SCHEDULE_DWELL_S;
+  out.consistId = MRT_CONSIST_ID_BASE + (directionSign >= 0 ? 0 : 500) + (cycle % 400);
+  out.waitSec = out.doorsOpen ? 0 : (MRT_SCHEDULE_HEADWAY_S - mod);
+  out.stationIdx = idx;
+  out.mod = mod;
+  out.cycle = cycle;
+  return out;
 }
 
 function _pickUndergroundMrtDest(originSt, R) {
@@ -792,6 +1149,10 @@ function _pickUndergroundMrtDest(originSt, R) {
     p.z = (st.platZ ?? st.z) + tz * along + nz * across;
     p.y = st.yPlat ?? 1.45;
     p.yaw = Math.atan2(-nz, nx) + ((h & 1) ? 0 : Math.PI);
+    p._railWaitSec = 0;
+    p.surfaceKind = 'rail_platform';
+    p.surfaceId = _stationPlatSurfaceId(st);
+    p.waitReason = 'Waiting for train';
     p.st = 'rail_wait';
     p.stT = _rr(90, 160);
     p._visSnap = false;
@@ -815,16 +1176,128 @@ function _pickUndergroundMrtDest(originSt, R) {
     p._railDoorZ = sp[2];
     p.tx = openEntry.station.platX;
     p.tz = openEntry.station.platZ;
+    p.surfaceKind = 'rail_platform';
+    p.surfaceId = _stationPlatSurfaceId(openEntry.station);
+    p.waitReason = 'Alighting from train';
     p.st = 'rail_alight';
     p.stT = 7.5;
     p._visSnap = false;
     return true;
   }
 
+  function _defaultRailReason(st, rSt) {
+    if (st === 'rail_stair_in') return rSt?.underground ? 'Descending to station' : 'Climbing to platform';
+    if (st === 'rail_tap_in') return 'Tapping in at turnstile';
+    if (st === 'rail_wait') return rSt?.underground ? 'Waiting for MRT Ratangga' : 'Waiting for train';
+    if (st === 'rail_board') return 'Boarding train';
+    if (st === 'riding_rail') return rSt?.underground ? 'Riding MRT Ratangga' : 'Riding train';
+    if (st === 'rail_alight') return 'Alighting from train';
+    if (st === 'rail_tap_out') return 'Tapping out at turnstile';
+    if (st === 'rail_stair_out') return 'Exiting station';
+    return '';
+  }
+
+  /**
+   * Inspector-facing causal diagnostics for a rail station commuter.
+   * Pass a reusable `out` object for zero-allocation queries.
+   */
+  function getRailCommuterDiagnostics(p, out = null) {
+    if (!p || !_isRailState(p.st)) return null;
+    const rSt = p.railStation || null;
+    const stationId = rSt?.id || '';
+    const stationName = rSt?.name || 'Rail Station';
+    const mode = rSt?.mode || 'krl';
+    const underground = Boolean(rSt?.underground);
+    const portalRef = rSt?.portalRef || null;
+    const waitingSec = Math.max(0, Number.isFinite(p._railWaitSec) ? p._railWaitSec : 0);
+
+    let expectedWaitSec = 0;
+    const isWaitingState = (p.st === 'rail_wait' || p.st === 'rail_tap_in' || p.st === 'rail_stair_in');
+    if (isWaitingState && rSt) {
+      if (underground) {
+        const origIdx = Math.max(0, MRT_UG_ORDER.indexOf(stationId));
+        const destIdx = p.railDestSt ? Math.max(0, MRT_UG_ORDER.indexOf(p.railDestSt.id)) : origIdx;
+        const dirSign = destIdx >= origIdx ? 1 : -1;
+        const hasExtSimT = Number.isFinite(ctx.state?.simT);
+        const sched = _evalUndergroundMrtScheduleInto(stationId, dirSign, hasExtSimT ? ctx.state.simT : 0, _ugSchedTmp);
+        if (sched.doorsOpen) {
+          const ugSlot = ((origIdx & 7) << 1) | (dirSign >= 0 ? 0 : 1);
+          const isFull = _ugSlotConsist[ugSlot] === sched.consistId && _ugSlotBoarded[ugSlot] >= MRT_CONSIST_BOARD_CAP;
+          if (isFull) {
+            expectedWaitSec = Math.round(MRT_SCHEDULE_HEADWAY_S - sched.mod);
+          } else {
+            const jitterS = _ugBoardJitterSec(p);
+            const dwellElapsed = hasExtSimT ? sched.mod : waitingSec;
+            expectedWaitSec = dwellElapsed < jitterS ? Math.max(1, Math.ceil(jitterS - dwellElapsed)) : 0;
+          }
+        } else {
+          expectedWaitSec = Math.round(sched.waitSec);
+        }
+      } else {
+        const openList = _openByStation.get(stationId);
+        if (openList && openList.length > 0) {
+          expectedWaitSec = 0;
+        } else {
+          const avgHw = _avgHeadwayByStation.get(stationId);
+          const lastSeen = _lastTrainSeenByStation.get(stationId);
+          if (avgHw !== undefined && lastSeen !== undefined) {
+            const since = Math.max(0, _simT - lastSeen);
+            expectedWaitSec = since < avgHw ? Math.max(10, Math.round(avgHw - since)) : Math.min(360, Math.round(avgHw * 0.5 + (since - avgHw) * 0.2));
+          } else {
+            expectedWaitSec = mode === 'mrt' ? 90 : (mode === 'lrt' ? 110 : 120);
+          }
+        }
+      }
+    }
+
+    const destStationName = p.railDestSt?.name || null;
+    let nextAction;
+    if (p.st === 'rail_stair_in') nextAction = underground ? 'Descend stairs to concourse' : 'Climb stairs to platform';
+    else if (p.st === 'rail_tap_in') nextAction = 'Tap card to enter';
+    else if (p.st === 'rail_wait') nextAction = expectedWaitSec === 0 ? 'Board waiting train' : (underground ? 'Wait for MRT Ratangga' : 'Wait for next train');
+    else if (p.st === 'rail_board') nextAction = 'Step inside train';
+    else if (p.st === 'riding_rail') nextAction = destStationName ? `Alight at ${destStationName}` : 'Alight at destination station';
+    else if (p.st === 'rail_alight') nextAction = 'Walk to exit turnstile';
+    else if (p.st === 'rail_tap_out') nextAction = 'Tap card to exit';
+    else nextAction = 'Exit stairs to sidewalk';
+
+    const reason = (typeof p.waitReason === 'string' && p.waitReason) ? p.waitReason : _defaultRailReason(p.st, rSt);
+    const res = out || {};
+    res.state = p.st;
+    res.stationId = stationId;
+    res.stationName = stationName;
+    res.mode = mode;
+    res.underground = underground;
+    res.portalRef = portalRef;
+    res.queueRank = 0;
+    res.queueLen = 0;
+    res.waitingSec = waitingSec;
+    res.expectedWaitSec = expectedWaitSec;
+    res.nextAction = nextAction;
+    res.reason = reason;
+    res.trainId = Number.isFinite(p.railTrainId) ? p.railTrainId : -1;
+    res.destStationName = destStationName;
+    return res;
+  }
+
+  function abortRailBoardExternal(trainId, pedId) {
+    if (trainId == null || trainId < 0) return false;
+    const tr = txMgr.getTrainState(trainId);
+    const had = Boolean(tr && tr.boardingPeds && tr.boardingPeds.has(pedId));
+    txMgr.abortRailBoard(trainId, pedId);
+    if (had) {
+      audit.activeBoarding = Math.max(0, audit.activeBoarding - 1);
+      audit.abortedBoards++;
+    }
+    return had;
+  }
+
   const controller = {
     beginRailFrame,
     findNearRailStation,
     stepRailPed,
+    abortRailBoardExternal,
+    getRailCommuterDiagnostics,
     placeWaitingCommuterOnStation,
     placeAlightingCommuterFromTrain,
     openByStation: _openByStation,

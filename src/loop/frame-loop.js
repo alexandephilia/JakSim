@@ -1,3 +1,4 @@
+import { stepCitizenJourneys } from '../sim/citizen-journey.js';
 import { displaceCloud } from '../atmosphere/plume-response.js';
 import { stepCameraMotion } from '../core/camera-motion.js';
 import * as THREE from 'three';
@@ -16,6 +17,8 @@ const worldContext = ctx.worldContext || (ctx.worldContext = createWorldContext(
 if (CITY_SCHED) bindCitySchedBridge(CITY_SCHED, worldContext);
 const _wCtxUpdateParams = {
   dt: 0, frame: 0, simTimeSec: 0, hour: ENV.hour, dayMode: CITY_SCHED?.dayMode ?? 0,
+  eventMode: CITY_SCHED?.eventMode || 'none',
+  todPaused: false, todRate: 0, realtime: false,
   rainIntensity: 0, stormIntensity: 0, windX: 0, windZ: 0,
   jamK: 0.35, trafficEventStress: 0, disasterSeverity: 0, activeDisasterCount: 0,
   hazardField: null, outageAt: null,
@@ -284,6 +287,20 @@ const _resumeLoop = () => {
   _prevVsyncT = 0;
   if (!_rafId) _rafId = requestAnimationFrame(tick);
 };
+window.__resume = () => { window.__pause = false; _resumeLoop(); };
+window.__worldClock = () => ({
+  todHour: ENV.hour,
+  todPaused: !ctx.state.PLAY && !ENV.realtime,
+  todRate: ctx.state.PLAY ? (1 / 6) : (ENV.realtime ? (1 / 3600) : 0),
+  realtime: !!ENV.realtime,
+  simTimeSec: ctx.state.simT || 0,
+  dayMode: worldContext?.dayMode ?? null,
+  dayModeCode: CITY_SCHED?.dayMode ?? 0,
+  eventMode: CITY_SCHED?.eventMode ?? 'none',
+  play: !!ctx.state.PLAY,
+  loopFaultCount: ctx.state._loopFaultCount || 0,
+  lastFaultMsg: _lastFaultMsg || null,
+});
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) _pauseLoop(); else _resumeLoop();
 });
@@ -291,7 +308,7 @@ document.addEventListener('freeze', _pauseLoop);
 document.addEventListener('resume', _resumeLoop);
 window.addEventListener('pagehide', _pauseLoop);
 window.addEventListener('pageshow', _resumeLoop);
-let _lastInCelVis = null, _inLod2Overview = false, _lastSchedH = -999, _lastSchedDay = -1, _lastSkyT = -1e9, _lastSkyH = -999, _lastSkyR = -1, _lastSkyL = null, _lastMiniX = 1e9, _lastMiniZ = 1e9;
+let _lastInCelVis = null, _inLod2Overview = false, _lastSchedH = -999, _lastSchedDay = -1, _lastSchedEvent = null, _lastSkyT = -1e9, _lastSkyH = -999, _lastSkyR = -1, _lastSkyL = null, _lastMiniX = 1e9, _lastMiniZ = 1e9;
 function applyOverviewSkylineVisibility(inCel, useLod2) {
   _inLod2Overview = useLod2;
   ctx.state._inLod2Overview = useLod2;
@@ -342,6 +359,7 @@ function tick(rafNow) {
     const msg = String(err?.stack || err?.message || err);
     if (msg !== _lastFaultMsg || _faultBurst <= 3) {
       _lastFaultMsg = msg;
+      ctx.state._lastFaultMsg = msg;
       console.error(`[JakSim tick fault #${ctx.state._loopFaultCount}]`, err);
     }
     if (_faultBurst >= 10) {
@@ -351,7 +369,6 @@ function tick(rafNow) {
   } finally {
     shadowFrameEnd();
     if (_shouldReschedule && !ctx.state.__warming && !window.__pause) scheduleNext();
-    else if (window.__pause) window.__resume = () => { window.__pause = false; _resumeLoop(); };
   }
 }
 const detailVisibility = { ped: false, signs: false };
@@ -389,9 +406,11 @@ function tickBody(rafNow) {
   const fullCel = CEL.cur > 0.99;
   U.uTime.value = t;
 
-  if (ctx.state.PLAY) { ENV.hour = (ENV.hour + dt / 6) % 24; timeEl.value = ENV.hour; }
-  if (Math.abs(ENV.hour - _lastSchedH) >= 0.015 || CITY_SCHED.dayMode !== _lastSchedDay) {
-    _lastSchedH = ENV.hour; _lastSchedDay = CITY_SCHED.dayMode;
+  if (ctx.state.PLAY) { ENV.hour = (ENV.hour + dt / 6) % 24; if (timeEl) timeEl.value = ENV.hour; }
+  else if (ENV.realtime) { ENV.hour = getWibHour(); if (timeEl) timeEl.value = ENV.hour; ctx.state._wibSyncFrame = ctx.state.frame; }
+  const _curSchedEvent = CITY_SCHED.eventMode || 'none';
+  if (Math.abs(ENV.hour - _lastSchedH) >= 0.015 || CITY_SCHED.dayMode !== _lastSchedDay || _curSchedEvent !== _lastSchedEvent) {
+    _lastSchedH = ENV.hour; _lastSchedDay = CITY_SCHED.dayMode; _lastSchedEvent = _curSchedEvent;
     CITY_SCHED.update(ENV.hour);
   }
   { const ck = fmt(ENV.hour);
@@ -432,6 +451,9 @@ function tickBody(rafNow) {
     _wCtxUpdateParams.frame = ctx.state.frame;
     _wCtxUpdateParams.simTimeSec = ctx.state.simT;
     _wCtxUpdateParams.hour = ENV.hour;
+    _wCtxUpdateParams.todPaused = !ctx.state.PLAY && !ENV.realtime;
+    _wCtxUpdateParams.todRate = ctx.state.PLAY ? (1 / 6) : (ENV.realtime ? (1 / 3600) : 0);
+    _wCtxUpdateParams.realtime = !!ENV.realtime;
     _wCtxUpdateParams.dayMode = CITY_SCHED.dayMode;
     _wCtxUpdateParams.eventMode = CITY_SCHED.eventMode || 'none';
     _wCtxUpdateParams.rainIntensity = ENV.anyRain || 0;
@@ -699,7 +721,19 @@ function tickBody(rafNow) {
   const _loaderOccludedSim = ctx.state.presentationReady === false && !ctx.state.__warming && dt > 0;
   const _fastZoom = Math.abs(CAM.vel.lz) > 0.14;
   /* Compute pedestrian urgency FIRST so <= 30 FPS frames strictly alternate stepTraffic / stepPeds instead of starving stepPeds! */
-  const pedStep = z < 0.58 ? (1 / 1.5) : z <= 0.85 ? (1 / 5) : (AQ.cpuLvl >= 2 ? (1 / 12) : (AQ.cpuLvl >= 1 || MOBILE) ? (1 / 15) : (1 / 20));
+  /* Zoom hysteresis around 0.58 and 0.85 prevents cadence thrashing; proportional pedAcc rescaling preserves pedAlpha continuity across tier/AQ shifts. */
+  let pedTier = _sim.pedTier;
+  if (pedTier === undefined) pedTier = z < 0.58 ? 0 : z <= 0.85 ? 1 : 2;
+  else if (pedTier === 0) { if (z >= 0.62) pedTier = z > 0.92 ? 2 : 1; }
+  else if (pedTier === 1) { if (z < 0.55) pedTier = 0; else if (z > 0.92) pedTier = 2; }
+  else if (z <= 0.80) pedTier = z < 0.55 ? 0 : 1;
+  _sim.pedTier = pedTier;
+  const pedStep = pedTier === 0 ? (1 / 1.5) : pedTier === 1 ? (1 / 5) : (AQ.cpuLvl >= 2 ? (1 / 12) : (AQ.cpuLvl >= 1 || MOBILE) ? (1 / 15) : (1 / 20));
+  const prevPedStep = _sim.pedStep || pedStep;
+  if (Math.abs(pedStep - prevPedStep) > 1e-6) {
+    _sim.pedAcc = Math.min(pedStep, Math.max(0, _sim.pedAcc) * (pedStep / prevPedStep));
+  }
+  _sim.pedStep = pedStep;
   if (ctx.stepPeds && !_loaderOccludedSim) _sim.pedAcc = Math.min(_sim.pedAcc + dt, pedStep * 2);
   const _pedCamJump = ctx.stepPeds && !_loaderOccludedSim && Math.hypot((CAM.cur.x || 0) - (_sim.lastPedCamX ?? 1e9), (CAM.cur.z || 0) - (_sim.lastPedCamZ ?? 1e9)) > 65;
   const _pedStarved = ctx.stepPeds && (_sim.pedAcc >= pedStep * 1.35 || _pedCamJump);
@@ -730,31 +764,45 @@ function tickBody(rafNow) {
   /* Step station commuters + pedestrians BEFORE stepTrain so passengersCrossing door-interlock is authoritative before doors close! */
   updateDetailVisibility(detailVisibility, ctx.pedMesh, ctx.placeStreamer?.brandCfg?.mat, z, ppmNow, inCelPre);
   if (ctx.stepPeds && (!_loaderOccludedSim || !_sim.pedInit)) {
-    /* Mutual-exclusion sim arbiter with starvation guard + camera-jump wake: never stack full stepTraffic + full stepPeds at 60Hz, and never starve stepPeds at <=30Hz! */
+    /* Mutual-exclusion sim arbiter with starvation guard + camera-jump wake: keep visible near-zoom desktop pedAlpha monotonic without 1.0 stall-lurch, and cap low-end/mobile/overview deferral to 1 frame! */
     const pedDue = !_sim.pedInit || dt === 0 || _sim.pedAcc >= pedStep - 0.001;
-    const pedDeferZoom = _fastZoom && _sim.pedInit && dt > 0 && !_pedStarved;
-    const pedEligible = !_sim.pedInit || dt === 0 || _pedStarved || (!_heavySimRan && !pedDeferZoom && pedDue);
+    const pedAtEnd = (_sim.pedAlpha || 0) >= 0.999;
+    const pedAllowDefer = AQ.cpuLvl >= 1 || MOBILE || !ctx.pedMesh?.visible || pedTier < 2;
+    const pedDeferZoom = _fastZoom && _sim.pedInit && dt > 0 && !_pedStarved && !pedAtEnd && pedAllowDefer;
+    const pedEligible = !_sim.pedInit || dt === 0 || _pedStarved || (pedDue && !pedDeferZoom && (!pedAllowDefer || !_heavySimRan || pedAtEnd));
     if (pedEligible) {
       const sDt = dt === 0 ? 0 : pedStep;
       if (dt > 0) _sim.pedAcc = Math.max(0, _sim.pedAcc - pedStep);
       else _sim.pedAcc = 0;
       _sim.pedInit = true;
+      _sim.pedAlpha = 0;
       _sim.lastPedCamX = CAM.cur.x || 0;
       _sim.lastPedCamZ = CAM.cur.z || 0;
       ctx.stepStationCommuters?.(sDt, ENV.hour, t);
       ctx.stepSpbuSim?.(sDt, ENV.hour, t);
+      if (!ctx.pedestrianSystem) stepCitizenJourneys(ctx, sDt);
       ctx.stepPeds(sDt);
     }
     if (ctx.pedMesh?.visible && ctx.interpolatePeds) {
-      const pedAlpha = dt === 0 ? 1.0 : Math.max(0, Math.min(1, _sim.pedAcc / pedStep));
+      const rawPedAlpha = dt === 0 ? 1.0 : Math.max(0, Math.min(1, _sim.pedAcc / pedStep));
+      const pedAlpha = Math.max(_sim.pedAlpha || 0, rawPedAlpha);
+      _sim.pedAlpha = pedAlpha;
       ctx.interpolatePeds(pedAlpha);
     } else {
       if (ctx.umbMesh) ctx.umbMesh.visible = false;
       if (ctx.pedMesoMesh) { ctx.pedMesoMesh.visible = false; ctx.pedMesoMesh.count = 0; }
       if (ctx.pedShadowMesh) { ctx.pedShadowMesh.visible = false; ctx.pedShadowMesh.count = 0; }
-      if (ctx.pedBagMesh) { ctx.pedBagMesh.visible = false; ctx.pedBagMesh.count = 0; }
-      if (ctx.pedTrayMesh) { ctx.pedTrayMesh.visible = false; ctx.pedTrayMesh.count = 0; }
-      if (ctx.pedGearMesh) { ctx.pedGearMesh.visible = false; ctx.pedGearMesh.count = 0; }
+      if (Array.isArray(ctx.pedPropMeshes)) {
+        const props = ctx.pedPropMeshes;
+        for (let i = 0; i < props.length; i++) {
+          const m = props[i];
+          if (m) { m.visible = false; if (typeof m.count === 'number') m.count = 0; }
+        }
+      } else {
+        if (ctx.pedBagMesh) { ctx.pedBagMesh.visible = false; ctx.pedBagMesh.count = 0; }
+        if (ctx.pedTrayMesh) { ctx.pedTrayMesh.visible = false; ctx.pedTrayMesh.count = 0; }
+        if (ctx.pedGearMesh) { ctx.pedGearMesh.visible = false; ctx.pedGearMesh.count = 0; }
+      }
     }
   }
   /* Run lightweight trains & aircraft/boats every rendered frame (dt) so movers stay buttery smooth at 60 Hz during pan/zoom! */
@@ -762,11 +810,15 @@ function tickBody(rafNow) {
     ctx.stepTrain(dt);
   }
   if (!fullCel && !_loaderOccludedSim) {
+    const livStep = 0.048;
     _sim.livAcc = Math.min(_sim.livAcc + dt, 0.12);
-    if (dt === 0 || _sim.livAcc >= 0.048) {
-      const sDt = dt === 0 ? 0 : _sim.livAcc;
-      _sim.livAcc = 0;
+    if (dt === 0 || _sim.livAcc >= livStep) {
+      const sDt = dt === 0 ? 0 : livStep;
+      _sim.livAcc = dt === 0 ? 0 : Math.max(0, _sim.livAcc - livStep);
       ctx.stepLivingCity?.(sDt);
+    }
+    if (ctx.interpolateLivingCity && dt > 0) {
+      ctx.interpolateLivingCity(Math.max(0, Math.min(1, _sim.livAcc / livStep)));
     }
     if (!_sim.airInit || inCelPre !== _lastInCelVis || dt === 0) {
       _sim.airInit = true;
@@ -1542,13 +1594,14 @@ function tickBody(rafNow) {
     }
   }
   pm('taa');
-  renderDynShadow(ghostSourcesChanged);
-  pm('dynsh');
-  const _gpuTimed = !ctx.state.__warming && !PROF && gpuTimerBegin?.('post');
   const _archDbg = ctx.state._archDebugMat || null;
+  const _nativeExcl = Boolean(ctx.renderBackend?.isExclusive?.() && !BENCH.cap && !_archDbg);
+  if (!_nativeExcl) renderDynShadow(ghostSourcesChanged);
+  pm('dynsh');
+  const _gpuTimed = !ctx.state.__warming && !PROF && !_nativeExcl && gpuTimerBegin?.('post');
   if (_archDbg) scene.overrideMaterial = _archDbg;
   try {
-    composer.render();
+    if (!_nativeExcl) composer.render();
     if (!ctx.state.__warming) ctx.tryPresent?.();
     if (ctx.state.presentationReady) ctx.state.presentedFrame = ctx.state.frame;
     if (!ctx.state.__warming) {
@@ -1561,6 +1614,7 @@ function tickBody(rafNow) {
     shadowFrameEnd();
   }
   if (BENCH.cap) BENCH.cap(); pm('composer');
+  if (ctx.renderBackend.native && ctx.state.hydrationDone && !ctx.state.__warming) ctx.renderBackend.present(ctx);
   const _submittedAt = performance.now();
   const _workMs = _submittedAt - _tWork0;
   if (!ctx.state.__warming) ctx.onBenchFrame?.(_submittedAt);
@@ -1739,6 +1793,8 @@ try {
     go: (lon, lat, z) => { const [x, zz] = toXZ(lon, lat); Object.assign(CAM.goal, { x, z: zz, zoom: z }); Object.assign(CAM.cur, { x, z: zz, zoom: z, yaw: CAM.goal.yaw }); for (const k in CAM.vel) CAM.vel[k] = 0; }, setProj, src: v => { ctx.state.SRC_GOAL = v; } };
 
   window.__dio.disaster = ctx.disaster;
+  window.__dio.backendAudit = ctx.renderBackend.audit;
+  window.__dio.setNativeSplit = ctx.renderBackend.setSplit;
 
   // Resumable foreground GPU staging state (pauses cleanly between compile batches if user switches tab mid-compile!)
   let _compileObjs = null;

@@ -31,10 +31,30 @@ export function dressParked(p) {
 }
 
 /** Park one vehicle: `ry` is the three.js yaw of its nose (+X), `y` the surface under its tyres. Same spot twice is one vehicle. Returns false where no world exists (Node compile). */
-export function parkVehicle(ctx, x, z, ry, y = 0.12, kind = 'car', rgb = null) {
+export function parkVehicle(ctx, x, z, ry, y = 0.12, kind = 'car', rgb = null, opts = null) {
   const A = ctx && ctx.WORLD_ANCHORS; if (!A || !Number.isFinite(x + z + ry + y)) return false;
-  const list = A.parkedVehicles ||= [], seen = A.parkedKeys ||= new Set(), key = `${Math.round(x * 2)},${Math.round(z * 2)}`;
-  if (!seen.has(key)) { seen.add(key); list.push({ x, y, z, yaw: ry, kind, ...(rgb && { r: rgb[0], g: rgb[1], b: rgb[2] }) }); }
+  const list = A.parkedVehicles ||= [], seen = A.parkedKeys ||= new Set();
+  const key = `${Math.round(x * 2)},${Math.round(z * 2)},${Math.round(y * 2)}`;
+  if (!seen.has(key)) {
+    seen.add(key);
+    const vacated = opts?.occupied === false;
+    const bayIdx = list.length;
+    const rec = {
+      x, y, z, yaw: ry, kind,
+      ...(rgb && { r: rgb[0], g: rgb[1], b: rgb[2] }),
+      ...(vacated && { _vacated: true, isEmptyStall: true }),
+    };
+    list.push(rec);
+    if (ctx.worldSimRegistry?.emitParkingBay) {
+      ctx.worldSimRegistry.emitParkingBay({
+        id: `park_bay_${bayIdx}`,
+        bayIdx,
+        x, y, z, yaw: ry, kind,
+        occupied: !vacated,
+        accessible: false,
+      });
+    }
+  }
   return true;
 }
 

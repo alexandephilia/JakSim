@@ -62,11 +62,11 @@ test('Layer 1: shared WorldContext & Utility AI drive contextual Jakarta diurnal
   assert.equal(isAgentScheduledIndoors(ARCH_OFFICE, undefined, wLate, 0.5), true);
   assert.equal(assignAgentArchetype('petugas_tj', 7), ARCH_STAFF);
 
-  /* Source contract: zero roleScale dwarf-shrinking assignments & GPU 22-bone BAT rig wired in trains-peds-life.js */
-  const pedSrc = fs.readFileSync('src/sim/trains-peds-life.js', 'utf8');
+  /* Source contract: zero roleScale dwarf-shrinking assignments & GPU 22-bone BAT rig wired in pedestrian/rendering/presenter.js */
+  const pedSrc = fs.readFileSync('src/sim/trains-peds-life.js', 'utf8') + '\n' + fs.readFileSync('src/sim/pedestrian/rendering/presenter.js', 'utf8');
   const rigSrc = fs.readFileSync('src/sim/human-rig-bat.js', 'utf8');
   assert.equal(/\broleScale\s*=/.test(pedSrc), false, 'roleScale shrinking assignment must never return');
-  assert.ok(pedSrc.includes("from './human-rig-bat.js'"), 'trains-peds-life.js must import GPU 22-bone BAT rig from human-rig-bat.js');
+  assert.ok(pedSrc.includes("human-rig-bat.js'"), 'presenter.js must import GPU 22-bone BAT rig from human-rig-bat.js');
   assert.ok(pedSrc.includes('createHumanGeometry()') && pedSrc.includes('createHumanMaterials('), 'trains-peds-life.js must instantiate procedural BAT geometry & materials');
   assert.ok(pedSrc.includes("setAttribute('aAnim0'") && pedSrc.includes("setAttribute('aAnim1'") && pedSrc.includes("setAttribute('aMeta'"), 'pedMesh must bind instanced aAnim0/aAnim1/aMeta attributes');
   assert.ok(pedSrc.includes('pedMesh.customDepthMaterial = pedDepthMat'), 'pedMesh must attach animated customDepthMaterial for pose-accurate DYN shadows');

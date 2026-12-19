@@ -724,11 +724,11 @@ export function createHumanGeometry() {
     for (let k = 0; k < 6; k++) indices.push(tCtr, tBase + k, tBase + ((k + 1) % 6));
   }
 
-  /* 7) CONDITIONAL 3D COMMUTER BACKPACK (aPaint = 4, BONE_BACKPACK + BONE_CHEST) */
+  /* 7) CONDITIONAL 3D COMMUTER BACKPACK (aPaint = 4, BONE_BACKPACK + BONE_CHEST — snugged flush against spine!) */
   addTube([
-    { y: 1.035, cx: -0.160, cz: 0, rx: 0.072, rz: 0.118, rgb: BAG, b0: BONE_BACKPACK, b1: BONE_CHEST, w0: 0.90, w1: 0.10, pCode: 4, ny: -0.35 },
-    { y: 1.205, cx: -0.175, cz: 0, rx: 0.084, rz: 0.130, rgb: BAG, b0: BONE_BACKPACK, b1: BONE_CHEST, w0: 0.92, w1: 0.08, pCode: 4 },
-    { y: 1.385, cx: -0.150, cz: 0, rx: 0.068, rz: 0.112, rgb: BAG, b0: BONE_BACKPACK, b1: BONE_CHEST, w0: 0.88, w1: 0.12, pCode: 4, ny: 0.35 },
+    { y: 1.035, cx: -0.134, cz: 0, rx: 0.066, rz: 0.118, rgb: BAG, b0: BONE_BACKPACK, b1: BONE_CHEST, w0: 0.90, w1: 0.10, pCode: 4, ny: -0.35 },
+    { y: 1.205, cx: -0.148, cz: 0, rx: 0.078, rz: 0.130, rgb: BAG, b0: BONE_BACKPACK, b1: BONE_CHEST, w0: 0.92, w1: 0.08, pCode: 4 },
+    { y: 1.385, cx: -0.128, cz: 0, rx: 0.062, rz: 0.112, rgb: BAG, b0: BONE_BACKPACK, b1: BONE_CHEST, w0: 0.88, w1: 0.12, pCode: 4, ny: 0.35 },
   ], 6, true, true);
 
   /* 8) REAL 3D LONG HAIR / FLOWING BACK HAIR & PONYTAIL (aPaint = 5, active when headgearId == 1) */
@@ -865,10 +865,10 @@ export function createMesoHumanGeometry() {
     { y: 0.78, cx: 0, cz: 0, rx: 0.090, rz: 0.136, rgb: WHITE, b0: BONE_PELVIS, pCode: 2 },
     { y: 0.96, cx: 0, cz: 0, rx: 0.104, rz: 0.152, rgb: WHITE, b0: BONE_PELVIS, pCode: 2 },
   ], 5);
-  for (const [sd, bLeg] of [[-1, BONE_THIGH_L], [1, BONE_THIGH_R]]) {
+  for (const [sd, bLeg, bShin] of [[-1, BONE_THIGH_L, BONE_SHIN_L], [1, BONE_THIGH_R, BONE_SHIN_R]]) {
     const zL = 0.095 * sd;
     addLoTube([
-      { y: 0.00, cx: 0.025, cz: zL, rx: 0.056, rz: 0.048, rgb: WHITE, b0: bLeg, pCode: 2 },
+      { y: 0.00, cx: 0.025, cz: zL, rx: 0.056, rz: 0.048, rgb: WHITE, b0: bShin, pCode: 2 },
       { y: 0.48, cx: 0.002, cz: zL, rx: 0.062, rz: 0.058, rgb: WHITE, b0: bLeg, pCode: 2 },
       { y: 0.88, cx: 0.000, cz: zL, rx: 0.076, rz: 0.072, rgb: WHITE, b0: bLeg, pCode: 2 },
     ], 4);
@@ -1216,29 +1216,36 @@ export const UPPER_BONE_MASKS = (() => {
 function sampleGaitFootTarget(lp, cycleDist, stanceFrac, swingLift, stairDy, out) {
   const halfTravel = 0.5 * cycleDist * stanceFrac;
   const absStair = Math.abs(stairDy);
+  const heelRollMax = 0.20;
+  const heelLiftMax = heelRollMax * 0.045;
+  const toeLiftMax = 0.032;
   if (lp <= stanceFrac) {
     const s = lp / stanceFrac; // 0 = heel strike, 1 = toe-off
     const ankleX = halfTravel - cycleDist * lp;
-    // Flat foot during mid-stance; smooth heel-strike & toe-off roll without lifting ankle prematurely
-    const heelRoll = Math.max(0, 1 - s * 4.5) * 0.20;
-    const toeOff   = Math.max(0, (s - 0.72) / 0.28);
+    // Flat foot during mid-stance; C1 smooth heel-strike & toe-off roll with matched ankle elevation
+    const heelT = Math.max(0, 1 - s * 4.5);
+    const heelRoll = heelT * heelT * (3 - 2 * heelT) * heelRollMax;
+    const toeT = Math.max(0, (s - 0.72) / 0.28);
+    const toeEase = toeT * toeT * (3 - 2 * toeT);
     // Ascending (stairDy > 0): heel strikes on upper tread (+stairDy), descends relative to rising pelvis to 0.
     // Descending (stairDy < 0): heel strikes on lower tread (0), rises relative to descending pelvis to +absStair.
     const stairStance = stairDy >= 0 ? (stairDy * (1 - s)) : (absStair * s);
-    const ankleY   = ANKLE_BIND_Y + stairStance + toeOff * toeOff * 0.035;
-    const footPitch = heelRoll - toeOff * 0.34;
-    const toeFlex   = toeOff * 0.34; // keeps toes flat on ground as heel peels up
+    const ankleY   = ANKLE_BIND_Y + stairStance + heelRoll * 0.045 + toeEase * toeLiftMax;
+    const footPitch = heelRoll - toeEase * 0.34;
+    const toeFlex   = toeEase * 0.34; // keeps toes flat on ground as heel peels up
     out[0] = ankleX; out[1] = ankleY; out[2] = footPitch; out[3] = toeFlex;
   } else {
     const sw = (lp - stanceFrac) / (1 - stanceFrac); // 0..1 swing
-    // Minimum-jerk smooth forward swing trajectory
-    const ease = sw * sw * sw * (10 + sw * (-15 + 6 * sw));
+    // Cubic smoothstep swing avoids high mid-swing whip velocity while remaining C1 at endpoints
+    const ease = sw * sw * (3 - 2 * sw);
     const ankleX = -halfTravel + (2 * halfTravel) * ease;
     const arc = Math.sin(sw * Math.PI);
     const stairSwing = stairDy >= 0 ? (stairDy * ease) : (absStair * (1 - ease));
-    const ankleY = ANKLE_BIND_Y + swingLift * (arc * arc * 0.65 + arc * 0.35) + stairSwing;
-    const footPitch = -0.24 * (1 - sw) + 0.16 * smoothstep(sw, 0.55, 0.98);
-    const toeFlex = 0.08 * (1 - sw);
+    // Exact C1 elevation/pitch/toe continuity with toe-off (sw=0) and heel-strike (sw=1)
+    const baseLift = toeLiftMax * (1 - smoothstep(sw, 0.0, 0.65)) + heelLiftMax * smoothstep(sw, 0.65, 1.0);
+    const ankleY = ANKLE_BIND_Y + baseLift + swingLift * (arc * arc * 0.78 + arc * 0.22) + stairSwing;
+    const footPitch = -0.34 * (1 - smoothstep(sw, 0.0, 0.45)) + heelRollMax * smoothstep(sw, 0.55, 1.0);
+    const toeFlex = 0.34 * (1 - smoothstep(sw, 0.0, 0.35));
     out[0] = ankleX; out[1] = ankleY; out[2] = footPitch; out[3] = toeFlex;
   }
   return out;
@@ -1316,12 +1323,14 @@ function evaluateClipLocalPose(clipId, u01, localRot, rootOff, ikTmp, footTmp) {
     solveLegIK2Bone(0, hipY, -0.015, ANKLE_BIND_Y, ikTmp);
     localRot[BONE_THIGH_R * 3 + 2] = ikTmp[0]; localRot[BONE_SHIN_R * 3 + 2] = ikTmp[1]; localRot[BONE_FOOT_R * 3 + 2] = -(ikTmp[0] + ikTmp[1]);
   } else if (clipId === CLIP_WALK) {
-    // Double-support hip dip ensures exact 2-bone IK reach at ±0.34m with ZERO foot sliding!
-    const doubleBob = Math.sin(th * 2); // peak at mid-stance (u=0.25, 0.75), dip at heel-strike (u=0, 0.5)
-    rootOff[1] = -0.062 + 0.026 * (0.5 - 0.5 * Math.cos(th * 2));
-    rootOff[2] = Math.sin(th) * 0.022;
-    const pelYaw = Math.cos(th) * 0.085;
-    localRot[BONE_PELVIS * 3 + 0] = Math.sin(th) * 0.04;
+    // Double-support hip dip ensures exact 2-bone IK reach at ±0.34m with ZERO foot sliding or knee-lock pop!
+    const doubleBob = Math.sin(th * 2); // peak velocity transition; cos(2*th) dips at heel-strike (u=0, 0.5)
+    rootOff[1] = -0.068 + 0.028 * (0.5 - 0.5 * Math.cos(th * 2));
+    // Shift CoM laterally over the planted stance foot (-Z at u=0.25 left mid-stance, +Z at u=0.75)
+    rootOff[2] = -Math.sin(th) * 0.020;
+    // Right-handed +Y: negative yaw advances left hip (z<0) with left heel strike (u=0); torso counter-rotates +Y
+    const pelYaw = -Math.cos(th) * 0.085;
+    localRot[BONE_PELVIS * 3 + 0] = Math.sin(th) * 0.036;
     localRot[BONE_PELVIS * 3 + 1] = pelYaw;
     localRot[BONE_PELVIS * 3 + 2] = -0.04; // slight athletic forward lean
     localRot[BONE_SPINE * 3 + 1]  = -pelYaw * 0.85;
@@ -1331,22 +1340,22 @@ function evaluateClipLocalPose(clipId, u01, localRot, rootOff, ikTmp, footTmp) {
     localRot[BONE_HEAD * 3 + 2]   =  0.045;
     // Counter-phase arm swing (+Z is forward swing!)
     const swing = Math.cos(th);
-    localRot[BONE_CLAVICLE_L * 3 + 1]  = -swing * 0.06;
+    localRot[BONE_CLAVICLE_L * 3 + 1]  =  swing * 0.05;
     localRot[BONE_UPPER_ARM_L * 3 + 0] =  0.06;
     localRot[BONE_UPPER_ARM_L * 3 + 2] = -0.42 * swing + 0.04;
-    localRot[BONE_FOREARM_L * 3 + 2]   =  0.22 + Math.max(0, -swing) * 0.36;
-    localRot[BONE_CLAVICLE_R * 3 + 1]  =  swing * 0.06;
+    localRot[BONE_FOREARM_L * 3 + 2]   =  0.22 + 0.5 * (-swing + Math.hypot(swing, 0.25)) * 0.36;
+    localRot[BONE_CLAVICLE_R * 3 + 1]  =  swing * 0.05;
     localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.06;
     localRot[BONE_UPPER_ARM_R * 3 + 2] =  0.42 * swing + 0.04;
-    localRot[BONE_FOREARM_R * 3 + 2]   =  0.22 + Math.max(0, swing) * 0.36;
-    localRot[BONE_BACKPACK * 3 + 2]    =  doubleBob * 0.035;
-    applyGaitLegs(CLIP_STRIDE_CYCLE_M[CLIP_WALK], CLIP_STANCE_FRAC[CLIP_WALK], 0.095, 0.0, 0.0, 0.01);
+    localRot[BONE_FOREARM_R * 3 + 2]   =  0.22 + 0.5 * (swing + Math.hypot(swing, 0.25)) * 0.36;
+    localRot[BONE_BACKPACK * 3 + 2]    =  doubleBob * 0.032;
+    applyGaitLegs(CLIP_STRIDE_CYCLE_M[CLIP_WALK], CLIP_STANCE_FRAC[CLIP_WALK], 0.088, 0.0, 0.0, 0.01);
   } else if (clipId === CLIP_JOG) {
     // True ballistic flight phase: lower during stance (u in [0..0.36]), spring UP during flight!
     const bounce = -Math.cos((u * 2 - 0.18) * TAU);
-    rootOff[1] = -0.072 + 0.044 * (0.5 + 0.5 * bounce);
-    rootOff[2] = Math.sin(th) * 0.018;
-    const pelYaw = Math.cos(th) * 0.11;
+    rootOff[1] = -0.082 + 0.036 * (0.5 + 0.5 * bounce);
+    rootOff[2] = -Math.sin(th) * 0.016;
+    const pelYaw = -Math.cos(th) * 0.11;
     localRot[BONE_PELVIS * 3 + 1] = pelYaw;
     localRot[BONE_PELVIS * 3 + 2] = -0.10;
     localRot[BONE_SPINE * 3 + 1]  = -pelYaw * 0.9;
@@ -1365,8 +1374,8 @@ function evaluateClipLocalPose(clipId, u01, localRot, rootOff, ikTmp, footTmp) {
   } else if (clipId === CLIP_SPRINT) {
     // Urgent forward-leaning sprint (evacuation / heavy rain dash)
     const bounce = -Math.cos((u * 2 - 0.14) * TAU);
-    rootOff[1] = -0.088 + 0.055 * (0.5 + 0.5 * bounce);
-    const pelYaw = Math.cos(th) * 0.15;
+    rootOff[1] = -0.098 + 0.046 * (0.5 + 0.5 * bounce);
+    const pelYaw = -Math.cos(th) * 0.15;
     localRot[BONE_PELVIS * 3 + 1] = pelYaw;
     localRot[BONE_PELVIS * 3 + 2] = -0.18;
     localRot[BONE_SPINE * 3 + 1]  = -pelYaw;
@@ -1385,7 +1394,7 @@ function evaluateClipLocalPose(clipId, u01, localRot, rootOff, ikTmp, footTmp) {
   } else if (clipId === CLIP_TURN_L || clipId === CLIP_TURN_R) {
     // Organic turning pivot step with anticipatory head/shoulder lead
     const dir = clipId === CLIP_TURN_L ? 1 : -1;
-    rootOff[1] = -0.042 + 0.018 * Math.abs(Math.sin(th));
+    rootOff[1] = -0.042 + 0.018 * (0.5 - 0.5 * Math.cos(th * 2));
     localRot[BONE_PELVIS * 3 + 0] = -dir * 0.07;
     localRot[BONE_PELVIS * 3 + 1] = dir * 0.08 * Math.sin(th);
     localRot[BONE_SPINE * 3 + 1]  = dir * 0.14;
@@ -1403,11 +1412,11 @@ function evaluateClipLocalPose(clipId, u01, localRot, rootOff, ikTmp, footTmp) {
   } else if (clipId === CLIP_STAIR_UP) {
     // High knee lift, athletic forward climb pitch, foot-locked horizontal tread travel
     rootOff[1] = -0.085 + 0.032 * (0.5 - 0.5 * Math.cos(th * 2));
-    localRot[BONE_PELVIS * 3 + 1] = Math.cos(th) * 0.09;
+    localRot[BONE_PELVIS * 3 + 1] = -Math.cos(th) * 0.09;
     localRot[BONE_PELVIS * 3 + 2] = -0.14;
     localRot[BONE_SPINE * 3 + 2]  = -0.10;
     localRot[BONE_CHEST * 3 + 2]  = -0.08;
-    localRot[BONE_CHEST * 3 + 1]  = -Math.cos(th) * 0.10;
+    localRot[BONE_CHEST * 3 + 1]  =  Math.cos(th) * 0.10;
     localRot[BONE_HEAD * 3 + 2]   =  0.22;
     const sw = Math.cos(th);
     localRot[BONE_UPPER_ARM_L * 3 + 0] =  0.08;
@@ -1420,7 +1429,7 @@ function evaluateClipLocalPose(clipId, u01, localRot, rootOff, ikTmp, footTmp) {
   } else if (clipId === CLIP_STAIR_DN) {
     // Controlled stair descent: upright-rear balance, soft knee absorption, true step-down tread reach
     rootOff[1] = -0.075 + 0.025 * (0.5 - 0.5 * Math.cos(th * 2));
-    localRot[BONE_PELVIS * 3 + 1] = Math.cos(th) * 0.07;
+    localRot[BONE_PELVIS * 3 + 1] = -Math.cos(th) * 0.07;
     localRot[BONE_PELVIS * 3 + 2] =  0.05;
     localRot[BONE_SPINE * 3 + 2]  =  0.04;
     localRot[BONE_CHEST * 3 + 2]  = -0.02;
@@ -1464,7 +1473,7 @@ function evaluateClipLocalPose(clipId, u01, localRot, rootOff, ikTmp, footTmp) {
     // Blast/quake stagger: off-balance torso lurch, flailing arms, wide reactive stepping
     const jolt = Math.sin(th);
     const jolt2 = Math.cos(th * 2);
-    rootOff[1] = -0.11 + 0.035 * Math.abs(jolt);
+    rootOff[1] = -0.11 + 0.035 * (0.5 - 0.5 * jolt2);
     rootOff[2] = jolt * 0.095;
     localRot[BONE_PELVIS * 3 + 0] = jolt * 0.18;
     localRot[BONE_PELVIS * 3 + 2] = 0.16 + jolt2 * 0.12;
@@ -1856,7 +1865,7 @@ function evaluateClipLocalPose(clipId, u01, localRot, rootOff, ikTmp, footTmp) {
     localRot[BONE_HAND_R * 3 + 2]      = -0.14 + sip * 0.22;
   } else if (clipId === FULL_CLIP_COUNT + UPPER_GATE_DOOR - 1) {
     // Extended upper overlay 12: reaching out to push hotel door / open residential house gate
-    const push = Math.sin(th * 0.5);
+    const push = 0.5 - 0.5 * Math.cos(th);
     localRot[BONE_CHEST * 3 + 1]       =  0.12 * push;
     localRot[BONE_UPPER_ARM_R * 3 + 2] =  0.75 + 0.45 * push;
     localRot[BONE_FOREARM_R * 3 + 2]   =  0.38 - 0.18 * push;
@@ -2010,7 +2019,7 @@ export function bakeHumanAnimationTexture(opts = {}) {
           worldP[b * 3 + 1] = worldP[p * 3 + 1] + vRot[1];
           worldP[b * 3 + 2] = worldP[p * 3 + 2] + vRot[2];
         }
-        if (b < 2 || b > 13) continue;
+        if (b < 2 || b > 12) continue;
         quatRotateVec(worldQ[b], bx, by, bz, vRot);
         buildDualQuat(worldQ[b], worldP[b * 3] - vRot[0], worldP[b * 3 + 1] - vRot[1], worldP[b * 3 + 2] - vRot[2], outQr, outQd);
         if (f === 0) {
@@ -2057,21 +2066,213 @@ export function bakeHumanAnimationTexture(opts = {}) {
   };
 }
 
-export function sampleBatHandWorldInto(halfData, clipId, phase01, agentX, agentY, agentZ, yaw, scaleY = 1.0, isRightHand = true, out = [0, 0, 0]) {
-  const bIdx = isRightHand ? BONE_HAND_R : BONE_HAND_L;
-  const qr = [0, 0, 0, 1], qd = [0, 0, 0, 0], lp = [0, 0, 0];
-  if (halfData && clipId >= 0 && clipId < TOTAL_BAT_CLIPS) {
-    sampleBatBoneDQ(halfData, clipId, phase01, bIdx, qr, qd);
-    dqTransformPoint(qr, qd, BONE_BIND_POS[bIdx * 3], BONE_BIND_POS[bIdx * 3 + 1], BONE_BIND_POS[bIdx * 3 + 2], lp);
-  } else {
-    lp[0] = 0.24; lp[1] = 0.94; lp[2] = isRightHand ? 0.26 : -0.26;
+/* Exact GPU-parity prop attachment socket IDs */
+export const SOCKET_HAND_R      = 0;
+export const SOCKET_HAND_L      = 1;
+export const SOCKET_CHEST_SLING = 2;
+export const SOCKET_SHOULDER_R  = 3;
+export const SOCKET_BACK        = 4;
+
+const _handQr   = new Float32Array(4);
+const _handQd   = new Float32Array(4);
+const _handLp   = new Float32Array(3);
+const _handQrB  = new Float32Array(4);
+const _handQdB  = new Float32Array(4);
+const _handQrU  = new Float32Array(4);
+const _handQdU  = new Float32Array(4);
+const _chestQr  = new Float32Array(4);
+const _chestQd  = new Float32Array(4);
+const _chestQrB = new Float32Array(4);
+const _chestQdB = new Float32Array(4);
+const _chestPt  = new Float32Array(3);
+const _yawQ     = new Float32Array(4);
+const _qTmp     = new Float32Array(4);
+
+function _pedHash24Cpu(s24, salt) {
+  let h = Math.imul((s24 ^ Math.imul(salt | 0, 0x9e3779b9)) >>> 0, 0x27d4eb2d) >>> 0;
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h ^= h >>> 13;
+  return (h & 0xFFFF) / 65536.0;
+}
+
+/** Exact CPU mirror of GPU `uPh` in `PED_BAT_VERT_DECL` (keeps upper-body prop sockets 100% phase-locked). */
+export function computeBatUpperPhase(uTime, freqJ, uTrack, seed24 = 0) {
+  const uFreq = Math.max(0.5, freqJ || 1.0);
+  const uDur = (uTrack === 3) ? 0.92 : (uTrack === 5 ? 1.15 : (uTrack === 6 ? 3.20 : (uTrack === 7 ? 2.40 : (uTrack === 8 ? 2.00 : (uTrack === 9 ? 2.20 : (uTrack === 10 ? 2.60 : (uTrack === 11 ? 2.80 : (uTrack === 12 ? 1.60 : 2.60))))))));
+  const raw = ((uTime || 0) * uFreq) / uDur + _pedHash24Cpu((seed24 | 0) & 0xFFFFFF, 7);
+  return ((raw % 1) + 1) % 1;
+}
+
+function _sampleExtUpperDQ(halfData, uTrack, uPh, boneIdx, outQr, outQd) {
+  const fromHalf = THREE.DataUtils.fromHalfFloat;
+  const ext = clamp(uTrack - (UPPER_CLIP_COUNT + 1), 0, EXT_UPPER_COUNT - 1);
+  const bLoc = boneIdx - 2;
+  const rowY = BAT_MASK_ROW0 + (bLoc >> 1);
+  const baseCol = 32 + (bLoc & 1) * 112 + ext * 24;
+  const p = ((uPh % 1) + 1) % 1;
+  const fPosE = p * EXT_UPPER_FRAMES;
+  const f0E = Math.floor(fPosE) & (EXT_UPPER_FRAMES - 1);
+  const f1E = (f0E + 1) & (EXT_UPPER_FRAMES - 1);
+  const fracE = fPosE - Math.floor(fPosE);
+  const o0r = (rowY * BAT_WIDTH + baseCol + f0E * 2) * 4;
+  const o0d = o0r + 4;
+  const o1r = (rowY * BAT_WIDTH + baseCol + f1E * 2) * 4;
+  const o1d = o1r + 4;
+  const r0x = fromHalf(halfData[o0r]), r0y = fromHalf(halfData[o0r + 1]), r0z = fromHalf(halfData[o0r + 2]), r0w = fromHalf(halfData[o0r + 3]);
+  const d0x = fromHalf(halfData[o0d]), d0y = fromHalf(halfData[o0d + 1]), d0z = fromHalf(halfData[o0d + 2]), d0w = fromHalf(halfData[o0d + 3]);
+  let   r1x = fromHalf(halfData[o1r]), r1y = fromHalf(halfData[o1r + 1]), r1z = fromHalf(halfData[o1r + 2]), r1w = fromHalf(halfData[o1r + 3]);
+  let   d1x = fromHalf(halfData[o1d]), d1y = fromHalf(halfData[o1d + 1]), d1z = fromHalf(halfData[o1d + 2]), d1w = fromHalf(halfData[o1d + 3]);
+  if (r0x * r1x + r0y * r1y + r0z * r1z + r0w * r1w < 0) {
+    r1x = -r1x; r1y = -r1y; r1z = -r1z; r1w = -r1w;
+    d1x = -d1x; d1y = -d1y; d1z = -d1z; d1w = -d1w;
   }
-  const c = Math.cos(yaw), s = Math.sin(yaw);
-  const sy = scaleY || 1.0;
-  out[0] = agentX + (lp[0] * c + lp[2] * s) * sy;
-  out[1] = agentY + lp[1] * sy;
-  out[2] = agentZ + (-lp[0] * s + lp[2] * c) * sy;
+  const om = 1 - fracE;
+  const rx = r0x * om + r1x * fracE, ry = r0y * om + r1y * fracE, rz = r0z * om + r1z * fracE, rw = r0w * om + r1w * fracE;
+  const dx = d0x * om + d1x * fracE, dy = d0y * om + d1y * fracE, dz = d0z * om + d1z * fracE, dw = d0w * om + d1w * fracE;
+  const inv = 1 / (Math.hypot(rx, ry, rz, rw) || 1);
+  outQr[0] = rx * inv; outQr[1] = ry * inv; outQr[2] = rz * inv; outQr[3] = rw * inv;
+  outQd[0] = dx * inv; outQd[1] = dy * inv; outQd[2] = dz * inv; outQd[3] = dw * inv;
+  const corr = outQr[0] * outQd[0] + outQr[1] * outQd[1] + outQr[2] * outQd[2] + outQr[3] * outQd[3];
+  outQd[0] -= outQr[0] * corr; outQd[1] -= outQr[1] * corr; outQd[2] -= outQr[2] * corr; outQd[3] -= outQr[3] * corr;
+}
+
+function _blendDqInPlace(rA, dA, rB, dB, w) {
+  const s = (rA[0] * rB[0] + rA[1] * rB[1] + rA[2] * rB[2] + rA[3] * rB[3]) < 0 ? -1 : 1;
+  const om = 1 - w;
+  const rx = rA[0] * om + rB[0] * s * w, ry = rA[1] * om + rB[1] * s * w;
+  const rz = rA[2] * om + rB[2] * s * w, rw = rA[3] * om + rB[3] * s * w;
+  const dx = dA[0] * om + dB[0] * s * w, dy = dA[1] * om + dB[1] * s * w;
+  const dz = dA[2] * om + dB[2] * s * w, dw = dA[3] * om + dB[3] * s * w;
+  const inv = 1 / (Math.hypot(rx, ry, rz, rw) || 1);
+  rA[0] = rx * inv; rA[1] = ry * inv; rA[2] = rz * inv; rA[3] = rw * inv;
+  dA[0] = dx * inv; dA[1] = dy * inv; dA[2] = dz * inv; dA[3] = dw * inv;
+  const corr = rA[0] * dA[0] + rA[1] * dA[1] + rA[2] * dA[2] + rA[3] * dA[3];
+  dA[0] -= rA[0] * corr; dA[1] -= rA[1] * corr; dA[2] -= rA[2] * corr; dA[3] -= rA[3] * corr;
+}
+
+function _applyMorphBindPoseCpu(px, py, pz, traitWord, ageBuildRain, out) {
+  let x = px, y = py, z = pz;
+  const tr = Math.max(0, Math.floor((traitWord || 0) + 0.5)) >>> 0;
+  const ab = Math.max(0, Math.floor(ageBuildRain || 0)) >>> 0;
+  if (tr > 31 || ab > 0) {
+    const ageBand = (tr >>> 20) & 3;
+    const buildN = ab > 0 ? ((ab & 15) / 15.0) : 0.5;
+    const torsoBand = smoothstep(y, 0.86, 1.08) * (1.0 - smoothstep(y, 1.36, 1.50));
+    const bScale = 1.0 + (buildN - 0.5) * 0.24 * torsoBand;
+    x *= bScale;
+    z *= bScale;
+    if (ageBand === 3 && y > 1.05) x += (y - 1.05) * 0.09;
+  }
+  out[0] = x; out[1] = y; out[2] = z;
   return out;
+}
+
+/**
+ * Sample ANY exact GPU-parity bone socket transform (position + optional world quaternion)
+ * directly from the baked BAT texture. Mirrors `_pedEvalSkin` + `_pedMorphBindPose` + extended
+ * upper overlays (`9..12`) + `chestDelta` so handheld bags, crossbody sling bags, suitcases,
+ * phones, and coffee cups lock flush to their exact animated body bone with zero floating!
+ */
+export function sampleBatSocketWorldInto(
+  halfData, socketId, clipId, phase01,
+  agentX, agentY, agentZ, yaw,
+  scaleX = 1.0, scaleY = 1.0, scaleZ = 1.0,
+  outPos = [0, 0, 0], outQuat = null,
+  upperClip = 0, upperW = 0, clipB = -1, blend = 0, upperPhase = phase01,
+  traitWord = 0, ageBuildRain = 0, slopePitch = 0
+) {
+  let bIdx = BONE_HAND_R;
+  let bx = 0.008, by = 0.836, bz = 0.212; // Exact closed palm center (6.4 cm below wrist joint!)
+  if (socketId === SOCKET_HAND_L) {
+    bIdx = BONE_HAND_L;
+    bx = 0.008; by = 0.836; bz = -0.212;
+  } else if (socketId === SOCKET_CHEST_SLING || socketId === SOCKET_SHOULDER_R) {
+    bIdx = BONE_CHEST;
+    bx = 0.000; by = 1.270; bz = 0.000;
+  } else if (socketId === SOCKET_BACK) {
+    bIdx = BONE_BACKPACK;
+    bx = -0.140; by = 1.220; bz = 0.000;
+  }
+
+  _applyMorphBindPoseCpu(bx, by, bz, traitWord, ageBuildRain, _handLp);
+  const mx = _handLp[0], my = _handLp[1], mz = _handLp[2];
+
+  if (halfData && clipId >= 0 && clipId < FULL_CLIP_COUNT) {
+    sampleBatBoneDQ(halfData, clipId, phase01, bIdx, _handQr, _handQd);
+    if (clipB >= 0 && clipB < FULL_CLIP_COUNT && clipB !== clipId && blend > 0.005) {
+      const rb = clamp(blend, 0, 1);
+      const bl = rb * rb * (3 - 2 * rb);
+      sampleBatBoneDQ(halfData, clipB, phase01, bIdx, _handQrB, _handQdB);
+      _blendDqInPlace(_handQr, _handQd, _handQrB, _handQdB, bl);
+    }
+    if (upperClip >= 1 && upperClip <= MAX_UPPER_TRACK && upperW > 0.005) {
+      let maskW = 0;
+      if (upperClip <= UPPER_CLIP_COUNT) {
+        const maskOff = ((BAT_MASK_ROW0 + upperClip - 1) * BAT_WIDTH + bIdx) * 4;
+        maskW = THREE.DataUtils.fromHalfFloat(halfData[maskOff]) * clamp(upperW, 0, 1);
+      } else if (bIdx >= 2 && bIdx <= 12) {
+        maskW = (bIdx >= 9 ? 0.96 : (bIdx >= 5 ? 0.0 : (bIdx >= 3 ? 0.55 : 0.22))) * clamp(upperW, 0, 1);
+      }
+      if (maskW > 0.005) {
+        // Exact chestDelta matching GPU `_pedEvalSkin` line 2378!
+        sampleBatBoneDQ(halfData, clipId, phase01, BONE_CHEST, _chestQr, _chestQd);
+        if (clipB >= 0 && clipB < FULL_CLIP_COUNT && clipB !== clipId && blend > 0.005) {
+          const rb = clamp(blend, 0, 1);
+          sampleBatBoneDQ(halfData, clipB, phase01, BONE_CHEST, _chestQrB, _chestQdB);
+          _blendDqInPlace(_chestQr, _chestQd, _chestQrB, _chestQdB, rb * rb * (3 - 2 * rb));
+        }
+        dqTransformPoint(_chestQr, _chestQd, 0.0, 1.27, 0.0, _chestPt);
+        const cdx = _chestPt[0], cdy = _chestPt[1] - 1.27, cdz = _chestPt[2];
+
+        if (upperClip <= UPPER_CLIP_COUNT) {
+          sampleBatBoneDQ(halfData, FULL_CLIP_COUNT + upperClip - 1, upperPhase, bIdx, _handQrU, _handQdU);
+        } else {
+          _sampleExtUpperDQ(halfData, upperClip, upperPhase, bIdx, _handQrU, _handQdU);
+        }
+        // dU += 0.5 * qMul(vec4(chestDelta, 0.0), rU)
+        const rux = _handQrU[0], ruy = _handQrU[1], ruz = _handQrU[2], ruw = _handQrU[3];
+        _handQdU[0] += 0.5 * ( cdx * ruw + cdy * ruz - cdz * ruy);
+        _handQdU[1] += 0.5 * (-cdx * ruz + cdy * ruw + cdz * rux);
+        _handQdU[2] += 0.5 * ( cdx * ruy - cdy * rux + cdz * ruw);
+        _handQdU[3] += 0.5 * (-cdx * rux - cdy * ruy - cdz * ruz);
+        _blendDqInPlace(_handQr, _handQd, _handQrU, _handQdU, maskW);
+      }
+    }
+    dqTransformPoint(_handQr, _handQd, mx, my, mz, _handLp);
+    if (slopePitch) {
+      const upperK = smoothstep(_handLp[1], 0.85, 1.45);
+      _handLp[0] += clamp(slopePitch, -0.35, 0.35) * upperK * 0.34;
+    }
+  } else {
+    _handQr[0] = 0; _handQr[1] = 0; _handQr[2] = 0; _handQr[3] = 1;
+    _handLp[0] = mx; _handLp[1] = my; _handLp[2] = mz;
+  }
+
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const lx = _handLp[0] * (scaleX || 1.0);
+  const ly = _handLp[1] * (scaleY || 1.0);
+  const lz = _handLp[2] * (scaleZ || 1.0);
+  outPos[0] = agentX + lx * c + lz * s;
+  outPos[1] = agentY + ly;
+  outPos[2] = agentZ - lx * s + lz * c;
+
+  if (outQuat) {
+    // World bone quaternion = qYaw(Y, yaw) * boneQr
+    _yawQ[0] = 0; _yawQ[1] = Math.sin(yaw * 0.5); _yawQ[2] = 0; _yawQ[3] = Math.cos(yaw * 0.5);
+    quatMul(_yawQ, _handQr, _qTmp);
+    outQuat[0] = _qTmp[0]; outQuat[1] = _qTmp[1]; outQuat[2] = _qTmp[2]; outQuat[3] = _qTmp[3];
+  }
+  return outPos;
+}
+
+export function sampleBatHandWorldInto(halfData, clipId, phase01, agentX, agentY, agentZ, yaw, scaleY = 1.0, isRightHand = true, out = [0, 0, 0], scaleX = scaleY, scaleZ = scaleY, upperClip = 0, upperW = 0, clipB = -1, blend = 0, upperPhase = phase01, traitWord = 0, ageBuildRain = 0, outQuat = null) {
+  return sampleBatSocketWorldInto(
+    halfData, isRightHand ? SOCKET_HAND_R : SOCKET_HAND_L,
+    clipId, phase01, agentX, agentY, agentZ, yaw,
+    scaleX, scaleY, scaleZ, out, outQuat,
+    upperClip, upperW, clipB, blend, upperPhase, traitWord, ageBuildRain, 0
+  );
 }
 
 /**
@@ -2199,19 +2400,21 @@ void _pedFetchClipBone(int clipId, float phase01, int boneIdx, out vec4 outR, ou
   float invL = inversesqrt(max(dot(qr, qr), 1e-8));
   outR = qr * invL;
   outD = qd * invL;
+  outD -= outR * dot(outR, outD);
 }
 
 void _pedSampleBlendedBone(int boneIdx, float basePh, uint tr, int uTrack, float uW, float uPh, vec3 chestDelta, out vec4 outR, out vec4 outD) {
   int cA = clamp(int(floor(aAnim0.x + 0.5)), 0, ${FULL_CLIP_COUNT - 1});
   int cB = clamp(int(floor(aAnim0.z + 0.5)), 0, ${FULL_CLIP_COUNT - 1});
-  float bl = clamp(aAnim0.w, 0.0, 1.0);
+  float rawBl = clamp(aAnim0.w, 0.0, 1.0);
+  float bl = rawBl * rawBl * (3.0 - 2.0 * rawBl);
   vec4 rA, dA;
   if ((tr & 0x400000u) == 0u) {
     _pedFetchClipBone(cA, aAnim0.y, boneIdx, rA, dA);
   } else {
     _pedFetchClipBone(cA, basePh, boneIdx, rA, dA);
   }
-  if (bl > 0.005 && cB != cA) {
+  if (bl > 0.002 && cB != cA) {
     vec4 rB, dB;
     _pedFetchClipBone(cB, basePh, boneIdx, rB, dB);
     if (dot(rA, rB) < 0.0) { rB = -rB; dB = -dB; }
@@ -2219,8 +2422,9 @@ void _pedSampleBlendedBone(int boneIdx, float basePh, uint tr, int uTrack, float
     dA = mix(dA, dB, bl);
     float invL = inversesqrt(max(dot(rA, rA), 1e-8));
     rA *= invL; dA *= invL;
+    dA -= rA * dot(rA, dA);
   }
-  // Masked upper-body overlay (tracks 1..8 standard + tracks 9..12 extended 12-bone overlays in x=32..223, y=120..125!)
+  // Masked upper-body overlay (tracks 1..8 standard + tracks 9..12 extended upper overlays, bones 2..12 ONLY; never overwrite thigh_L=13!)
   if (uTrack > 0 && uW > 0.005) {
     if (uTrack <= ${UPPER_CLIP_COUNT}) {
       float maskW = texelFetch(uPedBat, ivec2(boneIdx, ${BAT_MASK_ROW0} + uTrack - 1), 0).r * uW;
@@ -2233,32 +2437,38 @@ void _pedSampleBlendedBone(int boneIdx, float basePh, uint tr, int uTrack, float
         dA = mix(dA, dU, maskW);
         float invU = inversesqrt(max(dot(rA, rA), 1e-8));
         rA *= invU; dA *= invU;
+        dA -= rA * dot(rA, dA);
       }
-    } else if (boneIdx >= 2 && boneIdx <= 13) {
-      int ext = clamp(uTrack - ${UPPER_CLIP_COUNT + 1}, 0, ${EXT_UPPER_COUNT - 1});
-      int bLoc = boneIdx - 2;
-      int rowY = ${BAT_MASK_ROW0} + (bLoc >> 1);
-      int baseCol = 32 + (bLoc & 1) * 112 + ext * 24;
-      float fPosE = fract(uPh) * ${EXT_UPPER_FRAMES}.0;
-      int f0E = int(floor(fPosE)) & ${EXT_UPPER_FRAMES - 1};
-      int f1E = (f0E + 1) & ${EXT_UPPER_FRAMES - 1};
-      float fracE = fract(fPosE);
-      vec4 r0E = texelFetch(uPedBat, ivec2(baseCol + f0E * 2, rowY), 0);
-      vec4 d0E = texelFetch(uPedBat, ivec2(baseCol + f0E * 2 + 1, rowY), 0);
-      vec4 r1E = texelFetch(uPedBat, ivec2(baseCol + f1E * 2, rowY), 0);
-      vec4 d1E = texelFetch(uPedBat, ivec2(baseCol + f1E * 2 + 1, rowY), 0);
-      if (dot(r0E, r1E) < 0.0) { r1E = -r1E; d1E = -d1E; }
-      vec4 rU = mix(r0E, r1E, fracE);
-      vec4 dU = mix(d0E, d1E, fracE);
-      float invL0 = inversesqrt(max(dot(rU, rU), 1e-8));
-      rU *= invL0; dU *= invL0;
-      dU += 0.5 * _pedQMul(vec4(chestDelta, 0.0), rU);
-      float maskW = (boneIdx >= 10 ? 0.96 : (boneIdx >= 6 ? 0.35 : 0.45)) * uW;
-      if (dot(rA, rU) < 0.0) { rU = -rU; dU = -dU; }
-      rA = mix(rA, rU, maskW);
-      dA = mix(dA, dU, maskW);
-      float invU = inversesqrt(max(dot(rA, rA), 1e-8));
-      rA *= invU; dA *= invU;
+    } else if (boneIdx >= 2 && boneIdx <= 12) {
+      // Leave left arm (5..8) free to swing during walk; mask chest (2), neck/head (3..4), and right arm (9..12)
+      float maskW = (boneIdx >= 9 ? 0.96 : (boneIdx >= 5 ? 0.0 : (boneIdx >= 3 ? 0.55 : 0.22))) * uW;
+      if (maskW > 0.005) {
+        int ext = clamp(uTrack - ${UPPER_CLIP_COUNT + 1}, 0, ${EXT_UPPER_COUNT - 1});
+        int bLoc = boneIdx - 2;
+        int rowY = ${BAT_MASK_ROW0} + (bLoc >> 1);
+        int baseCol = 32 + (bLoc & 1) * 112 + ext * 24;
+        float fPosE = fract(uPh) * ${EXT_UPPER_FRAMES}.0;
+        int f0E = int(floor(fPosE)) & ${EXT_UPPER_FRAMES - 1};
+        int f1E = (f0E + 1) & ${EXT_UPPER_FRAMES - 1};
+        float fracE = fract(fPosE);
+        vec4 r0E = texelFetch(uPedBat, ivec2(baseCol + f0E * 2, rowY), 0);
+        vec4 d0E = texelFetch(uPedBat, ivec2(baseCol + f0E * 2 + 1, rowY), 0);
+        vec4 r1E = texelFetch(uPedBat, ivec2(baseCol + f1E * 2, rowY), 0);
+        vec4 d1E = texelFetch(uPedBat, ivec2(baseCol + f1E * 2 + 1, rowY), 0);
+        if (dot(r0E, r1E) < 0.0) { r1E = -r1E; d1E = -d1E; }
+        vec4 rU = mix(r0E, r1E, fracE);
+        vec4 dU = mix(d0E, d1E, fracE);
+        float invL0 = inversesqrt(max(dot(rU, rU), 1e-8));
+        rU *= invL0; dU *= invL0;
+        dU -= rU * dot(rU, dU);
+        dU += 0.5 * _pedQMul(vec4(chestDelta, 0.0), rU);
+        if (dot(rA, rU) < 0.0) { rU = -rU; dU = -dU; }
+        rA = mix(rA, rU, maskW);
+        dA = mix(dA, dU, maskW);
+        float invU = inversesqrt(max(dot(rA, rA), 1e-8));
+        rA *= invU; dA *= invU;
+        dA -= rA * dot(rA, dA);
+      }
     }
   }
   outR = rA;
@@ -2311,10 +2521,11 @@ void _pedEvalSkin(out vec4 dqR, out vec4 dqD, out float zoomK, out float bagVis)
     uPh = fract((uTime * uFreq) / uDur + _pedHash24(s24, 7u));
     // Hoist BONE_CHEST anchor fetch ONCE per vertex instead of repeating per bone (cuts 8-16 texelFetches!)
     int cB = clamp(int(floor(aAnim0.z + 0.5)), 0, ${FULL_CLIP_COUNT - 1});
-    float bl = clamp(aAnim0.w, 0.0, 1.0);
+    float rawBlCh = clamp(aAnim0.w, 0.0, 1.0);
+    float bl = rawBlCh * rawBlCh * (3.0 - 2.0 * rawBlCh);
     vec4 rCh, dCh;
     _pedFetchClipBone(cA, basePh, ${BONE_CHEST}, rCh, dCh);
-    if (bl > 0.005 && cB != cA) {
+    if (bl > 0.002 && cB != cA) {
       vec4 rChB, dChB;
       _pedFetchClipBone(cB, basePh, ${BONE_CHEST}, rChB, dChB);
       if (dot(rCh, rChB) < 0.0) { rChB = -rChB; dChB = -dChB; }
@@ -2413,10 +2624,10 @@ vec3 _pedApplyPosture(vec3 p, float lean, float pitch, float isProne) {
   float upperK = smoothstep(0.85, 1.45, p.y) * (1.0 - isProne);
   p.z += lean * upperK * 0.42;
   p.x += pitch * upperK * 0.34;
-  // Terrain/stair foot IK height offset near soles: allow negative lower-foot drop on sloped stairs so feet never clip risers!
+  // Terrain/stair foot IK height offset near soles: gated by slopeAmt above flat-ground accel pitch (<=0.055)
   float footProx = (1.0 - smoothstep(0.02, 0.28, p.y)) * (1.0 - isProne);
-  float slopeAmt = smoothstep(0.05, 0.14, abs(pitch));
-  float slopeOff = clamp(p.x * pitch * 0.85, -0.18, 0.16) * footProx;
+  float slopeAmt = smoothstep(0.08, 0.16, abs(pitch));
+  float slopeOff = clamp(p.x * pitch * 0.85, -0.18, 0.16) * footProx * slopeAmt;
   float minFootY = mix(0.0, -0.18, slopeAmt);
   p.y = max(minFootY, p.y + slopeOff);
   return p;
@@ -2584,6 +2795,12 @@ export const PED_BAT_FRAG_COLOR_CHUNK = `#include <color_fragment>
         else if (stId == 3 && lp.y < 1.18 && lp.x > 0.02) shC = vec3(0.18, 0.22, 0.28);
         else if ((stId == 9 || stId == 10) && abs(lp.y - 1.16) < 0.025) shC = vec3(0.92, 0.95, 0.96);
         else if (stId == 4 && lp.y > 1.28 && lp.y < 1.34 && lp.z > 0.04) shC = vec3(0.12, 0.22, 0.48);
+        // Crisp backpack shoulder straps across chest/shoulders when backpack (accM bit 0) is active
+        if ((accM & 1u) != 0u && lp.y > 1.05 && lp.y < 1.445 && abs(abs(lp.z) - 0.106) < 0.020 && (lp.x > 0.015 || lp.y > 1.38)) {
+          vec3 strapC = h3 < 0.35 ? vec3(0.11, 0.13, 0.17) : h3 < 0.65 ? vec3(0.20, 0.16, 0.14) : vec3(0.12, 0.22, 0.29);
+          if (stId == 2) strapC = vec3(0.02, 0.44, 0.12);
+          shC = strapC;
+        }
         // Pixel-crisp sleeve hem cutoff (long / 3-quarter rolled / short tee)
         if (abs(lp.z) > 0.165) {
           float cutY = (slvId == 2u) ? 1.255 : (slvId == 1u ? 1.095 : 0.920);
@@ -2677,14 +2894,54 @@ export const PED_BAT_FRAG_ROUGH_CHUNK = `#include <roughnessmap_fragment>
  *   - gearGeo : street musician acoustic guitar / suitcase / cleaning broom
  */
 export function createHumanPropGeometries() {
-  const mkBox = (w, h, d, cx, cy, cz, rgb) => {
-    const g = new THREE.BoxGeometry(w, h, d).translate(cx, cy, cz);
+  const paint = (g, rgb) => {
     if (g.attributes.uv) g.deleteAttribute('uv');
     const n = g.attributes.position.count;
     const c = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) { c[i * 3] = rgb[0]; c[i * 3 + 1] = rgb[1]; c[i * 3 + 2] = rgb[2]; }
     g.setAttribute('color', new THREE.BufferAttribute(c, 3));
     return g;
+  };
+  const mkBox = (w, h, d, cx, cy, cz, rgb, rx = 0, ry = 0, rz = 0) => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    if (rx) g.rotateX(rx);
+    if (ry) g.rotateY(ry);
+    if (rz) g.rotateZ(rz);
+    g.translate(cx, cy, cz);
+    return paint(g, rgb);
+  };
+  const mkCyl = (rt, rb, h, seg, cx, cy, cz, rgb, rx = 0, ry = 0, rz = 0, sx = 1, sz = 1) => {
+    const g = new THREE.CylinderGeometry(rt, rb, h, seg, 1, false);
+    if (sx !== 1 || sz !== 1) g.scale(sx, 1, sz);
+    if (rx) g.rotateX(rx);
+    if (ry) g.rotateY(ry);
+    if (rz) g.rotateZ(rz);
+    g.translate(cx, cy, cz);
+    return paint(g, rgb);
+  };
+  /* Tapered trapezoidal rectangular prism (origin at center, y in [-h/2, +h/2]) */
+  const mkTaperBox = (wt, dt, wb, db, h, cx, cy, cz, rgb) => {
+    const g = new THREE.BoxGeometry(1, h, 1);
+    const pa = g.attributes.position;
+    for (let i = 0; i < pa.count; i++) {
+      const top = pa.getY(i) > 0;
+      pa.setX(i, pa.getX(i) * (top ? wt : wb));
+      pa.setZ(i, pa.getZ(i) * (top ? dt : db));
+    }
+    g.computeVertexNormals();
+    g.translate(cx, cy, cz);
+    return paint(g, rgb);
+  };
+  /* Arched grip/strap handle oriented in XY plane (grip apex at y = topY) */
+  const mkArchHandle = (span, rise, thick, zOff, topY, rgb) => {
+    const legH = rise * 0.78;
+    const barY = topY - thick * 0.4;
+    const legY = topY - rise * 0.52;
+    return [
+      mkBox(thick, legH, thick, -span * 0.42, legY, zOff, rgb, 0, 0, -0.18),
+      mkBox(thick, legH, thick, span * 0.42, legY, zOff, rgb, 0, 0, 0.18),
+      mkBox(span * 0.78, thick, thick * 1.08, 0, barY, zOff, rgb),
+    ];
   };
   const mergeParts = (parts) => {
     let vTot = 0, iTot = 0;
@@ -2713,20 +2970,146 @@ export function createHumanPropGeometries() {
     out.setIndex(new THREE.BufferAttribute(idx, 1));
     return out;
   };
+
+  /* All handheld bags wrap grip bar directly inside closed palm at (0, +0.008, 0), hanging down (-Y) */
   const bagGeo = mergeParts([
-    mkBox(0.32, 0.28, 0.14, 0, -0.14, 0, [1.0, 1.0, 1.0]),
-    mkBox(0.14, 0.05, 0.04, 0, 0.02, 0, [0.22, 0.22, 0.24]),
+    mkTaperBox(0.30, 0.12, 0.33, 0.145, 0.26, 0, -0.21, 0, [0.96, 0.96, 0.98]),
+    mkBox(0.31, 0.095, 0.14, 0, -0.13, 0, [0.80, 0.80, 0.84]),
+    mkBox(0.042, 0.032, 0.15, 0, -0.18, 0, [0.76, 0.66, 0.36]),
+    ...mkArchHandle(0.15, 0.09, 0.022, 0, 0.008, [0.22, 0.20, 0.20]),
   ]);
+
+  /* Twin sculpted mall/retail paper shopping bags with folded turnover cuff & tucked handles */
+  const shoppingGeo = mergeParts([
+    mkTaperBox(0.28, 0.125, 0.24, 0.10, 0.33, -0.01, -0.245, 0.0, [1.0, 1.0, 1.0]),
+    mkBox(0.286, 0.030, 0.132, -0.01, -0.095, 0.0, [0.84, 0.84, 0.86]),
+    mkBox(0.23, 0.014, 0.098, -0.01, -0.412, 0.0, [0.72, 0.72, 0.74]),
+    ...mkArchHandle(0.13, 0.09, 0.016, 0.048, 0.008, [0.92, 0.88, 0.78]),
+    ...mkArchHandle(0.13, 0.09, 0.016, -0.048, 0.008, [0.92, 0.88, 0.78]),
+    /* Companion boutique bag tucked cleanly against primary bag (no outer gap) */
+    mkTaperBox(0.20, 0.09, 0.17, 0.075, 0.24, 0.055, -0.215, 0.068, [0.95, 0.92, 0.86]),
+    mkBox(0.204, 0.022, 0.094, 0.055, -0.105, 0.068, [0.78, 0.75, 0.70]),
+    ...mkArchHandle(0.10, 0.10, 0.014, 0.042, 0.008, [0.28, 0.26, 0.25]),
+  ]);
+
+  /* Soft canvas totebag with flared opening, contrast base & snug dual straps */
+  const toteGeo = mergeParts([
+    mkTaperBox(0.34, 0.10, 0.28, 0.12, 0.34, 0, -0.295, 0, [1.0, 1.0, 1.0]),
+    mkBox(0.285, 0.052, 0.124, 0, -0.445, 0, [0.78, 0.76, 0.72]),
+    ...mkArchHandle(0.17, 0.135, 0.019, 0.038, 0.008, [0.86, 0.84, 0.80]),
+    ...mkArchHandle(0.17, 0.135, 0.019, -0.038, 0.008, [0.86, 0.84, 0.80]),
+  ]);
+
+  /* Slim executive laptop briefcase with twin metallic clasps & reinforced palm grip */
+  const briefcaseGeo = mergeParts([
+    mkBox(0.40, 0.29, 0.088, 0, -0.215, 0, [0.96, 0.96, 0.98]),
+    mkBox(0.406, 0.115, 0.094, 0, -0.128, 0, [0.78, 0.78, 0.82]),
+    mkBox(0.030, 0.026, 0.100, -0.105, -0.184, 0, [0.86, 0.78, 0.56]),
+    mkBox(0.030, 0.026, 0.100, 0.105, -0.184, 0, [0.86, 0.78, 0.56]),
+    mkBox(0.125, 0.022, 0.026, 0, 0.004, 0, [0.22, 0.20, 0.19]),
+    mkBox(0.020, 0.070, 0.020, -0.055, -0.036, 0, [0.58, 0.58, 0.62]),
+    mkBox(0.020, 0.070, 0.020, 0.055, -0.036, 0, [0.58, 0.58, 0.62]),
+  ]);
+
+  /* Crossbody / Tas Selempang anchored to SOCKET_CHEST_SLING (BONE_CHEST origin: 0, 1.27, 0):
+     diagonal strap hugs right shoulder -> front/back torso -> left hip pouch (ZERO floating!) */
+  const slingGeo = mergeParts([
+    // Front diagonal webbing strap (right collarbone -> left hip)
+    mkBox(0.020, 0.45, 0.038, 0.120, -0.045, -0.015, [0.16, 0.16, 0.18], 0.56, 0.0, 0.04),
+    // Back diagonal webbing strap (right trapezius -> left hip)
+    mkBox(0.020, 0.45, 0.038, -0.114, -0.045, -0.015, [0.16, 0.16, 0.18], 0.56, 0.0, -0.04),
+    // Right shoulder top strap cap connecting front & back
+    mkBox(0.220, 0.022, 0.042, 0.004, 0.158, 0.112, [0.18, 0.18, 0.20]),
+    // Metallic strap adjuster buckle on chest
+    mkBox(0.026, 0.032, 0.044, 0.126, 0.042, 0.038, [0.74, 0.74, 0.78], 0.56, 0.0, 0.04),
+    // Compact crossbody pouch snugged flush against left hip/ribcage
+    mkTaperBox(0.22, 0.088, 0.24, 0.098, 0.20, 0.005, -0.295, -0.172, [1.0, 1.0, 1.0]),
+    mkBox(0.228, 0.078, 0.096, 0.005, -0.238, -0.172, [0.80, 0.80, 0.84]),
+    mkBox(0.18, 0.016, 0.014, 0.005, -0.278, -0.222, [0.76, 0.68, 0.42]),
+  ]);
+
+  /* Over-Shoulder Messenger / Work Tote anchored to SOCKET_SHOULDER_R (BONE_CHEST origin: 0, 1.27, 0):
+     drapes from right shoulder flush down the right flank to a structured work bag at hip height */
+  const shoulderBagGeo = mergeParts([
+    // Front & back vertical shoulder straps hugging right chest/back
+    mkBox(0.018, 0.34, 0.030, 0.095, -0.012, 0.158, [0.22, 0.20, 0.19], -0.06, 0, -0.12),
+    mkBox(0.018, 0.34, 0.030, -0.090, -0.012, 0.158, [0.22, 0.20, 0.19], -0.06, 0, 0.12),
+    mkBox(0.205, 0.022, 0.036, 0.004, 0.156, 0.148, [0.24, 0.22, 0.21]),
+    // Structured shoulder tote / messenger body hugging right hip
+    mkTaperBox(0.32, 0.105, 0.29, 0.115, 0.26, 0.00, -0.305, 0.185, [1.0, 1.0, 1.0]),
+    mkBox(0.326, 0.088, 0.112, 0.00, -0.225, 0.185, [0.82, 0.82, 0.85]),
+    mkBox(0.040, 0.028, 0.016, 0.00, -0.268, 0.244, [0.82, 0.74, 0.50]),
+  ]);
+
+  /* Rolling cabin hardshell suitcase: telescoping grip at (0,0,0), ribbed shell & 4 spinner wheels below */
+  const suitcaseGeo = mergeParts([
+    mkBox(0.16, 0.028, 0.032, 0, 0.0, 0, [0.16, 0.16, 0.18]),
+    mkBox(0.018, 0.36, 0.018, -0.068, -0.18, 0, [0.76, 0.78, 0.82]),
+    mkBox(0.018, 0.36, 0.018, 0.068, -0.18, 0, [0.76, 0.78, 0.82]),
+    mkTaperBox(0.24, 0.36, 0.26, 0.38, 0.54, 0, -0.61, 0, [1.0, 1.0, 1.0]),
+    mkBox(0.256, 0.024, 0.388, 0, -0.44, 0, [0.76, 0.76, 0.80]),
+    mkBox(0.256, 0.024, 0.388, 0, -0.61, 0, [0.76, 0.76, 0.80]),
+    mkBox(0.256, 0.024, 0.388, 0, -0.78, 0, [0.76, 0.76, 0.80]),
+    mkBox(0.264, 0.55, 0.022, 0, -0.61, 0, [0.18, 0.18, 0.20]),
+    mkCyl(0.030, 0.030, 0.024, 6, -0.09, -0.90, -0.15, [0.14, 0.14, 0.16], Math.PI * 0.5),
+    mkCyl(0.030, 0.030, 0.024, 6, 0.09, -0.90, -0.15, [0.14, 0.14, 0.16], Math.PI * 0.5),
+    mkCyl(0.030, 0.030, 0.024, 6, -0.09, -0.90, 0.15, [0.14, 0.14, 0.16], Math.PI * 0.5),
+    mkCyl(0.030, 0.030, 0.024, 6, 0.09, -0.90, 0.15, [0.14, 0.14, 0.16], Math.PI * 0.5),
+  ]);
+
+  /* Takeaway iced coffee cup with kraft sleeve, dome lid & straw */
+  const coffeeGeo = mergeParts([
+    mkCyl(0.044, 0.031, 0.135, 8, 0, 0.01, 0, [0.96, 0.96, 0.96]),
+    mkCyl(0.042, 0.036, 0.055, 8, 0, 0.005, 0, [0.74, 0.54, 0.34]),
+    mkCyl(0.047, 0.046, 0.016, 8, 0, 0.082, 0, [0.98, 0.98, 0.99]),
+    mkCyl(0.0045, 0.0045, 0.075, 5, 0.006, 0.12, 0.004, [0.12, 0.62, 0.28], 0, 0, -0.18),
+  ]);
+
+  /* Slim smartphone with luminous screen & dark anodized chassis */
+  const phoneGeo = mergeParts([
+    mkBox(0.076, 0.152, 0.012, 0, 0.02, 0, [0.12, 0.13, 0.16]),
+    mkBox(0.068, 0.138, 0.004, 0, 0.02, -0.006, [0.92, 0.96, 1.0]),
+  ]);
+
+  /* GoFood / GrabFood insulated thermal delivery bag with reflective strip & top grip */
+  const thermalGeo = mergeParts([
+    mkTaperBox(0.36, 0.24, 0.34, 0.22, 0.32, 0, -0.25, 0, [1.0, 1.0, 1.0]),
+    mkBox(0.372, 0.065, 0.252, 0, -0.115, 0, [0.80, 0.88, 0.82]),
+    mkBox(0.366, 0.024, 0.246, 0, -0.28, 0, [0.95, 0.98, 0.96]),
+    ...mkArchHandle(0.18, 0.09, 0.024, 0, 0.0, [0.16, 0.16, 0.18]),
+  ]);
+
+  /* Taped corrugated courier parcel box with shipping label */
+  const parcelGeo = mergeParts([
+    mkBox(0.34, 0.24, 0.26, 0, -0.04, 0, [0.96, 0.92, 0.86]),
+    mkBox(0.344, 0.042, 0.048, 0, 0.082, 0, [0.88, 0.80, 0.66]),
+    mkBox(0.048, 0.244, 0.264, 0, -0.04, 0, [0.88, 0.80, 0.66]),
+    mkBox(0.10, 0.07, 0.006, 0.07, 0.01, 0.132, [0.98, 0.98, 0.98]),
+  ]);
+
+  /* Rimmed waiter / cafe serving tray with plate, meal bowl & iced drink */
   const trayGeo = mergeParts([
-    mkBox(0.34, 0.025, 0.44, 0, 0, 0, [0.22, 0.20, 0.20]),
-    mkBox(0.11, 0.09, 0.11, -0.05, 0.055, -0.08, [0.95, 0.85, 0.25]),
-    mkBox(0.07, 0.13, 0.07, 0.07, 0.075, 0.08, [0.94, 0.96, 0.98]),
+    mkBox(0.36, 0.018, 0.46, 0, 0, 0, [0.22, 0.20, 0.19]),
+    mkBox(0.37, 0.024, 0.018, 0, 0.014, -0.225, [0.28, 0.25, 0.24]),
+    mkBox(0.37, 0.024, 0.018, 0, 0.014, 0.225, [0.28, 0.25, 0.24]),
+    mkBox(0.018, 0.024, 0.46, -0.175, 0.014, 0, [0.28, 0.25, 0.24]),
+    mkBox(0.018, 0.024, 0.46, 0.175, 0.014, 0, [0.28, 0.25, 0.24]),
+    mkCyl(0.105, 0.088, 0.018, 8, -0.04, 0.018, -0.08, [0.97, 0.96, 0.94]),
+    mkCyl(0.068, 0.048, 0.048, 8, -0.04, 0.048, -0.08, [0.94, 0.72, 0.30]),
+    mkCyl(0.038, 0.028, 0.125, 8, 0.075, 0.072, 0.10, [0.95, 0.97, 0.99]),
+    mkCyl(0.040, 0.040, 0.012, 8, 0.075, 0.138, 0.10, [0.88, 0.24, 0.20]),
   ]);
+
+  /* Sculpted acoustic guitar / street musician prop (figure-8 body + soundhole + neck + headstock) */
   const gearGeo = mergeParts([
-    mkBox(0.10, 0.38, 0.28, 0, 0, 0, [0.85, 0.62, 0.34]),
-    mkBox(0.05, 0.48, 0.06, 0, 0.36, 0, [0.36, 0.24, 0.14]),
+    mkCyl(0.16, 0.16, 0.095, 8, 0, -0.08, 0, [0.86, 0.58, 0.28], 0, 0, Math.PI * 0.5, 1.0, 1.15),
+    mkCyl(0.12, 0.12, 0.092, 8, 0, 0.12, 0, [0.88, 0.62, 0.32], 0, 0, Math.PI * 0.5, 1.0, 1.10),
+    mkCyl(0.048, 0.048, 0.012, 8, 0.046, 0.04, 0, [0.14, 0.10, 0.08], 0, 0, Math.PI * 0.5),
+    mkBox(0.028, 0.44, 0.052, 0.012, 0.42, 0, [0.28, 0.18, 0.11]),
+    mkBox(0.032, 0.11, 0.078, 0.016, 0.68, 0, [0.22, 0.14, 0.09]),
   ]);
-  return { bagGeo, trayGeo, gearGeo };
+
+  return { bagGeo, trayGeo, gearGeo, shoppingGeo, toteGeo, briefcaseGeo, suitcaseGeo, coffeeGeo, phoneGeo, thermalGeo, parcelGeo, slingGeo, shoulderBagGeo };
 }
 
 export const PED_BAT_FRAG_AO_CHUNK = `#include <aomap_fragment>
@@ -2852,6 +3235,9 @@ export function updateHumanBlendState(agent, dt, opts = null) {
       lean: 0,
       pitch: 0,
       prevSpeed: 0,
+      accelSmooth: 0,
+      slopeSmooth: 0,
+      yawRateSmooth: 0,
       seed,
       rainGear: 0,
       umbHold: 0,
@@ -2861,9 +3247,18 @@ export function updateHumanBlendState(agent, dt, opts = null) {
   }
 
   const speed = Math.max(0, Number.isFinite(opts?.speed) ? opts.speed : (Number.isFinite(agent.speed) ? agent.speed : (agent.mv || 0) * (agent.v || 1.25)));
-  const ds = Math.max(0, Number.isFinite(opts?.ds) ? opts.ds : (speed * safeDt));
-  const yawRate = Number.isFinite(opts?.yawRate) ? opts.yawRate : (agent.yawRate || 0);
-  const slope = Number.isFinite(opts?.slope) ? opts.slope : (agent.slope || 0);
+  const rawDs = Math.max(0, Number.isFinite(opts?.ds) ? opts.ds : (speed * safeDt));
+  const ds = Math.min(rawDs, 4.8 * safeDt);
+  const rawYawRate = clamp(Number.isFinite(opts?.yawRate) ? opts.yawRate : (agent.yawRate || 0), -6.5, 6.5);
+  const rawSlope = clamp(Number.isFinite(opts?.slope) ? opts.slope : (agent.slope || 0), -0.65, 0.65);
+  const fSmooth = 1 - Math.exp(-10.0 * safeDt);
+  const fSlope = 1 - Math.exp(-5.5 * safeDt);
+  const prevSlope = Number.isFinite(anim.slopeSmooth) ? anim.slopeSmooth : 0;
+  const prevYR = Number.isFinite(anim.yawRateSmooth) ? anim.yawRateSmooth : 0;
+  anim.slopeSmooth = prevSlope + (rawSlope - prevSlope) * fSlope;
+  anim.yawRateSmooth = prevYR + (rawYawRate - prevYR) * fSmooth;
+  const yawRate = anim.yawRateSmooth;
+  const slope = anim.slopeSmooth;
   const sitK = clamp(opts?.sitK ?? agent.sitK ?? 0, 0, 1);
   const umbHold = clamp(opts?.umbHold ?? agent.umbK ?? 0, 0, 1);
   const rainGear = clamp(opts?.rainGear ?? agent.rainGear ?? 0, 0, 1);
@@ -2928,51 +3323,87 @@ export function updateHumanBlendState(agent, dt, opts = null) {
     targetClip = speed > 1.6 ? CLIP_SPRINT : (speed > 0.25 ? CLIP_STUMBLE : CLIP_DUCK_COVER);
     crossfadeDur = 0.14;
     allowUpper = false;
-  } else if (sitK > 0.5) {
+  } else if (sitK > (anim.clipB === CLIP_SIT ? 0.35 : 0.52)) {
     targetClip = CLIP_SIT;
     crossfadeDur = 0.28;
-  } else if (speed > 0.10) {
-    if (opts?.isStairUp || slope > 0.16) {
+  } else {
+    const curClip = anim.clipB;
+    const wasMoving = curClip === CLIP_WALK || curClip === CLIP_JOG || curClip === CLIP_SPRINT
+      || curClip === CLIP_STAIR_UP || curClip === CLIP_STAIR_DN;
+    const wasStairUp = curClip === CLIP_STAIR_UP;
+    const wasStairDn = curClip === CLIP_STAIR_DN;
+    const isMoving = speed > (wasMoving ? 0.07 : 0.14);
+    if (isMoving) {
+      if (opts?.isStairUp || slope > (wasStairUp ? 0.12 : 0.24)) {
+        targetClip = CLIP_STAIR_UP;
+        crossfadeDur = 0.22;
+      } else if (opts?.isStairDn || slope < (wasStairDn ? -0.12 : -0.24)) {
+        targetClip = CLIP_STAIR_DN;
+        crossfadeDur = 0.22;
+      } else if (speed >= (curClip === CLIP_SPRINT ? 2.45 : 2.85) || opts?.isSprinting) {
+        targetClip = CLIP_SPRINT;
+        crossfadeDur = 0.20;
+      } else if (speed >= (curClip === CLIP_JOG ? 1.55 : 1.95) || opts?.isJogger || agent.isJogger) {
+        targetClip = CLIP_JOG;
+        crossfadeDur = 0.22;
+      } else {
+        targetClip = CLIP_WALK;
+        crossfadeDur = 0.24;
+      }
+    } else if (opts?.isStairUp || slope > (wasStairUp ? 0.14 : 0.28)) {
       targetClip = CLIP_STAIR_UP;
-      crossfadeDur = 0.20;
-    } else if (opts?.isStairDn || slope < -0.16) {
+      crossfadeDur = 0.22;
+    } else if (opts?.isStairDn || slope < (wasStairDn ? -0.14 : -0.28)) {
       targetClip = CLIP_STAIR_DN;
-      crossfadeDur = 0.20;
-    } else if (speed >= 2.85 || opts?.isSprinting) {
-      targetClip = CLIP_SPRINT;
-      crossfadeDur = 0.18;
-    } else if (speed >= 1.90 || opts?.isJogger || agent.isJogger) {
-      targetClip = CLIP_JOG;
+      crossfadeDur = 0.22;
+    } else if (Math.abs(yawRate) > ((curClip === CLIP_TURN_L || curClip === CLIP_TURN_R) ? 0.45 : 1.05)) {
+      if (curClip === CLIP_TURN_L && yawRate > -0.75) targetClip = CLIP_TURN_L;
+      else if (curClip === CLIP_TURN_R && yawRate < 0.75) targetClip = CLIP_TURN_R;
+      else targetClip = yawRate > 0 ? CLIP_TURN_L : CLIP_TURN_R;
       crossfadeDur = 0.20;
     } else {
-      targetClip = CLIP_WALK;
-      crossfadeDur = 0.22;
+      targetClip = CLIP_IDLE;
+      crossfadeDur = 0.28;
     }
-  } else if (Math.abs(slope) > 0.18) {
-    targetClip = slope > 0 ? CLIP_STAIR_UP : CLIP_STAIR_DN;
-    crossfadeDur = 0.20;
-  } else if (Math.abs(yawRate) > 0.75) {
-    targetClip = yawRate > 0 ? CLIP_TURN_L : CLIP_TURN_R;
-    crossfadeDur = 0.18;
-  } else {
-    targetClip = CLIP_IDLE;
-    crossfadeDur = 0.26;
   }
 
-  /* 2) Smooth clipA -> clipB crossfade state machine */
+  /* 2) Smooth C0-continuous clipA -> clipB crossfade state machine (zero pop on reversals or 3-way interruptions!) */
+  let blendRateMul = 1.0;
   if (targetClip !== anim.clipB) {
-    if (anim.blend > 0.5) {
+    if (anim.clipA === anim.clipB) {
+      anim.clipB = targetClip;
+      anim.blend = 0;
+      anim.crossfadeDur = crossfadeDur;
+      if (CLIP_LOOPING[targetClip] === 0) anim.phA = 0;
+    } else if (targetClip === anim.clipA) {
+      // Exact pose-preserving reversal instead of dropping blend straight to 0
       anim.clipA = anim.clipB;
+      anim.clipB = targetClip;
       anim.blend = 1 - anim.blend;
-    }
-    anim.clipB = targetClip;
-    anim.crossfadeDur = crossfadeDur;
-    if (CLIP_LOOPING[targetClip] === 0 && anim.clipA !== targetClip) {
-      anim.phA = 0; // one-shot fall starts cleanly from upright
+      anim.crossfadeDur = crossfadeDur;
+    } else if (!allowUpper || anim.blend <= 0.12 || anim.blend >= 0.88) {
+      if (anim.blend >= 0.5) {
+        anim.clipA = anim.clipB;
+        anim.blend = 1 - anim.blend;
+      }
+      anim.clipB = targetClip;
+      anim.crossfadeDur = crossfadeDur;
+      if (CLIP_LOOPING[targetClip] === 0 && anim.clipA !== targetClip) {
+        anim.phA = 0; // one-shot fall starts cleanly from upright
+      }
+    } else {
+      // Mid-crossfade to a third normal clip: rapidly finish toward the nearer endpoint before retargeting
+      if (anim.blend < 0.5) {
+        const tmp = anim.clipA;
+        anim.clipA = anim.clipB;
+        anim.clipB = tmp;
+        anim.blend = 1 - anim.blend;
+      }
+      blendRateMul = 2.4;
     }
   }
   if (anim.clipA !== anim.clipB) {
-    anim.blend += safeDt / Math.max(0.08, anim.crossfadeDur);
+    anim.blend += (safeDt * blendRateMul) / Math.max(0.08, anim.crossfadeDur);
     if (anim.blend >= 1.0) {
       anim.clipA = anim.clipB;
       anim.blend = 0;
@@ -2983,16 +3414,19 @@ export function updateHumanBlendState(agent, dt, opts = null) {
 
   /* 3) Exact foot-locked phase advance (ZERO foot sliding on locomotion starts & ZERO stationary marching on stops!) */
   const activeClip = anim.blend > 0.5 ? anim.clipB : anim.clipA;
+  const isTurnClip = activeClip === CLIP_TURN_L || activeClip === CLIP_TURN_R;
   const locoClip = CLIP_STRIDE_CYCLE_M[anim.clipB] > 0.01 ? anim.clipB
     : (CLIP_STRIDE_CYCLE_M[anim.clipA] > 0.01 ? anim.clipA : activeClip);
   const strideM = CLIP_STRIDE_CYCLE_M[locoClip];
   const strideScale = Math.max(0.65, opts?.scaleX ?? agent.scaleX ?? 1.0);
-  if (strideM > 0.01) {
+  if (isTurnClip) {
+    const turnAdv = (Math.abs(yawRate) * safeDt) / Math.PI;
+    const walkAdv = (strideM > 0.01 && ds > 1e-4) ? (ds / (strideM * strideScale)) : 0;
+    anim.phA += Math.max(turnAdv, walkAdv);
+  } else if (strideM > 0.01) {
     if (ds > 1e-4) {
       anim.phA += ds / (strideM * strideScale);
     }
-  } else if (activeClip === CLIP_TURN_L || activeClip === CLIP_TURN_R) {
-    anim.phA += (Math.abs(yawRate) * safeDt) / Math.PI;
   } else if (CLIP_LOOPING[activeClip] === 0) {
     anim.phA = clamp(anim.phA + safeDt / CLIP_DURATION_S[activeClip], 0, 1);
   } else {
@@ -3043,33 +3477,38 @@ export function updateHumanBlendState(agent, dt, opts = null) {
     } else if (actM >= 1.5 && actM < 2.5) {
       wantUpper = UPPER_PHONE;
       wantUpperW = 1.0;
-    } else if (actM >= 0.5 && actM < 1.5 && speed < 0.35) {
+    } else if (actM >= 0.5 && actM < 1.5 && speed < (anim.upperClip === UPPER_CHAT ? 0.50 : 0.28)) {
       wantUpper = UPPER_CHAT;
       wantUpperW = 1.0;
     }
   }
   const uRate = 1 - Math.exp(-7.5 * safeDt);
+  const uDropRate = 1 - Math.exp(-12.0 * safeDt);
   if (wantUpper !== UPPER_NONE) {
-    if (anim.upperClip !== wantUpper && anim.upperW > 0.15) {
-      // Smoothly drop previous overlay before swapping track (prevents instant pose snap)
-      anim.upperW += (0 - anim.upperW) * uRate;
+    if (anim.upperClip !== wantUpper && anim.upperW > 0.02) {
+      // Fade previous overlay cleanly to ~0 before swapping track (prevents instant arm/head snap)
+      anim.upperW += (0 - anim.upperW) * uDropRate;
     } else {
       anim.upperClip = wantUpper;
       anim.upperW += (wantUpperW - anim.upperW) * uRate;
     }
   } else {
     anim.upperW += (0 - anim.upperW) * uRate;
-    if (anim.upperW < 0.01) {
+    if (anim.upperW < 0.008) {
       anim.upperW = 0;
       anim.upperClip = UPPER_NONE;
     }
   }
 
   /* 5) Organic anticipation, follow-through pitch & turn banking lean */
-  const accel = clamp((speed - anim.prevSpeed) / safeDt, -5.0, 5.0);
+  const rawAccel = clamp((speed - anim.prevSpeed) / safeDt, -5.0, 5.0);
   anim.prevSpeed = speed;
-  const targetLean = clamp(yawRate * Math.max(0.4, speed) * 0.072, -0.28, 0.28);
-  const targetPitch = clamp(accel * 0.038 + clamp(slope * 0.32, -0.22, 0.22), -0.28, 0.28);
+  anim.accelSmooth = (Number.isFinite(anim.accelSmooth) ? anim.accelSmooth : 0) + (rawAccel - (Number.isFinite(anim.accelSmooth) ? anim.accelSmooth : 0)) * (1 - Math.exp(-8.0 * safeDt));
+  const leanSpeedK = smoothstep(speed, 0.18, 0.90) * clamp(speed, 0, 3.5);
+  const targetLean = clamp(yawRate * leanSpeedK * 0.072, -0.26, 0.26);
+  // Keep flat-ground accel pitch <= 0.055 so _pedApplyPosture's slope foot-IK gate (0.08..0.16) stays off on flat terrain
+  const accelPitch = clamp(anim.accelSmooth * 0.020, -0.055, 0.055);
+  const targetPitch = clamp(accelPitch + clamp(slope * 0.30, -0.22, 0.22), -0.28, 0.28);
   const kSmooth = 1 - Math.exp(-9.0 * safeDt);
   anim.lean += (targetLean - anim.lean) * kSmooth;
   anim.pitch += (targetPitch - anim.pitch) * kSmooth;

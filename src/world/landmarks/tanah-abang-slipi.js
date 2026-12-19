@@ -404,9 +404,8 @@ export function initTanahAbangSlipi(ctx) {
     for (const dv of [-3.0, 3.0]) {
       const [vx, vz] = o.P(o.u0 - 4.0, (o.v0 + o.v1) * 0.5 + dv);
       if (ctx.roadNear?.(vx, vz, -1, 1.2) || ctx.inBld?.(vx, vz, 1.0)) continue;
-      const fv = frame(vx, vz, o.a);
-      LMK.put(matRusunMint, box(fv, 0, 0, 0.15, 4.8, 1.6, 1.85), fid);
-      LMK.put(matW77DarkG,  box(fv, 1.4, 0, 1.15, 1.6, 0.55, 1.75), fid);
+      const c = matRusunMint?.color;
+      parkVehicle(ctx, vx, vz, -o.a, 0.15, 'boxvan', c ? [c.r, c.g, c.b] : null);
     }
     void cx; void cz;
   });
@@ -644,13 +643,7 @@ export function initTanahAbangSlipi(ctx) {
   };
   const putSlipiCar = (wx, wz, yaw, mat, y0 = 0.15, isAmb = false, fid = -1) => {
     if (ctx.roadNear?.(wx, wz, -1, 1.4) || ctx.inBld?.(wx, wz, 1.2)) return;
-    const fc = frame(wx, wz, yaw);
-    LMK.put(isAmb ? matWhiteClean : mat, box(fc, 0, 0, y0, isAmb ? 5.1 : 4.3, isAmb ? 1.15 : 0.65, 1.85), fid);
-    LMK.put(matW77DarkG, box(fc, isAmb ? 0.6 : -0.15, 0, y0 + (isAmb ? 1.15 : 0.64), isAmb ? 2.1 : 2.25, 0.52, 1.62), fid);
-    if (isAmb) {
-      LMK.put(spbuRed, box(fc, 0, 0, y0 + 0.55, 5.16, 0.22, 1.88), fid);
-      LMK.put(spbuBlu, box(fc, 1.1, 0, y0 + 1.68, 0.35, 0.18, 0.95), fid);
-    }
+    parkVehicle(ctx, wx, wz, -yaw, y0, isAmb ? 'ambulance' : 'car');
   };
   const ptInRing = (ring, px, pz) => {
     let inside = false;

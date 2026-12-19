@@ -505,32 +505,76 @@ export function initThamrinPrecinctDetail(ctx) {
 
   /* 6D) AIR MANCUR THAMRIN (`-515.3, -330.4`), PATUNG KUDA (`-521.7, -402.6`), BANK INDONESIA SOUTH BOTANICAL PARK (`-582..-526, -80..-42`) & TUGU JAM FLOWERBED (Alex Images 3 & 4!) */
   {
-    /* 1) Air Mancur Thamrin Circular Fountain Roundabout (`step_111_shot_2`!):
-          Terracotta-red brick-paved roundabout apron, stepped black stone central fountain pedestal,
-          dramatic tall central foaming plume + 12 arched concentric water-jet streams + glowing underwater ring lights! */
-    const ax = -515.3, az = -330.4;
-    LMK.put(matTerraApron, new THREE.RingGeometry(23.2, 26.8, 48).rotateX(-Math.PI * 0.5).translate(ax, 0.16, az), -1);
-    LMK.put(matWhiteClean, new THREE.TorusGeometry(23.6, 0.32, 8, 48).rotateX(Math.PI * 0.5).translate(ax, 0.56, az), -1);
-    /* Central multi-tier fountain pedestal & dramatic 9.5 m tall foaming plume + 12 arched water jets! */
-    LMK.put(matAndesite,  cyl(ax, az, 0.10, 0.95, 4.8, 4.4, 24), -1);
-    LMK.put(matDarkSlate, cyl(ax, az, 1.05, 0.72, 2.8, 2.2, 20), -1);
-    LMK.put(matFoamWhite, cyl(ax, az, 1.72, 7.80, 1.15, 0.22, 14), -1);
-    LMK.put(matFoamWhite, new THREE.TorusGeometry(2.6, 0.42, 8, 20).rotateX(Math.PI * 0.5).translate(ax, 1.75, az), -1);
-    LMK.put(lbGlow,       new THREE.TorusGeometry(4.2, 0.18, 6, 28).rotateX(Math.PI * 0.5).translate(ax, 0.92, az), -1);
+    /* 1) Air Mancur Thamrin Circular Fountain Roundabout (single owner aligned to OSM pond w256807121:
+          center (-515.25, -330.25), r=23.25..23.97 m; outer stepped terracotta collar ends at 23.74 m
+          to clear narrowed 3.6 m busway w1239781922 inner edge at 23.78 m with zero Z-fighting). */
+    const ax = -515.25, az = -330.25;
+    LMK.put(matTerraApron, new THREE.TorusGeometry(23.44, 0.30, 8, 48).rotateX(Math.PI * 0.5).translate(ax, 0.22, az), -1);
+    LMK.put(matWhiteClean, new THREE.TorusGeometry(23.44, 0.24, 10, 48).rotateX(Math.PI * 0.5).translate(ax, 0.52, az), -1);
+    /* Central multi-tier granite pedestal & sculpted 3-tier foaming plume */
+    LMK.put(matAndesite,  cyl(ax, az, 0.08, 0.88, 5.1, 4.6, 28), -1);
+    LMK.put(matDarkSlate, cyl(ax, az, 0.96, 0.72, 3.0, 2.35, 24), -1);
+    LMK.put(matWhiteClean, new THREE.TorusGeometry(3.05, 0.16, 8, 32).rotateX(Math.PI * 0.5).translate(ax, 1.00, az), -1);
+    LMK.put(matFoamWhite, cyl(ax, az, 1.66, 3.20, 1.95, 0.95, 16), -1);
+    LMK.put(matFoamWhite, cyl(ax, az, 1.68, 8.20, 0.85, 0.18, 16), -1);
+    LMK.put(matFoamWhite, new THREE.TorusGeometry(2.35, 0.34, 8, 28).rotateX(Math.PI * 0.5).translate(ax, 1.64, az), -1);
+    LMK.put(matFoamWhite, new THREE.TorusGeometry(9.05, 0.20, 6, 36).rotateX(Math.PI * 0.5).translate(ax, 0.21, az), -1);
+    LMK.put(matFoamWhite, new THREE.TorusGeometry(15.35, 0.28, 6, 48).rotateX(Math.PI * 0.5).translate(ax, 0.22, az), -1);
+    LMK.put(lbGlow,       new THREE.TorusGeometry(4.35, 0.16, 6, 32).rotateX(Math.PI * 0.5).translate(ax, 0.90, az), -1);
+    /* Smooth 10-segment parabolic water-jet arcs (outer high fan + inner low fan, zero spider-leg knees!) */
+    const emitJetArc = (angle, r0, y0, rPeak, yPeak, r1, y1, rad0, rad1, segs = 10) => {
+      const ca = Math.cos(angle), sa = Math.sin(angle);
+      const pts = [];
+      for (let s = 0; s <= segs; s++) {
+        const t = s / segs, mt = 1 - t;
+        const r = mt * mt * r0 + 2 * mt * t * rPeak + t * t * r1;
+        const y = mt * mt * y0 + 2 * mt * t * yPeak + t * t * y1;
+        pts.push([ax + ca * r, y, az + sa * r]);
+      }
+      for (let s = 0; s < segs; s++) {
+        const rad = rad0 + (rad1 - rad0) * ((s + 0.5) / segs);
+        LMK.put(matFoamWhite, tubeBetween(pts[s], pts[s + 1], rad, 6), -1);
+      }
+    };
     for (let ji = 0; ji < 12; ji++) {
       const ja = (ji / 12) * Math.PI * 2;
-      const rIn = 3.2, rMid = 9.5, rOut = 15.2;
-      const p0 = [ax + Math.cos(ja) * rIn,  1.6, az + Math.sin(ja) * rIn];
-      const p1 = [ax + Math.cos(ja) * rMid, 4.4, az + Math.sin(ja) * rMid];
-      const p2 = [ax + Math.cos(ja) * rOut, 0.55, az + Math.sin(ja) * rOut];
-      LMK.put(matFoamWhite, tubeBetween(p0, p1, 0.16, 6), -1);
-      LMK.put(matFoamWhite, tubeBetween(p1, p2, 0.14, 6), -1);
-      LMK.put(lbGlow, cyl(ax + Math.cos(ja) * 14.5, az + Math.sin(ja) * 14.5, 0.42, 0.22, 0.18, 0.18, 6), -1);
+      emitJetArc(ja, 3.05, 1.55, 9.4, 7.6, 15.35, 0.24, 0.145, 0.085, 10);
+      emitJetArc(ja + Math.PI / 12, 2.75, 1.48, 5.9, 4.3, 9.05, 0.24, 0.115, 0.070, 8);
+      LMK.put(lbGlow, cyl(ax + Math.cos(ja) * 14.5, az + Math.sin(ja) * 14.5, 0.22, 0.22, 0.18, 0.18, 6), -1);
+      LMK.put(lbGlow, cyl(ax + Math.cos(ja) * 21.8, az + Math.sin(ja) * 21.8, 0.24, 0.26, 0.20, 0.16, 6), -1);
     }
 
-    /* 2) Patung Kuda Arjuna Wijaya Ceremonial 5 Flagpoles & Floral Rock Cascade Rim (`-521.7, -402.6`, `step_65_shot_2` & `step_111_shot_1`!) */
+    /* 2) Patung Kuda Arjuna Wijaya Pool Coping (OSM w256807122), Grounded Flagpole Plinths, Water Jets & Floral Rim */
+    const pkPoolRing = [
+      [-515, -396.5], [-510, -380], [-530.5, -378], [-529.5, -411.5],
+      [-527.5, -414.5], [-523, -415], [-520, -414], [-518, -411],
+    ];
+    for (let i = 0; i < pkPoolRing.length; i++) {
+      const a = pkPoolRing[i], b = pkPoolRing[(i + 1) % pkPoolRing.length];
+      const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz);
+      const frEdge = frame((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, Math.atan2(dz, dx));
+      LMK.put(matAndesite,   box(frEdge, 0, 0, PLINTH_EMBED_Y, len + 0.52, 0.65, 0.68), -1);
+      LMK.put(matWhiteClean, box(frEdge, 0, 0, 0.48, len + 0.62, 0.14, 0.84), -1);
+    }
     for (let fi = -2; fi <= 2; fi++) {
-      putFlagpole(-512.2, -402.6 + fi * 4.4, 0.20, 11.5, -1);
+      const fz = -402.6 + fi * 4.4;
+      LMK.put(matAndesite,   cyl(-512.2, fz, PLINTH_EMBED_Y, 0.58, 0.62, 0.52, 10), -1);
+      LMK.put(matWhiteClean, cyl(-512.2, fz, 0.42, 0.10, 0.56, 0.48, 10), -1);
+      putFlagpole(-512.2, fz, 0.50, 11.2, -1);
+    }
+    // Gentle inward fountain jets flanking the Arjuna Wijaya chariot pedestal + underwater uplights
+    for (const [jx0, jz0, jx1, jz1] of [
+      [-527.0, -396.0, -522.2, -399.5], [-527.0, -408.5, -522.2, -405.0],
+      [-516.8, -395.0, -520.6, -399.0], [-516.8, -408.5, -520.6, -405.5],
+      [-523.5, -384.0, -522.0, -390.5], [-520.5, -384.0, -521.2, -390.5],
+    ]) {
+      for (let s = 0; s < 6; s++) {
+        const t0 = s / 6, t1 = (s + 1) / 6;
+        const p0 = [jx0 + (jx1 - jx0) * t0, 0.24 + Math.sin(t0 * Math.PI) * 2.1, jz0 + (jz1 - jz0) * t0];
+        const p1 = [jx0 + (jx1 - jx0) * t1, 0.24 + Math.sin(t1 * Math.PI) * 2.1, jz0 + (jz1 - jz0) * t1];
+        LMK.put(matFoamWhite, tubeBetween(p0, p1, 0.085 - t0 * 0.025, 5), -1);
+      }
+      LMK.put(lbGlow, cyl(jx0, jz0, 0.20, 0.16, 0.16, 0.14, 6), -1);
     }
     for (let si = 0; si < 12; si++) {
       const sa = (si / 12) * Math.PI * 2;

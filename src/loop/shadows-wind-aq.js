@@ -728,13 +728,20 @@ function _spawnWind(q, bx, t, gustThr) {
   }
 }
 for (let l = 0; l < NRB; l++) WIND.L.push({ alive: 0, P: Array.from({ length: MP }, () => [0, 0]), age: 0, life: 4, y: 26, acc: 0, ph: 0, dying: 0, fade: 1, f: 0, _init: false });
-function stepWind(dt, t) { WIND.a += ((WIND.on ? 1 : 0) - WIND.a) * Math.min(1, dt * 3); ribMesh.visible = WIND.a > 0.01; if (!ribMesh.visible) return;
-  const zoomWind = THREE.MathUtils.smoothstep(CAM.cur.zoom, 0.40, 1.10);
+function stepWind(dt, t) {
+  WIND.a += ((WIND.on ? 1 : 0) - WIND.a) * Math.min(1, dt * 3);
+  const z = CAM.cur.zoom;
+  const streetFade = 1 - THREE.MathUtils.smoothstep(z, 5.0, 14.0);
+  ribMesh.visible = WIND.a > 0.01 && streetFade > 0.005;
+  if (!ribMesh.visible) { ribMat.uniforms.uA.value = 0; return; }
+  const zoomWind = THREE.MathUtils.smoothstep(z, 0.40, 1.10);
   const stK = cloudU.uStormK.value || 0, anyR = ENV.anyRain || 0;
   /* Malam tetap terlihat elegan memantulkan lampu kota uLampTex (bukan hampir mati 0.28 seperti dulu!) */
-  ribMat.uniforms.uA.value = WIND.a * (1 - 0.30 * U.uNight.value) * (0.58 + 0.42 * zoomWind);
+  ribMat.uniforms.uA.value = WIND.a * (1 - 0.30 * U.uNight.value) * (0.58 + 0.42 * zoomWind) * streetFade;
   const vpH = Math.max(1, innerHeight);
-  const vh = viewH(CAM.cur.zoom), bx = Math.min(vh * 0.85, SW * 0.46), ppm = vh / vpH, pos = ribGeo.attributes.position.array, at = ribGeo.attributes.aR.array;
+  const vh = viewH(z), bx = Math.min(vh * 0.85, SW * 0.46), ppm = vh / vpH, pos = ribGeo.attributes.position.array, at = ribGeo.attributes.aR.array;
+  const minW0 = THREE.MathUtils.lerp(0.45, 0.16, THREE.MathUtils.smoothstep(z, 3.0, 8.0));
+  const W0 = Math.max(minW0, (3.4 + stK * 1.4) * ppm);
   /* Kecepatan aliran angin bereaksi penuh pada Hujan & Badai (16 -> 26 -> 40!) */
   const K = 16.5 * (1 + anyR * 0.55 + stK * 0.85);
   const gustThr = Math.max(0.03, 0.18 - anyR * 0.12 - stK * 0.14);
@@ -762,7 +769,6 @@ function stepWind(dt, t) { WIND.a += ((WIND.on ? 1 : 0) - WIND.a) * Math.min(1, 
       const venturi = Math.min(1.45, 0.55 + sp * 0.72);
       q.f = Math.min(1, q.age / 0.75) * (q.dying ? Math.max(0, (q.fade = (q.fade ?? 1) - dt * 1.8)) : 1) * venturi * (1 - 0.42 * B[2]) * _edgeMask(nx, nz);
       if (q.dying && q.fade <= 0) { q.dying = 0; q.fade = 1; _spawnWind(q, bx, t, gustThr); } }
-    const W0 = Math.max(0.45, (3.4 + stK * 1.4) * ppm);
     for (let m = 0; m < MP; m++) { const P = q.P[m], A = q.P[m > 0 ? m - 1 : 0], Bq = q.P[m < MP - 1 ? m + 1 : MP - 1]; let tx = A[0] - Bq[0], tz = A[1] - Bq[1]; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
       const s = m / (MP - 1), wd = W0 * (0.28 + 0.72 * Math.sin(Math.PI * Math.min(1, s * 1.35 + 0.06))), y = (q.y || 26) + Math.sin(s * 4.2 + t * 1.3 + (q.ph || 0)) * (0.75 + stK * 0.6);
       const o = (l * MP + m) * 6; pos[o] = P[0] - tz * wd; pos[o + 1] = y; pos[o + 2] = P[1] + tx * wd; pos[o + 3] = P[0] + tz * wd; pos[o + 4] = y; pos[o + 5] = P[1] - tx * wd;
@@ -847,7 +853,7 @@ const stMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, s
 const stMesh = new THREE.Mesh(stGeo, stMat); stMesh.frustumCulled = false; stMesh.layers.set(1); stMesh.renderOrder = 3; stMesh.visible = false; scene.add(stMesh);
 for (let l = 0; l < NST; l++) STK.push({ alive: 0, P: Array.from({ length: MST }, () => [0, 0]), y: 6, ux: 1, uz: 0, v: 0, age: 0, life: 1, acc: 0, f: 0, ph: 0, dying: 0, fade: 1 });
 function spawnStreak(x, z, ux, uz, R, k) {
-  if (SWEEP.cool > 0) return;
+  if (!WIND.on || SWEEP.cool > 0) return;
   let q = null; for (let i = 0; i < STK.length; i++) if (!STK[i].alive) { q = STK[i]; break; }
   if (!q) return; SWEEP.cool = 0.09;
   const _sHash = (n) => { const s = Math.sin((x * 0.137 + z * 0.293 + (ctx.state.frame || 0) * 1.73 + n * 19.31) * 12.9898) * 43758.5453; return s - Math.floor(s); };
@@ -857,8 +863,15 @@ function spawnStreak(x, z, ux, uz, R, k) {
   q.alive = 1; q.y = y; q.ux = ux; q.uz = uz; q.v = R * (1.8 + 0.5 * k); q.age = 0; q.life = 0.9 + _sHash(3) * 0.6; q.acc = 0; q.f = 0; q.ph = _sHash(4) * 6.28; q.dying = 0; q.fade = 1;
 }
 function stepStreaks(dt, t) {
-  if (!NST) return; let any = 0; const vpH = Math.max(1, innerHeight), vh = viewH(CAM.cur.zoom), ppm = vh / vpH, pos = stGeo.attributes.position.array, at = stGeo.attributes.aR.array, W0 = Math.max(0.12, 2.4 * ppm);
-  stMat.uniforms.uA.value = 1 - 0.75 * U.uNight.value;
+  if (!NST) return;
+  if (!WIND.on) {
+    for (let l = 0; l < STK.length; l++) STK[l].alive = 0;
+    stMesh.visible = false;
+    stMat.uniforms.uA.value = 0;
+    return;
+  }
+  let any = 0; const vpH = Math.max(1, innerHeight), vh = viewH(CAM.cur.zoom), ppm = vh / vpH, pos = stGeo.attributes.position.array, at = stGeo.attributes.aR.array, W0 = Math.max(0.12, 2.4 * ppm);
+  stMat.uniforms.uA.value = (1 - 0.75 * U.uNight.value) * WIND.a;
   for (let l = 0; l < STK.length; l++) {
     const q = STK[l];
     if (q.alive) { any = 1; q.age += dt; const h = q.P[0], w = windAt(h[0], h[1], t), b = Math.min(1, q.age / q.life);
@@ -895,7 +908,7 @@ function stepSweep(dt, t, vh, z) {
         if (gl > 1e-4 && gl < R * 4 && k > 0 && Math.abs(_swB.x - CAM.cur.x) < vh * 3 && Math.abs(_swB.z - CAM.cur.z) < vh * 3) { const ux = gx / gl, uz = gz / gl;
           if (!S.has || Math.hypot(_swB.x - S.P[S.i].x, _swB.z - S.P[S.i].z) > R * 0.4) { S.i = (S.i + 1) % 16; S.has = 1; S.P[S.i].s = 0; }
           const q = S.P[S.i]; q.x = _swB.x; q.z = _swB.z; q.s = Math.max(q.s, k); q.fx = ux * q.s; q.fz = uz * q.s;
-          if (k > 1.5 && z > 1.8) spawnStreak(_swB.x, _swB.z, ux, uz, R, k); }
+          if (WIND.on && k > 1.5 && z > 1.8) spawnStreak(_swB.x, _swB.z, ux, uz, R, k); }
       } else if (S.has && S.P[S.i].s > 0.02) {
         MOUSE.gx = S.P[S.i].x; MOUSE.gz = S.P[S.i].z;
       }
@@ -1122,7 +1135,10 @@ function gpuTimerEnd() {
 function updateFpsTitle() {
   const el = $('#fps');
   if (!el) return;
-  const wgpu = GPU.webgpu?.probed ? ` · WebGPU:${GPU.webgpu.vendor || 'ok'}` : '';
+  const backend = ctx.renderBackend;
+  const wgpu = backend?.native ? ` · WebGPU Native (${backend.isExclusive?.() ? 'exclusive' : 'split'}):${backend.state}`
+    : backend?.enabled ? ` · WebGL2 + WebGPU motes:${backend.state}`
+    : GPU.webgpu?.probed ? ` · WebGPU adapter:${GPU.webgpu.vendor || 'ok'}` : '';
   const gpuTxt = AQ.gpuMs > 0 ? ` · GPU ${AQ.gpuMs.toFixed(1)}ms` : '';
   const cpuTxt = AQ.cpuMs > 0 ? ` · CPU ${AQ.cpuMs.toFixed(1)}ms` : '';
   el.title = `${GPU.profile} · T${GPU.tier} (${GPU.name}, ${GPU.cores}c${wgpu}) · AQ G${AQ.lvl}/C${AQ.cpuLvl}${cpuTxt}${gpuTxt} · DPR ${CFG.dpr.toFixed(2)} · MSAA ${CFG.msaa}x · SH ${CFG.shadow}/${CFG.dynShadow}`;
@@ -1147,18 +1163,18 @@ function applyQ(l) {
   const bq = (CFG.mobileLite || l >= 2) ? 0.5 : 1.0;
   TILTS.forEach(p => { if (p?.uniforms?.uBokehQuality) p.uniforms.uBokehQuality.value = bq; });
   CFG.dynEvery = AQ.base.dynEvery + Math.max(l >= 2 ? 2 : l >= 1 ? 1 : 0, AQ.cpuLvl || 0);
-  /* Keep cloud march steps >= 24 on desktop (or >= 14 on mobileLite) and NEVER clamp above AQ.base.cloudSteps! */
-  const clFloor = CFG.mobileLite ? 14 : 24;
+  /* Keep cloud march steps >= 28 on desktop (or >= 16 on mobileLite) and preserve both cirrus layers on desktop! */
+  const clFloor = CFG.mobileLite ? 16 : 28;
   CFG.cloudSteps = Math.min(
     AQ.base.cloudSteps,
-    l >= 3 ? Math.max(clFloor, Math.round(AQ.base.cloudSteps * 0.84))
-      : l >= 2 ? Math.max(clFloor, Math.round(AQ.base.cloudSteps * 0.90))
-      : l >= 1 ? Math.max(clFloor, Math.round(AQ.base.cloudSteps * 0.95))
+    l >= 3 ? Math.max(clFloor, Math.round(AQ.base.cloudSteps * 0.88))
+      : l >= 2 ? Math.max(clFloor, Math.round(AQ.base.cloudSteps * 0.92))
+      : l >= 1 ? Math.max(clFloor, Math.round(AQ.base.cloudSteps * 0.96))
       : AQ.base.cloudSteps
   );
   CFG.cloudMaxPerPx = l >= 3 ? 2 : AQ.base.cloudMaxPerPx;
-  CFG.cirrusLayers = l >= 2 ? 1 : AQ.base.cirrusLayers;
-  const targetCloudSc = l >= 3 ? 0.68 : l >= 2 ? 0.78 : l >= 1 ? 0.88 : 1.0;
+  CFG.cirrusLayers = (CFG.mobileLite && l >= 2) ? 1 : AQ.base.cirrusLayers;
+  const targetCloudSc = l >= 3 ? 0.82 : l >= 2 ? 0.88 : l >= 1 ? 0.94 : 1.0;
   const targetVolSc = l >= 3 ? 0.70 : l >= 2 ? 0.82 : 1.0;
   const targetBokehSc = l >= 3 ? 0.72 : l >= 2 ? 0.85 : 1.0;
   /* Defer post-pass RT resizes until camera settles so AQ transitions NEVER cause mid-pan GPU FBO stalls! */

@@ -146,6 +146,127 @@ export function sampleVerticalPathInto(path, s, reverse, out) {
   return out;
 }
 
+const DEFAULT_PATH_MIN_HEADWAY = 0.75;
+const DEFAULT_PATH_SOFT_HEADWAY = 1.05;
+
+/**
+ * Advance a pedestrian along a shared 1D vertical path (ramp/stair) with deterministic,
+ * zero-GC headway spacing against anyone in the same direction within `minHeadwayM` (0.75 m).
+ * Writes `{ nextS, speed, slowed }` into caller-owned `out` if provided.
+ */
+export function stepVerticalPathHeadway(buckets, key, pedId, myS, desiredSpd, dt, curTick, out = null, minHeadwayM = DEFAULT_PATH_MIN_HEADWAY) {
+  const safeDt = (Number.isFinite(dt) && dt > 0) ? dt : 0;
+  const safeS = Number.isFinite(myS) ? myS : 0;
+  const safeSpd = Math.max(0, Number.isFinite(desiredSpd) ? desiredSpd : 0);
+  const hasId = typeof pedId === 'number' && Number.isFinite(pedId) && pedId >= 0;
+  if (!buckets || !hasId) {
+    const nextS = safeS + safeSpd * safeDt;
+    if (out) { out.nextS = nextS; out.speed = safeSpd; out.slowed = false; }
+    return nextS;
+  }
+
+  let b = buckets.get(key);
+  if (!b) {
+    b = { ids: [], start: [], s: [], v: [], tick: [], count: 0 };
+    buckets.set(key, b);
+  }
+
+  let myIdx = -1;
+  let minGap = Infinity;
+  let leaderV = safeSpd;
+  let leaderAdvance = 0;
+  let write = 0;
+  for (let i = 0; i < b.count; i++) {
+    const tk = b.tick[i];
+    if (curTick - tk > 1) continue;
+    const id = b.ids[i];
+    const os = b.s[i];
+    const ov = b.v[i];
+    if (write !== i) {
+      b.ids[write] = id;
+      b.start[write] = b.start[i];
+      b.s[write] = os;
+      b.v[write] = ov;
+      b.tick[write] = tk;
+    }
+    if (id === pedId) {
+      myIdx = write;
+    } else {
+      // The leader may have taken a different time step, or not moved yet.
+      const refS = tk === curTick ? b.start[i] : os;
+      const gap = refS - safeS;
+      if ((gap > 1e-4 || (gap >= -1e-4 && id < pedId)) && gap < minGap) {
+        minGap = gap;
+        leaderV = ov;
+        leaderAdvance = os - refS;
+      }
+    }
+    write++;
+  }
+  b.count = write;
+
+  let effSpd = safeSpd;
+  let slowed = false;
+  const softHeadway = Math.max(minHeadwayM + 0.25, DEFAULT_PATH_SOFT_HEADWAY);
+  if (minGap < minHeadwayM) {
+    slowed = true;
+    if (leaderV <= 0.02) {
+      effSpd = minGap > minHeadwayM * 0.85 ? safeSpd * 0.2 : 0;
+    } else {
+      const ratio = clamp((minGap - 0.12) / Math.max(0.1, minHeadwayM - 0.12), 0.05, 1.0);
+      effSpd = Math.min(safeSpd, Math.max(0.05, Math.min(leaderV, safeSpd) * ratio));
+    }
+  } else if (minGap < softHeadway && leaderV < safeSpd) {
+    const t = (minGap - minHeadwayM) / (softHeadway - minHeadwayM);
+    effSpd = leaderV + (safeSpd - leaderV) * t;
+    slowed = effSpd < safeSpd * 0.92;
+  }
+
+  let nextS = safeS + effSpd * safeDt;
+  if (minGap < Infinity) {
+    const floorGap = leaderV <= 0.02 ? (minHeadwayM * 0.86) : (minHeadwayM * 0.72);
+    const maxAllowedS = safeS + Math.max(0, minGap - floorGap + leaderAdvance);
+    if (nextS > maxAllowedS) {
+      nextS = Math.max(safeS, maxAllowedS);
+      slowed = true;
+    }
+  }
+  const actualV = safeDt > 1e-5 ? Math.max(0, (nextS - safeS) / safeDt) : effSpd;
+
+  if (myIdx < 0) myIdx = b.count++;
+  b.ids[myIdx] = pedId;
+  b.start[myIdx] = safeS;
+  b.s[myIdx] = nextS;
+  b.v[myIdx] = actualV;
+  b.tick[myIdx] = curTick;
+
+  if (out) { out.nextS = nextS; out.speed = actualV; out.slowed = slowed; }
+  return nextS;
+}
+
+/**
+ * Remove a pedestrian from a vertical path headway bucket once they exit/finish the ramp or stair.
+ */
+export function removeVerticalPathHeadway(buckets, key, pedId) {
+  if (!buckets || typeof pedId !== 'number' || pedId < 0) return;
+  const b = buckets.get(key);
+  if (!b || !b.count) return;
+  for (let i = 0; i < b.count; i++) {
+    if (b.ids[i] === pedId) {
+      const last = b.count - 1;
+      if (i !== last) {
+        b.ids[i] = b.ids[last];
+        b.start[i] = b.start[last];
+        b.s[i] = b.s[last];
+        b.v[i] = b.v[last];
+        b.tick[i] = b.tick[last];
+      }
+      b.count = last;
+      return;
+    }
+  }
+}
+
 /**
  * Bounded deterministic road-graph A* routing between two drivable edges for Gojek/GoCar OD trips.
  * Returns an array of edge references `[startEdge, ..., goalEdge]` or null if unreachable within budget.
@@ -299,6 +420,7 @@ function _normalizeExternalHailSlot(slot, idx) {
 }
 
 const _bridgePoseTmp = { x: 0, y: 0, z: 0, yaw: 0, v: 0, edge: null, edgeId: -1, lane: 0, s: 0, wrecked: false, doorOpen: false, dwell: 0 };
+const _interlockTmp = { boardingActive: 0, alightingActive: 0, holdDoors: false };
 
 /**
  * Create the authoritative Multimodal Trip Transaction Manager.
@@ -316,6 +438,26 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
 
   /* Strict 1:1 passenger conservation registry: citizenId -> { mode, vehicleId, txId, destAffId, destX, destZ } */
   const passengerOwners = new Map();
+  // A pedestrian crossing a door is not necessarily on a passenger manifest.
+  const crossings = new Map();
+
+  function _canClaim(vehicle, pedId, capacity) {
+    if (passengerOwners.has(pedId) || hailByPed.has(pedId) || vehicle.alightingPeds.size) return false;
+    const pending = crossings.get(pedId);
+    if (pending) return pending === vehicle && vehicle.boardingPeds.has(pedId);
+    return vehicle.passengers.size + vehicle.boardingPeds.size < capacity;
+  }
+
+  function _endBoard(vehicle, pedId) {
+    if (vehicle.boardingPeds.delete(pedId)) crossings.delete(pedId);
+  }
+
+  function _clearCrossings(vehicle) {
+    for (const id of vehicle.boardingPeds) crossings.delete(id);
+    for (const id of vehicle.alightingPeds) crossings.delete(id);
+    vehicle.boardingPeds.clear();
+    vehicle.alightingPeds.clear();
+  }
 
   /* Per-bus authoritative occupancy & door-interlock ledger */
   const buses = new Map();
@@ -358,6 +500,7 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
         alightingPeds: new Set(),
         boardingPeds: new Set(),
         doorOpen: false,
+        _doorForcedClosed: false,
         deckId: -1,
         route: 0,
         dwell: 0,
@@ -434,6 +577,14 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
 
   function _releaseHailSlot(slot, completed = false) {
     if (!slot) return;
+    const driver = slot.vehUid >= 0 ? ctx?.tripBridge?.getVehicleByUid?.(slot.vehUid) : null;
+    if (driver && (driver.hailReq === slot || (!driver.hailReq && driver.passengerId === slot.pedId))) {
+      driver.passengerId = -1;
+      driver.carryingPax = false;
+      driver.hailReq = null;
+      driver._holdCurb = false;
+      ctx.tripBridge.clearVehicleRouteOverride?.(slot.vehUid);
+    }
     if (slot.pedId >= 0) {
       if (hailByPed.get(slot.pedId) === slot) hailByPed.delete(slot.pedId);
       const owner = passengerOwners.get(slot.pedId);
@@ -496,7 +647,7 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
   }) {
     if (!pickupEdge || pedId < 0) return null;
     if (hailByPed.has(pedId)) return hailByPed.get(pedId);
-    if (passengerOwners.has(pedId)) return null;
+    if (passengerOwners.has(pedId) || crossings.has(pedId)) return null;
 
     let slot = null;
     for (let i = 0; i < hailSlots.length; i++) {
@@ -620,9 +771,12 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
    */
   function boardRideHail(req, vehicle = null, canUseEdgeFn = null) {
     if (!req || !req.active || (req.state !== 'stopped' && req.state !== 'boarding')) return false;
+    if (crossings.has(req.pedId) || passengerOwners.has(req.pedId)) return false;
     req.state = 'riding';
     req.timer = 0;
     req.travelDistM = 0;
+    req.lastRideX = req.vehX;
+    req.lastRideZ = req.vehZ;
 
     const startEdge = vehicle?.e || req.edge;
     if (startEdge && req.dropEdge) {
@@ -701,7 +855,10 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
    */
   function stepRideHailVehicle(req, vehicle, curEdge, curS, vx, vy, vz, vyaw, dt) {
     if (!req || !req.active) return 'done';
-    const prevX = req.vehX, prevZ = req.vehZ;
+    // Traffic writes vehX/Z before the pedestrian tick, so they are not the previous sample.
+    const prevX = req.lastRideX, prevZ = req.lastRideZ;
+    req.lastRideX = vx;
+    req.lastRideZ = vz;
     req.vehX = vx;
     req.vehY = vy;
     req.vehZ = vz;
@@ -709,7 +866,9 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
     if (Number.isFinite(prevX) && Number.isFinite(prevZ)) {
       req.travelDistM += Math.hypot(vx - prevX, vz - prevZ);
     }
-    req.timer += dt;
+    // Live traffic already advances the curb timer and computes the sidewalk exit pose.
+    if (!ctx?.tripBridge) req.timer += dt;
+    const safeCurb = curEdge && !curEdge.isToll && !curEdge.bus && !curEdge._cut && curEdge.pl?.L >= 10;
 
     if (req.state === 'riding') {
       const onDropEdge = !!(req.dropEdge && curEdge === req.dropEdge);
@@ -717,16 +876,12 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
         ? Math.hypot(vx - req.destX, vz - req.destZ)
         : Infinity;
 
-      const safeCurb = !curEdge.isToll && !curEdge.bus && curEdge.pl && curEdge.pl.L >= 10;
-      const reachedDropTarget = onDropEdge && (req.dropS - curS <= 18) && (req.dropS - curS >= -6);
+      const reachedDropTarget = safeCurb && onDropEdge && (req.dropS - curS <= 18) && (req.dropS - curS >= 0);
       const reachedDestRadius = safeCurb && distToDest <= 28 && req.travelDistM >= 8;
-      /* Safety valve ONLY if road topology is disconnected and driver circled for >180s */
-      const topologyFallback = safeCurb && req.timer > 180 && curS > 5 && curS < curEdge.pl.L - 8;
-
-      if (reachedDropTarget || reachedDestRadius || topologyFallback) {
+      if (reachedDropTarget || (reachedDestRadius && curS < curEdge.pl.L - 5)) {
         req.state = 'dropping';
         req.dropEdge = curEdge;
-        req.dropS = onDropEdge
+        req.dropS = reachedDropTarget
           ? clamp(req.dropS, 4, Math.max(4, curEdge.pl.L - 4))
           : clamp(curS + 10, 4, Math.max(4, curEdge.pl.L - 4));
         req.timer = 0;
@@ -737,7 +892,12 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
 
     if (req.state === 'dropping') {
       const gDrop = req.dropS - curS;
-      if ((gDrop <= 2.4 && (vehicle.v || 0) < 0.85) || gDrop <= 0.4 || req.timer > 10.0) {
+      if (!safeCurb || curEdge !== req.dropEdge || gDrop < -2.4) {
+        req.state = 'riding';
+        if (vehicle) vehicle._holdCurb = false;
+        return 'continue';
+      }
+      if (!ctx?.tripBridge && gDrop <= 2.4 && Math.abs(vehicle?.v) < 0.85) {
         req.dropX = vx;
         req.dropY = vy;
         req.dropZ = vz;
@@ -750,6 +910,7 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
           vehicle._holdCurb = false;
         }
         hailByVeh.delete(req.vehUid);
+        passengerOwners.delete(req.pedId);
         return 'alighted';
       }
       return 'continue';
@@ -759,7 +920,7 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
   }
 
   function completeRideHailAlight(req) {
-    if (!req) return;
+    if (!req?.active) return;
     _releaseHailSlot(req, true);
   }
 
@@ -817,11 +978,10 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
   function _syncBusBridgeInterlock(b) {
     const bridge = ctx?.tripBridge;
     if (!bridge || !b) return;
-    bridge.setBusDoorInterlock(b.id, {
-      boardingActive: b.boardingPeds.size,
-      alightingActive: b.alightingPeds.size,
-      holdDoors: shouldHoldBusDwell(b.id),
-    });
+    _interlockTmp.boardingActive = b.boardingPeds.size;
+    _interlockTmp.alightingActive = b.alightingPeds.size;
+    _interlockTmp.holdDoors = shouldHoldBusDwell(b.id);
+    bridge.setBusDoorInterlock(b.id, _interlockTmp);
   }
 
   function beginBusFrame(busDwells, liveVehicles = null, dt = 0.05) {
@@ -830,6 +990,7 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
     /* First reset doorOpen on tracked buses; live dwell records reopen them */
     for (const b of buses.values()) {
       b.doorOpen = false;
+      b._doorForcedClosed = false;
       b.deckId = -1;
       b.dwell = 0;
       /* O(1) offscreen live pose sync via traffic.js tripBridge (zero full-VEH scans!) */
@@ -842,7 +1003,9 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
           b.z = pose.z;
           b.dwell = pose.dwell || 0;
           b.wrecked = !!pose.wrecked;
-          const busObj = bridge.getBusByUid(b.id);
+          const rawBus = bridge.getBusByUid(b.id);
+          const rawVeh = (!rawBus && bridge.getVehicleByUid) ? bridge.getVehicleByUid(b.id) : null;
+          const busObj = rawBus || (rawVeh && rawVeh.type === 'mikro' ? rawVeh : null);
           if (busObj) {
             busObj.passengers = b.passengers;
             b.route = busObj.busRow || b.route;
@@ -854,7 +1017,7 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
     if (!bridge && liveVehicles && liveVehicles.length) {
       for (let i = 0; i < liveVehicles.length; i++) {
         const v = liveVehicles[i];
-        if (!v || v.type !== 'bus') continue;
+        if (!v || (v.type !== 'bus' && v.type !== 'mikro')) continue;
         const b = _ensureBus(v.uid);
         b.aliveTick = _busFrameTick;
         b.route = v.busRow || 0;
@@ -876,9 +1039,8 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
           b.y = v._wreck.y ?? b.y;
           b.z = v._wreck.z;
         }
-        /* Keep bus.passengers reference synced onto live vehicle object for inspection/audit */
+        /* Keep bus.passengers reference synced onto live vehicle object without clobbering caller-owned doorOpen */
         v.passengers = b.passengers;
-        v.doorOpen = b.doorOpen;
       }
     }
     /* Bind dwelling buses */
@@ -895,7 +1057,9 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
         b.dwell = d.dwell || 0;
         b.route = d.route || b.route;
         b.wrecked = !!(d.wrecked || b.wrecked);
-        b.doorOpen = b.dwell > 0.35 && !b.wrecked;
+        b._doorForcedClosed = d.doorOpen === false;
+        const crossingActive = b.boardingPeds.size > 0 || b.alightingPeds.size > 0;
+        b.doorOpen = !b.wrecked && !b._doorForcedClosed && (b.dwell > 0.35 || (crossingActive && b.dwell >= 0.30));
         if (b.doorOpen && (b.alightingPeds.size > 0 || b.boardingPeds.size > 0)) {
           b.dwellHoldSec = Math.min(b.maxDwellHoldSec, b.dwellHoldSec + dt);
         } else if (!b.doorOpen) {
@@ -914,7 +1078,8 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
   function bindBusToDeck(busId, deckId) {
     const b = _ensureBus(busId);
     b.deckId = deckId;
-    b.doorOpen = b.dwell > 0.35 && !b.wrecked;
+    const crossingActive = b.boardingPeds.size > 0 || b.alightingPeds.size > 0;
+    b.doorOpen = !b.wrecked && !b._doorForcedClosed && (b.dwell > 0.35 || (crossingActive && b.dwell >= 0.30));
     return b;
   }
 
@@ -929,12 +1094,12 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
 
   function beginBusAlight(busId, pedId) {
     const b = _ensureBus(busId);
+    const owner = passengerOwners.get(pedId);
+    if (crossings.has(pedId) || (owner && (owner.mode !== TX_MODE_TJ || owner.vehicleId !== busId))) return b;
+    crossings.set(pedId, b);
     b.passengers.delete(pedId);
     b.alightingPeds.add(pedId);
-    const owner = passengerOwners.get(pedId);
-    if (owner && owner.mode === TX_MODE_TJ && owner.vehicleId === busId) {
-      passengerOwners.delete(pedId);
-    }
+    if (owner) passengerOwners.delete(pedId);
     stats.tjAlightings++;
     _syncBusBridgeInterlock(b);
     return b;
@@ -942,10 +1107,9 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
 
   function finishBusAlight(busId, pedId) {
     const b = buses.get(busId);
-    if (b) {
-      b.alightingPeds.delete(pedId);
-      _syncBusBridgeInterlock(b);
-    }
+    if (!b?.alightingPeds.delete(pedId)) return;
+    crossings.delete(pedId);
+    _syncBusBridgeInterlock(b);
     stats.completedTJ++;
   }
 
@@ -957,16 +1121,23 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
   }
 
   function beginBusBoard(busId, pedId) {
-    const b = _ensureBus(busId);
-    if (!b.doorOpen || b.wrecked) return false;
+    const b = buses.get(busId);
+    if (!b || !b.doorOpen || b.wrecked) return false;
+    if (!_canClaim(b, pedId, MAX_BUS_CAPACITY)) return false;
+    crossings.set(pedId, b);
     b.boardingPeds.add(pedId);
     _syncBusBridgeInterlock(b);
     return true;
   }
 
   function completeBusBoard(busId, pedId, destAffId = -1, destX = NaN, destZ = NaN) {
-    const b = _ensureBus(busId);
-    b.boardingPeds.delete(pedId);
+    const b = buses.get(busId);
+    if (b?.passengers.has(pedId)) return true;
+    if (!b || !b.doorOpen || b.wrecked || b.passengers.size >= MAX_BUS_CAPACITY || !_canClaim(b, pedId, MAX_BUS_CAPACITY)) {
+      abortBusBoard(busId, pedId);
+      return false;
+    }
+    _endBoard(b, pedId);
     b.passengers.add(pedId);
     _registerOwner(pedId, TX_MODE_TJ, busId, _nextTxId++, destAffId, destX, destZ);
     stats.tjBoardings++;
@@ -977,7 +1148,7 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
   function abortBusBoard(busId, pedId) {
     const b = buses.get(busId);
     if (b) {
-      b.boardingPeds.delete(pedId);
+      _endBoard(b, pedId);
       _syncBusBridgeInterlock(b);
     }
   }
@@ -1007,8 +1178,8 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
       stats.emergencyEgresses++;
     }
     b.passengers.clear();
-    b.boardingPeds.clear();
-    b.alightingPeds.clear();
+    _clearCrossings(b);
+    _syncBusBridgeInterlock(b);
     return released;
   }
 
@@ -1020,6 +1191,7 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
 
   function beginRailFrame(TRAINS, dt = 0.05) {
     _railFrameTick++;
+    for (const tr of trains.values()) tr.doorOpen = 0;
     if (!TRAINS || !TRAINS.length) return;
     for (let i = 0; i < TRAINS.length; i++) {
       const T = TRAINS[i];
@@ -1058,19 +1230,20 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
 
   function beginRailAlight(trainId, pedId) {
     const tr = _ensureTrain(trainId);
+    const owner = passengerOwners.get(pedId);
+    if (crossings.has(pedId) || (owner && (owner.mode !== TX_MODE_RAIL || owner.vehicleId !== trainId))) return tr;
+    crossings.set(pedId, tr);
     tr.passengers.delete(pedId);
     tr.alightingPeds.add(pedId);
-    const owner = passengerOwners.get(pedId);
-    if (owner && owner.mode === TX_MODE_RAIL && owner.vehicleId === trainId) {
-      passengerOwners.delete(pedId);
-    }
+    if (owner) passengerOwners.delete(pedId);
     stats.railAlightings++;
     return tr;
   }
 
   function finishRailAlight(trainId, pedId) {
     const tr = trains.get(trainId);
-    if (tr) tr.alightingPeds.delete(pedId);
+    if (!tr?.alightingPeds.delete(pedId)) return;
+    crossings.delete(pedId);
     stats.completedRail++;
   }
 
@@ -1082,15 +1255,22 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
   }
 
   function beginRailBoard(trainId, pedId) {
-    const tr = _ensureTrain(trainId);
-    if (tr.doorOpen <= 0.35 || tr.wrecked) return false;
+    const tr = trains.get(trainId);
+    if (!tr || tr.doorOpen <= 0.35 || tr.wrecked) return false;
+    if (!_canClaim(tr, pedId, MAX_TRAIN_CAPACITY)) return false;
+    crossings.set(pedId, tr);
     tr.boardingPeds.add(pedId);
     return true;
   }
 
   function completeRailBoard(trainId, pedId, destAffId = -1, destX = NaN, destZ = NaN) {
-    const tr = _ensureTrain(trainId);
-    tr.boardingPeds.delete(pedId);
+    const tr = trains.get(trainId);
+    if (tr?.passengers.has(pedId)) return true;
+    if (!tr || tr.doorOpen <= 0.35 || tr.wrecked || tr.passengers.size >= MAX_TRAIN_CAPACITY || !_canClaim(tr, pedId, MAX_TRAIN_CAPACITY)) {
+      abortRailBoard(trainId, pedId);
+      return false;
+    }
+    _endBoard(tr, pedId);
     tr.passengers.add(pedId);
     _registerOwner(pedId, TX_MODE_RAIL, trainId, _nextTxId++, destAffId, destX, destZ);
     stats.railBoardings++;
@@ -1099,7 +1279,7 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
 
   function abortRailBoard(trainId, pedId) {
     const tr = trains.get(trainId);
-    if (tr) tr.boardingPeds.delete(pedId);
+    if (tr) _endBoard(tr, pedId);
   }
 
   function shouldHoldTrainDwell(trainId) {
@@ -1126,8 +1306,7 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
       stats.emergencyEgresses++;
     }
     tr.passengers.clear();
-    tr.boardingPeds.clear();
-    tr.alightingPeds.clear();
+    _clearCrossings(tr);
     return released;
   }
 
@@ -1136,6 +1315,13 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
      ============================================================================ */
 
   function releaseCitizen(pedId) {
+    const vehicle = crossings.get(pedId);
+    if (vehicle) {
+      vehicle.boardingPeds.delete(pedId);
+      vehicle.alightingPeds.delete(pedId);
+      crossings.delete(pedId);
+      if (buses.get(vehicle.id) === vehicle) _syncBusBridgeInterlock(vehicle);
+    }
     const owner = passengerOwners.get(pedId);
     if (owner) _forceDetachOwner(pedId, owner);
     const hSlot = hailByPed.get(pedId);
@@ -1186,6 +1372,7 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
   function reset() {
     for (let i = 0; i < hailSlots.length; i++) _releaseHailSlot(hailSlots[i], false);
     passengerOwners.clear();
+    crossings.clear();
     buses.clear();
     trains.clear();
     hailByPed.clear();

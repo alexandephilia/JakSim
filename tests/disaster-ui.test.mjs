@@ -120,6 +120,7 @@ test('Disasters opens two-category gate (Realistic vs Sci-Fi) without arming cro
   assert.equal(panel.getAttribute('data-view'), 'categories');
   assert.equal($('#disaster-categories').hidden, false);
   assert.equal($('#disaster-families').hidden, true);
+  assert.equal($('#disaster-deck').hidden, true);
   assert.equal($('#disaster-sizes').hidden, true);
   assert.equal($('#disaster-back-label').textContent, 'City');
   assert.equal($('#disaster-title').textContent, 'Disasters');
@@ -130,6 +131,8 @@ test('Disasters opens two-category gate (Realistic vs Sci-Fi) without arming cro
   assert.equal(panel.getAttribute('data-view'), 'family');
   assert.equal($('#disaster-categories').hidden, true);
   assert.equal($('#disaster-families').hidden, false);
+  assert.equal($('#disaster-families').getAttribute('data-solo'), 'false');
+  assert.equal($('#disaster-deck').hidden, false);
   assert.equal($('#disaster-sizes').hidden, false);
   assert.equal($('#disaster-back-label').textContent, 'Back');
   assert.equal($('#disaster-title').textContent, 'Realistic');
@@ -391,6 +394,7 @@ test('Sci-Fi category exposes Alien (Colossus, Titan, Titan Incursion), disarms 
   assert.deepEqual(visible(), ['colossus', 'titan', 'incursion']);
   assert.equal($('#disaster-title').textContent, 'Sci-Fi');
   assert.ok(!$('#disaster-alien').hidden && $('#disaster-meteor').hidden && $('#disaster-nuclear').hidden && $('#disaster-quake').hidden);
+  assert.equal($('#disaster-families').getAttribute('data-solo'), 'true');
   assert.equal($('#disaster-alien').getAttribute('aria-selected'), 'true');
   assert.ok(sheetOpts.at(-1).clipTop >= 40, 'entering Sci-Fi sweeps body below #timecard');
   choices.find(b => b.dataset.size === 'titan').click();
@@ -406,4 +410,62 @@ test('Sci-Fi category exposes Alien (Colossus, Titan, Titan Incursion), disarms 
   ctx.disasterTap(310, 210);
   assert.equal(launches.at(-1)[0], 'titan');
   assert.ok(ctx.CAM.goal.zoom <= 1.8, 'Titan frames wide enough for a 450 m tripod and its singularity');
+});
+
+test('Hover prewarm deduplicates sim.prepare, warms city snapshot, and clipTop measures relative to translated #dockSlide', async t => {
+  const { $, ctx, sim, sheetOpts } = fixture(t);
+  const warms = [];
+  ctx.warmHudSheet = (_node, key, delay) => warms.push([key, delay]);
+  let prepareCalls = 0, resolvePrepare;
+  sim.prepare = () => { prepareCalls++; return new Promise(r => { resolvePrepare = r; }); };
+  const btn = $('#disaster-btn');
+  btn.dispatchEvent(new Event('pointerenter'));
+  btn.dispatchEvent(new Event('pointerenter'));
+  btn.dispatchEvent(new Event('focus'));
+  await Promise.resolve();
+  assert.equal(prepareCalls, 1, 'repeated pointerenter/focus must not spam sim.prepare while in flight');
+  assert.deepEqual(warms, [['city', 0], ['city', 0], ['city', 0]]);
+  resolvePrepare(true);
+  await Promise.resolve();
+  // Simulate #dockSlide mid-expand translateY (+140px) while #dock outer box stays anchored at y=380.
+  $('#dockSlide').getBoundingClientRect = () => ({ left: 16, top: 520, right: 332, bottom: 720, width: 316, height: 200 });
+  $('#dockMore').getBoundingClientRect = () => ({ left: 26, top: 572, right: 322, bottom: 710, width: 296, height: 138 });
+  btn.click();
+  assert.equal(sheetOpts.at(-1).clipTop, 51, 'clipTop must stay relative to #dockSlide instead of inflating by translateY');
+});
+
+test('Tectonic Strata Deck telemetry derives reach & crater copy from sim.profiles on hover, focus, and family switch', async t => {
+  const { $, choices, open } = fixture(t);
+  open('realistic');
+  await Promise.resolve();
+  // Default Meteor telemetry starts at Small (kecil).
+  assert.equal($('#disaster-tele-reach').textContent, `${DISASTERS.kecil.reach} m`);
+  assert.equal($('#disaster-tele-note').textContent, `${DISASTERS.kecil.crater} m crater`);
+  // Hover previews Large without needing click/crosshair.
+  const besar = choices.find(b => b.dataset.size === 'besar');
+  besar.dispatchEvent(new Event('pointerenter'));
+  assert.equal($('#disaster-tele-reach').textContent, `${DISASTERS.besar.reach} m`);
+  assert.equal($('#disaster-tele-note').textContent, `${DISASTERS.besar.crater} m crater`);
+  besar.dispatchEvent(new Event('pointerleave'));
+  assert.equal($('#disaster-tele-reach').textContent, `${DISASTERS.kecil.reach} m`);
+  // Nuclear switch updates cutaway readout cleanly.
+  $('#disaster-nuclear').click();
+  assert.equal($('#disaster-tele-reach').textContent, `${DISASTERS.localized.reach} m`);
+  assert.equal($('#disaster-tele-note').textContent, 'local blast');
+  choices.find(b => b.dataset.size === 'regional').click();
+  assert.equal($('#disaster-tele-reach').textContent, `${DISASTERS.regional.reach} m`);
+  assert.equal($('#disaster-tele-note').textContent, 'regional blast');
+  // Earthquake & Sci-Fi Void Tripod telemetry match profiles.
+  $('#disaster-quake').click();
+  assert.equal($('#disaster-tele-reach').textContent, `${DISASTERS.crustal.reach} m`);
+  assert.equal($('#disaster-tele-note').textContent, 'fault sway');
+  $('#disaster-cancel').click();
+  assert.equal($('#disaster-deck').hidden, true);
+  $('#disaster-cat-scifi').click();
+  assert.equal($('#disaster-families').getAttribute('data-solo'), 'true');
+  choices.find(b => b.dataset.size === 'incursion').click();
+  assert.equal($('#disaster-tele-reach').textContent, `${DISASTERS.incursion.reach} m`);
+  assert.equal($('#disaster-tele-note').textContent, '3× squad');
+  assert.match(css, /#disaster-deck\{[^}]*grid-template-columns:minmax\(0,1fr\) 86px/);
+  assert.match(css, /#disaster-sizes\{[^}]*flex-direction:column/);
 });

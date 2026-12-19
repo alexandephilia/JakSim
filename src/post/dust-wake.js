@@ -12,6 +12,7 @@ uniform int uDustCount;
 uniform vec4 uDustAge;
 uniform vec4 uDustBox[4], uDustFlow[4];
 uniform vec4 uMush[44];
+uniform vec4 uMushForm[4]; // ground spread, intake, pyro emission, central lift (+pyro / -vortex caldera)
 uniform int uMushCount;
 uniform vec3 uMushSun;
 uniform vec4 uWilson, uWilsonK;
@@ -200,6 +201,21 @@ float mushPuff(vec3 p) {
   }
   return 1.-sqrt(m);
 }
+// Keep the lower plume and the grounded flash on their original field.
+float mushHeadWeight(float h, float capY, float a, float roll) {
+  float start = max(1.55*a, capY-1.14*a);
+  return smoothstep(start,start+.62*a,h) * smoothstep(.18,.9,roll);
+}
+// One continuous mass per moving frame. Broad eddies bend the finer folds;
+// the shadow march shares the same coarse surface as the visible plume.
+vec2 mushFold(vec3 uv, bool full) {
+  float swell = mushFbm(uv,2) + .125;
+  vec3 bent = uv*2.38 + (swell-.5)*vec3(1.83,-1.62,1.26);
+  float curl = mushFbm(bent+3.7,full ? 3 : 2) + (full ? .0625 : .125);
+  float fine = full ? mushFbm(bent*2.55 + curl*1.7,3) : .4375;
+  return vec2(.53*swell+.32*curl+.15*(fine+.0625),
+              .22*swell+.47*curl+.31*(fine+.0625));
+}
 // Signed distance (m) to the displaced cloud.
 // uMush: 0 base x, ground y, base z, top | 1 drift x, drift z, stemR, skew
 //        2 ring R, minor, capY, flat | 3 rotation, feed, glow, ember
@@ -212,8 +228,74 @@ float mushPuff(vec3 p) {
 // Set by mushField beside mantle: how much of the condensation ring's
 // density is left where the wind is dispersing it (read by the march).
 float ringFade = 1.;
+float gHeadCrease = 0.;
+float gHeadWisp = .6;
+float gHeadVault = 0.;
+float gVortexGlow = 0.;
+const mat3 CAULI_ROT = mat3(
+   0.,  .80,  .60,
+  -.80, .36, -.48,
+  -.60, -.48, .64
+);
+vec3 cauliHash3(vec3 p) {
+  p = fract(p * vec3(443.897, 441.423, 437.195));
+  p += dot(p, p.yxz + 19.19);
+  return fract((p.xxy + p.yxx) * p.zyx);
+}
+vec3 cauliWarp(vec3 p) {
+  return vec3(
+    mushNoise(p),
+    mushNoise(p + vec3(5.2, 1.3, 8.1)),
+    mushNoise(p + vec3(1.7, 9.2, 2.8))
+  ) - .5;
+}
+// Seam-free 2x2x2 Worley overlapping smooth pillow dome (1 - r^2) plus F2-F1
+// crease. Jitter stays in [0.22, 0.78] so the nearest cell always lies inside
+// the 2x2x2 neighborhood (zero tile boundary seams) and 1.62 radius fuses puffs.
+vec2 cauliDome(vec3 p) {
+  vec3 i = floor(p - .5), f = p - i;
+  float d1 = 9., d2 = 9.;
+  for (int z = 0; z <= 1; z++)
+  for (int y = 0; y <= 1; y++)
+  for (int x = 0; x <= 1; x++) {
+    vec3 g = vec3(float(x), float(y), float(z));
+    vec3 r = g + .22 + .56 * cauliHash3(i + g) - f;
+    float d = dot(r, r);
+    if (d < d1) { d2 = d1; d1 = d; }
+    else if (d < d2) { d2 = d; }
+  }
+  float dome = clamp(1. - d1 * 1.62, 0., 1.);
+  dome = dome * dome * (3. - 2. * dome);
+  float gap = sqrt(max(0., d2)) - sqrt(max(0., d1));
+  return vec2(dome, 1. - smoothstep(0., .26, gap));
+}
+// Hierarchical 3-tier cauliflower pillow field (head-only, layered over mushFold).
+// Returns (disp, broadGrain, outerWisp, foldCrease).
+vec4 cauliHead(vec3 u, int oct) {
+  vec3 wA = cauliWarp(u * .85 + vec3(2.1, -1.4, 3.7));
+  float broad = mushFbm(u * .92 + wA * .35, 2) + .125;
+  vec2 c0 = cauliDome(u * .82 + wA * .58);
+  vec3 u1 = CAULI_ROT * u * 1.76 + vec3(11.3, 4.7, -8.2) + wA * .80;
+  vec2 c1 = (oct >= 2) ? cauliDome(u1) : vec2(.55, .15);
+  float disp = .26 * broad + .48 * c0.x + .26 * c1.x;
+  float crease = clamp(.48 * c0.y + .32 * c1.y, 0., .84);
+  float wisp = .55;
+  if (oct >= 3) {
+    vec3 u2 = CAULI_ROT * u1 * 1.98 + vec3(-6.4, 17.2, 3.1);
+    float n3 = mushFbm(u2 * 1.28 + wA * 1.6, 2) + .125;
+    vec2 c2 = cauliDome(u2 * .98);
+    disp += (.13 * (c2.x - .5) + .07 * (n3 - .5)) * (.35 + .65 * c0.x);
+    crease = clamp(crease + .16 * c2.y * (1. - crease), 0., .92);
+    float lo = .82 - .58 * (.50 * c1.x + .50 * n3);
+    wisp = clamp((n3 - lo) / max(.10, 1. - lo), 0., 1.);
+  }
+  float medFbm = mushFbm(u * 1.55 + wA * .65, 2) + .125;
+  float gr = clamp(.52 * broad + .30 * medFbm + .18 * disp, 0., 1.);
+  return vec4(disp, gr, wisp, crease);
+}
 float mushField(int id, vec3 p, int oct, out float wcap, out float grain, out float mantle) {
   vec4 A = uMush[id+0], B = uMush[id+1], C = uMush[id+2], D = uMush[id+3], E = uMush[id+4];
+  vec4 form = uMushForm[id / 11];
   float age = uMush[id+5].w, phase = uMush[id+6].w;
   vec4 wind = uMush[id+7];
   float h = p.y-A.y;
@@ -225,7 +307,7 @@ float mushField(int id, vec3 p, int oct, out float wcap, out float grain, out fl
   float under = 1.-smoothstep(neck-a*.6,capY,h);
   vec2 wob = (vec2(mushNoise(vec3(hs,1.3,7.1)),mushNoise(vec3(hs,8.2,2.9)))-.5)*stemR*1.5*under*smoothstep(0.,stemR*2.,h);
   vec2 twist = vec2(sin(phase+normalized*6.-age*.38),cos(phase+normalized*4.-age*.29));
-  vec2 axis = A.xz+mix(wind.xy,B.xy,lean)+wob+twist*stemR*.48*under;
+  vec2 axis = A.xz+mix(wind.xy*form.y,B.xy,lean)+wob+twist*stemR*.48*under*form.y;
   axis += vec2(-B.y,B.x)*wind.z*.34*sin(lean*3.14159);
   // Pull the lower skirts downwind and shear the head aloft.
   vec2 q = p.xz-axis;
@@ -248,36 +330,81 @@ float mushField(int id, vec3 p, int oct, out float wcap, out float grain, out fl
   float dBelt = length(belt)-stemR*(.83+.12*ripple);
   // Broad flared debris intake bell at the base of the stem (anchors the rising
   // mushroom firmly into the ground sweep rather than a skinny stick neck).
-  float baseFlare = pow(1. - smoothstep(0., max(1., capY * .62), h), 1.65) * max(E.w * .74, stemR * 1.48) * smoothstep(.06, .52, E.y);
+  float baseFlare = pow(1. - smoothstep(0., max(1., capY * .62), h), 1.65) * max(E.w * .74, stemR * 1.48) * form.y;
   float Rs = stemR*bulge*(1.+.25*smoothstep(0.,max(1.,neck),h)) + baseFlare + (R-a*.6-stemR)*flare*sqrt(flare);
   float dStem = max(r-Rs,h-capY-a*.2);
   float wrap = E.y*smoothstep(1.9,4.6,capY/stemR);
   dStem = mix(dStem,smin(dStem,dBelt,stemR*.59),wrap);
   vec2 t = vec2(r-R,(h-capY)/(.72+.28*C.w));
   float dTor = length(t)-a;
-  float dDome = (length(vec3(q.x,(h-capY-a*.35)*R/(a*.85),q.y))-R*.95)*a*.85/R;
+  float domeArch = 1.24;
+  float domeOffY = .66;
+  float dDome = (length(vec3(q.x,(h-capY-a*domeOffY)*R/(a*domeArch),q.y))-R*1.08)*a*domeArch/R;
+  if (form.w > 0.) {
+    // Stagger the rolling lip around a single buoyant central dome.
+    vec2 local = ellipse/R;
+    float cell = mushNoise(vec3(local*2.35,phase + D.x*.18)) - .5;
+    float lip = form.w * (.54*cell + .26*lobe - .24);
+    t = vec2(r - R*(1. + .23*form.w*cell), (h-capY-a*lip)/(.72+.28*C.w));
+    dTor = length(t) - a*(1. + form.w*(.35*cell + .08*lobe));
+    float riseK = form.w * (.72 + .4*cell + .13*local.x);
+    float halfH = a*(.85 + .22*form.w);
+    dDome = (length(vec3(local.x*.91,(h-capY-a*(.35+riseK))/halfH,local.y))-.95)*halfH;
+  }
+  // E.w moves the original rim out from the center independently of lift-off.
   vec2 sk = vec2((r-E.w*1.16)/2.25,h-stemR*.45);
   float dSkirt = length(sk)-stemR*.90;
   float fringe = smoothstep(.10,.88,r/max(1.,E.w*1.16+stemR*1.25));
   dSkirt += stemR*fringe*(.24+.65*mushNoise(vec3(q/max(1.,stemR),phase+age*.22)));
   float base = length(vec2(r*.35,(h-stemR*.26)*1.06))-stemR*1.12;
   dSkirt = smin(dSkirt,base,stemR*.88);
-  float d = smin(smin(dStem,dTor,a*.5),dDome,a*.4);
-  d = smin(d,dSkirt,max(2.,stemR*1.15));
+  // Subtle undercut vault strictly beneath the overhanging cap lip; stem and skirt stay original.
+  gVortexGlow = 0.;
+  float dCapOnly = smin(dTor, dDome, a * .46);
+  float vortexK = max(0., -form.w);
+  if (vortexK > .001 && E.y > .05) {
+    // Sunken-eye toroidal vortex ring with a recessed molten caldera floor (not a hollow hole).
+    float vY0 = capY + a * .16;
+    float vAz = r > 1e-3 ? atan(q.y, q.x) : 0.;
+    float rimWave = .10 * sin(vAz * 3. + phase) + .06 * cos(vAz * 5. - phase);
+    float dRingT = length(vec2(r - R * (1. + rimWave), (h - vY0) / .96)) - a;
+    float dFloor = (length(vec3(q.x / (R * 1.02), (h - (vY0 - a * .48)) / (a * .62), q.y / (R * 1.02))) - 1.) * a * .62;
+    float dVor = smin(dRingT, dFloor, a * .34);
+    vec2 eyeV = vec2(r / max(1., R * .64), (h - (vY0 + a * .68)) / max(1., a * .92));
+    float dEyeCut = (1. - length(eyeV)) * a * .85;
+    dVor = max(dVor, dEyeCut * .78);
+    float vorMix = smoothstep(.05, .85, E.y) * smoothstep(0., .65, vortexK);
+    float eyeGlow = exp(-dot(eyeV * vec2(1.05, 1.35), eyeV * vec2(1.05, 1.35)));
+    float bDy = (h - (vY0 - a * .78)) / max(4., a * .38);
+    float belly = exp(-bDy * bDy) * (1. - smoothstep(R * .75, R * 1.3, r));
+    gVortexGlow = clamp(eyeGlow * 1.45 + belly * .55, 0., 1.) * vorMix;
+    dCapOnly = mix(dCapOnly, dVor, vorMix);
+  }
+  float vMask = smoothstep(.35, .95, E.y) * smoothstep(stemR * 1.45, stemR * 2.55, r);
+  float vR = mix(stemR * 2.1, R * .72, .55);
+  float vY = capY - a * .76;
+  vec2 vv = vec2((r - vR) / max(1., R * .34), (h - vY) / max(1., a * .32));
+  float dVault = (1. - length(vv)) * a * .34 * vMask;
+  dCapOnly = max(dCapOnly, dVault * .56);
+  gHeadVault = clamp(dVault / max(1., a * .18), 0., 1.);
+  gHeadCrease = 0.;
+  gHeadWisp = .65;
+  float d = smin(dStem, dCapOnly, a * .42);
   vec4 F = uMush[id+8], G = uMush[id+9], Hn = uMush[id+10];
   float domeHold = Hn.w;
   // Blazing hemispherical detonation dome grounded on ground zero during the early
-  // fireball phase (zero stem/skirt underneath!), expanding to engulf the crater floor
+  // fireball phase, expanding to engulf the crater floor
   // with roaring convective plasma relief before buoyant lift-off draws up the stem.
   float domeR = E.z * 1.04;
   vec3 dp = vec3(q.x, (h - domeR * .06) / .94, q.y);
   float fireDome = (length(dp) - domeR) * .94;
   float ball = length(vec3(q.x, h - capY, q.y)) - E.z * .56;
   float earlyBody = mix(ball, fireDome, domeHold);
-  float stemSuction = smoothstep(.05, .56, E.y);
-  float inlet = max(smin(dStem, dSkirt, max(2., stemR * .9)), h - capY);
+  float stemSuction = form.y;
+  float inlet = max(dStem, h - capY);
   float lifted = mix(earlyBody, smin(earlyBody, inlet, max(3., stemR * .95)), stemSuction);
   d = mix(lifted, d, smoothstep(.12, .96, E.y));
+  d = smin(d,dSkirt,max(2.,stemR*1.15));
   d = max(d, -h - mix(3.0, stemR * .2, E.y));
   // Condensation layer (tight pileus -> curved vortex skirt -> thermodynamic vaporization).
   // F.x = evaporation progress (0..1), F.y = condensate liquid mass (0..1), F.zw = true wind drift.
@@ -357,7 +484,11 @@ float mushField(int id, vec3 p, int oct, out float wcap, out float grain, out fl
   // and diverges radially outward into the rolling vortex rim. Two half-cycle
   // overlapping phases (ph0/ph1) advect upward + radially outward continuously
   // with zero pole pinch and zero freeze, synced to rotation (D.x) & feed (D.y).
-  vec3 rolled = vec3(dir.x*(R+tr.x),tr.y,dir.y*(R+tr.x));
+  // A tall crest can rotate past the axis. Keep its texture radius
+  // positive so opposite sides never pinch into horizontal streaks.
+  float rollRad = R + tr.x;
+  if (form.w > 0.) rollRad = mix(rollRad, max(.68*qr,rollRad), form.w);
+  vec3 rolled = vec3(dir.x*rollRad,tr.y,dir.y*rollRad);
   float fFlow = D.x * .34 + D.y * .48;
   float ph0 = fract(fFlow), ph1 = fract(fFlow + .5);
   float fTri = abs(2. * ph0 - 1.);
@@ -365,7 +496,7 @@ float mushField(int id, vec3 p, int oct, out float wcap, out float grain, out fl
   float radScale0 = exp(-ph0 * .58), radScale1 = exp(-ph1 * .58);
   vec3 crest0 = vec3(q.x * radScale0, (h - capY) - ph0 * a * 1.25, q.y * radScale0);
   vec3 crest1 = vec3(q.x * radScale1, (h - capY) - ph1 * a * 1.25, q.y * radScale1);
-  float outer = smoothstep(.52,1.,qr/R);
+  float outer = smoothstep(.52,1.,qr/R) * (1. - max(0., form.w)*smoothstep(.35,1.25,t.y/a));
   // The stem's lumps climb the updraft along a helix: the column carries
   // swirl, so its thermals stack as a twisted rope, not a straight pipe.
   float tw = (h-rise)/(stemR*2.6)+D.x*.6;
@@ -391,56 +522,114 @@ float mushField(int id, vec3 p, int oct, out float wcap, out float grain, out fl
   vec3 capUV = rolled/capScale + seed;
   vec3 crestUV0 = crest0/capScale + seed;
   vec3 crestUV1 = crest1/capScale + seed + vec3(4.7, 2.3, -3.9);
-  // Crossfade adjacent density samples, never their coordinates. The
-  // stem/crest and crest/rim bands share one secondary sample budget.
-  float blend = wcap*(1.+outer);
-  bool onCap = blend >= 1.;
-  float n, P, s;
-  if (blend >= 2.) {
-    n = mushFbm(capUV*2.65, full ? 4 : 2);
-    P = full ? mushPuff(capUV+vec3(0.,0.,E.y*2.)) : .45+.5*(n-.375);
-    s = full ? mushFbm(capUV*6.7+7.3, 3) : .45;
-  } else if (onCap) {
-    float n0 = mushFbm(crestUV0*2.65, full ? 4 : 2);
-    float n1 = full ? mushFbm(crestUV1*2.65, 3) : n0;
-    n = mix(n0, n1, fMix);
-    if (full) {
-      float p0 = mushPuff(crestUV0+vec3(0.,0.,E.y*2.));
-      float p1 = mushPuff(crestUV1+vec3(0.,0.,E.y*2.));
-      P = mix(p0, p1, fMix);
-      float s0 = mushFbm(crestUV0*6.7+7.3, 3);
-      float s1 = mushFbm(crestUV1*6.7+7.3, 2);
-      s = mix(s0, s1, fMix);
+  float head = mushHeadWeight(h,capY,a,E.y);
+  float displacement = 0.;
+  grain = 0.;
+  if (head < 1.) {
+    // Crossfade adjacent density samples, never their coordinates. The
+    // stem/crest and crest/rim bands share one secondary sample budget.
+    float blend = wcap*(1.+outer);
+    bool onCap = blend >= 1.;
+    float n, P, s;
+    if (blend >= 2.) {
+      n = mushFbm(capUV*2.65, full ? 4 : 2);
+      P = full ? mushPuff(capUV+vec3(0.,0.,E.y*2.)) : .45+.5*(n-.375);
+      s = full ? mushFbm(capUV*6.7+7.3, 3) : .45;
+    } else if (onCap) {
+      float n0 = mushFbm(crestUV0*2.65, full ? 4 : 2);
+      float n1 = full ? mushFbm(crestUV1*2.65, 3) : n0;
+      n = mix(n0, n1, fMix);
+      if (full) {
+        float p0 = mushPuff(crestUV0+vec3(0.,0.,E.y*2.));
+        float p1 = mushPuff(crestUV1+vec3(0.,0.,E.y*2.));
+        P = mix(p0, p1, fMix);
+        float s0 = mushFbm(crestUV0*6.7+7.3, 3);
+        float s1 = mushFbm(crestUV1*6.7+7.3, 2);
+        s = mix(s0, s1, fMix);
+      } else {
+        P = .45+.5*(n-.375);
+        s = .45;
+      }
     } else {
-      P = .45+.5*(n-.375);
-      s = .45;
+      n = mushFbm(stemUV*2.65, full ? 4 : 2);
+      P = full ? mushPuff(stemUV+vec3(0.,0.,E.y*2.)) : .45+.5*(n-.375);
+      s = full ? mushFbm(stemUV*6.7+7.3, 3) : .45;
     }
-  } else {
-    n = mushFbm(stemUV*2.65, full ? 4 : 2);
-    P = full ? mushPuff(stemUV+vec3(0.,0.,E.y*2.)) : .45+.5*(n-.375);
-    s = full ? mushFbm(stemUV*6.7+7.3, 3) : .45;
-  }
-  float crossFade = fract(blend);
-  if (crossFade > 0.) {
-    if (onCap) {
-      float other = mushFbm(capUV*2.65, full ? 4 : 2);
-      n = mix(n, other, crossFade);
-      P = mix(P, full ? mushPuff(capUV+vec3(0.,0.,E.y*2.)) : .45+.5*(other-.375), crossFade);
-    } else {
-      float c0 = mushFbm(crestUV0*2.65, full ? 4 : 2);
-      float c1 = full ? mushFbm(crestUV1*2.65, 2) : c0;
-      float other = mix(c0, c1, fMix);
-      n = mix(n, other, crossFade);
-      P = mix(P, full ? mix(mushPuff(crestUV0+vec3(0.,0.,E.y*2.)), mushPuff(crestUV1+vec3(0.,0.,E.y*2.)), fMix) : .45+.5*(other-.375), crossFade);
-      if (full) s = mix(s, mix(mushFbm(crestUV0*6.7+7.3, 2), mushFbm(crestUV1*6.7+7.3, 2), fMix), crossFade);
+    float crossFade = fract(blend);
+    if (crossFade > 0.) {
+      if (onCap) {
+        float other = mushFbm(capUV*2.65, full ? 4 : 2);
+        n = mix(n, other, crossFade);
+        P = mix(P, full ? mushPuff(capUV+vec3(0.,0.,E.y*2.)) : .45+.5*(other-.375), crossFade);
+      } else {
+        float c0 = mushFbm(crestUV0*2.65, full ? 4 : 2);
+        float c1 = full ? mushFbm(crestUV1*2.65, 2) : c0;
+        float other = mix(c0, c1, fMix);
+        n = mix(n, other, crossFade);
+        P = mix(P, full ? mix(mushPuff(crestUV0+vec3(0.,0.,E.y*2.)), mushPuff(crestUV1+vec3(0.,0.,E.y*2.)), fMix) : .45+.5*(other-.375), crossFade);
+        if (full) s = mix(s, mix(mushFbm(crestUV0*6.7+7.3, 2), mushFbm(crestUV1*6.7+7.3, 2), fMix), crossFade);
+      }
     }
+    grain = .46*n+.31*P+.23*s;
+    displacement = (.85*(P-.46)+.27*(s-.44)+.44*(n-.45));
   }
-  grain = .46*n+.31*P+.23*s;
-  d -= big*(.85*(P-.46)+.27*(s-.44)+.44*(n-.45));
+  if (head > 0.) {
+    float scale = max(a*1.06,R*.34);
+    // Maintain azimuthal detail when the vortex folds through its axis.
+    float radius = max(rollRad, .72*qr);
+    vec3 rimFlow = vec3(dir.x*radius,tr.y,dir.y*radius);
+    vec2 fold = vec2(0.);
+    vec3 sd1 = seed + vec3(4.7,2.3,-3.9);
+    if (outer < 1.) {
+      vec2 center0 = mushFold(crest0/scale+seed,full);
+      vec2 center1 = mushFold(crest1/scale+sd1,full);
+      fold = mix(center0,center1,fMix);
+    }
+    if (outer > 0.) fold = mix(fold,mushFold(rimFlow/scale+seed,full),outer);
+    float eddy = mushNoise(vec3(q.x,h-capY-D.y*a*.22,q.y)/scale*1.48+seed);
+    float origDisp = .06 + 1.12*(fold.x-.5) + .38*(eddy-.5);
+    float origGrain = .8*fold.y + .2*eddy;
+
+    // Dual-phase short poloidal vortex roll (+/-24 deg) keeps cauliflower pillows
+    // round at every age without clamping behind the torus axis.
+    float cFlow = D.x * .14 + D.y * .16;
+    float cp0 = fract(cFlow), cp1 = fract(cFlow + .5);
+    float cMix = smoothstep(0., 1., abs(2. * cp0 - 1.));
+    float invStd = inversesqrt(max(.56, cMix * cMix + (1. - cMix) * (1. - cMix)));
+    float ra0 = (cp0 - .5) * .85, ra1 = (cp1 - .5) * .85;
+    vec2 tr0 = vec2(arc.x * cos(ra0) - arc.y * sin(ra0), arc.x * sin(ra0) + arc.y * cos(ra0));
+    vec2 tr1 = vec2(arc.x * cos(ra1) - arc.y * sin(ra1), arc.x * sin(ra1) + arc.y * cos(ra1));
+    vec3 rim0 = vec3(dir.x * max(qr * .65, R + tr0.x), tr0.y, dir.y * max(qr * .65, R + tr0.x));
+    vec3 rim1 = vec3(dir.x * max(qr * .65, R + tr1.x), tr1.y, dir.y * max(qr * .65, R + tr1.x));
+    float cScale = max(a * 1.02, R * .35);
+    int cOct = full ? (MUSH_STEPS > 40 ? 3 : 2) : (oct >= 2 ? 2 : 1);
+    vec4 cf = vec4(.55);
+    if (outer < 1.) {
+      vec4 h0 = cauliHead(crest0 / cScale + seed, cOct);
+      vec4 h1 = (oct >= 2) ? cauliHead(crest1 / cScale + sd1, cOct) : h0;
+      cf = mix(h0, h1, fMix);
+      float fStd = inversesqrt(max(.56, fMix * fMix + (1. - fMix) * (1. - fMix)));
+      cf.xy = clamp(.5 + (cf.xy - .5) * fStd, 0., 1.05);
+    }
+    if (outer > 0.) {
+      vec3 rimOff = vec3(-3.1, 6.4, 2.2);
+      vec4 m0 = cauliHead(rim0 / cScale + seed + rimOff, cOct);
+      vec4 m1 = (oct >= 2) ? cauliHead(rim1 / cScale + sd1 + rimOff, cOct) : m0;
+      vec4 rf = mix(m0, m1, cMix);
+      rf.xy = clamp(.5 + (rf.xy - .5) * invStd, 0., 1.05);
+      cf = mix(cf, rf, outer);
+    }
+    float cDisp = clamp(.22 + 1.24 * (cf.x - .55), -.65, .86);
+    grain = mix(grain, mix(origGrain, cf.y, .42), head);
+    displacement = mix(displacement,mix(origDisp,cDisp,.78),head);
+    gHeadCrease = cf.w * head * .94;
+    gHeadWisp = mix(.65, cf.z, head);
+  }
+  d -= big*displacement;
   // The creases between lobes take less light, the heads catch it.
   // When dRing wins, mark the sample 100% pure condensate (mantle = 1.0) while
   // ringFade carries the soft fringe mask, preventing dark solid smoke fringes.
-  if (dRing < d) { mantle = 1.; wcap = 1.; grain = ringPuff; }
+  if (dRing < d) { mantle = 1.; wcap = 1.; grain = ringPuff; gHeadCrease = 0.; gHeadVault = 0.; gHeadWisp = .65; gVortexGlow = 0.; }
   d = min(d,dRing);
   return d;
 }
@@ -472,10 +661,23 @@ vec3 mushroom(vec3 hdr, vec3 surface, vec3 ray, float limit, int id) {
     float wcap, grain, mantle;
     float d = mushField(id,p,4,wcap,grain,mantle);
     if (d > soft) { t += max(d*.56,a*.038); continue; }
-    // Preserve this sample's ringFade before shadow taps overwrite the shared variable!
+    // Preserve shared field outputs before shadow and directional-light taps overwrite them.
     float curRingFade = ringFade;
-    float dens = clamp((soft-d)/(soft*2.),0.,1.);
-    float dt = max(1.1,a*.058);
+    float curCrease = gHeadCrease;
+    float curWisp = gHeadWisp;
+    float curVault = gHeadVault;
+    float curVortexGlow = gVortexGlow;
+    float headSoft = mix(soft, soft * 1.08, smoothstep(0., .35, wcap * (1. - domeHold0)));
+    float dens = clamp((headSoft - d) / (headSoft * 2.), 0., 1.);
+    if (mantle < .5 && wcap > .05 && domeHold0 < .5) {
+      float hMask = smoothstep(.05, .45, wcap) * (1. - domeHold0);
+      float edge = 1. - smoothstep(0., .56, dens);
+      float loE = .30 * edge * hMask * (1. - curWisp);
+      dens = clamp((dens - loE) / max(.10, 1. - loE), 0., 1.);
+      dens *= mix(1., mix(.82, 1.12, curWisp), hMask * .55);
+      dens = clamp(dens * (1. + .14 * hMask), 0., 1.);
+    }
+    float dt = max(1.1,a*.054);
     // Light: a few steps toward the sun through the same field. Scale ring
     // self-shadowing 1:1 with live optical density so shadows fade seamlessly!
     float od = 0., wl, gl, ml;
@@ -484,15 +686,25 @@ vec3 mushroom(vec3 hdr, vec3 surface, vec3 ray, float limit, int id) {
       float shWeight = mix(1., clamp(ringOptBase * ringFade * 1.45, 0., 1.), ml);
       od += clamp((soft-sd)/(soft*2.),0.,1.) * shWeight;
     }
+    float lit = exp(-od * 1.62);
+    float headNdl = .5;
+    if (mantle < .5 && wcap > .15 && dens > .04 && T > .06) {
+      float eps = max(3.5, a * .074);
+      float wN, gN, mN;
+      float dSun = mushField(id, p + sun * eps, 2, wN, gN, mN);
+      headNdl = clamp(((dSun - d) / eps) * .66 + .48, 0., 1.);
+    }
     ringFade = curRingFade;
-    float lit = exp(-od*1.4);
+    gHeadCrease = curCrease;
+    gHeadWisp = curWisp;
+    gHeadVault = curVault;
+    gVortexGlow = curVortexGlow;
     float depth = clamp(-d/(a*.46),0.,1.);
     float y = p.y-uMush[id].y;
     float height = (y-C.z)/a;
     float crown = smoothstep(-.72,.82,height);
     float collar = exp(-abs(height+.64)*2.2);
     float axial = 1.-wcap;
-    float rollK = uMush[id+4].y;
     float domeHold = uMush[id+10].w;
     float pulseT = nukePulse(age);
     // Volumetric subsurface internal glow: compute radial optical core density
@@ -506,21 +718,88 @@ vec3 mushroom(vec3 hdr, vec3 surface, vec3 ray, float limit, int id) {
     float coreVol = exp(-rCore * rCore * 1.85);
     vec2 stemXZ = p.xz - (uMush[id].xz + uMush[id+1].xy * clamp(y / max(1., C.z), 0., 1.));
     float stemCore = exp(-dot(stemXZ, stemXZ) / max(48., uMush[id+1].z * uMush[id+1].z * 2.6)) * (1. - smoothstep(0., max(1., C.z * 1.05), y)) * axial;
-    float crevice = pow(clamp(1. - smoothstep(.26, .74, grain + .09 * lit - .16 * depth), 0., 1.), 1.32);
+    float baseCrev = pow(clamp(1. - smoothstep(.26, .74, grain + .09 * lit - .16 * depth), 0., 1.), 1.32);
+    float crevice = clamp(baseCrev * (1. + gHeadCrease * .22), 0., 1.);
     float sssTrans = exp(-max(0., -d) / max(4.5, a * .34));
     float boil = smoothstep(.24, .78, grain + .20 * depth);
     float hotBase = exp(-abs(y) / max(1., a * .75)) * uMush[id+7].w;
     float volHeat = (coreVol * (.44 + 1.48 * crevice) + stemCore * (.36 + .92 * crevice) + collar * (.48 * crevice)) * (D.z * 1.32 + .42 * hotBase);
     float temp = volHeat + D.w * crevice * (.52 + collar + .35 * coreVol) + (flash * 1.75 + pulseT * (1.15 + .95 * coreVol)) * (1. - mantle);
+    // Heat climbs through the throat, then rolls out under the lid. The
+    // same moving soot folds that cast shadows also reveal the hot interior.
+    // uMushForm.w carries signed vertical cap morph: >0 pyro central lift, <0 vortex caldera.
+    vec4 formS = uMushForm[id / 11];
+    float pyro = formS.z;
+    float pyroLift = max(0., formS.w);
+    float vortexS = max(0., -formS.w);
+    float pyroBody = smoothstep(.008, .20, pyroLift + pyro) * (1. - domeHold) * (1. - mantle);
+    float pyroRidge = smoothstep(.18, .66, 1. - crevice) * (.48 + .52 * boil);
+    float pyroEarly = smoothstep(.42, .84, D.z);
+    if (pyroBody > .001) {
+      // Cool the outer billowing ash crust during early lift-off (~4-8s) so grey
+      // volcanic smoke balances molten fissures without hiding the core glow.
+      float crust = pyroBody * pyroEarly;
+      temp *= mix(1., .36 + .64 * pow(crevice, 1.75), crust);
+      temp *= 1. - pyroBody * pyroRidge * (.32 + .24 * pyroEarly);
+    }
+    if (pyro > .001 && mantle < .5 && height > -1.8 && height < 1.9) {
+      vec3 parcel = coreOff / a;
+      parcel.xz *= 1. - .17 * clamp(height,-1.,1.);
+      float plume = mushNoise(parcel*1.17 + vec3(D.x*.13,-D.y*.86,uMush[id+6].w));
+      float vent = smoothstep(.42,.80,plume + .34*crevice - .18*boil);
+      float throat = smoothstep(-1.8,-.85,height) * (1.-smoothstep(.15,1.9,height));
+      float interior = coreVol * (.24 + .52*depth) * (.22 + .78*crevice);
+      float pyroRoom = 1. - smoothstep(.95, 2.05, temp);
+      temp += pyro * pyroRoom * throat * (interior + 2.25*vent*(.10 + .90*crevice));
+    }
     // Volumetric glowing plasma core during grounded domeHold: blazing core fading
     // smoothly through billowing translucent plasma fringes (no hard leopard spots).
     float domeTemp = (.52 + 1.35 * coreVol + .78 * boil * (.45 + .55 * coreVol) + .55 * pulseT + .80 * flash) * (.72 + .28 * sssTrans);
     temp = mix(temp, max(temp, domeTemp), domeHold * (1. - mantle));
+    // Distinct late-stage signature glow per silhouette (zero extra uniforms):
+    // tower carries a brooding crimson-amber furnace heart beneath its cool crown;
+    // vortex glows amber-gold inside its sunken central caldera eye and lower rim.
+    if (mantle < .5) {
+      float isPyroS = smoothstep(.01, .15, pyro + pyroLift);
+      float isVortexS = smoothstep(.01, .20, vortexS);
+      float rolledIn = smoothstep(.35, .95, uMush[id+4].y) * (1. - domeHold);
+      float isTower = (1. - isPyroS) * (1. - isVortexS) * rolledIn;
+      if (isTower > .01) {
+        float breath = .88 + .12 * sin(age * .55 + uMush[id+6].w * 2.1);
+        float lifeEnv = clamp(D.w * 3.8 + D.z * .65, 0., 1.) * uMush[id+7].w * breath;
+        float rBelly = length(coreOff.xz) / max(14., C.x * 1.38 + a * .68);
+        float throatBell = exp(-rBelly * rBelly * .95);
+        float vBand = smoothstep(-1.55, -.45, height) * (1. - smoothstep(.25, 1.45, height));
+        float crownHeart = smoothstep(.15, .85, height) * exp(-dot(coreOff.xz, coreOff.xz) / max(18., C.x * C.x * .42));
+        float deepFold = clamp(gHeadCrease * .72 + (1. - smoothstep(.32, .76, grain)) * .58, 0., 1.);
+        float subMask = (.30 + .70 * deepFold) * (.38 + .62 * (1. - lit));
+        float furnace = isTower * lifeEnv * (throatBell * vBand * 1.55 + crownHeart * .72) * subMask;
+        temp += furnace * (1. - smoothstep(1.15, 2.05, temp));
+      }
+      float isVortexM = isVortexS * (1. - isPyroS) * rolledIn;
+      if (isVortexM > .01) {
+        float breath = .88 + .12 * sin(age * .52 + uMush[id+6].w * 1.9);
+        float env = clamp(D.w * 3.8 + D.z * .65, 0., 1.) * uMush[id+7].w * breath;
+        float foldM = clamp(gHeadCrease * .65 + (1. - smoothstep(.30, .76, grain)) * .55, 0., 1.);
+        float sig = isVortexM * env * gVortexGlow * (.38 + .62 * foldM) * (.45 + .55 * (1. - lit)) * 1.75;
+        temp += sig * (1. - smoothstep(1.15, 2.15, temp));
+      }
+    }
     // Brooding dark charred soot early -> dark volcanic storm-ash as it cools (never chalky pale grey!).
     float rim = pow(max(0., lit), 1.8) * (.2 + .8 * crown);
     vec3 ash = mix(vec3(.092, .088, .087), vec3(.022, .019, .021), smoothstep(.05, .68, D.z + .35 * domeHold));
+    if (pyroBody > .001) ash = mix(ash, vec3(.092, .089, .090), pyroBody * (.28 + .72 * pyroRidge) * (.20 + .60 * pyroEarly));
     vec3 c = ash * (uAmbCol * (.14 + .38 * crown) + uSunCol * sunPhase * (.08 + 1.15 * rim) + .032 * (1. - .7 * dark));
-    c *= (.28 + .72 * lit) * (.30 + 1.08 * smoothstep(.40, .68, grain));
+    float head = mushHeadWeight(y,C.z,a,uMush[id+4].y) * (1.-mantle);
+    float shading = (.28 + .72 * lit) * (.30 + 1.08 * smoothstep(.40, .68, grain));
+    float wrap = pow(headNdl, 1.38);
+    float powder = .70 + .30 * (1. - exp(-od * 2.2 - dens * 2.));
+    float vAo = mix(.48, 1., 1. - gHeadCrease) * (1. - .38 * gHeadVault);
+    float sunRelief = mix(1., .46 + 1.10 * wrap * powder, head * .78);
+    float diffuse = (.22 + .78 * lit) * (.38 + 1.04 * smoothstep(.30,.70,grain)) * vAo * sunRelief;
+    c *= mix(shading,diffuse,head);
+    c += head * ash * uAmbCol * (.045 + .068*crown) * (1.-lit) * (.38 + .62 * (1. - gHeadCrease));
+    c += head * ash * uSunCol * sunPhase * lit * wrap * .42 * (1. - gHeadCrease * .58) * powder;
     // Deep volumetric fire spectrum (crimson magma -> molten orange -> glowing gold -> incandescent ivory).
     vec3 fire = mix(vec3(.88, .09, .008), vec3(2.85, .50, .032), smoothstep(.22, .95, temp));
     fire = mix(fire, vec3(4.3, 1.85, .44), smoothstep(1.0, 1.95, temp));
@@ -528,14 +807,15 @@ vec3 mushroom(vec3 hdr, vec3 surface, vec3 ray, float limit, int id) {
     float emitCap = mix(2.55, 4.1, domeHold);
     // Subsurface volumetric bleed warms the dark billowing soot ridges from inside out!
     vec3 sssGlow = vec3(2.1, .52, .08) * (D.z + .65 * domeHold + .5 * pulseT) * coreVol * sssTrans * (.32 + .68 * crevice);
+    sssGlow *= 1. - pyroBody * (.22 + .78 * pyroRidge) * (.42 + .32 * pyroEarly);
     c += (fire * min(emitCap, temp * temp) + sssGlow) * (.92 - .18 * dark) * (1. - mantle);
     // Dark pulverized concrete rubble skirt anchoring the wide base bell into the grey sweep.
-    float skirtGate = smoothstep(.14, .66, rollK) * (1. - domeHold);
+    float skirtGate = smoothstep(.14, .66, uMush[id+4].y) * (1. - domeHold);
     float skirtMix = (1. - smoothstep(.0, 1.55, y / max(1., a))) * skirtGate;
     vec3 surgeAsh = mix(vec3(.11, .108, .106), vec3(.21, .20, .19), .35 + .3 * grain);
     vec3 surgeLight = uAmbCol * .42 + uSunCol * sunPhase * (.14 + .44 * lit) + vec3(1.85, .52, .11) * (D.z * .55 + hotBase * .35);
     c = mix(c, surgeAsh * surgeLight, skirtMix * .80 * (1. - mantle));
-    c += vec3(.52, .12, .022) * (D.z + .35 * D.w) * (collar + .25 * stemCore + .15) * (.55 + .45 * lit) * (1. - mantle);
+    c += vec3(.52, .12, .022) * (D.z + .35 * D.w) * (collar + .25 * stemCore + .15) * (.55 + .45 * lit) * (1. - mantle) * (1. - pyroBody * pyroRidge * pyroEarly * .55);
     // Slightly grey atmospheric condensation mist (never stark bleached snow-white):
     // cool dusty cloud-grey in shadow with soft silver-grey sunlit rims and subtle warm underside glow.
     vec3 ringAlb = mix(vec3(.42, .43, .45), vec3(.60, .61, .63), lit);
@@ -547,7 +827,7 @@ vec3 mushroom(vec3 hdr, vec3 surface, vec3 ray, float limit, int id) {
     // volume and accumulate rich multi-layer volumetric glow instead of a solid shell;
     // feather the wide skirt's ground edge gently into the 3D dust sweep.
     float ringK = veil * .64 * ringMass * pow(1. - ringEvap, 1.15) * uMush[id+9].w * ringFade;
-    float glowSoft = mix(1., .48, clamp(domeHold * .82 + D.z * .42, 0., 1.));
+    float glowSoft = mix(1., .48, clamp(domeHold * .82 + D.z * .42 * (1. - pyroBody * pyroRidge * pyroEarly * .60), 0., 1.));
     float skirtEdgeSoft = mix(1., smoothstep(-2., 16., y), skirtMix * smoothstep(uMush[id+1].z * 1.1, uMush[id+1].z * 2.6, length(stemXZ)));
     float sigma = mix(.115, .078, wcap) * glowSoft * skirtEdgeSoft * mix(1., ringK, mantle);
     float ab = 1.-exp(-dens*sigma*dt);
@@ -637,7 +917,8 @@ vec3 mushFrontGlow(vec3 hdr, vec3 surface, vec3 ray, float limit) {
     float wisps = .76 + .48 * mushNoise(cp / max(16., span * .36) + vec3(0., -age * .15, uMush[id+6].w + 3.1));
     float veil = exp(-rNorm * rNorm * 1.65) * .65 + exp(-rNorm * 1.35) * .35;
     vec3 col = mix(vec3(1., .46, .10), vec3(1., .86, .58), min(1., flash + .55 * pulse + .45 * domeHold));
-    hdr += col * power * alpha * .24 * wisps * veil;
+    float pyroVeil = 1. - smoothstep(.008, .20, max(0., uMushForm[m].w) + uMushForm[m].z) * (1. - domeHold) * smoothstep(.35, .82, D.z) * .48;
+    hdr += col * power * pyroVeil * alpha * .24 * wisps * veil;
   }
   return hdr;
 }

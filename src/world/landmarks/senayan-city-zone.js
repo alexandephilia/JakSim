@@ -7,6 +7,7 @@ import {
   THE_SPACE_PLAZA,
   KALI_GROGOL_BRIDGES,
 } from './senayan-city-zone-plan.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 /**
  * SENAYAN CITY SURROUNDING ZONE — COMPLETE ARCHITECTURAL & URBAN ENVIRONMENT PACKAGE
@@ -592,8 +593,6 @@ export function initSenayanCityZone(ctx) {
   }
   // Enriched BINUS JWC & Pintar Campus north-facing garden buffer, pedestrian terrace & parked campus cars (`x = -3448..-3362, z = 4981..5004`, `step_71_shot_2`!)
   {
-    const matCampCar1 = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x222830, roughness: 0.28, metalness: 0.56 }), 'sczCc1', { scale: 0.32, wetK: 0.12 });
-    const matCampCar2 = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd6dbe0, roughness: 0.30, metalness: 0.44 }), 'sczCc2', { scale: 0.32, wetK: 0.12 });
     for (let gx = -3444.0, gi = 0; gx <= -3366.0; gx += 7.8, gi++) {
       if (Math.abs(gx + 3369.0) < 4.5) continue; // clear of w675242237 driveway mouth!
       if (!roadIdx || roadIdx.minGroundEdgeClearance(gx, 4983.5) >= 1.2) {
@@ -605,11 +604,7 @@ export function initSenayanCityZone(ctx) {
       }
       // Campus lot parked vehicles cleanly inside BINUS / Pintar apron (`z = 4994..5001`)
       if (gx >= -3414.0 && gx <= -3378.0 && (!roadIdx || roadIdx.minGroundEdgeClearance(gx, 4996.5) >= 1.6)) {
-        const fcC = frame(gx, 4996.5, Math.PI * 0.5);
-        const cmC = gi % 2 === 0 ? matCampCar1 : matCampCar2;
-        LMK.put(matDarkCharc, box(fcC, 0, 0, 0.24, 4.3, 0.40, 1.75), fidEnv);
-        LMK.put(cmC,          box(fcC, 0, 0, 0.52, 4.2, 0.52, 1.72), fidEnv);
-        LMK.put(cmC,          box(fcC, -0.2, 0, 1.02, 2.2, 0.46, 1.50), fidEnv);
+        parkVehicle(ctx, gx, 4996.5, -Math.PI * 0.5, 0.24);
       }
     }
     // Lush tropical corner urban grove east of SPBU / Pintar Campus (`x = -3322..-3284, z = 4984..5016`, verified Satellite `step_49_shot_1`!)

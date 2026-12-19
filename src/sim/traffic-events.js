@@ -80,6 +80,7 @@ export function createTrafficEventDirector({
 
   let _enabled = Boolean(enabled);
   let _simTime = 0;
+  let _lastExtSimT = NaN;
   let _nextIncidentId = 1;
 
   /* Derive CBD attraction centroid dynamically from actual road network hotspots (scales to any map!) */
@@ -442,13 +443,13 @@ export function createTrafficEventDirector({
     return inc;
   }
 
-  function _clearIncidentAt(idx) {
+  function _clearIncidentAt(idx, simT = _simTime) {
     const inc = activeIncidents[idx];
     if (!inc) return;
     _unindexEdgeIncident(inc);
     if (inc.veh && inc.veh._incident === inc) {
       inc.veh._incident = null;
-      inc.veh._incCooldownUntil = _simTime + 300;
+      inc.veh._incCooldownUntil = (Number.isFinite(simT) ? simT : _simTime) + 300;
       inc.veh._turnSig = 0;
       inc.veh._turnT = 0;
     }
@@ -468,6 +469,7 @@ export function createTrafficEventDirector({
     edgePuddles.clear();
     activeSirens.length = 0;
     _clearCityEvents();
+    _familyCooldownUntil.clear();
     _puddleRainActive = false;
   }
 
@@ -538,6 +540,31 @@ export function createTrafficEventDirector({
   let _nextCityEvtId = 1;
   let _cityEvtCd = 6.0;
   let _totalCityEvents = 0;
+  const _familyCooldownUntil = new Map();
+  const CITY_EVT_LIMITS = {
+    [EVT_SCHOOL_SURGE]:           { cd: 180, maxConc: 2 },
+    [EVT_GARBAGE_CLEANING]:       { cd: 180, maxConc: 2 },
+    [EVT_PKL_SETUP_CLOSE]:        { cd: 120, maxConc: 2 },
+    [EVT_GBK_NEIGHBORHOOD_SURGE]: { cd: 180, maxConc: 2 },
+    [EVT_RAIN_SHELTER_RUSH]:      { cd: 120, maxConc: 2 },
+    [EVT_LOCALIZED_POWER_OUTAGE]: { cd: 300, maxConc: 1 },
+    [EVT_COMMERCIAL_DELIVERY]:    { cd: 60,  maxConc: 3 },
+    [EVT_ANIMAL_ENCOUNTER]:       { cd: 75,  maxConc: 3 },
+  };
+  const _candFams = new Array(8);
+  const _candWeights = new Float64Array(8);
+
+  function _canAutoSpawnFamily(family, nowT) {
+    const lim = CITY_EVT_LIMITS[family];
+    if (!lim) return true;
+    const until = _familyCooldownUntil.get(family) || 0;
+    if (nowT < until) return false;
+    let conc = 0;
+    for (let i = 0; i < activeCityEvents.length; i++) {
+      if (activeCityEvents[i].family === family) conc++;
+    }
+    return conc < lim.maxConc;
+  }
 
   function _clearCityEvents(wCtx = null) {
     for (let i = activeCityEvents.length - 1; i >= 0; i--) {
@@ -574,6 +601,8 @@ export function createTrafficEventDirector({
     }
     activeCityEvents.push(ev);
     _totalCityEvents++;
+    const lim = CITY_EVT_LIMITS[family];
+    if (lim) _familyCooldownUntil.set(family, _simTime + lim.cd);
     return ev;
   }
 
@@ -595,21 +624,45 @@ export function createTrafficEventDirector({
     _cityEvtCd -= dt;
     if (_cityEvtCd <= 0 && activeCityEvents.length < 10) {
       _cityEvtCd = crr(14, 28);
-      let family = EVT_COMMERCIAL_DELIVERY;
-      if (rain > 0.25) family = EVT_RAIN_SHELTER_RUSH;
-      else if (h >= 4.0 && h < 6.5) family = EVT_GARBAGE_CLEANING;
-      else if ((h >= 6.4 && h <= 7.8) || (h >= 12.2 && h <= 14.5)) family = EVT_SCHOOL_SURGE;
-      else if (h >= 16.5 && h <= 20.5 && cityRng() < 0.38) family = EVT_PKL_SETUP_CLOSE;
-      else if (wCtx?.eventMode === 'gbk_match' || (h >= 17.5 && h <= 21.0 && cityRng() < 0.22)) family = EVT_GBK_NEIGHBORHOOD_SURGE;
-      else if (cityRng() < 0.015 && !activeCityEvents.some(e => e.family === EVT_LOCALIZED_POWER_OUTAGE)) family = EVT_LOCALIZED_POWER_OUTAGE;
-      else if (cityRng() < 0.30) family = EVT_ANIMAL_ENCOUNTER;
-      const pickE = edges.length ? edges[Math.floor(cityRng() * edges.length)] : null;
-      triggerCityEvent(family, {
-        x: pickE?.midX ?? cbdX,
-        z: pickE?.midZ ?? cbdZ,
-        duration: family === EVT_LOCALIZED_POWER_OUTAGE ? 45 : undefined,
-        wCtx,
-      });
+      const isWeekend = wCtx?.dayModeCode === 2 || wCtx?.dayMode === 'cfd' || wCtx?.dayMode === 2;
+      let candN = 0;
+      let totalW = 0;
+      const addCand = (fam, w) => {
+        if (w <= 0 || !_canAutoSpawnFamily(fam, _simTime)) return;
+        _candFams[candN] = fam;
+        _candWeights[candN] = w;
+        candN++;
+        totalW += w;
+      };
+      if (rain > 0.25) addCand(EVT_RAIN_SHELTER_RUSH, 0.95);
+      if (h >= 4.0 && h < 6.5) addCand(EVT_GARBAGE_CLEANING, 0.85);
+      if (!isWeekend && ((h >= 6.4 && h <= 7.8) || (h >= 12.2 && h <= 14.5))) addCand(EVT_SCHOOL_SURGE, 0.90);
+      if (h >= 16.5 && h <= 20.5) addCand(EVT_PKL_SETUP_CLOSE, 0.62);
+      if (wCtx?.eventMode === 'gbk_match' || wCtx?.eventMode === 'gbk_concert') {
+        addCand(EVT_GBK_NEIGHBORHOOD_SURGE, 0.95);
+      } else if (h >= 17.5 && h <= 21.0) {
+        addCand(EVT_GBK_NEIGHBORHOOD_SURGE, 0.36);
+      }
+      addCand(EVT_COMMERCIAL_DELIVERY, 0.42);
+      addCand(EVT_ANIMAL_ENCOUNTER, 0.28);
+      if (cityRng() < 0.02 && !activeCityEvents.some(e => e.family === EVT_LOCALIZED_POWER_OUTAGE)) {
+        addCand(EVT_LOCALIZED_POWER_OUTAGE, 0.15);
+      }
+      if (candN > 0 && totalW > 0) {
+        let pickR = cityRng() * totalW;
+        let family = _candFams[candN - 1];
+        for (let i = 0; i < candN; i++) {
+          pickR -= _candWeights[i];
+          if (pickR <= 0) { family = _candFams[i]; break; }
+        }
+        const pickE = edges.length ? edges[Math.floor(cityRng() * edges.length)] : null;
+        triggerCityEvent(family, {
+          x: pickE?.midX ?? cbdX,
+          z: pickE?.midZ ?? cbdZ,
+          duration: family === EVT_LOCALIZED_POWER_OUTAGE ? 45 : undefined,
+          wCtx,
+        });
+      }
     }
   }
 
@@ -618,7 +671,12 @@ export function createTrafficEventDirector({
    */
   function step(dt, wCtx = null) {
     if (dt <= 0) return;
-    _simTime += dt;
+    if (Number.isFinite(wCtx?.simTimeSec) && wCtx.simTimeSec !== _lastExtSimT) {
+      _lastExtSimT = wCtx.simTimeSec;
+      _simTime = wCtx.simTimeSec;
+    } else {
+      _simTime += dt;
+    }
     _updateCommuterWaves(wCtx);
     activeSirens.length = 0;
 
@@ -696,7 +754,7 @@ export function createTrafficEventDirector({
       }
 
       if (inc.elapsed >= inc.duration) {
-        _clearIncidentAt(i);
+        _clearIncidentAt(i, Number.isFinite(wCtx?.simTimeSec) ? wCtx.simTimeSec : _simTime);
       }
     }
 

@@ -130,7 +130,7 @@ test('Inter-regional Jakarta rail service registry & source guards (Gambir 4-tra
   assert.match(jsSrc, /OPEN-BAY PORTAL FRAMES/, 'LRT Dukuh Atas must use open-bay portal frames so trains never clip end walls');
   assert.match(jsSrc, /w605535396/, 'Stasiun KRL Karet w605535396 must be owned and built open-bay');
 
-  const trSrc = fs.readFileSync(path.join(ROOT, 'src/sim/trains-peds-life.js'), 'utf8');
+  const trSrc = fs.readFileSync(path.join(ROOT, 'src/sim/rail/rail-engine.js'), 'utf8');
   assert.match(trSrc, /KAI-Gambir-NB/, 'trains-peds-life.js must route KAI Intercity onto Stasiun Gambir outer tracks');
   assert.match(trSrc, /window\.__railNetworkAudit/, 'trains-peds-life.js must expose __railNetworkAudit');
 });

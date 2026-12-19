@@ -714,20 +714,20 @@ export function buildTransJakartaHaltes(ctx, deps) {
   const { RSH, rshGet, RSC, roadNear, HSTAND, STOPS } = deps;
   const _getRsh = rshGet || ((cx, cz) => RSH.get(cx + ',' + cz));
 
-  /* 1. BIND & SORT BUS STOPS FOR ALL 30 OSM HALTS ON BUS_E & NEARBY ARTERIAL EDGES */
+  /* 1. BIND & SORT BUS STOPS FOR ALL REGIONAL OSM HALTS (JAKPUS, JAKBAR, JAKSEL) ON BUS_E & NEARBY ARTERIAL/COLLECTOR EDGES */
   {
     const bindEdgePool = BUS_E && BUS_E.length ? [...BUS_E] : [];
     if (EDGES) {
       for (let i = 0; i < EDGES.length; i++) {
         const e = EDGES[i];
-        if (!e.bus && e.isArtery && !e.isToll) bindEdgePool.push(e);
+        if (!e.bus && !e.isToll && (e.isArtery || e.r?.c === 'tertiary')) bindEdgePool.push(e);
       }
     }
     for (const h of HALTE_OSM) {
       const [hx, hz] = h.c;
       for (let ei = 0; ei < bindEdgePool.length; ei++) {
         const e = bindEdgePool[ei];
-        const maxD = e.bus ? 24 : 18;
+        const maxD = e.bus ? 26 : 20;
         let bd = maxD, bs = -1;
         const p = e.pl.p;
         for (let i = 0; i < p.length - 1; i++) {
@@ -736,19 +736,22 @@ export function buildTransJakartaHaltes(ctx, deps) {
           const d = Math.hypot(ax + dx * t - hx, az + dz * t - hz);
           if (d < bd) { bd = d; bs = e.pl.c[i] + Math.sqrt(l2) * t; }
         }
-        if (bs >= 6 && bs <= e.pl.L - 6) (e.stops ||= []).push(bs);
+        if (bs >= 4 && bs <= e.pl.L - 4) (e.stops ||= []).push(bs);
       }
     }
     const allEdges = EDGES || BUS_E || [];
-    for (let i = 0; i < allEdges.length; i++) {
-      const st = allEdges[i].stops;
-      if (!st || !st.length) continue;
-      st.sort((a, b) => a - b);
-      const dedup = [st[0]];
-      for (let k = 1; k < st.length; k++) {
-        if (st[k] - dedup[dedup.length - 1] > 22) dedup.push(st[k]);
+    const _dedupStops = (arr, minGap) => {
+      arr.sort((a, b) => a - b);
+      const out = [arr[0]];
+      for (let k = 1; k < arr.length; k++) {
+        if (arr[k] - out[out.length - 1] > minGap) out.push(arr[k]);
       }
-      allEdges[i].stops = dedup;
+      return out;
+    };
+    for (let i = 0; i < allEdges.length; i++) {
+      const ee = allEdges[i];
+      if (ee.stops && ee.stops.length) ee.stops = _dedupStops(ee.stops, 22);
+      if (ee.curbStops && ee.curbStops.length) ee.curbStops = _dedupStops(ee.curbStops, 42);
     }
   }
 
@@ -938,16 +941,52 @@ export function buildTransJakartaHaltes(ctx, deps) {
       box(HG, 3.6, 0.07, 0.46, 0, 0.56, 0.66, F, ALUM);
       box(HG, 3.6, 0.32, 0.06, 0, 0.78, 0.86, F, BLU);
       addSignQuad(SG, 1.25, 0.96, 1.85, 1.56, 0.90, F, atlas.UV_MAP, Math.PI);
-      /* Green roadside bin + Blue-White Totem Pylon + Planter Box */
+      /* Green roadside bin + Blue-White Totem Pylon tucked cleanly at rear-flank sidewalk line (NEVER blocking walk-through or bus curb!) */
       box(HG, 0.36, 0.62, 0.34, -2.45, 0.48, 0.62, F, GRNB);
-      addTotemPylon(HG, SG, box, fx - tx * 3.85 + nx * 0.1, y0, fz - tz * 3.85 + nz * 0.1, Math.atan2(-tz, tx), atlas.UV_TOTEM);
-      if (!roadNear(fx + tx * 4.0 + nx * 0.15, fz + tz * 4.0 + nz * 0.15, -1, 0.20)) {
-        addPlanterBox(HG, box, fx + tx * 4.0 + nx * 0.15, y0, fz + tz * 4.0 + nz * 0.15, Math.atan2(-tz, tx), 0.82);
+      const totX = fx - tx * 3.75 + nx * 0.92, totZ = fz - tz * 3.75 + nz * 0.92;
+      if (!roadNear(totX, totZ, -1, 0.20) && (!ctx.inBld || !ctx.inBld(totX, totZ, 0.45))) {
+        addTotemPylon(HG, SG, box, totX, y0, totZ, Math.atan2(-tz, tx), atlas.UV_TOTEM);
+      }
+      if (!roadNear(fx + tx * 4.0 + nx * 0.72, fz + tz * 4.0 + nz * 0.72, -1, 0.20)) {
+        addPlanterBox(HG, box, fx + tx * 4.0 + nx * 0.72, y0, fz + tz * 4.0 + nz * 0.72, Math.atan2(-tz, tx), 0.82);
       }
       if (ctx.WORLD_ANCHORS) {
         const sYaw = Math.atan2(nz, -nx);
         for (const uS of [-1.05, 0, 1.05]) {
           ctx.WORLD_ANCHORS.seats.push({ x: fx + tx * uS + nx * 0.64, y: y0 + 0.18, z: fz + tz * uS + nz * 0.64, yaw: sYaw, kind: 'shelter', occ: -1 });
+        }
+        /* Register every non-BRT roadside bus stop (Metrotrans / JakLingko across Jakpus, Jakbar & Jaksel)
+           as a real boardable curb deck + door anchor (no turnstile required: noGate=true, deduped >= 26 m)! */
+        const decks = ctx.WORLD_ANCHORS.halteDecks;
+        let dupCurb = false;
+        for (let di = 0; di < decks.length; di++) {
+          const dk = decks[di];
+          if (!dk || !dk.isCurbStop) continue;
+          if (Math.hypot((dk.cx ?? 0) - fx, (dk.cz ?? 0) - fz) < 26) { dupCurb = true; break; }
+        }
+        if (!dupCurb) {
+          const curbDeckId = decks.length;
+          decks.push({
+            kind: 'obb',
+            id: 'curb:' + (st.n || curbDeckId),
+            name: st.n || 'Halte Non-BRT',
+            cx: fx, cz: fz, tx, tz, nx, nz,
+            hl: 2.8, hw: 0.95,
+            y: y0 + 0.16,
+            noGate: true,
+            isCurbStop: true,
+            access: { x: fx + nx * 0.25, z: fz + nz * 0.25 },
+          });
+          halteEvents.doors.push({
+            x: fx - nx * 0.62,
+            y: y0 + 0.16,
+            z: fz - nz * 0.62,
+            outX: -nx,
+            outZ: -nz,
+            deckId: curbDeckId,
+            halteIdx: -2,
+            isCurbStop: true,
+          });
         }
       }
       /* Zero independent static HSTAND crowd statues — real unified PEDS arrive via sidewalks & sit/board organically! */
@@ -1002,21 +1041,72 @@ export function buildTransJakartaHaltes(ctx, deps) {
     /* Large illuminated station nameboard + Circular TJ Logo Medallion at entry gable! */
     addSignBoard(HG, SG, box, Math.min(11.5, L * 0.46), 1.38, 0.18, 0, roofY + 0.96, -2.42, F, uvSign, BLU, true);
     addLogoMedallion(HG, SG, box, 1.55, L * 0.5 + 0.45, roofY + 0.85, 0, F, atlas.UV_LOGO_BADGE, Math.PI * 0.5);
-    /* Benches + Hanging PIS + Trash bin + Totem */
+    /* Benches + Hanging PIS + Trash bin + Flanking Totem Pylon (NEVER dead-center blocking entrance ramp!) */
     box(HG, 4.2, 0.08, 0.50, 0, PH + 0.48, 0.95, F, ALUM);
     box(HG, 0.40, 0.66, 0.38, -2.8, PH + 0.36, 0.95, F, GRNB);
     addSignBoard(HG, SG, box, 2.5, 0.62, 0.14, 0, PH + 2.56, 0, F, atlas.UV_PIS, DKG, true);
-    addTotemPylon(HG, SG, box, fx + tx * (L * 0.5 + 1.4), y0, fz + tz * (L * 0.5 + 1.4), Math.atan2(-tz, tx), atlas.UV_TOTEM);
+    /* Sloped concrete entry ramp + flanking totem pylon strictly >= 1.95 m laterally off centerline! */
+    let stRampAccess = null;
+    const stYaw = Math.atan2(-tz, tx);
+    for (const endSign of [1, -1]) {
+      const rx0 = fx + tx * endSign * (L * 0.5 + 2.1);
+      const rz0 = fz + tz * endSign * (L * 0.5 + 2.1);
+      if (!roadNear(rx0, rz0, -1, 0.20)) {
+        const rFr = new THREE.Matrix4().compose(
+          new THREE.Vector3(rx0, y0 + PH * 0.5, rz0),
+          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), stYaw),
+          new THREE.Vector3(1, 1, 1)
+        );
+        box(HG, 4.2, 0.16, 2.0, 0, 0, 0, rFr, CON, endSign > 0 ? -0.22 : 0.22);
+        for (const rz of [-0.92, 0.92]) box(HG, 4.2, 0.06, 0.06, 0, 0.92, rz, rFr, ALUM, endSign > 0 ? -0.22 : 0.22);
+        if (!stRampAccess) {
+          const footX = fx + tx * endSign * (L * 0.5 + 4.4);
+          const footZ = fz + tz * endSign * (L * 0.5 + 4.4);
+          const topX = fx + tx * endSign * (L * 0.5 - 0.5);
+          const topZ = fz + tz * endSign * (L * 0.5 - 0.5);
+          stRampAccess = {
+            x: footX, z: footZ,
+            waypoints: [[footX, y0, footZ], [topX, y0 + PH, topZ], [fx + tx * endSign * (L * 0.5 - 2.6), y0 + PH, fz + tz * endSign * (L * 0.5 - 2.6)]],
+          };
+        }
+        /* Place totem flanking the ramp curb (NEVER on centerline z=0!) */
+        for (const latS of [2.05, -2.05]) {
+          const ptx = fx + tx * endSign * (L * 0.5 + 1.6) + nx * latS;
+          const ptz = fz + tz * endSign * (L * 0.5 + 1.6) + nz * latS;
+          if (!roadNear(ptx, ptz, -1, 0.18) && (!ctx.inBld || !ctx.inBld(ptx, ptz, 0.45))) {
+            addTotemPylon(HG, SG, box, ptx, y0, ptz, stYaw + Math.PI * 0.5, atlas.UV_TOTEM);
+            break;
+          }
+        }
+        break;
+      }
+    }
     let deckId = -1;
     if (ctx.WORLD_ANCHORS) {
       deckId = ctx.WORLD_ANCHORS.halteDecks.length;
-      ctx.WORLD_ANCHORS.halteDecks.push({ kind: 'obb', cx: fx, cz: fz, tx, tz, nx, nz, hl: L / 2 - 1.3, hw: 1.10, y: y0 + PH });
+      ctx.WORLD_ANCHORS.halteDecks.push({
+        kind: 'obb', id: 'brt:' + (st.n || deckId), name: st.n || 'Halte TransJakarta',
+        cx: fx, cz: fz, tx, tz, nx, nz, hl: L / 2 - 1.3, hw: 1.10, y: y0 + PH,
+        ...(stRampAccess ? { access: stRampAccess } : {}),
+      });
+      /* Turnstile bank oriented across platform width so commuters walk cleanly along longitudinal axis */
+      const gateLocalX = L * 0.5 - 3.6;
+      const stGateFr = F.clone().multiply(new THREE.Matrix4().compose(
+        new THREE.Vector3(gateLocalX, PH, 0),
+        new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI * 0.5),
+        new THREE.Vector3(1, 1, 1)
+      ));
+      addTurnstileAndKiosk(HG, SG, box, stGateFr, 0, 0, 2, atlas, deckId, -1, halteEvents, roofY - PH);
       const sYaw = Math.atan2(nz, -nx) + Math.PI;
       for (const uS of [-1.4, 0, 1.4]) {
         ctx.WORLD_ANCHORS.seats.push({ x: fx + tx * uS + nx * 0.85, y: y0 + PH, z: fz + tz * uS + nz * 0.85, yaw: sYaw, kind: 'halte', occ: -1 });
       }
+      const hasFarBusLane = roadNear(fx + nx * 3.8, fz + nz * 3.8, -1, 0.1);
       for (let lx = -L / 2 + 4.5; lx <= L / 2 - 4.5; lx += 6.5) {
         halteEvents.doors.push({ x: fx + tx * lx - nx * 0.95, y: y0 + PH, z: fz + tz * lx - nz * 0.95, outX: -nx, outZ: -nz, deckId, halteIdx: -1 });
+        if (hasFarBusLane) {
+          halteEvents.doors.push({ x: fx + tx * lx + nx * 0.95, y: y0 + PH, z: fz + tz * lx + nz * 0.95, outX: nx, outZ: nz, deckId, halteIdx: -1 });
+        }
       }
     }
     /* Zero independent static HSTAND halte commuters — unified PEDS walk up ramps, tap in, and board real buses! */
@@ -1110,10 +1200,38 @@ export function buildTransJakartaHaltes(ctx, deps) {
     };
 
     const innerRing = offR(ring, -0.75);
+    const swY = 0.24;
+    /* Pre-solve unobstructed entry ramp end(s) so perimeter end walls leave a wide walk-in portal
+       AND totems/barriers NEVER stab through the entry ramp! */
+    const openEntryEnds = [];
+    let osmRampAccess = null;
+    for (const endSign of [-1, 1]) {
+      const sEdge = endSign > 0 ? pca.s1 : pca.s0;
+      const rx0 = c[0] + pca.ax * (sEdge + endSign * 2.8);
+      const rz0 = c[1] + pca.az * (sEdge + endSign * 2.8);
+      if (!isElevK13 && !roadNear(rx0, rz0, -1, 0.25) && (!ctx.inBld || !ctx.inBld(rx0, rz0, 0.35))) {
+        openEntryEnds.push({ endSign, sEdge, rx0, rz0 });
+        if (!osmRampAccess) {
+          const footX = c[0] + pca.ax * (sEdge + endSign * 5.0);
+          const footZ = c[1] + pca.az * (sEdge + endSign * 5.0);
+          const topX = c[0] + pca.ax * (sEdge + endSign * 0.5);
+          const topZ = c[1] + pca.az * (sEdge + endSign * 0.5);
+          const inX = c[0] + pca.ax * (sEdge - endSign * 1.8);
+          const inZ = c[1] + pca.az * (sEdge - endSign * 1.8);
+          osmRampAccess = {
+            x: footX, z: footZ,
+            waypoints: [[footX, swY, footZ], [topX, top, topZ], [inX, top, inZ]],
+          };
+        }
+      }
+    }
     let deckId = -1;
     if (ctx.WORLD_ANCHORS) {
       deckId = ctx.WORLD_ANCHORS.halteDecks.length;
-      ctx.WORLD_ANCHORS.halteDecks.push({ kind: 'poly', ring: innerRing, y: top });
+      ctx.WORLD_ANCHORS.halteDecks.push({
+        kind: 'poly', id: r.id, name: r.n || meta.name, ring: innerRing, y: top,
+        ...(osmRampAccess ? { access: osmRampAccess } : {}),
+      });
     }
 
     const pcaOrigin = new THREE.Vector3(c[0] + pca.ax * pca.sc + pca.bx * pca.wc, top, c[1] + pca.az * pca.sc + pca.bz * pca.wc);
@@ -1235,14 +1353,35 @@ export function buildTransJakartaHaltes(ctx, deps) {
           signCount++;
         }
       } else {
-        if (arch === 'monas' && l < 18) {
-          box(HG, l - 0.2, 2.42, 0.10, 0, 1.24, 0, F, ALUM);
-          for (let ly = 0.28; ly <= 2.34; ly += 0.24) box(HG, l - 0.3, 0.055, 0.16, 0, ly, 0.06, F, DKG);
-        } else if (arch === 'balaikota') {
-          box(HG, l - 0.2, 1.04, 0.14, 0, 0.54, 0, F, CRM);
-          for (let lx = -l * 0.46; lx <= l * 0.46; lx += 0.32) box(HG, 0.07, 1.40, 0.09, lx, 1.78, 0, F, TEAK);
+        /* Non-bus end wall: leave a wide open >= 2.4 m walk-in entry portal at halte entrance ends
+           so passengers walk straight off the entry ramp onto the concourse (never hitting a sealed glass wall!) */
+        const projS = (mx - c[0]) * pca.ax + (mz - c[1]) * pca.az;
+        const isEntryEndWall = !isElevK13 && (Math.abs(projS - pca.s1) < 3.2 || Math.abs(projS - pca.s0) < 3.2);
+        const portalW = (isEntryEndWall && l >= 3.0) ? Math.min(2.65, l * 0.62) : 0;
+        const sideW = portalW > 0 ? Math.max(0, (l - portalW) * 0.5 - 0.14) : 0;
+        const emitWallSeg = (segW, segX) => {
+          if (segW < 0.25) return;
+          if (arch === 'monas' && l < 18) {
+            box(HG, segW, 2.42, 0.10, segX, 1.24, 0, F, ALUM);
+            for (let ly = 0.28; ly <= 2.34; ly += 0.24) box(HG, Math.max(0.15, segW - 0.08), 0.055, 0.16, segX, ly, 0.06, F, DKG);
+          } else if (arch === 'balaikota') {
+            box(HG, segW, 1.04, 0.14, segX, 0.54, 0, F, CRM);
+            for (let lx = segX - segW * 0.46; lx <= segX + segW * 0.46; lx += 0.32) box(HG, 0.07, 1.40, 0.09, lx, 1.78, 0, F, TEAK);
+          } else {
+            box(GG, segW, 2.32, 0.05, segX, 1.20, 0, F, GLC);
+          }
+        };
+        if (portalW > 0) {
+          /* Flanking side panels + clean stainless portal jamb posts leaving center 2.65 m completely open! */
+          if (sideW >= 0.25) {
+            emitWallSeg(sideW, -(portalW * 0.5 + sideW * 0.5));
+            emitWallSeg(sideW, +(portalW * 0.5 + sideW * 0.5));
+          }
+          for (const jx of [-portalW * 0.5, portalW * 0.5]) {
+            box(HG, 0.12, 2.44, 0.14, jx, 1.22, 0, F, ALUM);
+          }
         } else {
-          box(GG, l - 0.3, 2.32, 0.05, 0, 1.20, 0, F, GLC);
+          emitWallSeg(l - 0.3, 0);
         }
       }
     }
@@ -1622,10 +1761,18 @@ export function buildTransJakartaHaltes(ctx, deps) {
       }
     }
 
-    /* ==================== INTERIOR TERMINAL HARDWARE ON EVERY SINGLE HALTE ==================== */
-    const nGates = pca.L > 50 ? 4 : pca.L > 22 ? 3 : 2;
+    /* ==================== INTERIOR TERMINAL HARDWARE ON EVERY SINGLE HALTE ====================
+       Rotate turnstile bank +90 deg so gates span across platform width (pca.W) and commuters walk THROUGH
+       along the longitudinal corridor (pca.ax, pca.az), with kiosk tucked cleanly inside the side rail! */
+    const maxWidthGates = Math.max(1, Math.min(4, Math.floor(Math.max(1.8, pca.W - 2.0) / 0.88)));
+    const nGates = Math.min(maxWidthGates, pca.L > 50 ? 4 : pca.L > 22 ? 3 : 2);
     const gateX = Math.max(-pca.L * 0.36, -Math.min(pca.L * 0.32, 18));
-    addTurnstileAndKiosk(HG, SG, box, pcaFrame, gateX, 0, nGates, atlas, deckId, hi, halteEvents, roofTopLocal);
+    const gateFrame = pcaFrame.clone().multiply(new THREE.Matrix4().compose(
+      new THREE.Vector3(gateX, 0, 0),
+      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI * 0.5),
+      new THREE.Vector3(1, 1, 1)
+    ));
+    addTurnstileAndKiosk(HG, SG, box, gateFrame, 0, 0, nGates, atlas, deckId, hi, halteEvents, roofTopLocal);
 
     /* Retail / Coffee Tenant Booth on ground concourse for non-cruise major hubs (Monas, Balai Kota, Thamrin, Juanda, Grogol) */
     const isMajorHub = arch !== 'corridor' || Math.abs(areaR(ring)) > 380;
@@ -1655,42 +1802,27 @@ export function buildTransJakartaHaltes(ctx, deps) {
       }
     }
 
-    /* Backlit Route Map Lightbox stand */
+    /* Backlit Route Map Lightbox stand — positioned flush along side rail parallel to walkway (NEVER blocking z=0!) */
     const mapX = Math.min(pca.L * 0.34, gateX + 5.2);
-    box(HG, 0.18, 1.95, 1.34, mapX, 1.00, 0, pcaFrame, DKG);
-    addSignQuad(SG, 1.24, 1.02, mapX + 0.135, 1.38, 0, pcaFrame, atlas.UV_MAP, Math.PI * 0.5);
-    addSignQuad(SG, 1.24, 1.02, mapX - 0.135, 1.38, 0, pcaFrame, atlas.UV_MAP, -Math.PI * 0.5);
+    const mapZ = Math.min(Math.max(1.15, pca.W * 0.36), Math.max(1.15, pca.W * 0.5 - 0.55));
+    box(HG, 1.34, 1.95, 0.18, mapX, 1.00, mapZ, pcaFrame, DKG);
+    addSignQuad(SG, 1.24, 1.02, mapX, 1.38, mapZ + 0.135, pcaFrame, atlas.UV_MAP, 0);
+    addSignQuad(SG, 1.24, 1.02, mapX, 1.38, mapZ - 0.135, pcaFrame, atlas.UV_MAP, Math.PI);
 
-    /* ==================== ENVIRONMENTAL STREETSCAPE AROUND ENTRY PLAZAS ==================== */
+    /* ==================== ENVIRONMENTAL STREETSCAPE AROUND ENTRY PLAZAS ====================
+       STRICT UNOBSTRUCTED ENTRANCE INVARIANT:
+       - Concrete accessible entry ramp runs cleanly down centerline z=0 (width 2.2 m, |z| <= 1.1 m)
+       - Totem pylons, planters & orange safety barriers FLANK the ramp at |lat| >= 2.05 m (NEVER on z=0!) */
     const endYaw = Math.atan2(-pca.az, pca.ax) + Math.PI * 0.5;
-    const swY = 0.24; // exact Jakarta sidewalk surface elevation (no floating totems/planters!)
+    const flankLat = Math.max(2.15, Math.min(2.85, pca.W * 0.44));
     for (const endSign of [-1, 1]) {
-      const ex = c[0] + pca.ax * ((endSign > 0 ? pca.s1 : pca.s0) + endSign * 1.6);
-      const ez = c[1] + pca.az * ((endSign > 0 ? pca.s1 : pca.s0) + endSign * 1.6);
-      if (!roadNear(ex, ez, -1, 0.15)) {
-        /* Tall Blue-White TransJakarta Totem Pylon */
-        addTotemPylon(HG, SG, box, ex, swY, ez, endYaw, atlas.UV_TOTEM);
-        /* Flanking White Thamrin Concrete Planter Boxes with Tropical Shrubs! */
-        for (const latS of [-2.4, 2.4]) {
-          const px = ex + pca.bx * latS, pz = ez + pca.bz * latS;
-          if (!roadNear(px, pz, -1, 0.25)) addPlanterBox(HG, box, px, swY, pz, endYaw, 0.92);
-        }
-        /* Orange Safety Barrier & Cones + Bollard Pair at main approach (from Balai Kota photo!) */
-        const bx0 = ex + pca.ax * endSign * 2.4, bz0 = ez + pca.az * endSign * 2.4;
-        if (endSign === 1 && !roadNear(bx0, bz0, -1, 0.20)) {
-          addEntrySafetyKit(HG, box, bx0, swY, bz0, endYaw);
-        }
-      } else {
-        const ptx = c[0] + pca.ax * ((endSign > 0 ? pca.s1 - 1.5 : pca.s0 + 1.5));
-        const ptz = c[1] + pca.az * ((endSign > 0 ? pca.s1 - 1.5 : pca.s0 + 1.5));
-        if (inRing(ptx, ptz, ring)) {
-          addTotemPylon(HG, SG, box, ptx, top, ptz, endYaw, atlas.UV_TOTEM);
-        }
-      }
-      /* Sloped Accessible Concrete Entry Ramp with Dual Stainless Handrails */
-      const rx0 = c[0] + pca.ax * ((endSign > 0 ? pca.s1 + 2.8 : pca.s0 - 2.8));
-      const rz0 = c[1] + pca.az * ((endSign > 0 ? pca.s1 + 2.8 : pca.s0 - 2.8));
-      if (!roadNear(rx0, rz0, -1, 0.25)) {
+      const sEdge = endSign > 0 ? pca.s1 : pca.s0;
+      const rx0 = c[0] + pca.ax * (sEdge + endSign * 2.8);
+      const rz0 = c[1] + pca.az * (sEdge + endSign * 2.8);
+      const hasRamp = !isElevK13 && !roadNear(rx0, rz0, -1, 0.25) && (!ctx.inBld || !ctx.inBld(rx0, rz0, 0.35));
+
+      /* 1) Sloped Accessible Concrete Entry Ramp with Dual Stainless Handrails (centerline z=0, 100% clear!) */
+      if (hasRamp) {
         const rFr = new THREE.Matrix4().compose(
           new THREE.Vector3(rx0, swY + 0.54, rz0),
           new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-pca.az, pca.ax)),
@@ -1698,6 +1830,55 @@ export function buildTransJakartaHaltes(ctx, deps) {
         );
         box(HG, 4.2, 0.16, 2.2, 0, 0, 0, rFr, CON, endSign > 0 ? -0.22 : 0.22);
         for (const rz of [-1.02, 1.02]) box(HG, 4.2, 0.06, 0.06, 0, 0.92, rz, rFr, ALUM, endSign > 0 ? -0.22 : 0.22);
+      }
+
+      /* 2) Tall Blue-White TransJakarta Totem Pylon STRICTLY FLANKING the entrance curb (NEVER inside ramp/walkway!) */
+      let totemPlaced = false;
+      const totAxisS = sEdge + endSign * 1.9;
+      for (const sideS of [1, -1]) {
+        const txP = c[0] + pca.ax * totAxisS + pca.bx * (sideS * flankLat);
+        const tzP = c[1] + pca.az * totAxisS + pca.bz * (sideS * flankLat);
+        if (!roadNear(txP, tzP, -1, 0.20) && (!ctx.inBld || !ctx.inBld(txP, tzP, 0.45))) {
+          addTotemPylon(HG, SG, box, txP, swY, tzP, endYaw, atlas.UV_TOTEM);
+          totemPlaced = true;
+          break;
+        }
+      }
+      if (!totemPlaced) {
+        /* Tight median island fallback: mount totem cleanly at platform corner edge (|lat| >= 1.55 m off centerline!) */
+        const cornerLat = Math.max(1.55, pca.W * 0.38);
+        for (const sideS of [1, -1]) {
+          const ptx = c[0] + pca.ax * (sEdge - endSign * 1.4) + pca.bx * (sideS * cornerLat);
+          const ptz = c[1] + pca.az * (sEdge - endSign * 1.4) + pca.bz * (sideS * cornerLat);
+          if (inRing(ptx, ptz, ring)) {
+            addTotemPylon(HG, SG, box, ptx, top, ptz, endYaw, atlas.UV_TOTEM);
+            totemPlaced = true;
+            break;
+          }
+        }
+      }
+
+      /* 3) Flanking White Thamrin Concrete Planter Boxes cleanly outside the ramp handrails (|lat| = flankLat + 0.45) */
+      const plAxisS = sEdge + endSign * 3.6;
+      for (const sideS of [-1, 1]) {
+        const px = c[0] + pca.ax * plAxisS + pca.bx * (sideS * (flankLat + 0.35));
+        const pz = c[1] + pca.az * plAxisS + pca.bz * (sideS * (flankLat + 0.35));
+        if (!roadNear(px, pz, -1, 0.25) && (!ctx.inBld || !ctx.inBld(px, pz, 0.45))) {
+          addPlanterBox(HG, box, px, swY, pz, endYaw, 0.92);
+        }
+      }
+
+      /* 4) Orange Safety Barrier & Cones flanking curb apron beside ramp foot (NEVER across ramp mouth z=0!) */
+      if (endSign === 1) {
+        const barAxisS = sEdge + endSign * 4.6;
+        for (const sideS of [-1, 1]) {
+          const bx0 = c[0] + pca.ax * barAxisS + pca.bx * (sideS * (flankLat + 0.20));
+          const bz0 = c[1] + pca.az * barAxisS + pca.bz * (sideS * (flankLat + 0.20));
+          if (!roadNear(bx0, bz0, -1, 0.22) && (!ctx.inBld || !ctx.inBld(bx0, bz0, 0.40))) {
+            addEntrySafetyKit(HG, box, bx0, swY, bz0, Math.atan2(-pca.az, pca.ax));
+            break;
+          }
+        }
       }
     }
 

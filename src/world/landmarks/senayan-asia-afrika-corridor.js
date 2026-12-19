@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getRoadCorridorIntel } from '../road-corridor-intel.js';
 import { tubeBetween, strutBetween } from '../arch/tectonic-kernel.js';
 import { SIMPRUG_MEDIAN_SPINE } from './senayan-city-zone-plan.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 /**
  * SENAYAN / JL. ASIA AFRIKA CONTEXTUAL URBAN ENVIRONMENT GRAMMAR
@@ -536,11 +537,8 @@ export function initSenayanAsiaAfrikaCorridor(ctx, shared = {}) {
     const matVentWood = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x8a643c, roughness: 0.62, metalness: 0.08 }), 'aaVnWd', { scale: 0.40, wetK: 0.22 });
 
     const putSimpleCar = (px, pz, yaw, bodyMat) => {
-      const fc = frame(px, pz, yaw);
-      LMK.put(matDarkSteel, box(fc, 0, 0, 0.28, 4.35, 0.40, 1.76), fid);
-      LMK.put(bodyMat,      box(fc, 0, 0, 0.56, 4.28, 0.52, 1.72), fid);
-      LMK.put(bodyMat,      box(fc, -0.20, 0, 1.06, 2.25, 0.48, 1.52), fid);
-      LMK.put(matCyanGlass, box(fc, -0.18, 0, 1.08, 2.34, 0.36, 1.56), fid);
+      const isTaxi = bodyMat === matTaxiBlue;
+      parkVehicle(ctx, px, pz, -yaw, 0.30, isTaxi ? 'taxi' : 'car', isTaxi ? [0.01, 0.22, 0.69] : null);
     };
 
     // Diagonal geometry spanning smoothly between South Valet lane (`w645540752` / `w1503119103`) and Jl. Simprug Golf II (`w116831390`)!

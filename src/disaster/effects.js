@@ -6,11 +6,11 @@ import { createDustWake } from './dust-wake.js';
 import { createMeteorField } from './meteor-field.js';
 import { createWakeVolume, fragmentWakeEmit, fragmentWakeLife } from './wake-volume.js';
 import { PROFILES } from './meteor.js';
-import { seedThermal, circulate, advanceColumn } from './nuclear-cloud.js';
+import { seedThermal, circulate, advanceColumn, MUSH_STRIDE } from './nuclear-cloud.js';
 import { writeScars } from './nuclear-blast.js';
 import { nuclearSweepOf } from './nuclear-tuning.js';
 import { craterUniforms } from './crater-shader.js';
-import { createVfxView, CROWN, DUST, FIREBALL, FLAME, MIST, SMOKE, SPARK, SPRAY, WAKE, SURGE } from './vfx-view.js';
+import { createVfxView, moteCapacity, CROWN, DUST, FIREBALL, FLAME, MIST, SMOKE, SPARK, SPRAY, WAKE, SURGE } from './vfx-view.js';
 
 const TAU = Math.PI * 2;
 // An entry wake is a column of soot and condensate kilometres long. It hangs,
@@ -134,11 +134,12 @@ export function createEffects(ctx, sim) {
   // sheets and dust never starve a new strike's trail, and repeated strikes
   // from one spot each draw theirs (only older trails give way).
   const trails = pool(sim.ledger.smoke, lite ? 384 : 2048);
-  const motes = pool([], lite ? 448 : 1280);
+  const motes = pool([], moteCapacity(lite));
   const fires = pool(sim.ledger.fires, lite ? 48 : 144);
   const fronts = pool([], 12);
   const vents = pool([], lite ? 32 : 96);
   const capacity = clouds.capacity + trails.capacity + motes.capacity + fires.capacity;
+  ctx.renderBackend?.prepareMotes(scope, ctx.renderer, motes.capacity);
   const view = createVfxView(ctx, root, scope, capacity, fronts.capacity);
   ctx.scene.add(root);
   const wind = [0, 0], eddy = [0, 0], blast = {}, sweepWind = {};
@@ -521,7 +522,7 @@ export function createEffects(ctx, sim) {
       const column = seedThermal(e, lite, emit, reserveClouds);
       column.volume = !!ctx.GRADE?.uniforms?.uMush && !lite;
       columns.push(column);
-      const full = Math.floor((ctx.GRADE?.uniforms?.uMush?.value.length ?? 0)/8);
+      const full = Math.floor((ctx.GRADE?.uniforms?.uMush?.value.length ?? 0)/MUSH_STRIDE);
       if (columns.length > full) columns[columns.length-1-full].volume = false;
       const ground = wake.start(e);
       // Desktop: the base surge and afterwind run in the 3D dust fluid
@@ -568,6 +569,21 @@ export function createEffects(ctx, sim) {
 
   function damage(record, e) {
     const { entity: b, state, pressure, cutY, seed, id } = record;
+    if (ctx.renderBackend?.native) {
+      ctx.renderBackend.damage(record);
+      if (b && state >= 2 && !e?.implode) {
+        ctx.renderBackend.emitDebris({
+          x: (b.x0 + b.x1) * 0.5,
+          y: Math.max(b.y0 || 0, cutY || 0),
+          z: (b.z0 + b.z1) * 0.5,
+          span: Math.max(4, (b.x1 - b.x0) || 8, (b.z1 - b.z0) || 8),
+          top: b.y1 || 12,
+          state,
+          pressure: pressure || 0.5,
+          seed: seed || 1,
+        });
+      }
+    }
     if (!b || state < 2) return;
     if (e?.implode || e?.alien) return;
     const dx = b.x - e.x, dz = b.z - e.z;
@@ -1064,7 +1080,21 @@ export function createEffects(ctx, sim) {
     wake.render();
     const hideWake = wakeVolume.render(alpha);
     meteorField.render();
-    view.render(sim, alpha, clouds.live, motes.live, fires.live, fronts.live, hideWake);
+    view.render(sim, alpha, clouds.live, motes.live, fires.live, fronts.live, hideWake, tick);
+    if (ctx.renderBackend?.native) {
+      ctx.renderBackend.syncVfx({
+        motes: motes.live,
+        clouds: clouds.live,
+        fires: fires.live,
+        fronts: fronts.live,
+        projectiles: sim.projectiles,
+        craters: sim.ledger.craters,
+        hideWake,
+        alpha,
+        simTime: sim.time,
+        tick,
+      });
+    }
   }
   function reset() {
     tick = serial = 0;

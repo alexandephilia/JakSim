@@ -220,10 +220,8 @@ export function initTomangMidCorridor(ctx) {
   const putMoto = (wx, wz, yaw, colM = matCarBlk, skipBldgCheck = false) => {
     const fm = frame(wx, wz, yaw);
     if (!isBoxRoadSafe(fm, 0.85, 0.45, 1.15, skipBldgCheck ? 0 : 0.90)) return;
-    LMK.put(matAndesite, box(fm, -0.55, 0, 0.14, 0.42, 0.42, 0.14), -1);
-    LMK.put(matAndesite, box(fm,  0.55, 0, 0.14, 0.42, 0.42, 0.14), -1);
-    LMK.put(colM,        box(fm,  0.04, 0, 0.40, 1.15, 0.34, 0.34), -1);
-    LMK.put(matDarkMull, box(fm, -0.20, 0, 0.72, 0.62, 0.14, 0.28), -1);
+    const c = colM?.color;
+    parkVehicle(ctx, wx, wz, -yaw, 0.04, 'moto', c ? [c.r, c.g, c.b] : null);
   };
 
   /* Contextual Jakarta streetscape furniture props (strictly road-cleared & embedded -0.12 m into sidewalks!) */

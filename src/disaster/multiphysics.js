@@ -561,6 +561,8 @@ export function createMultiphysics(ctx, sim) {
       mesh.rotation.set((rand() - 0.5) * 0.45, ang, (rand() - 0.5) * 0.45);
       ctx.scene.add(mesh);
 
+      const launchY = Math.sqrt(2 * 9.81 * (0.45 + rand() * 0.75));
+      const launchR = 4 + 0.025 * R;
       let softBody = null;
       if (RAPIER?.SoftBodyDesc?.trimesh && world?.createSoftBody) {
         try {
@@ -572,12 +574,19 @@ export function createMultiphysics(ctx, sim) {
           }
           const indices = new Uint32Array(geo.index.array);
           const sd = RAPIER.SoftBodyDesc.trimesh(verts, indices);
+          // The motorized twin crosses this sheet at hoist speed. Its pressure
+          // was already transferred by the crust solver, so only collide with
+          // terrain and ordinary debris, as for the detached rigid tiles.
+          sd.setSurfaceCollider(RAPIER.ColliderDesc.ball(0.1).setCollisionGroups(0x10003)
+            .setFriction(0.85).setRestitution(0.04));
           sd.setMass?.(1400);
           sd.setEdgeCompliance?.(0.002);
           sd.setBendEdges?.(true);
           sd.setBendCompliance?.(0.015);
           softBody = world.createSoftBody(sd);
-          const impX = Math.cos(ang) * 720, impY = 1850, impZ = Math.sin(ang) * 720;
+          // Distribute the sheet impulse once across its nodes.
+          const nodeMass = 1400 / (SLAB_GRID * SLAB_GRID);
+          const impX = Math.cos(ang) * launchR * nodeMass, impY = launchY * nodeMass, impZ = Math.sin(ang) * launchR * nodeMass;
           if (softBody?.applyParticleImpulse) {
             for (let p = 0; p < SLAB_GRID * SLAB_GRID; p++) {
               softBody.applyParticleImpulse(p, { x: impX, y: impY * (0.6 + 0.4 * (p % SLAB_GRID) / SLAB_GRID), z: impZ });
@@ -591,7 +600,7 @@ export function createMultiphysics(ctx, sim) {
       }
       heroSlabs.push({
         mesh, geo, basePos, softBody, born: sim.time,
-        px, py, pz, vx: Math.cos(ang) * (9.5 + 0.16 * R), vy: 12.5 + rand() * 5.2, vz: Math.sin(ang) * (9.5 + 0.16 * R),
+        px, py, pz, vx: Math.cos(ang) * launchR, vy: launchY, vz: Math.sin(ang) * launchR,
         rx: mesh.rotation.x, ry: ang, rz: mesh.rotation.z,
         vrx: (rand() - 0.5) * 2.6, vrz: (rand() - 0.5) * 2.6,
         curl: 0.25 + rand() * 0.28,

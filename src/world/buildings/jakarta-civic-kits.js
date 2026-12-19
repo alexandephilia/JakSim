@@ -1086,7 +1086,11 @@ export function emitCivicEntranceAndCompound({ B, civicKind, effectiveName = '',
     if (slotU !== null && ledger.tryReserve(slotU - shW * 0.5, slotU + shW * 0.5, shO - 1.15, shO + 1.15, 'moto_shelter', 0.12)) {
       buildMotoShelterBay(sink, efFront, { uCenter: efFront.uOf(slotU), o: shO, width: shW, depth: 2.1 });
       const [mx, mz] = frame.P(slotU, shO + 0.08);
-      bld.addPrim('motoPark', mx, mh, mz, frame.ang + 0.15, 0.94, 0.94, 0.94, [1, 1, 1]);
+      const mYaw = frame.ang + 0.15, mc = Math.cos(mYaw), ms = Math.sin(mYaw), mRy = mYaw - Math.PI / 2;
+      if (!(parkVehicle(ctx, mx - 0.46 * mc + 0.04 * ms, mz + 0.46 * ms + 0.04 * mc, mRy + 0.22, mh, 'moto', [0.22, 0.24, 0.28])
+        && parkVehicle(ctx, mx + 0.44 * mc - 0.04 * ms, mz - 0.44 * ms - 0.04 * mc, mRy - 0.16, mh, 'moto', [0.76, 0.22, 0.20]))) {
+        bld.addPrim('motoPark', mx, mh, mz, mYaw, 0.94, 0.94, 0.94, [1, 1, 1]);
+      }
     }
   }
 

@@ -31,13 +31,13 @@ test('banteng-wave1 archSolidPBR/archGlassPBR shaders stay synced with toolkit w
   assert.doesNotMatch(sBody, /const w1Champ = archSolidPBR\([^\n]*\.\.\.w1PO/, 'w1Champ must not carry legacy w1PO');
 });
 
-test('hot-loop GC churn guards (frame-loop _CAM_KEYS, fitShadow scratch arrays, O(1) _walkGrid)', () => {
+test('hot-loop GC churn guards (frame-loop _CAM_KEYS, fitShadow scratch arrays, O(1) tiled NavField)', () => {
   const fl = read('src/loop/frame-loop.js');
   const aq = read('src/loop/shadows-wind-aq.js');
-  const ped = read('src/sim/trains-peds-life.js');
+  const nav = read('src/sim/nav-world-tiles.js');
   assert.match(fl, /const _CAM_KEYS = \['x', 'z', 'lz', 'yaw'\]/);
   assert.doesNotMatch(fl, /for\s*\(const key of \['x', 'z', 'lz', 'yaw'\]\)/);
   assert.match(aq, /const _shCornerX = new Float64Array\(4\)/);
-  assert.match(ped, /const _findNearestWalkSeg =/);
-  assert.match(ped, /const _getCfdOuts =/);
+  assert.match(nav, /function sample\(/);
+  assert.match(nav, /clearanceDm/);
 });

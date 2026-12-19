@@ -371,25 +371,30 @@ function stepRainCells(dt) {
   const h = ENV.hour;
   const isAfternoon = h >= 14.0 && h <= 18.5;
   const isMorning = h >= 5.5 && h < 10.0;
+  const pausedAfternoon = isAfternoon && ctx.state?.PLAY === false && !ENV.realtime;
   for (let i = 0; i < 8; i++) {
     const rc = RAIN_CELLS[i], hero = CLOUDS[i];
     if (ENV.wxMode === 0) {
       if (rc.goal > 0.05) {
         rc.life -= dt;
-        if (rc.life <= 0) { rc.goal = 0; rc.storm = false; activeCnt--; rc.cd = isAfternoon ? (14 + R() * 22) : isMorning ? (50 + R() * 50) : (28 + R() * 40); }
+        if (rc.life <= 0) {
+          rc.goal = 0; rc.storm = false; activeCnt--;
+          const calmBreak = pausedAfternoon && activeCnt === 0 && R() < 0.30 ? (20 + R() * 32) : 0;
+          rc.cd = pausedAfternoon ? (24 + R() * 34 + calmBreak) : isAfternoon ? (14 + R() * 22) : isMorning ? (50 + R() * 50) : (28 + R() * 40);
+        }
       } else {
         rc.cd -= dt;
         const maxCells = isAfternoon ? 3 : 1;
         if (rc.cd <= 0 && activeCnt < maxCells) {
-          const trigP = isAfternoon ? 0.85 : isMorning ? 0.22 : 0.50;
+          const trigP = pausedAfternoon ? 0.62 : isAfternoon ? 0.85 : isMorning ? 0.22 : 0.50;
           if (R() < trigP) {
             const isSt = isAfternoon && R() < 0.42;
             rc.goal = (isAfternoon ? 0.90 : 0.74) + R() * 0.25; rc.life = 38 + R() * 32;
             rc.storm = isSt;
             rc.targetRainR = isSt ? (145 + R() * 88) : (100 + R() * 86);
             activeCnt++;
-          } else { rc.cd = 15 + R() * 22; }
-        } else if (rc.cd <= 0) { rc.cd = 12 + R() * 18; }
+          } else { rc.cd = pausedAfternoon ? (22 + R() * 30) : (15 + R() * 22); }
+        } else if (rc.cd <= 0) { rc.cd = pausedAfternoon ? (18 + R() * 24) : (12 + R() * 18); }
       }
     }
     const manualWx = ENV.wxMode !== 0;
@@ -720,7 +725,8 @@ function stepStorm(dt, anyStorm) {
 }
 function updateSky(dt) {
   const { CAM, GRADE, bloom, timeEl } = ctx;
-  if (ENV.realtime && !ctx.state.PLAY) { ENV.hour = getWibHour(); timeEl.value = ENV.hour; }
+  const curFrame = ctx.state.frame;
+  if (ENV.realtime && !ctx.state.PLAY && (curFrame === undefined || ctx.state._wibSyncFrame !== curFrame)) { ENV.hour = getWibHour(); if (timeEl) timeEl.value = ENV.hour; if (curFrame !== undefined) ctx.state._wibSyncFrame = curFrame; }
   const wxS = stepRainCells(dt);
   ENV.anyRain = wxS.anyRain; ENV.camRain = wxS.camRain;
   /* Pisahkan overcast global vs hujan lokal: Auto menjaga kontras blok kering vs blok hujan, Hujan & Badai menggelapkan langit monsun secara fisik! */

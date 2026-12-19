@@ -1,0 +1,33 @@
+/**
+ * Global-Coordinate 2.5D/3D Tiled Pedestrian NavField & Connectivity Entry Point.
+ */
+export {
+  createNavWorldTiles,
+  TILE_SIZE_M,
+  TILE_CELL_M,
+  TILE_DIM,
+  TILE_CELLS,
+  INV_TILE_SIZE,
+  INV_CELL_M,
+  SURF_VOID,
+  SURF_SOLID,
+  SURF_FORBIDDEN_BUSWAY,
+  SURF_CARRIAGEWAY,
+  SURF_SIDEWALK,
+  SURF_PLAZA,
+  SURF_PARK,
+  SURF_GANG_ALLEY,
+  SURF_CROSSWALK,
+  SURF_PARKING_WALKWAY,
+  SURF_STAIR_FLIGHT,
+  SURF_JPO_DECK,
+  SURF_HALTE_DECK,
+  SURF_STATION_PLATFORM,
+  SURF_NAMES,
+  isSurfWalkable,
+  isSurfHardBlocked,
+  CERTIFIED_REGIONS,
+  GAMBIR_BOUNDS,
+  GAMBIR_BORDER_PORTALS,
+  REGIONAL_CONNECTIVITY_GRAPH,
+} from '../../nav-world-tiles.js';

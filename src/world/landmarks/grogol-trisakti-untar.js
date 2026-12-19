@@ -277,33 +277,16 @@ export function initGrogolTrisaktiUntar(ctx) {
   /* Detailed Parked Jakarta Vehicle Helper (sedan / MPV / SUV with tinted cabin glass, wheels, bumpers & lamps!) */
   const putParkedCar = (wx, wz, yaw, bodyMat, yBase = 0.34, kind = 'sedan') => { parkVehicle(ctx, wx, wz, -yaw, yBase); };
 
-  /* Realistic Multi-Colored Indonesian Campus Motorcycle Row (scooter fairing, tires, saddle, handlebars & cowl — ZERO black brick caterpillars!) */
   const putMotoRow = (fr, u0, u1, vPos, yBase, step = 1.05, faceDir = 1) => {
     const motoPal = [matCarBlk, matCarRed, matWhiteClean, matUsaNavy, matCarSilv, matDarkCharc];
-    const bins = motoPal.map(() => []);
-    const darkParts = [], seatParts = [], lampParts = [];
+    const fd = faceDir >= 0 ? 1 : -1;
     let idx = 0;
     for (let u = u0; u <= u1 + 0.01; u += step) {
       const mIdx = Math.abs(idx * 5 + Math.round(u * 3 + vPos * 7)) % motoPal.length;
-      const fd = faceDir >= 0 ? 1 : -1;
-      /* Front & rear tires + rear fender */
-      darkParts.push(box(fr, u, vPos + fd * 0.54, yBase + 0.01, 0.16, 0.44, 0.44));
-      darkParts.push(box(fr, u, vPos - fd * 0.54, yBase + 0.01, 0.18, 0.44, 0.44));
-      /* Handlebar crossbar + stem */
-      darkParts.push(box(fr, u, vPos + fd * 0.38, yBase + 0.94, 0.62, 0.06, 0.08));
-      /* Colored scooter body fairing + front leg-shield cowl */
-      bins[mIdx].push(box(fr, u, vPos - fd * 0.10, yBase + 0.34, 0.44, 0.40, 1.02));
-      bins[mIdx].push(box(fr, u, vPos + fd * 0.44, yBase + 0.38, 0.42, 0.58, 0.30));
-      /* Stepped black saddle seat */
-      seatParts.push(box(fr, u, vPos - fd * 0.16, yBase + 0.74, 0.36, 0.14, 0.76));
-      /* Front headlamp & rear taillight */
-      lampParts.push(box(fr, u, vPos + fd * 0.60, yBase + 0.78, 0.22, 0.12, 0.06));
+      const c = motoPal[mIdx]?.color;
+      parkVehicle(ctx, ...fr.P(u, vPos), fr.ry - fd * Math.PI * 0.5, yBase, 'moto', c ? [c.r, c.g, c.b] : null);
       idx++;
     }
-    for (let i = 0; i < motoPal.length; i++) if (bins[i].length) mergePutLmk(motoPal[i], bins[i], -1);
-    mergePutLmk(matDarkCharc, darkParts, -1);
-    mergePutLmk(matCarBlk, seatParts, -1);
-    mergePutLmk(lbGlow, lampParts, -1);
   };
 
   /* Grounded Campus Lamp Post (keepMacro: true + proper upward taper so ZERO poles vanish on mobile!) */

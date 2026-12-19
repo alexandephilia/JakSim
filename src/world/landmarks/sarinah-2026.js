@@ -1,6 +1,7 @@
 import { tubeBetween } from '../arch/tectonic-kernel.js';
 import { buildSarinahAnjungan, sarinahSignature, SARINAH_ANJUNGAN } from './sarinah-anjungan.js';
 import { registerWorldSeat, registerWorldVenue } from '../../sim/citywide-world-intelligence.js';
+import { registerWalkSurface } from '../../sim/local-crowd-nav.js';
 
 // Public-photo alignment, not a floor survey. See docs/research/sarinah-anjungan-thamrin.md.
 // Horizontal coordinates follow the mapped podium, tower, recess and projecting
@@ -11,9 +12,9 @@ const apron = SARINAH_ANJUNGAN;
 
 function kit(ctx, fid, m) {
   const {frame, box, cyl} = ctx.LK;
-  const put = (mat, g, role = 'structure') => ctx.LMK.put(mat, g, fid, {owner:'sarinah_2026', role});
+  const put = (mat, g, role = 'structure', meta) => ctx.LMK.put(mat, g, fid, meta ? {owner:'sarinah_2026', role, ...meta} : {owner:'sarinah_2026', role});
   const origin = frame(0,0,0);
-  const slab = (mat,x,z,y,w,d,h,role) => put(mat,box(origin,x,z,y,w,h,d),role);
+  const slab = (mat,x,z,y,w,d,h,role,meta) => put(mat,box(origin,x,z,y,w,h,d),role,meta);
   const shrubs = [];
   function planter(x,z,y,w,d,height=.46) {
     slab(m.stone,x,z,y,w,d,height);
@@ -88,7 +89,11 @@ function podiumScreens(ctx, ring, m, k) {
   screen(WEST,421.4,WEST,413);
   // Two recessed flanks, fitted glass doorway and landing at the top tread.
   const landing = apron.stairTop+.09;
-  slab(m.stone,-450.54,427.5,.26,1.32,43.5,landing-.26,'ground');
+  slab(m.stone,-450.54,427.5,.26,1.32,43.5,landing-.26,'ground',{noSpatial:true});
+  registerWalkSurface(ctx, {
+    id: 'sarinah_anj_top', kind: 'landing', owner: 'sarinah_2026',
+    x0: -451.2, x1: -449.88, z0: 427.5 - 21.75, z1: 427.5 + 21.75, y: landing, solidBelow: true,
+  });
   slab(m.glass,-450.27,427.5,landing,.28,12.4,4.97,'glass');
   for (const dz of [-6,-3,-.15,.15,3,6]) slab(m.metal,-450.47,427.5+dz,landing,.13,.12,4.96);
   slab(m.dark,-451.49,427.5,7.85,2.95,12.42,.23);
@@ -155,7 +160,7 @@ function skydeck(ctx, ring, m, k) {
   }
   registerWorldVenue(ctx, {
     osmId: 'w97550317:podium', parentOsmId: 'w97550317',
-    x: -451.8, y: 2.88, z: 427.5, outX: -1, outZ: 0,
+    x: -450.85, y: 2.97, z: 427.5, outX: -1, outZ: 0,
     kind: 'mall', name: 'Sarinah Thamrin Mall', capacity: 260, openH: 10, closeH: 22,
     patioX: -460.0, patioZ: 427.5,
   });

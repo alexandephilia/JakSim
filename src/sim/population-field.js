@@ -383,9 +383,13 @@ export class PopulationField {
     if (sink) return this._demand(wCtx, sink);
     this._lastCtx = wCtx;
     if (this.ready && !this.referencePeak) this._stepReferencePeak();
-    const hour = wCtx?.hour ?? 12, rain = wCtx?.rain ?? 0, dis = wCtx?.disaster ?? 0;
-    const mode = wCtx?.dayMode || 'work';
-    const key = `${Math.floor(hour * 10)}|${mode}|${Math.round(rain * 10)}|${Math.round(dis * 20)}|${wCtx?.ramadan ? 1 : 0}|${wCtx?.lebaran ? 1 : 0}|${this._damageEpoch || 0}`;
+    const hour = wCtx?.hour ?? 12;
+    const rain = Number.isFinite(wCtx?.rainIntensity) ? wCtx.rainIntensity : (wCtx?.rain ?? 0);
+    const dis = Number.isFinite(wCtx?.disasterSeverity) ? wCtx.disasterSeverity : (wCtx?.disaster ?? (wCtx?.disasterActive ? 1 : 0));
+    const mode = wCtx?.dayMode ?? (wCtx?.dayModeCode === 2 ? 'cfd' : (wCtx?.dayModeCode === 1 ? 'friday' : 'work'));
+    const ramadan = Boolean(wCtx?.ramadanK > 0.05 || wCtx?.ramadan || wCtx?.eventMode === 'ramadan');
+    const lebaran = Boolean(wCtx?.lebaranK > 0.05 || wCtx?.lebaran || wCtx?.eventMode === 'lebaran');
+    const key = `${Math.floor(hour * 10)}|${mode}|${Math.round(rain * 10)}|${Math.round(dis * 20)}|${ramadan ? 1 : 0}|${lebaran ? 1 : 0}|${this._damageEpoch || 0}`;
     if (key === this._hourKey) return false;
     this._hourKey = key;
     const t0 = now();
@@ -411,11 +415,16 @@ export class PopulationField {
   }
 
   _demand(wCtx, sink) {
-    const hour = wCtx?.hour ?? 12, rain = Math.min(1, wCtx?.rain ?? 0), dis = wCtx?.disaster ?? 0;
-    const mode = wCtx?.dayMode || 'work';
+    const hour = wCtx?.hour ?? 12;
+    const rain = Math.min(1, Number.isFinite(wCtx?.rainIntensity) ? wCtx.rainIntensity : (wCtx?.rain ?? 0));
+    const dis = Number.isFinite(wCtx?.disasterSeverity) ? wCtx.disasterSeverity : (wCtx?.disaster ?? (wCtx?.disasterActive ? 1 : 0));
+    const mode = wCtx?.dayMode ?? (wCtx?.dayModeCode === 2 ? 'cfd' : (wCtx?.dayModeCode === 1 ? 'friday' : 'work'));
     const live = !sink, inProg = sink || this.inProgress;
-    const weekend = mode === 'cfd' || mode === 'weekend', friday = mode === 'friday' || mode === 'jumat';
-    const lebaran = wCtx?.lebaran ? 0.45 : 1, ramadan = !!wCtx?.ramadan;
+    const weekend = mode === 'cfd' || mode === 'weekend' || mode === 2 || wCtx?.dayModeCode === 2;
+    const friday = mode === 'friday' || mode === 'jumat' || mode === 1 || wCtx?.dayModeCode === 1;
+    const lebaranK = Number.isFinite(wCtx?.lebaranK) ? wCtx.lebaranK : (wCtx?.lebaran || wCtx?.eventMode === 'lebaran' ? 1 : 0);
+    const lebaran = lebaranK > 0.05 ? (1 - 0.55 * Math.min(1, lebaranK)) : 1;
+    const ramadan = Boolean(wCtx?.ramadanK > 0.05 || wCtx?.ramadan || wCtx?.eventMode === 'ramadan');
     /* Purpose multipliers for the day type and conditions. */
     const pm = this._pm || (this._pm = new Float32Array(N_PURPOSE));
     pm[P_WORK] = (weekend ? 0.22 : 1) * (lebaran < 1 ? 0.2 : 1);
@@ -588,8 +597,11 @@ export class PopulationField {
       this.meanCellWalkRate = Math.max(1, wSum / Math.max(1, nc));
       this.maxCellWalkRate = wMax;
     }
-    /* Freight: deliveries to retail/F&B/markets, vans by day, trucks mostly at night. */
-    const vanK = profileAt(OUT_PROFILE[P_SHOP], hour + 1.5) * 24, truckK = hour >= 21 || hour < 5 ? 2.4 : 0.45;
+    /* Freight: deliveries to retail/F&B/markets, vans by day, trucks smoothly ramped across 20.5..21.5 and 4.5..5.5. */
+    const vanK = profileAt(OUT_PROFILE[P_SHOP], hour + 1.5) * 24;
+    const hMod = ((hour % 24) + 24) % 24;
+    const fT = hMod >= 12 ? Math.max(0, Math.min(1, hMod - 20.5)) : (1 - Math.max(0, Math.min(1, hMod - 4.5)));
+    const truckK = 0.45 + (2.4 - 0.45) * (fT * fT * (3 - 2 * fT));
     for (let ci = 0; ci < nc; ci++) {
       const retail = this.cellAttr[ci * N_PURPOSE + P_SHOP] + this.cellAttr[ci * N_PURPOSE + P_EAT];
       if (retail <= 0) continue;

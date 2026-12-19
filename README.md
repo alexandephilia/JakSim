@@ -323,6 +323,8 @@ npm run dev
 
 Open **[http://127.0.0.1:8098/](http://127.0.0.1:8098/)** in a WebGL2-capable browser.
 
+For the [experimental WebGPU backends](docs/hybrid-webgpu.md), append `?backend=webgpu-native` (live 50/50 WebGL2 vs zero-bridge Native WebGPU split), `?backend=webgpu-native&split=1` (100% exclusive Native WebGPU render graph with single-encoder GPU compute and indirect draw), or `?backend=webgpu` (legacy mote-pass bridge baseline). Use `window.__dio.setNativeSplit(0..1)` and `window.__dio.backendAudit()` to control and inspect the backend. WebGL2 remains the default with zero WebGPU bytes downloaded.
+
 For a production build, local preview, and full verification (`npm test` + `audit:perf` + `audit:geo` + `build`):
 
 ```bash

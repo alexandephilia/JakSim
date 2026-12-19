@@ -89,7 +89,7 @@ export const KM_TD_VERIFIED_BUILDINGS = {
   w156921632:  { n: 'Aula Komplek Bank Indonesia (BI)', t: 'public', rf: 1, h: 7.8, st: 1, c: '#e5dfd2', kmRoofStyle: 6.00, forceH: true },
   w494561858:  { n: 'TK Yasporbi III Kemanggisan', t: 'school', rf: 1, h: 5.6, st: 1, c: '#eae3d4', kmRoofStyle: 6.00, forceH: true },
   w162929136:  { n: 'Masjid Al Hidayah Kemanggisan', t: 'mosque', rf: 0, h: 8.6, st: 3, c: '#eceae4', dome: 1, forceH: true },
-  w494561816:  { n: 'Masjid Al-Amin Kemanggisan', t: 'mosque', rf: 1, h: 7.6, st: 1, c: '#eae5da', kmRoofStyle: 6.00, forceH: true },
+  // w494561816 (Masjid Al-Amin Kemanggisan) promoted to bespoke own:true in osm-buildings.js + arjuna-mega-rear-overhaul.js
   w494099993:  { n: 'Mushola Falahuddarain Kemanggisan', t: 'mosque', rf: 1, h: 7.2, st: 1, c: '#eae6dc', dome: 1, forceH: true },
   w494099381:  { n: 'Masjid Jami Al-Mubarok', t: 'mosque', rf: 1, h: 7.5, st: 1, c: '#ebe7de', dome: 1, forceH: true },
   w120910940:  { n: 'Masjid Al Muhajirin Slipi', t: 'mosque', rf: 1, h: 9.5, st: 1, c: '#eae5da', dome: 1, forceH: true },
@@ -115,6 +115,8 @@ const KM_TD_INFILL_EXCL = [
   [-4450, -3960,   42, 228], // Tol Jakarta-Tangerang, Jl. Arjuna Utara/Selatan, Hotel Mega Anggrek, PT Pupuk + Parking Lot, Komplek BI North
   [-4372, -4302, -262, -108], // Gedung Data Tomang + south parking lot + Pengairan Tennis Courts
   [-4336, -4298,  272,  320], // Komplek BI Outdoor Tennis Court (Street View sv_09, timur TK Yasporbi!)
+  [-4190, -4060,  200,  282], // Gated walled estate/villa compounds & backyard swimming pool behind Hotel Mega Anggrek
+  [-4202, -4174,  342,  382], // Neighborhood pocket park w500853764 west of Masjid Al-Amin
   [-4168, -4082,  342,  508], // Masjid Al-Amin + GOR Sasana Krida + blue outdoor Tennis Court + basketball half-court + park trees
   [-4298, -4238,  538,  598], // Masjid Al Hidayah + white-tiled plaza
   [-3902, -3842,  510,  682], // Shell Kemanggisan-1 + Shell Select + verified vacant green scrub lot west of Shell
@@ -200,7 +202,8 @@ export function hydrateKemanggisanTanjungDuren(REC, { placeInfill, pts2, centroi
 
     // Recover real-world Jakarta terracotta/brown/zinc pitched roofs on untagged residential & kampung polygons!
     // (In raw OSM, 499/499 buildings in Tanjung Duren Selatan & 712/1284 in Kemanggisan had rf=0 flat boxes!)
-    if (!r.t && r.rf === 0 && A <= 420 && (r.h || 7) <= 13.5) {
+    const maxPitchArea = (sub === 'KM-KOMPLEK-BI' || sub === 'KM-KAMPUNG-JAYA') ? 620 : 420;
+    if (!r.t && r.rf === 0 && A <= maxPitchArea && (r.h || 7) <= 13.5) {
       if (sub === 'TD-KAMPUNG') {
         // Hyper-dense kampung east of Jl. Way Besay: 92% pitched zinc/asbes/terracotta 1-2F kampung houses
         r.rf = hv < 0.92 ? 1 : 0;

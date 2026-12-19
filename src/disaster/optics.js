@@ -2,10 +2,10 @@ import { Vector3 } from 'three';
 import { craterUniforms } from './crater-shader.js';
 import { meteorCap } from './meteor.js';
 import { arrival, impactEnergy, nuclearProfile, sizeOf } from './energy.js';
-import { COLUMNS } from './nuclear-cloud.js';
+import { COLUMNS, MUSH_STRIDE } from './nuclear-cloud.js';
 
 // vec4 slots per raymarched mushroom in uMush (see post/dust-wake.js).
-export const MUSH_STRIDE = 11;
+export { MUSH_STRIDE };
 
 // Seismic camera response, tuned per strike size (gameplay feel, not
 // seismology). s = 0 kecil .. 1 raksasa. A small strike is a sharp, fast
@@ -500,21 +500,23 @@ export function createOptics(ctx, sim) {
         const c = selected[i], e = c.e, age = sim.time-e.time, k = i*MUSH_STRIDE;
         const fade = Math.min(1,(e.lifetime-age)/(e.lifetime*.32))*Math.min(1,age*10);
         const R = c.wide*.57, a = Math.max(1,c.minor);
-        const skirt = Math.min(e.crater*1.24, c.span*1.12);
+        const skirt = c.skirtR;
+        const vortexK = c.vortexK || 0;
+        u.uMushForm?.value[i].set(c.groundK, c.intakeK, (ctx.REDUCED ? .32 : 1) * c.pyroK, c.capLift - vortexK);
         const dx = c.x-e.x, dz = c.z-e.z;
         // dust-wake.js shears the evaporating ring downwind by up to 1 + .85 evap
         // and shifts it 2.1 tube: the march box must hold that, or it cuts a gap.
         const ev = c.ringEvap || 0, tube = c.ringTube || 0;
         const collar = (c.ringOn > .0004 ? (c.ringOut || 0) * (1 + .90 * ev) + (2.8 + 2.2 * ev) * tube + Math.hypot(c.collarDX || 0, c.collarDZ || 0) : 0);
         const domePad = (c.domeHold || 0) > .01 ? c.span * 1.38 : 0;
-        const out = Math.max(R*(1+c.skew)+a*1.95,skirt*1.28+c.stemR*2.4,c.span*.92,domePad,collar) + Math.hypot(c.footX,c.footZ);
+        const out = Math.max(R*(1+c.skew*c.lobeK+.30*vortexK)+a*(2.10+.32*c.capLift),skirt*1.28+c.stemR*2.4,c.span*.92,domePad,collar) + Math.hypot(c.footX,c.footZ);
         M[k].set(e.x,e.y,e.z,Math.max(1,c.top));
-        M[k+1].set(dx,dz,Math.max(1,c.stemR),c.skew);
+        M[k+1].set(dx,dz,Math.max(1,c.stemR),c.skew*c.lobeK);
         M[k+2].set(R,a,c.capY,c.flat);
         M[k+3].set(c.rotation,c.feed,(ctx.REDUCED ? .32 : 1)*c.glow,c.ember);
         M[k+4].set(fade,c.roll,c.span,skirt);
         M[k+5].set(Math.min(e.x,c.x)-out,e.y-e.depth-4,Math.min(e.z,c.z)-out,age);
-        M[k+6].set(Math.max(e.x,c.x)+out,Math.max(e.y+c.top+a*1.65+c.span*.28,e.y+domePad*1.12,c.ringOn>.0004 ? e.y+(c.ringY??0)+(c.ringBulge||0)+3*(c.ringTube||0) : 0),Math.max(e.z,c.z)+out,c.phase);
+        M[k+6].set(Math.max(e.x,c.x)+out,Math.max(e.y+c.top+a*1.98+c.span*.28,e.y+domePad*1.12,c.ringOn>.0004 ? e.y+(c.ringY??0)+(c.ringBulge||0)+3*(c.ringTube||0) : 0),Math.max(e.z,c.z)+out,c.phase);
         M[k+7].set(c.footX,c.footZ,c.twist,c.source);
         M[k+8].set(c.ringEvap||0,c.ringMass??0,c.collarDX||0,c.collarDZ||0);
         M[k+9].set(e.y+(c.ringY??0),c.ringOut||0,Math.max(1,c.ringTube||0),c.ringOn||0);

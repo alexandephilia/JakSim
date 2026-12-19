@@ -74,15 +74,24 @@ export function createDisasterUI(ctx, sim) {
   const { $, canvas, MOUSE } = ctx;
   const scope = ctx.resources.createScope('disaster-ui');
   const listen = scope.trackListener;
-  const dock = $('#dock'), dockCity = $('#dockCity'), dockMore = $('#dockMore');
+  const dock = $('#dock'), dockSlide = $('#dockSlide'), dockCity = $('#dockCity'), dockMore = $('#dockMore');
   const trigger = $('#disaster-btn'), panel = $('#disaster-panel');
   const title = $('#disaster-title'), cancelBtn = $('#disaster-cancel'), backLabel = $('#disaster-back-label');
   const categoriesEl = $('#disaster-categories'), familiesEl = $('#disaster-families');
+  const deckEl = $('#disaster-deck');
+  const teleCanvas = $('#disaster-tele-canvas'), teleReach = $('#disaster-tele-reach'), teleNote = $('#disaster-tele-note');
   const sizes = $('#disaster-sizes'), choices = [...sizes.querySelectorAll('[data-size]')];
   const status = $('#disaster-status'), resetCity = $('#disaster-reset');
   const preview = createPreview(ctx, scope);
   const view = new THREE.Matrix4(), projection = new THREE.Matrix4(), ndc = new THREE.Vector3();
-  let generation = 0, ready = false, failed = false, preparedFn = null;
+  const teleCtx = teleCanvas?.getContext?.('2d') || null;
+  let teleMaxReach = 1;
+  for (const key in sim.profiles) {
+    const r = sim.profiles[key]?.reach || 0;
+    if (r > teleMaxReach) teleMaxReach = r;
+  }
+  let teleKey = null, teleDrawAt = -1, teleW = 0, teleH = 0, teleDpr = 0, hoveredSize = null;
+  let generation = 0, ready = false, failed = false, preparedFn = null, prewarming = false;
   const catRealistic = $('#disaster-cat-realistic'), catScifi = $('#disaster-cat-scifi');
   const catButtons = [catRealistic, catScifi].filter(Boolean);
   const meteor = $('#disaster-meteor'), nuclear = $('#disaster-nuclear'), quake = $('#disaster-quake'), alien = $('#disaster-alien');
@@ -152,8 +161,106 @@ export function createDisasterUI(ctx, sim) {
     queued = pinned && !failed;
     if (queued && ready) submit();
   }
+  const teleNoteFor = (key, p) => {
+    if (!p) return '';
+    if (p.quake) return key === 'crustal' ? 'fault sway' : key === 'megathrust' ? 'surge wave' : 'deep shear';
+    if (p.alien) return key === 'incursion' ? '3× squad' : `1× ${p.subtitle || ''}`;
+    if (p.nuclear) return p.regional ? 'regional blast' : 'local blast';
+    return `${p.crater} m crater`;
+  };
+  function activeTeleKey() {
+    if (hoveredSize && sim.profiles[hoveredSize] && familyOf(sim.profiles[hoveredSize]) === family) return hoveredSize;
+    if (size && sim.profiles[size] && familyOf(sim.profiles[size]) === family) return size;
+    return choices.find(b => !b.hidden)?.dataset?.size || null;
+  }
+  function drawTelemetry(nowMs, force = false) {
+    if (panel.hidden || !category) return;
+    const key = activeTeleKey();
+    const p = key ? sim.profiles[key] : null;
+    if (!p) return;
+    const animated = (p.quake || key === 'incursion') && !ctx.REDUCED;
+    if (!force && key === teleKey && (!animated || nowMs - teleDrawAt < 33)) return;
+    teleDrawAt = nowMs;
+    if (key !== teleKey) {
+      teleKey = key;
+      if (teleReach) teleReach.textContent = `${p.reach} m`;
+      if (teleNote) teleNote.textContent = teleNoteFor(key, p);
+    }
+    if (!teleCtx || !teleCanvas) return;
+    const dpr = Math.min(2, (typeof devicePixelRatio === 'number' && devicePixelRatio > 0) ? devicePixelRatio : 1);
+    const w = teleCanvas.clientWidth || 72;
+    const h = teleCanvas.clientHeight || 64;
+    if (w !== teleW || h !== teleH || dpr !== teleDpr) {
+      teleW = w;
+      teleH = h;
+      teleDpr = dpr;
+      teleCanvas.width = Math.round(w * dpr);
+      teleCanvas.height = Math.round(h * dpr);
+    }
+    teleCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    teleCtx.clearRect(0, 0, w, h);
+    const cx = w * 0.5, cy = h * 0.5;
+    const maxR = Math.min(w, h) * 0.44;
+    const t = nowMs * 0.001;
+    // Reference scale hairline so Meteor vs Nuclear reach reads honestly against teleMaxReach.
+    teleCtx.strokeStyle = 'rgba(246,247,242,.08)';
+    teleCtx.lineWidth = 1;
+    teleCtx.beginPath();
+    teleCtx.arc(cx, cy, maxR, 0, Math.PI * 2);
+    teleCtx.stroke();
+    if (p.quake) {
+      const amp = key === 'crustal' ? 14 : key === 'megathrust' ? 10 : 8;
+      const freq = key === 'intraslab' ? 0.34 : 0.22;
+      teleCtx.strokeStyle = '#c9f23b';
+      teleCtx.lineWidth = 1.4;
+      teleCtx.beginPath();
+      for (let x = 4; x < w - 4; x += 2) {
+        const env = Math.sin(((x - 4) / (w - 8)) * Math.PI);
+        const y = cy + Math.sin(x * freq - t * 4.2) * amp * env;
+        if (x === 4) teleCtx.moveTo(x, y);
+        else teleCtx.lineTo(x, y);
+      }
+      teleCtx.stroke();
+      return;
+    }
+    const normReach = Math.max(0.24, Math.min(1, p.reach / teleMaxReach));
+    const R = normReach * maxR;
+    const rCr = p.crater > 0 ? Math.max(3, (p.crater / p.reach) * R) : 0;
+    teleCtx.strokeStyle = 'rgba(201,242,59,.78)';
+    teleCtx.fillStyle = 'rgba(201,242,59,.10)';
+    teleCtx.lineWidth = 1.3;
+    teleCtx.beginPath();
+    teleCtx.arc(cx, cy, R, 0, Math.PI * 2);
+    teleCtx.fill();
+    teleCtx.stroke();
+    if (key === 'incursion') {
+      teleCtx.fillStyle = '#c9f23b';
+      for (let k = 0; k < 3; k++) {
+        const ang = (k / 3) * Math.PI * 2 + (ctx.REDUCED ? 0 : t * 0.25);
+        teleCtx.beginPath();
+        teleCtx.arc(cx + Math.cos(ang) * R * 0.52, cy + Math.sin(ang) * R * 0.52, 2.5, 0, Math.PI * 2);
+        teleCtx.fill();
+      }
+    } else if (rCr > 0) {
+      teleCtx.strokeStyle = '#f6f7f2';
+      teleCtx.fillStyle = 'rgba(201,242,59,.36)';
+      teleCtx.lineWidth = 1.1;
+      teleCtx.beginPath();
+      teleCtx.arc(cx, cy, rCr, 0, Math.PI * 2);
+      teleCtx.fill();
+      teleCtx.stroke();
+    }
+    teleCtx.strokeStyle = '#f6f7f2';
+    teleCtx.lineWidth = 1;
+    teleCtx.beginPath();
+    teleCtx.moveTo(cx - 3, cy);
+    teleCtx.lineTo(cx + 3, cy);
+    teleCtx.moveTo(cx, cy - 3);
+    teleCtx.lineTo(cx, cy + 3);
+    teleCtx.stroke();
+  }
   function disarm() {
-    size = target = null;
+    size = target = hoveredSize = null;
     pinned = dirty = false;
     preview(null);
     ctx.disasterTap = undefined;
@@ -175,13 +282,15 @@ export function createDisasterUI(ctx, sim) {
     }
   }
   function dockBodyClipTop() {
-    if (!dock?.getBoundingClientRect || !dockMore?.getBoundingClientRect) return 44;
-    const dr = dock.getBoundingClientRect(), mr = dockMore.getBoundingClientRect();
+    const anchor = dockSlide?.getBoundingClientRect ? dockSlide : dock;
+    if (!anchor?.getBoundingClientRect || !dockMore?.getBoundingClientRect) return 44;
+    const dr = anchor.getBoundingClientRect(), mr = dockMore.getBoundingClientRect();
     return Math.max(24, mr.top - dr.top - 1);
   }
   function bodyClipTop() {
-    if (!dock?.getBoundingClientRect || !sizes?.getBoundingClientRect) return dockBodyClipTop();
-    const dr = dock.getBoundingClientRect(), sr = sizes.getBoundingClientRect();
+    const anchor = dockSlide?.getBoundingClientRect ? dockSlide : dock;
+    if (!anchor?.getBoundingClientRect || !sizes?.getBoundingClientRect) return dockBodyClipTop();
+    const dr = anchor.getBoundingClientRect(), sr = sizes.getBoundingClientRect();
     return Math.max(dockBodyClipTop(), sr.top - dr.top - 2);
   }
   function suspend() {
@@ -200,7 +309,6 @@ export function createDisasterUI(ctx, sim) {
     generation++;
     suspendedSize = null;
     if (panel.hidden) return;
-    const clipTop = dockBodyClipTop();
     // Capture outgoing BEFORE stopping active reveal so mid-flight clicks reuse the live GPU canvas!
     const outgoing = ctx.captureHudSheet?.(dock, cacheKeyNow());
     disarm();
@@ -213,6 +321,7 @@ export function createDisasterUI(ctx, sim) {
       ctx.revealHudSheet?.(null);
       return;
     }
+    const clipTop = dockBodyClipTop();
     focus(trigger);
     // Body-only liquid sweep (clipTop > 0) keeps #timecard & #dockTog live in DOM!
     ctx.revealHudSheet?.(dock, null, null, outgoing, { clipTop, dir: -1, cacheKey: 'city' });
@@ -235,7 +344,9 @@ export function createDisasterUI(ctx, sim) {
     title.textContent = 'Disasters';
     if (categoriesEl) categoriesEl.hidden = false;
     if (familiesEl) familiesEl.hidden = true;
+    if (deckEl) deckEl.hidden = true;
     sizes.hidden = true;
+    teleKey = null;
     sync();
     if (dockMore) dockMore.scrollTop = 0;
     focus(focusCat === 'scifi' ? catScifi : catRealistic);
@@ -272,7 +383,11 @@ export function createDisasterUI(ctx, sim) {
     setBackControl(false);
     title.textContent = catCfg.title;
     if (categoriesEl) categoriesEl.hidden = true;
-    if (familiesEl) familiesEl.hidden = false;
+    if (familiesEl) {
+      familiesEl.hidden = false;
+      familiesEl.setAttribute('data-solo', String(catFams.length === 1));
+    }
+    if (deckEl) deckEl.hidden = false;
     for (let i = 0; i < familyTabs.length; i++) {
       const tab = familyTabs[i], fam = familyOrder[i];
       const inCat = catFams.includes(fam);
@@ -286,6 +401,7 @@ export function createDisasterUI(ctx, sim) {
     sizes.setAttribute('aria-label', PAGES[family]?.label || 'Disaster options');
     for (const b of choices) b.hidden = familyOf(sim.profiles[b.dataset.size]) !== family;
     sync(message);
+    drawTelemetry(typeof performance !== 'undefined' ? performance.now() : 0, true);
     if (dockMore) dockMore.scrollTop = 0;
     const first = choices.find(b => !b.hidden);
     if (fullBody) focus(first || familyTabs.find(t => !t.hidden));
@@ -351,6 +467,7 @@ export function createDisasterUI(ctx, sim) {
       pick(innerWidth / 2, innerHeight / 2, false);
     } else preview(target, sim.profiles[size]);
     sync();
+    drawTelemetry(typeof performance !== 'undefined' ? performance.now() : 0, true);
     if (!initial) {
       ctx.revealHudSheet?.(dock, button, point, null, { clipTop: dockBodyClipTop() });
       ctx.warmHudSheet?.(dock, cacheKeyNow(), 440);
@@ -416,6 +533,7 @@ export function createDisasterUI(ctx, sim) {
         if (t >= 1.03) shot = null;
       }
     }
+    if (!panel.hidden && category) drawTelemetry(typeof performance !== 'undefined' ? performance.now() : 0);
     if (!size || pinned) return;
     const camera = ctx.state.cam;
     if (dirty || !view.equals(camera.matrixWorld) || !projection.equals(camera.projectionMatrix)) {
@@ -426,20 +544,33 @@ export function createDisasterUI(ctx, sim) {
   ctx.closeDisasters = reset;
   ctx.suspendDisasters = suspend;
   ctx.resumeDisasters = resume;
+  const warmDock = key => {
+    if (!dock?.classList?.contains?.('collapsed')) ctx.warmHudSheet?.(dock, key, 0);
+  };
   const prewarmSim = () => {
-    if (preparedFn === sim.prepare) return;
+    if (panel.hidden) warmDock('city');
+    if (preparedFn === sim.prepare || prewarming) return;
+    prewarming = true;
     Promise.resolve().then(() => sim.prepare()).then(res => {
       if (scope.disposed) return;
       if (res !== false) {
         ready = true;
         preparedFn = sim.prepare;
       }
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => { prewarming = false; });
   };
   listen(trigger, 'pointerenter', prewarmSim);
+  listen(trigger, 'focus', () => { if (panel.hidden && !failed) warmDock('city'); });
   listen(trigger, 'click', open);
+  const warmCurrentDisaster = () => { if (!panel.hidden) warmDock(cacheKeyNow()); };
+  if (cancelBtn) {
+    listen(cancelBtn, 'pointerenter', warmCurrentDisaster);
+    listen(cancelBtn, 'focus', warmCurrentDisaster);
+  }
   for (const btn of catButtons) {
     const cat = btn.dataset?.category || (btn === catScifi ? 'scifi' : 'realistic');
+    listen(btn, 'pointerenter', warmCurrentDisaster);
+    listen(btn, 'focus', warmCurrentDisaster);
     listen(btn, 'click', () => openCategory(cat));
   }
   for (let i = 0; i < familyTabs.length; i++) {
@@ -463,6 +594,18 @@ export function createDisasterUI(ctx, sim) {
       button.setAttribute('aria-label', button.getAttribute('aria-label') + ' meteor, ' + diameter + ' meters in diameter');
     }
     button.setAttribute('aria-describedby', status.id);
+    listen(button, 'pointerenter', () => {
+      hoveredSize = button.dataset.size;
+      drawTelemetry(typeof performance !== 'undefined' ? performance.now() : 0, true);
+    });
+    listen(button, 'pointerleave', () => {
+      if (hoveredSize === button.dataset.size) hoveredSize = null;
+      drawTelemetry(typeof performance !== 'undefined' ? performance.now() : 0, true);
+    });
+    listen(button, 'focus', () => {
+      hoveredSize = button.dataset.size;
+      drawTelemetry(typeof performance !== 'undefined' ? performance.now() : 0, true);
+    });
     listen(button, 'click', e => select(button, false, e.detail > 0 ? { x: e.clientX, y: e.clientY } : null));
   }
   if (familiesEl) {

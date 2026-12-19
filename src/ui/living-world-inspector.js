@@ -253,7 +253,7 @@ export function initLivingWorldInspector(ctx) {
       lines.push(`HUMAN #${cid >= 0 ? cid : p.id}  slot=${p.id}`);
       lines.push(`role=${p.arch} profile=${p.styleId} hh=${hhId}`);
       lines.push(`state=${p.st} goal=${GOAL_NAMES[gCode] || gCode}`);
-      lines.push(`wait=${WAIT_REASON_NAMES[p.waitReason || 0] || 'none'} resTx=${p.resTxId ?? -1}`);
+      lines.push(`wait=${(typeof p.waitReason === 'string' && p.waitReason) ? p.waitReason : (WAIT_REASON_NAMES[(typeof p.waitReason === 'number' ? p.waitReason : p.waitReasonCode) || 0] || 'none')} resTx=${p.resTxId ?? -1}`);
       lines.push(`pos=(${Math.round(p.x)}, ${Math.round(p.z)}) goal=(${Math.round(p.goalX || 0)}, ${Math.round(p.goalZ || 0)})`);
       if (cid >= 0 && led && led.needsPacked) {
         const np = led.needsPacked[cid] >>> 0;

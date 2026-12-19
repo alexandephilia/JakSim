@@ -82,11 +82,11 @@ export function parseOsmTurnLanes(turnLanesStr, laneCount) {
       masks[0] = ALL;
     } else if (n === 2) {
       masks[0] = (1 << TURN_LEFT) | (1 << TURN_STRAIGHT);
-      masks[1] = (1 << TURN_STRAIGHT) | (1 << TURN_RIGHT);
+      masks[1] = (1 << TURN_STRAIGHT) | (1 << TURN_RIGHT) | (1 << TURN_UTURN);
     } else {
       masks[0] = (1 << TURN_LEFT) | (1 << TURN_STRAIGHT);
       for (let i = 1; i < n - 1; i++) masks[i] = (1 << TURN_STRAIGHT);
-      masks[n - 1] = (1 << TURN_STRAIGHT) | (1 << TURN_RIGHT);
+      masks[n - 1] = (1 << TURN_STRAIGHT) | (1 << TURN_RIGHT) | (1 << TURN_UTURN);
     }
     return masks;
   }
@@ -109,6 +109,24 @@ export function parseOsmTurnLanes(turnLanesStr, laneCount) {
     masks[i] = m || ALL;
   }
   return masks;
+}
+
+/**
+ * Query whether `laneIdx` on `arm` is legally allowed to execute `turnKind` under OSM `turn:lanes`
+ * (or Indonesian LHT default discipline when `arm.laneTurnMasks` is absent). Zero allocations.
+ */
+export function isLaneAllowedForTurn(arm, laneIdx, turnKind = TURN_STRAIGHT) {
+  const bit = 1 << (turnKind & 3);
+  if (arm && arm.laneTurnMasks && arm.laneTurnMasks.length > 0) {
+    const li = clamp(laneIdx | 0, 0, arm.laneTurnMasks.length - 1);
+    return (arm.laneTurnMasks[li] & bit) !== 0;
+  }
+  const n = arm ? Math.max(1, arm.lanes | 0) : 1;
+  if (n <= 1) return true;
+  const li = clamp(laneIdx | 0, 0, n - 1);
+  if (turnKind === TURN_LEFT) return li === 0;
+  if (turnKind === TURN_RIGHT || turnKind === TURN_UTURN) return li === n - 1;
+  return true;
 }
 
 /**
@@ -180,12 +198,18 @@ export function evaluateMovementConflict(mA, mB) {
     if (segsCross2D(mA.p0x, mA.p0z, mA.p1x, mA.p1z, mB.p0x, mB.p0z, mB.p1x, mB.p1z)) {
       return CONFLICT_CROSS;
     }
-    /* Straight streams from perpendicular arms always cross in the box */
+    /* Straight or right-turn streams from perpendicular arms cross unless one is a non-intersecting LHT curb left turn */
     if (mA.turnKind === TURN_STRAIGHT && mB.turnKind === TURN_STRAIGHT) {
       return CONFLICT_CROSS;
     }
-    if (mA.turnKind === TURN_RIGHT || mB.turnKind === TURN_RIGHT) {
+    if (mA.turnKind === TURN_RIGHT && mB.turnKind === TURN_RIGHT) {
       return CONFLICT_CROSS;
+    }
+    if (mA.turnKind === TURN_STRAIGHT && mB.turnKind === TURN_RIGHT) {
+      if ((mA.inTx * mB.inTz - mA.inTz * mB.inTx) > 0) return CONFLICT_CROSS;
+    }
+    if (mB.turnKind === TURN_STRAIGHT && mA.turnKind === TURN_RIGHT) {
+      if ((mB.inTx * mA.inTz - mB.inTz * mA.inTx) > 0) return CONFLICT_CROSS;
     }
   }
   return CONFLICT_NONE;
@@ -222,9 +246,9 @@ function angleDiffAbs(a, b) {
 export function synthesizeSignalPlan(junction) {
   const arms = junction.arms;
   const nArms = arms.length;
-  const clearDist = clamp(junction.boxRadius * 2.1, 12, 34);
+  const clearDist = clamp(junction.boxRadius * 2.1, 12, 38);
   const yellowSec = junction.maxSpeed >= 13 ? 3.2 : 3.0;
-  const allRedSec = clamp(clearDist / 14.0, 1.5, 2.0);
+  const allRedSec = clamp(clearDist / 11.5, 1.5, 3.6);
 
   /* Group incoming arms into directional axes (opposite headings within 34 deg share an axis,
      provided they are not separated by conflicting turns) */
@@ -547,9 +571,11 @@ export function buildJunctionTopology({
     const nA = nodeList[a], nB = nodeList[b];
     if (Math.abs(nA.y - nB.y) > 2.4) continue; // Strict vertical layer isolation!
     if (!isRealJunctionNode(nA) || !isRealJunctionNode(nB)) continue;
+    const isRbWay = (r, edge) => Boolean(edge?._isRoundaboutRing || (r && (r.j === 'roundabout' || (/bundaran/i.test(r.n || '') && r.o))));
     const bothSig = nodeNearSig[a] && nodeNearSig[b];
     const maxConnLen = bothSig ? 42.0 : 24.0;
     const dist = Math.hypot(nA.x - nB.x, nA.z - nB.z);
+    if (isRbWay(e.r, e) && dist >= 6.5) continue;
     if (e.pl.L <= maxConnLen && dist <= maxConnLen) {
       unite(a, b);
     }
@@ -597,6 +623,7 @@ export function buildJunctionTopology({
   /* Build Junction objects */
   const junctions = [];
   const edgeToJunction = new Map();
+  const internalEdgeToJunction = new Map();
   const nodeClusterToJunc = new Map();
 
   for (const [root, clNodes] of clusterMap) {
@@ -665,6 +692,7 @@ export function buildJunctionTopology({
       internalEdges,
       movements: [],
       movMap: new Map(),
+      movByTurnMap: new Map(),
       conflictMatrix: null, // Uint8Array(M * M)
       plan: null,
       maxPriority: 0,
@@ -756,6 +784,11 @@ export function buildJunctionTopology({
       edgeToJunction.set(j.arms[i].edgeId, { junction: j, arm: j.arms[i] });
     }
 
+    for (let i = 0; i < j.internalEdges.length; i++) {
+      const ie = j.internalEdges[i];
+      ie._internalJuncId = jId;
+      internalEdgeToJunction.set(ie.i, j);
+    }
     for (let i = 0; i < clNodes.length; i++) clNodes[i]._jid = jId;
     nodeClusterToJunc.set(root, j);
     junctions.push(j);
@@ -847,41 +880,87 @@ export function buildJunctionTopology({
   bindSignNodes(stopNodes, CTRL_STOP);
   bindSignNodes(giveWayNodes, CTRL_GIVE_WAY);
 
-  /* Promote major unsignalized multi-arterial ground intersections (>= 2 crossing trunk/primary/secondary axes
-     separated by >= 40 deg, >= 2 non-toll arterial arms, no explicit STOP/GIVE_WAY signs, not overlapping an
-     existing signalized junction within 38 m) so Jakarta's divided dual-carriageway arterial grid (Patung Kuda,
-     SCBD 4-ways, Sudirman-Karet/Benhil, Monas NW/NE) runs coordinated APILL control without promoting ramps or
-     arterial-vs-residential side streets. */
+  /* Promote major unsignalized ground intersections across ALL Jakarta regions (Jakpus, Jakbar, Jaksel)
+     using Dishub DKI Jakarta hierarchy so regional arterials & major collectors never go unsignalized:
+       Tier 1: arterial (>=4) x arterial (>=4), >=2 crossing axes (>=40 deg), >=38 m spacing
+       Tier 2: arterial (>=4) x collector (>=3), >=2 crossing axes (>=40 deg), >=68 m spacing
+       Tier 3: collector (>=3) x collector (>=3) with >=3 arms & >=2 crossing axes, >=92 m spacing
+     Strictly excludes elevated strata, tollways/ramps, busway-only links, STOP/GIVE_WAY arms, and roundabouts. */
   const _sigPts = [];
   for (let i = 0; i < junctions.length; i++) {
     if (junctions[i].control === CTRL_SIGNALIZED) _sigPts.push([junctions[i].x, junctions[i].z]);
   }
-  let promotedArterialSignals = 0;
-  for (let i = 0; i < junctions.length; i++) {
-    const j = junctions[i];
-    if (j.control === CTRL_SIGNALIZED || j.isElevated || j.roadCount < 2) continue;
-    const nonToll = j.arms.filter(a => !a.isToll);
-    if (nonToll.length < 2) continue;
-    if (nonToll.some(a => a.control === CTRL_STOP || a.control === CTRL_GIVE_WAY)) continue;
-    const artArms = nonToll.filter(a => a.priority >= 4 && !a.isBus && !String(a.roadClass || '').endsWith('_link'));
-    if (artArms.length < 2) continue;
-    const artAxes = [];
-    for (let a = 0; a < artArms.length; a++) {
-      const h = artArms[a].heading;
-      if (!artAxes.some(ref => angleDiffAbs(h, ref) < 0.70 || angleDiffAbs(h, ref + Math.PI) < 0.70)) {
-        artAxes.push(h);
+  const _hasSigWithin = (x, z, minD) => {
+    const r2 = minD * minD;
+    for (let k = 0; k < _sigPts.length; k++) {
+      const dx = _sigPts[k][0] - x, dz = _sigPts[k][1] - z;
+      if (dx * dx + dz * dz < r2) return true;
+    }
+    return false;
+  };
+  const _countAxes = (arms) => {
+    const axes = [];
+    for (let a = 0; a < arms.length; a++) {
+      const h = arms[a].heading;
+      if (!axes.some(ref => angleDiffAbs(h, ref) < 0.70 || angleDiffAbs(h, ref + Math.PI) < 0.70)) {
+        axes.push(h);
       }
     }
-    if (artAxes.length < 2) continue;
-    let tooCloseSig = false;
-    for (let k = 0; k < _sigPts.length; k++) {
-      if (Math.hypot(_sigPts[k][0] - j.x, _sigPts[k][1] - j.z) < 38.0) { tooCloseSig = true; break; }
-    }
-    if (tooCloseSig) continue;
+    return axes.length;
+  };
+  const _isEligibleForPromotion = (j) => {
+    if (j.control === CTRL_SIGNALIZED || j.isElevated || j.roadCount < 2) return null;
+    const nonToll = j.arms.filter(a => !a.isToll);
+    if (nonToll.length < 2) return null;
+    if (nonToll.some(a => a.control === CTRL_STOP || a.control === CTRL_GIVE_WAY)) return null;
+    if (nonToll.some(a => a.edge?._isRoundaboutRing || a.edge?.r?.j === 'roundabout' || (/bundaran/i.test(a.edge?.r?.n || '') && a.edge?.r?.o))) return null;
+    return nonToll;
+  };
+  let promotedArterialSignals = 0;
+  let promotedRegionalCollectorSignals = 0;
+  /* Pass 1: Tier 1 — Multi-arterial (>=4 x >=4) */
+  for (let i = 0; i < junctions.length; i++) {
+    const j = junctions[i];
+    const nonToll = _isEligibleForPromotion(j);
+    if (!nonToll) continue;
+    const artArms = nonToll.filter(a => a.priority >= 4 && !a.isBus && !String(a.roadClass || '').endsWith('_link'));
+    if (artArms.length < 2 || _countAxes(artArms) < 2) continue;
+    if (_hasSigWithin(j.x, j.z, 38.0)) continue;
     j.control = CTRL_SIGNALIZED;
     j.promotedArterial = true;
     _sigPts.push([j.x, j.z]);
     promotedArterialSignals++;
+  }
+  /* Pass 2: Tier 2 — Regional Arterial (>=4) x Collector (>=3) */
+  for (let i = 0; i < junctions.length; i++) {
+    const j = junctions[i];
+    const nonToll = _isEligibleForPromotion(j);
+    if (!nonToll) continue;
+    const majorArms = nonToll.filter(a => a.priority >= 3 && !a.isBus && !String(a.roadClass || '').endsWith('_link'));
+    if (majorArms.length < 2 || !majorArms.some(a => a.priority >= 4)) continue;
+    if (_countAxes(majorArms) < 2) continue;
+    if (_hasSigWithin(j.x, j.z, 68.0)) continue;
+    j.control = CTRL_SIGNALIZED;
+    j.promotedArterial = true;
+    j.promotedRegional = true;
+    _sigPts.push([j.x, j.z]);
+    promotedArterialSignals++;
+    promotedRegionalCollectorSignals++;
+  }
+  /* Pass 3: Tier 3 — Regional Major Collector (>=3 x >=3, >=3 arms, >=2 crossing axes) */
+  for (let i = 0; i < junctions.length; i++) {
+    const j = junctions[i];
+    const nonToll = _isEligibleForPromotion(j);
+    if (!nonToll) continue;
+    const colArms = nonToll.filter(a => a.priority >= 3 && !a.isBus && !String(a.roadClass || '').endsWith('_link'));
+    if (colArms.length < 3 || _countAxes(colArms) < 2) continue;
+    if (_hasSigWithin(j.x, j.z, 92.0)) continue;
+    j.control = CTRL_SIGNALIZED;
+    j.promotedArterial = true;
+    j.promotedRegional = true;
+    _sigPts.push([j.x, j.z]);
+    promotedArterialSignals++;
+    promotedRegionalCollectorSignals++;
   }
 
   /* Build Movement Connectivity, Conflict Matrix, Signal Plans & Unsignalized Right-of-Way */
@@ -891,26 +970,31 @@ export function buildJunctionTopology({
   for (let ji = 0; ji < junctions.length; ji++) {
     const j = junctions[ji];
 
-    /* Build movements for every (arm -> legal outEdge) pair */
+    /* Build movements for every (arm -> legal outEdge) pair, tracing through divided multi-node
+       internalEdges (up to 2 hops) so 29 m cross-median movements get real cross-box chords & foe matrices! */
+    const internalSet = new Set();
+    for (let ii = 0; ii < j.internalEdges.length; ii++) internalSet.add(j.internalEdges[ii].i);
     for (let ai = 0; ai < j.arms.length; ai++) {
       const arm = j.arms[ai];
       const eIn = arm.edge;
       const candOuts = (eIn.out && eIn.out.length) ? eIn.out : j.outEdges;
-      const seenO = new Set();
-      for (let oi = 0; oi < candOuts.length; oi++) {
-        const eOut = candOuts[oi];
-        if (!eOut || seenO.has(eOut.i)) continue;
-        if (eOut.r === eIn.r && eOut.rev !== eIn.rev && eOut.sStart === eIn.sStart) continue;
-        seenO.add(eOut.i);
-        const pOut = eOut.pl.at(Math.min(1.5, eOut.pl.L));
+      const seenPair = new Set();
+      const emitMovement = (eFirst, eExit) => {
+        if (!eExit) return null;
+        if (eExit.r === eIn.r && eExit.rev !== eIn.rev && eExit.sStart === eIn.sStart) return null;
+        const pKey = eFirst.i * 131072 + eExit.i;
+        if (seenPair.has(pKey)) return null;
+        seenPair.add(pKey);
+        const pOut = eExit.pl.at(Math.min(1.5, eExit.pl.L));
         const turnKind = classifyTurnKind(arm.tx, arm.tz, pOut[2], pOut[3]);
-        if (isTurnRestricted(arm.roadId, eOut.r?.id, turnKind, turnRestrictions)) continue;
+        if (isTurnRestricted(arm.roadId, eExit.r?.id, turnKind, turnRestrictions)) return null;
         const mIdx = j.movements.length;
         const movRec = {
           id: mIdx,
           armIdx: ai,
           inEdgeId: eIn.i,
-          outEdgeId: eOut.i,
+          outEdgeId: eExit.i,
+          firstOutEdgeId: eFirst.i,
           turnKind,
           inTx: arm.tx,
           inTz: arm.tz,
@@ -923,7 +1007,53 @@ export function buildJunctionTopology({
           priority: arm.priority,
         };
         j.movements.push(movRec);
-        j.movMap.set(eIn.i * 131072 + eOut.i, movRec);
+        j.movMap.set(eIn.i * 131072 + eExit.i, movRec);
+        const turnKey = (eIn.i * 131072 + eFirst.i) * 4 + turnKind;
+        if (!j.movByTurnMap.has(turnKey)) j.movByTurnMap.set(turnKey, movRec);
+        return movRec;
+      };
+      for (let oi = 0; oi < candOuts.length; oi++) {
+        const eOut = candOuts[oi];
+        if (!eOut) continue;
+        if (internalSet.has(eOut.i)) {
+          /* Trace up to 4 internal hops (bounded BFS with visited set) inside compound divided intersections to find all true external exits */
+          let primaryMov = null;
+          const considerExit = (extE) => {
+            const mr = emitMovement(eOut, extE);
+            if (!mr) return;
+            if (!primaryMov || (primaryMov.turnKind !== TURN_STRAIGHT && mr.turnKind === TURN_STRAIGHT)) {
+              primaryMov = mr;
+            }
+          };
+          const visited = new Set([eIn.i, eOut.i]);
+          const bfsQ = [{ edge: eOut, depth: 1 }];
+          for (let head = 0; head < bfsQ.length; head++) {
+            const cur = bfsQ[head];
+            if (cur.depth > 4) continue;
+            const outs = cur.edge.out || [];
+            for (let hi = 0; hi < outs.length; hi++) {
+              const cand = outs[hi];
+              if (!cand || cand.i === eIn.i) continue;
+              if (internalSet.has(cand.i)) {
+                if (cur.depth < 4 && !visited.has(cand.i)) {
+                  visited.add(cand.i);
+                  bfsQ.push({ edge: cand, depth: cur.depth + 1 });
+                }
+              } else if (!visited.has(cand.i)) {
+                visited.add(cand.i);
+                considerExit(cand);
+              }
+            }
+          }
+          if (primaryMov) {
+            j.movMap.set(eIn.i * 131072 + eOut.i, primaryMov);
+          } else {
+            const fallback = emitMovement(eOut, eOut);
+            if (fallback) j.movMap.set(eIn.i * 131072 + eOut.i, fallback);
+          }
+        } else {
+          emitMovement(eOut, eOut);
+        }
       }
     }
 
@@ -997,10 +1127,25 @@ export function buildJunctionTopology({
       }
       signalizedJunctions.push(j);
     } else {
-      /* Unsignalized junction: assign authentic Indonesian right-of-way hierarchy */
+      /* Unsignalized junction: assign authentic Indonesian right-of-way hierarchy (including roundabout circulating ring priority!) */
       j.control = j.arms.length >= 2 ? CTRL_PRIORITY : CTRL_UNCONTROLLED;
+      let hasRingArm = false, hasNonRingArm = false;
+      for (let ai = 0; ai < j.arms.length; ai++) {
+        const er = j.arms[ai].edge?.r;
+        const isRing = !!(j.arms[ai].edge?._isRoundaboutRing || (er && (er.j === 'roundabout' || (/bundaran/i.test(er.n || '') && er.o))));
+        j.arms[ai]._isRoundaboutRing = isRing;
+        if (isRing) hasRingArm = true;
+        else hasNonRingArm = true;
+      }
+      const isRoundaboutEntry = hasRingArm && hasNonRingArm;
+      if (isRoundaboutEntry) j.isRoundabout = true;
       for (let ai = 0; ai < j.arms.length; ai++) {
         const arm = j.arms[ai];
+        if (isRoundaboutEntry) {
+          arm.control = arm._isRoundaboutRing ? CTRL_PRIORITY : CTRL_GIVE_WAY;
+          if (arm._isRoundaboutRing) arm.priority = Math.max(arm.priority, j.maxPriority + 3);
+          continue;
+        }
         if (arm.control === CTRL_STOP || arm.control === CTRL_GIVE_WAY) continue;
         if (arm.priority < j.maxPriority) {
           /* Minor road entering arterial = STOP if prio diff >= 3, else GIVE_WAY */
@@ -1044,6 +1189,7 @@ export function buildJunctionTopology({
     signalizedJunctions,
     unsignalizedJunctions,
     edgeToJunction,
+    internalEdgeToJunction,
     osmSignals,
     audit: {
       totalOsmSignals: osmSignals.length,
@@ -1075,6 +1221,7 @@ export class UnifiedJunctionController {
     this.signalized = topology.signalizedJunctions || this.junctions.filter(j => j.control === CTRL_SIGNALIZED);
     this.unsignalized = topology.unsignalizedJunctions || this.junctions.filter(j => j.control !== CTRL_SIGNALIZED);
     this.edgeToJunction = topology.edgeToJunction || new Map();
+    this.internalEdgeToJunction = topology.internalEdgeToJunction || new Map();
     for (let i = 0; i < this.junctions.length; i++) {
       const j = this.junctions[i];
       const nArms = j.arms ? j.arms.length : 0;
@@ -1349,9 +1496,22 @@ export class UnifiedJunctionController {
           this.stats.adaptiveGapOuts++;
           if (pedWaiting > 0) this.stats.pedPriorityTriggers++;
         }
+        const nextIdx = (preemptPhaseIdx >= 0 && preemptPhaseIdx < plan.phases.length)
+          ? preemptPhaseIdx
+          : ((j.phaseIdx + 1) % plan.phases.length);
+        const isPelicanHold = plan.phases.length === 2
+          && ph.kind === 'veh_main'
+          && plan.phases[nextIdx]?.kind === 'ped_pelican'
+          && pedWaiting === 0
+          && preemptPhaseIdx !== nextIdx;
+        if (ph.kind === 'ped_pelican' && j.phaseElapsed >= ph.minGreen && pedWaiting === 0) {
+          tgt = ph.minGreen;
+        }
         j.curGreenTarget = tgt;
 
-        if (j.phaseElapsed >= j.curGreenTarget) {
+        if (isPelicanHold) {
+          j.phaseElapsed = Math.min(j.phaseElapsed, ph.maxGreen);
+        } else if (j.phaseElapsed >= j.curGreenTarget) {
           j.subState = 'y';
           j.phaseElapsed = 0;
           j.phaseVersion++;
@@ -1416,11 +1576,14 @@ export class UnifiedJunctionController {
     }
     this.stats.blackoutJunctions = blackoutCount;
 
-    /* Prune stale box reservations (> 6.0 s) and expired deadlock priority tokens */
+    /* Prune stale box reservations (> 6.0 s untouched, or hard max 18.0 s keep-alive) and expired priority tokens */
     for (const [jId, list] of this.reservations) {
       let write = 0;
       for (let k = 0; k < list.length; k++) {
-        if (this.simTime - list[k].enterT < 6.0) list[write++] = list[k];
+        const rec = list[k];
+        const age = this.simTime - rec.enterT;
+        const idle = this.simTime - (rec.lastTouchT ?? rec.enterT);
+        if (idle < 6.0 && age < 18.0) list[write++] = rec;
       }
       list.length = write;
       if (write === 0) this.reservations.delete(jId);
@@ -1523,6 +1686,7 @@ export class UnifiedJunctionController {
     vehPriority,
     hasPedInCrosswalk,
     isEmergency = false,
+    yellowCommitted = false,
   ) {
     out.blockerUid = -1;
     const j = this.junctions[junctionId];
@@ -1567,7 +1731,7 @@ export class UnifiedJunctionController {
           out.reason = 'signal_red';
           return out;
         }
-        if (sig === 'y' && !isEmergency) {
+        if (sig === 'y' && !isEmergency && !yellowCommitted) {
           this.stats.boxReservationsDenied++;
           out.allowed = false;
           out.reason = 'signal_yellow';
@@ -1581,8 +1745,15 @@ export class UnifiedJunctionController {
       return out;
     }
 
-    /* O(1) movement record lookup for foe-matrix check */
-    let mov = j.movMap ? j.movMap.get(inEdgeId * 131072 + outEdgeId) : null;
+    /* O(1) movement record lookup: check turn-aware compound key first so divided-median right turns
+       hit true TURN_RIGHT foe matrix rows instead of the straight connector fallback! */
+    let mov = null;
+    if (j.movByTurnMap && turnKind >= 0 && turnKind <= 3) {
+      mov = j.movByTurnMap.get((inEdgeId * 131072 + outEdgeId) * 4 + turnKind) || null;
+    }
+    if (!mov && j.movMap) {
+      mov = j.movMap.get(inEdgeId * 131072 + outEdgeId) || null;
+    }
     if (!mov && !j.movMap) {
       for (let i = 0; i < j.movements.length; i++) {
         const m = j.movements[i];
@@ -1630,17 +1801,39 @@ export class UnifiedJunctionController {
     }
 
     /* Grant reservation! */
-    if (!occ) this.reservations.set(junctionId, [{ uid, movId, outEdgeId, enterT: this.simTime, pri: effPri }]);
+    if (!occ) this.reservations.set(junctionId, [{ uid, movId, outEdgeId, enterT: this.simTime, lastTouchT: this.simTime, pri: effPri }]);
     else {
       let found = false;
-      for (let i = 0; i < occ.length; i++) if (occ[i].uid === uid) { occ[i].enterT = this.simTime; found = true; break; }
-      if (!found) occ.push({ uid, movId, outEdgeId, enterT: this.simTime, pri: effPri });
+      for (let i = 0; i < occ.length; i++) {
+        if (occ[i].uid === uid) {
+          occ[i].lastTouchT = this.simTime;
+          found = true;
+          break;
+        }
+      }
+      if (!found) occ.push({ uid, movId, outEdgeId, enterT: this.simTime, lastTouchT: this.simTime, pri: effPri });
     }
     j.dischargeCount++;
     this.stats.boxReservationsGranted++;
     out.allowed = true;
-    out.reason = hasToken ? 'priority_token' : (isEmergency ? 'emergency_reserved' : 'reserved');
+    out.reason = hasToken ? 'priority_token' : (isEmergency ? 'emergency_reserved' : (yellowCommitted ? 'yellow_committed' : 'reserved'));
     return out;
+  }
+
+  /**
+   * Keep an active box reservation alive while a long vehicle (18 m bus/container) physically
+   * traverses wide divided-boulevard internal connectors (bounded by hard 18.0 s ceiling).
+   */
+  touchBoxReservation(junctionId, uid) {
+    const occ = this.reservations.get(junctionId);
+    if (!occ) return false;
+    for (let i = 0; i < occ.length; i++) {
+      if (occ[i].uid === uid) {
+        occ[i].lastTouchT = this.simTime;
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -1660,6 +1853,7 @@ export class UnifiedJunctionController {
     vehPriority = 1,
     hasPedInCrosswalk = false,
     isEmergency = false,
+    yellowCommitted = false,
   }) {
     const r = this.requestBoxReservationFast(
       this._boxOutTmp,
@@ -1676,6 +1870,7 @@ export class UnifiedJunctionController {
       vehPriority,
       hasPedInCrosswalk,
       isEmergency,
+      yellowCommitted,
     );
     return r.blockerUid >= 0
       ? { allowed: r.allowed, reason: r.reason, blockerUid: r.blockerUid }
@@ -1712,6 +1907,14 @@ export class UnifiedJunctionController {
   clearWaitFor(vehUid) {
     this._waitFor.delete(vehUid);
     this._stallSec.delete(vehUid);
+  }
+
+  hasPriorityToken(vehUid) {
+    if (vehUid < 0 || !this._priorityTokens.size) return false;
+    for (const tok of this._priorityTokens.values()) {
+      if (tok.uid === vehUid && this.simTime < tok.expireT) return true;
+    }
+    return false;
   }
 
   /**
@@ -1850,6 +2053,54 @@ export class UnifiedJunctionController {
     return violations;
   }
 
+  /**
+   * Demote any signalized junction with zero bound 3D APILL poles (or individual unbound arms)
+   * to unsignalized priority so no vehicle ever stops at an invisible red light.
+   */
+  reconcileUnboundSignalArms() {
+    let demotedJunctions = 0;
+    let demotedArms = 0;
+    for (let i = this.signalized.length - 1; i >= 0; i--) {
+      const j = this.signalized[i];
+      if (!j || !Array.isArray(j.arms)) continue;
+      let nonToll = 0;
+      let boundNonToll = 0;
+      for (let a = 0; a < j.arms.length; a++) {
+        const arm = j.arms[a];
+        if (!arm || arm.isToll || arm.demotedUnbound) continue;
+        nonToll++;
+        if (arm.apillBound) boundNonToll++;
+      }
+      if (nonToll > 0 && boundNonToll === 0) {
+        j.control = j.arms.length >= 2 ? CTRL_PRIORITY : CTRL_UNCONTROLLED;
+        for (let a = 0; a < j.arms.length; a++) {
+          const arm = j.arms[a];
+          if (!arm) continue;
+          if (arm.edge) arm.edge.light = null;
+          arm.control = (arm.priority >= (j.maxPriority || 0)) ? CTRL_PRIORITY : CTRL_GIVE_WAY;
+          arm.demotedUnbound = true;
+        }
+        this.signalized.splice(i, 1);
+        if (this.unsignalized && !this.unsignalized.includes(j)) this.unsignalized.push(j);
+        demotedJunctions++;
+      } else {
+        for (let a = 0; a < j.arms.length; a++) {
+          const arm = j.arms[a];
+          if (!arm || arm.isToll || arm.apillBound || arm.demotedUnbound) continue;
+          if (arm.edge) arm.edge.light = null;
+          arm.control = CTRL_GIVE_WAY;
+          arm.demotedUnbound = true;
+          demotedArms++;
+        }
+      }
+    }
+    if (this.topology?.audit) {
+      this.topology.audit.signalizedCount = this.signalized.length;
+      if (this.unsignalized) this.topology.audit.unsignalizedCount = this.unsignalized.length;
+    }
+    return { demotedJunctions, demotedArms };
+  }
+
   getAuditSnapshot() {
     let activeRes = 0;
     for (const list of this.reservations.values()) activeRes += list.length;
@@ -1859,7 +2110,7 @@ export class UnifiedJunctionController {
       const j = this.signalized[i];
       totalDischarge += j.dischargeCount;
       for (let a = 0; a < j.arms.length; a++) {
-        if (j.arms[a].isToll) continue;
+        if (j.arms[a].isToll || j.arms[a].demotedUnbound) continue;
         totalSigArms++;
         if (j.arms[a].apillBound) apillBoundArms++;
       }
@@ -1874,4 +2125,45 @@ export class UnifiedJunctionController {
       unboundedSignalizedArms: Math.max(0, totalSigArms - apillBoundArms),
     };
   }
+}
+
+/**
+ * Zero-GC continuous opposing-traffic TTC gap acceptance & sidewalk mouth clearance evaluator
+ * for median `putaran balik` (U-turns), unsignalized `gang`-to-arterial emergence, and permissive right turns.
+ * Includes progressive patience anti-starvation (with strict physical clearance floor) and courtesy yield request.
+ */
+export function evaluateOpposingGapInto(out, {
+  turnKind = TURN_UTURN,
+  myLen = 4.4,
+  is2W = false,
+  waitSec = 0,
+  minOppDist = Infinity,
+  minOppTtc = Infinity,
+  pedNearMouth = false,
+}) {
+  const res = out || { allowed: true, reason: 'clear', reqTtc: 0, minTtc: Infinity, requestCourtesyYield: false };
+  res.minTtc = minOppTtc;
+  res.requestCourtesyYield = waitSec > 2.5;
+  if (pedNearMouth) {
+    res.allowed = false;
+    res.reason = 'ped_at_mouth';
+    res.reqTtc = 0;
+    return res;
+  }
+  const baseTtc = turnKind === TURN_UTURN
+    ? (is2W ? 2.2 : 3.3)
+    : (turnKind === TURN_RIGHT ? (is2W ? 1.9 : 2.7) : (is2W ? 2.0 : 2.8));
+  const floorTtc = is2W ? 1.5 : 2.1;
+  const patience = waitSec > 7.5 ? clamp((waitSec - 7.5) / 10.0, 0, 1) : 0;
+  const reqTtc = baseTtc - (baseTtc - floorTtc) * patience;
+  const minClearDist = myLen + (is2W ? 3.5 : 5.5);
+  res.reqTtc = reqTtc;
+  if (minOppDist < minClearDist || minOppTtc < reqTtc) {
+    res.allowed = false;
+    res.reason = minOppDist < minClearDist ? 'opposing_close' : 'opposing_ttc';
+    return res;
+  }
+  res.allowed = true;
+  res.reason = 'clear';
+  return res;
 }

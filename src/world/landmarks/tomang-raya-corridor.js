@@ -237,41 +237,16 @@ export function initTomangRayaCorridor(ctx) {
      ========================================================================= */
   const putJneBoxVan = (wx, wz, yaw, isBlindVan = false) => {
     if (distToAnyRoad(wx, wz) < 1.9) return;
-    const fv = frame(wx, wz, yaw);
-    if (isBlindVan) {
-      /* Authentic Daihatsu Gran Max JNE Blind Van (white body + navy lower stripe + red swoosh!) */
-      LMK.put(matCarWht,   box(fv, 0.0, 0, 0.24, 4.05, 1.46, 1.68), -1);
-      LMK.put(matJneNavy,  box(fv, 0.0, 0, 0.28, 4.08, 0.36, 1.71), -1);
-      LMK.put(matJneRed,   box(fv, -0.35, 0, 1.18, 2.85, 0.18, 1.72), -1);
-      LMK.put(matTomSkyGls,box(fv, 1.48, 0, 0.96, 0.82, 0.52, 1.54), -1);
-      LMK.put(lbGlow,      box(fv, 2.02, 0, 0.56, 0.06, 0.14, 1.38), -1);
-    } else {
-      /* Isuzu Elf / Mitsubishi Colt Diesel 4-6 Wheel JNE Logistics Box Truck */
-      LMK.put(matCarWht,   box(fv, 1.55, 0, 0.28, 1.62, 1.52, 1.88), -1);
-      LMK.put(matTomSkyGls,box(fv, 2.30, 0, 1.05, 0.14, 0.58, 1.68), -1);
-      LMK.put(matCarWht,   box(fv, -0.85, 0, 0.44, 3.10, 1.90, 1.98), -1);
-      LMK.put(matJneNavy,  box(fv, -0.85, 0, 0.46, 3.14, 0.48, 2.01), -1);
-      LMK.put(matJneRed,   box(fv, -0.85, 0, 1.78, 3.14, 0.24, 2.01), -1);
-      LMK.put(lbGlow,      box(fv, 2.36, 0, 0.58, 0.06, 0.16, 1.48), -1);
-    }
-    for (const du of [-1.35, 1.32]) for (const dv of [-0.78, 0.78]) {
-      LMK.put(matAndesite, box(fv, du, dv, 0.0, 0.54, 0.44, 0.22), -1);
-    }
+    const c = matCarWht?.color;
+    parkVehicle(ctx, wx, wz, -yaw, 0.04, 'boxvan', c ? [c.r, c.g, c.b] : null);
   };
 
   const putCar = (wx, wz, yaw, bodyM = matCarSilv) => { if (distToAnyRoad(wx, wz) >= 1.8) parkVehicle(ctx, wx, wz, -yaw, 0.04); };
 
   const putMoto = (wx, wz, yaw, colM = matCarBlk, withCourierBag = false) => {
     if (distToAnyRoad(wx, wz) < 1.4) return;
-    const fm = frame(wx, wz, yaw);
-    LMK.put(matAndesite, box(fm, -0.55, 0, 0.14, 0.42, 0.42, 0.14), -1);
-    LMK.put(matAndesite, box(fm,  0.55, 0, 0.14, 0.42, 0.42, 0.14), -1);
-    LMK.put(colM,        box(fm,  0.04, 0, 0.40, 1.15, 0.34, 0.34), -1);
-    LMK.put(matDarkMull, box(fm, -0.20, 0, 0.72, 0.62, 0.14, 0.28), -1);
-    if (withCourierBag) {
-      /* Red/navy JNE saddlebag ("obrok" kurir) across rear seat */
-      LMK.put(matJneRed, box(fm, -0.36, 0, 0.56, 0.46, 0.42, 0.68), -1);
-    }
+    const c = colM?.color;
+    parkVehicle(ctx, wx, wz, -yaw, 0.04, 'moto', c ? [c.r, c.g, c.b] : null);
   };
 
   const putFlagpoles = (wx, wz, yaw, count = 2) => {

@@ -4,6 +4,7 @@ import { emitGbkSoftballField } from './gbk-softball-fields.js';
 import { DPR_SW_GROUNDS, inPoly, rectFrameOf } from './dpr-precinct-plan.js';
 import { put3DText, put3DTextOnRing, put3DCorkScrewMark } from './text-3d.js';
 import { PLINTH_EMBED_Y, tubeBetween } from '../arch/tectonic-kernel.js';
+import { parkVehicle } from '../../sim/parked-cars.js';
 
 /* ============================================================================
    JAKARTA SELATAN ICONIC VENUES, SPORTS COMPLEXES, GOLF & CIVIC LANDSCAPES
@@ -374,11 +375,7 @@ export function initJakselIconicVenues(ctx) {
       window.__EXTRA_SHRUBS.push([x, gy + y, z, (x * 0.37 + z * 0.23 + idx * 0.9) % 6.28, sx, sy, sz, col[0], col[1], col[2]]);
     };
     const putParkCar = (x, z, yaw, matBody, y0 = 0.16) => {
-      const fc = frame(x, z, yaw);
-      LMK.put(matBody,     box(fc, 0, 0, y0 + 0.26, 4.45, 0.62, 1.84), -1);
-      LMK.put(matBody,     box(fc, -0.22, 0, y0 + 0.84, 2.38, 0.54, 1.58), -1);
-      LMK.put(w1SkyGlass,  box(fc, -0.22, 0, y0 + 0.86, 2.16, 0.42, 1.62), -1);
-      LMK.put(matArtCharc, box(fc, 0, 0, y0 + 0.08, 4.10, 0.26, 1.72), -1);
+      parkVehicle(ctx, x, z, -yaw, y0);
     };
     const putGolfCart = (x, z, yaw, y0 = 0.22) => {
       const fg = frame(x, z, yaw);
@@ -2289,7 +2286,6 @@ export function initJakselIconicVenues(ctx) {
         LMK.put(matWhiteClean, box(fP, 0, 0, H + 0.14, 18.5, 2.05, 19.5), -1);
         LMK.put(w1SkyGlass,    box(fP, 0, 0, H + 2.18, 14.0, 0.34, 15.0), -1);
         const rgPIn = safeInset(rgP, 3.2) || rgP;
-        const roofCarMats = [matArtCharc, matWhiteClean, matJccMetal, matTvriSlate, matDjpStone];
         let rci = 0;
         for (const signU of [-1, 1]) {
           for (let du = 12.5; du <= obP.L * 0.44; du += 3.15) {
@@ -2301,10 +2297,7 @@ export function initJakselIconicVenues(ctx) {
               LMK.put(matWhiteClean, box(fP, u, v, H + 0.16, 0.14, 0.04, 4.6), -1);
               rci++;
               if ((rci % 10) < 7) {
-                const cm = roofCarMats[rci % roofCarMats.length];
-                LMK.put(cm,          box(fP, u + 1.45, v, H + 0.26, 1.82, 0.74, 4.25), -1);
-                LMK.put(w1SkyGlass,  box(fP, u + 1.45, v, H + 0.96, 1.56, 0.52, 2.35), -1);
-                LMK.put(cm,          box(fP, u + 1.45, v, H + 1.46, 1.48, 0.10, 2.05), -1);
+                parkVehicle(ctx, cpx, cpz, fP.ry + sv * Math.PI * 0.5, H + 0.14);
               }
             }
           }
@@ -2322,7 +2315,6 @@ export function initJakselIconicVenues(ctx) {
         LMK.put(matDjpStone,  hollowParapet(rgP, H - 0.5, H + 1.05, 0.0, 0.78), -1);
         LMK.put(matTvriSlate, ext([safeInset(rgP, 0.72) || rgP], H - 0.6, H + 0.12), -1);
         LMK.put(matDjpStone,  box(fP, obP.L * 0.32, 0, H + 0.12, 7.2, 3.2, 7.2), -1);
-        const roofCarMats2 = [matWhiteClean, matArtCharc, matJccMetal, matDjpStone];
         let rci2 = 0;
         for (let u = -obP.L * 0.38; u <= obP.L * 0.20; u += 3.25) {
           for (const sv of [-1, 1]) {
@@ -2330,9 +2322,7 @@ export function initJakselIconicVenues(ctx) {
             LMK.put(matWhiteClean, box(fP, u, v, H + 0.14, 0.14, 0.04, 4.4), -1);
             rci2++;
             if ((rci2 % 10) < 7) {
-              const cm = roofCarMats2[rci2 % roofCarMats2.length];
-              LMK.put(cm,         box(fP, u + 1.45, v, H + 0.24, 1.80, 0.74, 4.15), -1);
-              LMK.put(w1SkyGlass, box(fP, u + 1.45, v, H + 0.94, 1.54, 0.50, 2.25), -1);
+              parkVehicle(ctx, ...fP.P(u + 1.45, v), fP.ry + sv * Math.PI * 0.5, H + 0.12);
             }
           }
         }

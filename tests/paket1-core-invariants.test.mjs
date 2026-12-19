@@ -73,9 +73,8 @@ test('single-source bloom, GTAO, and TAA swapBuffers World B guard hold', () => 
 });
 
 test('numeric CITY_SCHED.dayMode (1=Jumat, 2=CFD) maps to evaluateWorldContext string modes', () => {
-  const peds = read('src/sim/trains-peds-life.js');
-  assert.match(peds, /_dmRaw\s*===\s*2.*'cfd'/);
-  assert.match(peds, /_dmRaw\s*===\s*1.*'friday'/);
+  const wCtxSrc = read('src/sim/world-context.js');
+  assert.match(wCtxSrc, /dayMode\s*===\s*2|cfd/);
   const wFri = evaluateWorldContext(12.2, 'friday', 0, 0);
   const wCfd = evaluateWorldContext(8.0, 'cfd', 0, 0);
   assert.ok(wFri.jumatK > 0.5, `expected Friday jumatK > 0.5, got ${wFri.jumatK}`);

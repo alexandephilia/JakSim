@@ -1,8 +1,8 @@
 import { createContacts } from './contact.js';
 import { advance, entryHeading, meteor, PROFILES, STEP } from './meteor.js';
-import { hash } from './random.js';
+import { hash, rng } from './random.js';
 import { createWorldDamage, standingHeight } from './world-damage.js';
-import { NUCLEAR_PROFILES } from './nuclear-tuning.js';
+import { NUCLEAR_PROFILES, MUSHROOM_SHAPES } from './nuclear-tuning.js';
 import { ALIEN_PROFILES } from './alien-profiles.js';
 import { createHazardField } from './hazard-field.js';
 
@@ -175,6 +175,26 @@ export function createSimulation(ctx) {
   // Interactive attempts survive a city reset. Explicit replay seeds bypass
   // the heading guard and reconstruct exactly the recorded approach.
   let attempt = 0, lastHeading = NaN;
+  const shapes = Object.keys(MUSHROOM_SHAPES);
+  const bag = [];
+  let lastShape;
+  function nextShape(seed) {
+    if (!bag.length) {
+      const random = rng(seed ^ 0x587c13);
+      bag.push(...shapes);
+      for (let i = bag.length - 1; i > 0; i--) {
+        const j = Math.floor(random() * (i + 1));
+        [bag[i], bag[j]] = [bag[j], bag[i]];
+      }
+      const end = bag.length - 1;
+      if (bag[end] === lastShape) {
+        const j = Math.floor(random() * end);
+        [bag[end], bag[j]] = [bag[j], bag[end]];
+      }
+    }
+    lastShape = bag.pop();
+    return lastShape;
+  }
   function launch(size, target, seed) {
     if (!ready || !Object.hasOwn(DISASTERS, size) || !target || !sim.inside(target.x, target.z)
         || !Number.isFinite(target.y)) return false;
@@ -195,9 +215,10 @@ export function createSimulation(ctx) {
     if (spec.nuclear) {
       const { x, z } = target;
       seed = seed == null ? hash([size, x, z, ++attempt].join(':')) : seed >>> 0;
-      ledger.launches.push({ id, size, target: { ...target }, seed, tick: ticks });
+      const cloudShape = nextShape(seed);
+      ledger.launches.push({ id, size, target: { ...target }, seed, cloudShape, tick: ticks });
       const water = !!sim.terrain.waterAt?.(x, z);
-      const e = { ...spec, id, size, seed, time: sim.time, x, z, water,
+      const e = { ...spec, id, size, seed, cloudShape, time: sim.time, x, z, water,
         y: sim.terrain.waterY?.(x,z) ?? ctx.getGroundY?.(x,z) ?? target.y,
         fid: target.fid ?? -1, secondary: false, vx: 0, vy: 0, vz: 0, strength: spec.power ?? 1 };
       ledger.zones.push({ event: e, radius: spec.reach * .46, until: sim.time + spec.lifetime, outage: false });
@@ -327,6 +348,8 @@ export function createSimulation(ctx) {
       if (Array.isArray(value)) value.length = 0;
       else value.clear();
     }
+    bag.length = 0;
+    lastShape = undefined;
     worldDamage.reset();
     sim.hazardField?.reset?.();
     rubble.reset();

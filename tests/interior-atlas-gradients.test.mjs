@@ -1,8 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createBuildingOccupancyGpu} from '../src/sim/building-occupancy-gpu.js';
 
 const source = path => readFileSync(new URL('../src/' + path, import.meta.url), 'utf8');
+
+test('Window activity follows admissions and departures without populating unmapped glass', () => {
+  const venue = {id: 0, osmId: 'shop', capacity: 20, occCount: 0};
+  const zones = new Int32Array(4);
+  const gpu = createBuildingOccupancyGpu({BID: new Map([['shop', 1]])}, {
+    items: [venue], affZoneOcc: zones, _liveAuthoritativeOccupancy: true,
+  });
+  const pixels = gpu.texture.image.data;
+  try {
+    for (const [tick, count] of [0, 12, 0].entries()) {
+      venue.occCount = zones[0] = count;
+      gpu.update({hour: 17.5, simTimeSec: tick}, 1);
+      assert.equal(pixels[4] > 0, count > 0);
+      assert.equal(pixels[6] > 0, count > 0);
+      assert.equal(pixels[7] > 0, count > 0);
+      assert.ok(pixels.subarray(0, 4).every(v => v === 0));
+    }
+  } finally {
+    gpu.dispose();
+  }
+});
 
 test('Interior atlas gradients use continuous grids in all material families', () => {
   const renderer = source('engine/renderer.js');
