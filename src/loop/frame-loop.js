@@ -1540,11 +1540,13 @@ function tickBody(rafNow) {
       }
       const panMov = (ctx.state.cam === persp || U.uVolOn.value > 0.5) && (Math.abs(CAM.vel.x) > 0.6 || Math.abs(CAM.vel.z) > 0.6);
       const zVelK = rot || pAnim ? 0 : THREE.MathUtils.clamp(Math.max(Math.abs(CAM.vel.lz) * 14.0, dzmC * 12.0), 0, 1);
+      const orthoAffine = (!rot && !pAnim && ctx.state.cam.isOrthographicCamera) ? 1 : 0;
       const needTaaDepth = !BENCH.noDepth;
       taa.res.uniforms.tDepth.value = sceneDepthTex; taa.res.uniforms.uDepthOn.value = needTaaDepth ? 1 : 0;
       taa.res.uniforms.uZoomVel.value = zVelK;
+      if (taa.res.uniforms.uOrthoAffine) taa.res.uniforms.uOrthoAffine.value = orthoAffine;
       const lodBoost = (taa._lodBoostFrames || 0) > 0 ? (taa._lodBoostFrames--, 0.45) : 0;
-      taa.res.uniforms.uA.value = Math.max(lodBoost, pAnim ? 0.55 : rot ? 0.26 : (zVelK > 0.15 ? 0.16 : panMov ? 0.16 : (JIT.stillF >= 6 ? 0.08 : 0.14)));
+      taa.res.uniforms.uA.value = Math.max(lodBoost, pAnim ? 0.50 : rot ? 0.24 : (zVelK > 0.15 ? 0.14 : panMov ? 0.16 : (JIT.stillF >= 6 ? 0.08 : 0.14)));
       taa.out.uniforms.uK.value = 0.0; JIT.yaw = CAM.cur.yaw; JIT.vpPrev.copy(JIT.vp); JIT.had = true;
       const settleK = 1.0 - THREE.MathUtils.smoothstep(JIT.stillF, 3, 10);
       const k = (JIT.k++ % 8) + 1;

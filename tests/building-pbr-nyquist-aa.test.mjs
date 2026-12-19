@@ -49,9 +49,9 @@ test('3. facade-modules.js and toolkit.js apply uniform-flow Nyquist rate filter
   assert.equal(tk.includes('* _asRBk * 10.0'), false, '_archSolidMergedBase must not keep 10x bump spike');
 });
 
-test('4. DPR cap stays low (<= 0.90) and default depth cavity stays softened without TAA', () => {
+test('4. DPR cap stays integer-aligned low (<= 1.00) and default depth cavity stays softened', () => {
   const cap = read('src/core/capabilities.js');
-  assert.match(cap, /const deskDprCap = T4\(0\.85, 0\.88, 0\.90, 0\.90\)/, 'desktop DPR cap must stay <= 0.90');
+  assert.match(cap, /const deskDprCap = T4\(0\.90, 0\.95, 1\.00, 1\.00\)/, 'desktop DPR cap must stay integer-aligned <= 1.00');
 
   const p3 = resolvePbrStyle(3);
   assert.ok(p3.cavCcv <= 0.11, `default cavCcv too strong for un-AA'd depth cavity: ${p3.cavCcv}`);

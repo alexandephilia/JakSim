@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { OrthographicCamera, Vector2, Vector3, Vector4 } from 'three';
+import { Matrix4, OrthographicCamera, Vector2, Vector3, Vector4 } from 'three';
 import { setOrthoDepth } from '../src/post/pipeline.js';
 
 const read = (p) => fs.readFileSync(p, 'utf8');
@@ -105,4 +105,73 @@ test('desktop tilt-shift uses full BokehPass pyramid, matched optical roll-off, 
   assert.match(pip, /float mr = clamp\(cocPx \* 0\.34, 0\.15, 1\.65\);/);
   assert.match(pip, /\) \* 0\.15 \+ \(/);
   assert.match(pip, /\) \* 0\.10;/);
+});
+
+test('desktop temporal stabilizer (zero-jitter TAAPass) reprojects Orthographic pan+zoom with zero depth disocclusion', () => {
+  const cap = read('src/core/capabilities.js');
+  const pip = read('src/post/pipeline.js');
+  const fl = read('src/loop/frame-loop.js');
+
+  assert.match(cap, /const useTaa = !fastMobile && !_qs\.has\('notaa'\);/);
+  assert.match(cap, /const deskDprCap = T4\(0\.90, 0\.95, 1\.00, 1\.00\);/);
+  assert.match(cap, /projectionJitter: false,/);
+  assert.match(cap, /const anisotropy = mobileLite \? 4 : 8;/);
+  assert.match(fl, /if \(GRADE\.uniforms\.uFxaaOn\) GRADE\.uniforms\.uFxaaOn\.value = useT \? 0\.0 : 1\.0;/);
+  assert.match(fl, /const orthoAffine = \(!rot && !pAnim && ctx\.state\.cam\.isOrthographicCamera\) \? 1 : 0;/);
+  assert.match(fl, /if \(taa\.res\.uniforms\.uOrthoAffine\) taa\.res\.uniforms\.uOrthoAffine\.value = orthoAffine;/);
+  assert.match(pip, /uOrthoAffine: \{ value: 0 \}/);
+  assert.match(pip, /const t = new TAAPass\(\); t\.setSize\(Math\.max\(1, Math\.round\(innerWidth \* CFG\.dpr\)\), Math\.max\(1, Math\.round\(innerHeight \* CFG\.dpr\)\)\); composer\.addPass\(t\); return t;/);
+  assert.match(pip, /float dTol = max\(0\.0032, abs\(zStore\) \* 0\.018\);/);
+  assert.match(pip, /float affineK = max\(uZoomVel, uOrthoAffine\);/);
+  assert.match(pip, /uK: \{ value: 0\.0 \}/);
+
+  const yaw = Math.PI / 4;
+  const pitch = Math.atan(1 / Math.SQRT2);
+  const off = new Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).normalize();
+  const vpPrev = new Matrix4();
+  const vpCur = new Matrix4();
+  const invCur = new Matrix4();
+  const uRe = new Matrix4();
+
+  for (const revZ of [false, true]) {
+    const camPrev = new OrthographicCamera(-800, 800, 450, -450, 1200, 10400);
+    const camCur = new OrthographicCamera(-800, 800, 450, -450, 1200, 10400);
+    camPrev._reversedDepth = revZ;
+    camCur._reversedDepth = revZ;
+
+    camPrev.position.set(-450, 0, 420).addScaledVector(off, 9124);
+    camPrev.lookAt(-450, 0, 420);
+    camPrev.zoom = 1.5;
+    camPrev.updateMatrixWorld();
+    camPrev.updateProjectionMatrix();
+    vpPrev.multiplyMatrices(camPrev.projectionMatrix, camPrev.matrixWorldInverse);
+
+    camCur.position.set(-432, 0, 405).addScaledVector(off, 9124);
+    camCur.lookAt(-432, 0, 405);
+    camCur.zoom = 1.62;
+    camCur.updateMatrixWorld();
+    camCur.updateProjectionMatrix();
+    vpCur.multiplyMatrices(camCur.projectionMatrix, camCur.matrixWorldInverse);
+
+    uRe.multiplyMatrices(vpPrev, invCur.copy(vpCur).invert());
+
+    const bldgPt = new Vector4(-440, 48, 412, 1);
+    const clipPrev = bldgPt.clone().applyMatrix4(vpPrev);
+    const clipCur = bldgPt.clone().applyMatrix4(vpCur);
+    const prevUvX = (clipPrev.x / clipPrev.w) * 0.5 + 0.5;
+    const prevUvY = (clipPrev.y / clipPrev.w) * 0.5 + 0.5;
+    const prevRawZ = revZ ? (clipPrev.z / clipPrev.w) : ((clipPrev.z / clipPrev.w) * 0.5 + 0.5);
+
+    const curUvX = (clipCur.x / clipCur.w) * 0.5 + 0.5;
+    const curUvY = (clipCur.y / clipCur.w) * 0.5 + 0.5;
+    const zN = revZ ? (clipCur.z / clipCur.w) : (clipCur.z / clipCur.w);
+    const reproj = new Vector4(curUvX * 2 - 1, curUvY * 2 - 1, zN, 1).applyMatrix4(uRe);
+    const puX = (reproj.x / reproj.w) * 0.5 + 0.5;
+    const puY = (reproj.y / reproj.w) * 0.5 + 0.5;
+    const expPrevRaw = revZ ? (reproj.z / reproj.w) : ((reproj.z / reproj.w) * 0.5 + 0.5);
+
+    assert.ok(Math.abs(puX - prevUvX) < 1e-5, `revZ=${revZ} puX drift ${Math.abs(puX - prevUvX)}`);
+    assert.ok(Math.abs(puY - prevUvY) < 1e-5, `revZ=${revZ} puY drift ${Math.abs(puY - prevUvY)}`);
+    assert.ok(Math.abs(expPrevRaw - prevRawZ) < 1e-5, `revZ=${revZ} depth drift ${Math.abs(expPrevRaw - prevRawZ)}`);
+  }
 });

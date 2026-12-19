@@ -2998,8 +2998,8 @@ class TAAPass extends Pass {
   constructor() { super(); this.needsSwap = true; this.i = 0; this.valid = false;
     const o = { type: RT_TYPE, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
     this.hist = [new THREE.WebGLRenderTarget(4, 4, o), new THREE.WebGLRenderTarget(4, 4, o)];
-    this.res = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { tCur: { value: null }, tHist: { value: null }, tDepth: { value: null }, uDepthOn: { value: 0 }, uRevZ: U.uRevZ, uRe: { value: new THREE.Matrix4() }, uZ: { value: 0 }, uTx: { value: new THREE.Vector2() }, uJitterUv: { value: new THREE.Vector2() }, uA: { value: 0.1 }, uValid: { value: 0 }, uZoomVel: { value: 0 } },
-      vertexShader: TAA_V, fragmentShader: `uniform sampler2D tCur, tHist, tDepth; uniform float uDepthOn, uRevZ; uniform mat4 uRe; uniform float uZ, uA, uValid, uZoomVel; uniform vec2 uTx, uJitterUv; varying vec2 vUv;
+    this.res = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { tCur: { value: null }, tHist: { value: null }, tDepth: { value: null }, uDepthOn: { value: 0 }, uRevZ: U.uRevZ, uRe: { value: new THREE.Matrix4() }, uZ: { value: 0 }, uTx: { value: new THREE.Vector2() }, uJitterUv: { value: new THREE.Vector2() }, uA: { value: 0.1 }, uValid: { value: 0 }, uZoomVel: { value: 0 }, uOrthoAffine: { value: 0 } },
+      vertexShader: TAA_V, fragmentShader: `uniform sampler2D tCur, tHist, tDepth; uniform float uDepthOn, uRevZ; uniform mat4 uRe; uniform float uZ, uA, uValid, uZoomVel, uOrthoAffine; uniform vec2 uTx, uJitterUv; varying vec2 vUv;
         bool bad(float x){ return (floatBitsToUint(x) & 0x7f800000u) == 0x7f800000u || abs(x) > 6e4; }
         vec3 tm(vec3 c){ if (bad(c.r) || bad(c.g) || bad(c.b)) c = vec3(0.0); c = clamp(c, 0.0, 48.0); return c / (1.0 + max(max(c.r, c.g), c.b)); }
         vec3 toY(vec3 c){ return vec3(dot(c, vec3(0.25, 0.5, 0.25)), dot(c, vec3(0.5, 0.0, -0.5)), dot(c, vec3(-0.25, 0.5, -0.25))); }
@@ -3048,18 +3048,19 @@ class TAAPass extends Pass {
             /* Nearest-texel depth lookup prevents FP16 LinearFilter bleed across moving building silhouettes! */
             vec2 pTexUv = clamp((floor(pu / uTx) + 0.5) * uTx, uvLo, uvHi);
             float prevRaw = texture2D(tHist, pTexUv).a;
-            float dTol = max(0.0028, abs(zStore) * 0.016);
+            float dTol = max(0.0032, abs(zStore) * 0.018);
             depthDisocc = smoothstep(dTol, dTol * 3.6, abs(expPrevRaw - prevRaw));
           }
-          /* Pure camera zoom is a smooth affine scale, NOT parallax disocclusion: keep variance box relaxed unless depth proves disocclusion! */
-          float disoccMv = mv * (1.0 - 0.85 * uZoomVel);
+          /* Pure Orthographic pan & zoom are exact affine scales, NOT parallax disocclusion: keep variance box relaxed unless depth proves disocclusion! */
+          float affineK = max(uZoomVel, uOrthoAffine);
+          float disoccMv = mv * (1.0 - 0.85 * affineK);
           float gamma = mix(1.82, 1.12, clamp(max(smoothstep(0.05, 0.30, disoccMv), depthDisocc), 0.0, 1.0));
           vec3 mu = m1 / 9.0, sg = sqrt(max(m2 / 9.0 - mu * mu, 0.0)), lo = max(mn, mu - sg * gamma), hi = min(mx, mu + sg * gamma);
           vec3 h = toY(hist(pu)), cen = 0.5 * (hi + lo), ext = max(0.5 * (hi - lo), vec3(1e-4)), dv = (h - cen) / ext, ad = abs(dv);
           float ma = max(ad.x, max(ad.y, ad.z)); if (ma > 1.0) h = cen + (h - cen) / ma; /* clip ke AABB varians, bukan clamp per kanal: tanpa geser warna */
           /* Guarantee valid GLSL clamp() bounds (minVal <= maxVal) even when uA rises to 0.45..0.55 during orbit/LOD/proj transitions! */
           float aLo = clamp(uA, 0.04, 0.85);
-          float aHi = max(aLo, mix(0.28, 0.20, uZoomVel));
+          float aHi = max(aLo, mix(0.26, 0.18, affineK));
           float a = max(clamp(aLo + disoccMv * 0.012, aLo, aHi), depthDisocc * 0.86);
           vec3 curTgt = mix(cc, cSoft, clamp(uZoomVel * 0.06 + smoothstep(0.5, 3.0, mv) * 0.05, 0.0, 0.12) * (1.0 - depthDisocc * 0.90));
           gl_FragColor = vec4(invTm(fromY(mix(h, curTgt, a))), zStore); }` });
@@ -3099,8 +3100,8 @@ const smaa = (/[?&]smaa\b/.test(location.search) && !/nosmaa/.test(location.sear
   ? (() => { const s = new SMAAPass(); composer.addPass(s); Object.values(s).forEach(v => { if (v && v.isMaterial) v.depthTest = v.depthWrite = false; }); return s; })()
   : { enabled: false };
 const taa = (CFG.taa && !CFG.fastMobile)
-  ? (() => { const t = new TAAPass(); composer.addPass(t); return t; })()
-  : { enabled: false, valid: false, res: { uniforms: { uRe: { value: new THREE.Matrix4() }, uZ: { value: 0 }, tDepth: { value: null }, uDepthOn: { value: 0 }, uJitterUv: { value: new THREE.Vector2() }, uA: { value: 0.1 }, uZoomVel: { value: 0 } } }, out: { uniforms: { uK: { value: 0 } } }, setSize() {} };
+  ? (() => { const t = new TAAPass(); t.setSize(Math.max(1, Math.round(innerWidth * CFG.dpr)), Math.max(1, Math.round(innerHeight * CFG.dpr))); composer.addPass(t); return t; })()
+  : { enabled: false, valid: false, res: { uniforms: { uRe: { value: new THREE.Matrix4() }, uZ: { value: 0 }, tDepth: { value: null }, uDepthOn: { value: 0 }, uJitterUv: { value: new THREE.Vector2() }, uA: { value: 0.1 }, uZoomVel: { value: 0 }, uOrthoAffine: { value: 0 } } }, out: { uniforms: { uK: { value: 0 } } }, setSize() {} };
 /* [POST-TAA CLOUDS] Awan Style 02, cirrostratus, contrail, & tirai hujan dikomposit SETELAH TAA -> nol ghosting/smear dari reproyeksi depth tanah! */
 composer.addPass(cloudOvlPass);
 const JIT = { on: Boolean(CFG.taa && !CFG.fastMobile), k: 0, vp: new THREE.Matrix4(), vpPrev: new THREE.Matrix4(), projClean: new THREE.Matrix4(), invProjClean: new THREE.Matrix4(), had: false, yaw: 0 };

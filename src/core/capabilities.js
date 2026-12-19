@@ -282,21 +282,21 @@ export function createConfig(gpu) {
      render 1.1 CSS px with 4x MSAA (1.5 cost 86% more fill for a gain TAA/MSAA mostly recover) and the weakest tier
      keeps 1.0 with 2x MSAA. pxBudget caps total device pixels so tablets, 5K/4K monitors and zoomed-out pages
      cannot multiply fill-rate past what the tier sustains. */
-  /* Source-Level AA + Selective Spatial AA (Default across Desktop & Mobile):
+  /* Hybrid 2x MSAA + Zero-Jitter TAAPass Temporal Stabilizer (Default on Desktop):
      - Primary geometric AA: Hardware 2x MSAA on RGBA16F + Depth32F (tier >= 0, 0 on mobileUltra, clamped to WebGL2 msaaMax) directly on sceneRT.
-     - Secondary selective spatial AA: Restrained organic fused FXAA-lite in GRADE (zero extra FBO/pass) for shader/specular/alpha edges.
-     - TAA, SMAA, projection jitter, and CAS sharpening: OFF by default (TAA strictly opt-in via ?taa).
-     - Internal DPR: Desktop filmic sweet spot 0.90 (0.85/0.88 low tiers; override via ?dpr=1.25), Mobile 1.00 (mobileUltra 0.85).
+     - Temporal stabilizer: Zero-jitter exact-affine TAAPass ON by default on desktop (opt-out via ?notaa) to stabilize sub-pixel facades, shadows, GTAO, and SSCS during camera pan/zoom without Halton wobble or FXAA boiling.
+     - Fallback spatial AA: Fused FXAA-lite in GRADE runs ONLY when TAA is off (mobile / ?notaa). SMAA, projection jitter, and CAS sharpening stay OFF.
+     - Internal DPR: Desktop integer-aligned 1.00 cap (0.90/0.95 low tiers; override via ?dpr=1.25), Mobile 1.00 (mobileUltra 0.85).
      - Desktop pxBudget capped at 1.65M so large/ultrawide windows keep consistent soft miniature density and fill-rate.
-     - Anisotropic filtering: 4x across desktop & mobile (clean oblique markings without harsh distant micro-shimmer). */
-  const deskDprCap = T4(0.85, 0.88, 0.90, 0.90);
+     - Anisotropic filtering: 8x desktop / 4x mobile (kills oblique isometric roof/road/facade texture shimmer at near-zero GPU cost). */
+  const deskDprCap = T4(0.90, 0.95, 1.00, 1.00);
   const dprCap = mobileUltra ? 0.85 : (mobileLite || MOBILE) ? 1.00 : deskDprCap;
   const pxBudgetTier = mobileUltra ? 0.38e6 : (mobileLite || MOBILE) ? 0.46e6 : IS_TABLET ? 1.15e6 : T4(1.25e6, 1.45e6, 1.55e6, 1.65e6);
   const rtHalfFloat = !mobileUltra && gpu.colorBufferHalfFloat;
   const msaaMax = Math.max(0, Math.min(rtHalfFloat ? gpu.msaaHalfFloat : gpu.msaaRgba8, gpu.msaaDepth));
-  const useTaa = !fastMobile && _qs.has('taa');
+  const useTaa = !fastMobile && !_qs.has('notaa');
   const msaaWant = mobileUltra ? 0 : 2;
-  const anisotropy = 4;
+  const anisotropy = mobileLite ? 4 : 8;
 
   const qDpr = parseFloat(_qs.get('dpr') || '0');
   const dprMax = qDpr > 0 ? Math.min(4, qDpr) : dprCap; // up to 4 so tests can render a supersampled reference

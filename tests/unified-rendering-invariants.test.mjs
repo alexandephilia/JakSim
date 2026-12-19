@@ -85,10 +85,10 @@ test('consistent locked DPR sweet spot, Hardware MSAA 2x on sceneRT + Fused FXAA
   const aq = read('src/loop/shadows-wind-aq.js');
   const pip = read('src/post/pipeline.js');
   const fl = read('src/loop/frame-loop.js');
-  assert.match(cap, /const useTaa = !fastMobile && _qs\.has\('taa'\)/, 'TAA must stay opt-in (?taa); default uses empirically faster/cleaner MSAA + Fused FXAA-lite');
+  assert.match(cap, /const useTaa = !fastMobile && !_qs\.has\('notaa'\)/, 'Desktop temporal stabilizer (zero-jitter TAAPass) must stay ON by default (?notaa opt-out)');
   assert.match(cap, /const msaaWant = mobileUltra \? 0 : 2/, 'sceneRT must use balanced hardware 2x MSAA (0 on mobileUltra)');
-  assert.match(cap, /const deskDprCap = T4\(0\.85, 0\.88, 0\.90, 0\.90\)/, 'Desktop baseline DPR cap must lock to the 0.90 filmic sweet spot');
-  assert.match(cap, /const anisotropy = 4/, 'Anisotropic filtering must lock to 4x to avoid harsh distant micro-shimmer');
+  assert.match(cap, /const deskDprCap = T4\(0\.90, 0\.95, 1\.00, 1\.00\)/, 'Desktop baseline DPR cap must lock to integer-aligned 1.00 (never 2x Retina bloat)');
+  assert.match(cap, /const anisotropy = mobileLite \? 4 : 8/, 'Anisotropic filtering must be 8x desktop / 4x mobile to stop oblique texture shimmer');
   assert.match(cap, /projectionJitter: false/, 'Projection jitter must default to OFF');
   assert.match(cap, /casSharpen: false/, 'CAS sharpening must default to OFF');
   assert.match(aq, /_dScale = 1\.0;\s*\n\s*AQ\.pendD = 0;/, 'AQ must never dynamically mutate DPR mid-session');
