@@ -57,23 +57,28 @@ const latticeD = patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADep
 const tileM = patch(new THREE.MeshStandardMaterial({ color: 0x914c34, roughness: 0.76, shadowSide: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2.0 }), 'tileLM', sh => { hoverable(sh);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
     vec2 tUv = vWPos.xz * 0.62 + vec2(0.0, vWPos.y * 0.75);
+    float _tRate = max(length(dFdx(tUv)), length(dFdy(tUv)));
     #ifdef MOBILE_SHADER
     vec4 tp = sampleWallPBR(tUv, 0.0);
+    tp = mix(vec4(0.515, 0.505, 0.939, 0.616), tp, 1.0 - smoothstep(0.015, 0.060, _tRate));
     #else
     vec4 tp = sampleTilePBR(tUv, 0.0);
+    tp = mix(vec4(0.501, 0.500, 0.832, 0.655), tp, 1.0 - smoothstep(0.013, 0.052, _tRate));
     #endif
     float tClose = smoothstep(1.6, 7.0, uZoom);
     diffuseColor.rgb *= (0.86 + 0.22 * tp.b) * (0.94 + 0.1 * vnoise(vWPos.xz * 0.3)) * (1.0 - 0.28 * wetAt(vWPos.xz));`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-    { float tB = tp.r * 0.75 + tp.g * 0.25; float tk = 0.07 * (0.45 + 0.75 * tClose) * (1.0 - smoothstep(0.08, 0.36, max(fwidth(tUv.x), fwidth(tUv.y))));
-      normal = bumpN(-vViewPosition, normal, clamp(vec2(dFdx(tB), dFdy(tB)), vec2(-0.22), vec2(0.22)) * tk * 26.0, faceDirection); }`);
+    { float tB = tp.r * 0.75 + tp.g * 0.25; float tk = 0.07 * (0.45 + 0.75 * tClose) * (1.0 - smoothstep(0.04, 0.14, max(fwidth(tUv.x), fwidth(tUv.y))));
+      normal = bumpN(-vViewPosition, normal, clamp(vec2(dFdx(tB), dFdy(tB)), vec2(-0.22), vec2(0.22)) * tk * 11.0, faceDirection); }`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
     roughnessFactor = mix(0.64 + 0.24 * tp.a, 0.16, wetAt(vWPos.xz) * 0.80);`); });
 const stoneLM = patch(new THREE.MeshStandardMaterial({ color: 0xcbc7be, roughness: 0.76, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2.0 }), 'stoneLM', sh => { hoverable(sh);
   /* plester "batu alam" Katedral & umpak landmark: alur batu ashlar + micro-bump PBR saat zoom dekat */
   sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
     vec2 sUv = vec2(vWPos.x + vWPos.z, vWPos.y);
-    vec4 sp = sampleWallPBR(sUv * 0.34, 0.0);
+    vec2 _sPuv = sUv * 0.34;
+    float _sRate = max(length(dFdx(_sPuv)), length(dFdy(_sPuv)));
+    vec4 sp = mix(vec4(0.515, 0.505, 0.939, 0.616), sampleWallPBR(_sPuv, 0.0), 1.0 - smoothstep(0.015, 0.060, _sRate));
     float sClose = smoothstep(1.6, 7.5, uZoom);
     float sBump = sp.r * 0.45 + sp.g * 0.45 * sClose;
     { vec2 g = vec2((vWPos.x + vWPos.z) / 1.4 + 0.5 * floor(vWPos.y / 0.7), vWPos.y / 0.7); vec2 f = abs(fract(g) - 0.5); vec2 w = fwidth(g) + 1e-4;
@@ -82,8 +87,8 @@ const stoneLM = patch(new THREE.MeshStandardMaterial({ color: 0xcbc7be, roughnes
       sBump -= 0.35 * clamp(ln, 0.0, 1.0) * gFade;
       diffuseColor.rgb *= (1.0 - 0.11 * clamp(ln, 0.0, 1.0) * gFade) * (0.92 + 0.12 * sp.b) * (0.95 + 0.08 * vnoise(vWPos.xz * 0.4 + vWPos.y * 0.3)) * (1.0 - 0.24 * wetAt(vWPos.xz)); }`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-    { float sk = 0.055 * (0.4 + 0.8 * sClose) * (1.0 - smoothstep(0.08, 0.34, max(fwidth(sUv.x), fwidth(sUv.y))));
-      normal = bumpN(-vViewPosition, normal, clamp(vec2(dFdx(sBump), dFdy(sBump)), vec2(-0.22), vec2(0.22)) * sk * 22.0, faceDirection); }`);
+    { float sk = 0.055 * (0.4 + 0.8 * sClose) * (1.0 - smoothstep(0.05, 0.18, max(fwidth(sUv.x), fwidth(sUv.y))));
+      normal = bumpN(-vViewPosition, normal, clamp(vec2(dFdx(sBump), dFdy(sBump)), vec2(-0.22), vec2(0.22)) * sk * 11.0, faceDirection); }`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
     roughnessFactor = mix(0.62 + 0.25 * sp.a, 0.18, wetAt(vWPos.xz) * 0.76);`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);'); });
@@ -100,16 +105,19 @@ const roofLM = patch(new THREE.MeshStandardMaterial({ color: 0x52565c, roughness
       vec3 _rlDn3 = normalize(vec3(_rlDn2.x * _rlN.y, -_rlSl, _rlDn2.y * _rlN.y));
       rUv = vec2(dot(vWPos, vec3(_rlEv2.x, 0.0, _rlEv2.y)), dot(vWPos, _rlDn3)) * 0.44;
     }
+    float _rRate = max(length(dFdx(rUv)), length(dFdy(rUv)));
     #ifdef MOBILE_SHADER
     vec4 rp = sampleWallPBR(rUv, 0.0);
+    rp = mix(vec4(0.515, 0.505, 0.939, 0.616), rp, 1.0 - smoothstep(0.015, 0.060, _rRate));
     #else
     vec4 rp = sampleTilePBR(rUv, 1.0);
+    rp = mix(vec4(0.509, 0.501, 0.896, 0.524), rp, 1.0 - smoothstep(0.013, 0.052, _rRate));
     #endif
     float rClose = smoothstep(1.3, 6.5, uZoom);
     diffuseColor.rgb *= (0.70 + 0.30 * rp.b) * (1.0 - 0.26 * wetAt(vWPos.xz));`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-    { float rB = rp.r * 0.80 + rp.g * 0.20; float rk = 0.095 * (0.48 + 0.72 * rClose) * (1.0 - smoothstep(0.12, 0.40, max(fwidth(rUv.x), fwidth(rUv.y))));
-      normal = bumpN(-vViewPosition, normal, clamp(vec2(dFdx(rB), dFdy(rB)), vec2(-0.22), vec2(0.22)) * rk * 22.0, faceDirection); }`);
+    { float rB = rp.r * 0.80 + rp.g * 0.20; float rk = 0.095 * (0.48 + 0.72 * rClose) * (1.0 - smoothstep(0.05, 0.18, max(fwidth(rUv.x), fwidth(rUv.y))));
+      normal = bumpN(-vViewPosition, normal, clamp(vec2(dFdx(rB), dFdy(rB)), vec2(-0.22), vec2(0.22)) * rk * 11.0, faceDirection); }`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
     roughnessFactor = mix(0.74 + 0.18 * rp.a, 0.18, wetAt(vWPos.xz) * 0.78);`); });
 const woodLM = patch(new THREE.MeshStandardMaterial({ color: 0x5c3e26, roughness: 0.72, metalness: 0.04, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2.0 }), 'woodLM', sh => { hoverable(sh);
@@ -170,9 +178,10 @@ const _archSolidMergedBase = (() => {
       float _asMacro = 1.0 - smoothstep(0.85, 2.60, _asFw);
       vec4 _asP = vec4(0.5, 0.5, 0.84, 0.5);
       float _asDrip = 0.0, _asSplash = 0.0;
+      vec2 _asUv = _asRoof > 0.5 ? vWPos.xz * vArchM.x : vec2(vWPos.x + vWPos.z, vWPos.y) * vArchM.x;
+      float _asUvRate = max(length(dFdx(_asUv)), length(dFdy(_asUv)));
       if (_asDet > 0.01) {
-        vec2 _asUv = _asRoof > 0.5 ? vWPos.xz * vArchM.x : vec2(vWPos.x + vWPos.z, vWPos.y) * vArchM.x;
-        _asP = sampleWallPBR(_asUv, 0.0);
+        _asP = mix(vec4(0.515, 0.505, 0.939, 0.616), sampleWallPBR(_asUv, 0.0), 1.0 - smoothstep(0.015, 0.060, _asUvRate));
         if (_asRoof < 0.90) {
           float _asDn = vnoise(vec2((vWPos.x + vWPos.z) * 0.42, vWPos.y * 0.08)) * 0.65 + vnoise(vec2((vWPos.x + vWPos.z) * 0.85, vWPos.y * 0.17)) * 0.35;
           _asDrip = smoothstep(0.50, 0.86, _asDn) * (1.0 - _asRoof) * _asDet;
@@ -188,17 +197,20 @@ const _archSolidMergedBase = (() => {
       float _asSl = length(_asWN.xz);
       float _asPitch = smoothstep(0.20, 0.34, _asWN.y) * (1.0 - smoothstep(0.92, 0.97, _asWN.y)) * step(0.18, _asSl) * (1.0 - step(0.45, _asMetal));
       float _asFlatDeck = step(0.92, _asWN.y) * step(3.5, vWPos.y) * (1.0 - step(0.45, _asMetal)) * step(max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), 0.62);
+      vec2 _asRUv = vWPos.xz * 0.16;
+      float _asRCell = 3.0;
+      if (_asPitch > 0.01) {
+        vec2 _asDn2 = _asWN.xz / max(_asSl, 1e-4);
+        vec2 _asEv2 = vec2(-_asDn2.y, _asDn2.x);
+        vec3 _asDn3 = normalize(vec3(_asDn2.x * _asWN.y, -_asSl, _asDn2.y * _asWN.y));
+        _asRUv = vec2(dot(vWPos, vec3(_asEv2.x, 0.0, _asEv2.y)), dot(vWPos, _asDn3)) * 0.34;
+        _asRCell = diffuseColor.r > diffuseColor.b * 1.15 ? 0.0 : 1.0;
+      }
+      float _asRRate = max(length(dFdx(_asRUv)), length(dFdy(_asRUv)));
       if ((_asPitch > 0.01 || _asFlatDeck > 0.5) && _asDet > 0.01) {
-        vec2 _asRUv = vWPos.xz * 0.16;
-        float _asRCell = 3.0;
-        if (_asPitch > 0.01) {
-          vec2 _asDn2 = _asWN.xz / max(_asSl, 1e-4);
-          vec2 _asEv2 = vec2(-_asDn2.y, _asDn2.x);
-          vec3 _asDn3 = normalize(vec3(_asDn2.x * _asWN.y, -_asSl, _asDn2.y * _asWN.y));
-          _asRUv = vec2(dot(vWPos, vec3(_asEv2.x, 0.0, _asEv2.y)), dot(vWPos, _asDn3)) * 0.34;
-          _asRCell = diffuseColor.r > diffuseColor.b * 1.15 ? 0.0 : 1.0;
-        }
-        vec4 _asRP = sampleTilePBR(_asRUv, _asRCell);
+        vec4 _asRMean = _asRCell < 0.5 ? vec4(0.501, 0.500, 0.832, 0.655)
+          : (_asRCell < 1.5 ? vec4(0.509, 0.501, 0.896, 0.524) : vec4(0.511, 0.505, 0.928, 0.696));
+        vec4 _asRP = mix(_asRMean, sampleTilePBR(_asRUv, _asRCell), 1.0 - smoothstep(0.013, 0.052, _asRRate));
         float _asRW = max(_asPitch, _asFlatDeck);
         _asP = mix(_asP, _asRP, _asRW);
         float _asDeckMod = _asFlatDeck > 0.5 ? archFlatDeckMod(vWPos.xz, _asFw, _asDet) : 1.0;
@@ -212,12 +224,13 @@ const _archSolidMergedBase = (() => {
       diffuseColor.rgb *= (1.0 + 0.068 * _asBev * (1.0 - uCel));`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       { float _asBk = 0.034 * _asDet * smoothstep(0.95, 2.05, uZoom) * (1.0 - uCel * 0.90);
-        float _asWallBk = 0.095 * _asDet * smoothstep(0.52, 1.25, uZoom) * (1.0 - uCel * 0.88);
-        float _asRBk = mix(_asWallBk, 0.132 * _asDet * smoothstep(0.55, 1.35, uZoom) * (1.0 - uCel * 0.88), max(_asPitch, _asFlatDeck * 0.92));
+        float _asBumpAA = 1.0 - smoothstep(0.07, 0.24, _asFw);
+        float _asWallBk = 0.095 * _asDet * _asBumpAA * smoothstep(0.52, 1.25, uZoom) * (1.0 - uCel * 0.88);
+        float _asRBk = mix(_asWallBk, 0.132 * _asDet * _asBumpAA * smoothstep(0.55, 1.35, uZoom) * (1.0 - uCel * 0.88), max(_asPitch, _asFlatDeck * 0.92));
         if (_asRBk > 0.002) {
           float _asBH = max(_asPitch, _asFlatDeck) > 0.05 ? _asP.r : (_asP.r * 0.56 + _asP.g * 0.44);
           vec2 _asdB = clamp(vec2(dFdx(_asBH), dFdy(_asBH)), vec2(-0.16), vec2(0.16));
-          normal = bumpN(-vViewPosition, normal, _asdB * _asRBk * 10.0, faceDirection);
+          normal = bumpN(-vViewPosition, normal, _asdB * _asRBk * 7.0, faceDirection);
         } }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       float _farAS = 1.0 - smoothstep(0.35, 1.05, uZoom);

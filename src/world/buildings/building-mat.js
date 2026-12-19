@@ -44,7 +44,7 @@ function buildingMat() {
       float fwYb = fwUv.y;
       float ribAA = 1.0 - smoothstep(0.030, 0.100, fwW);
       float seamAA = 1.0 - smoothstep(0.045, 0.140, fwW);
-      float roofNoiseAA = 1.0 - smoothstep(0.42, 1.15, fwW);
+      float roofNoiseAA = 1.0 - smoothstep(0.22, 0.65, fwW);
       float closeK = smoothstep(1.8, 7.5, uZoom); /* detail mikro PBR menguat mulus saat zoom dekat */
       bool isPartyWall = vFloor > 50.0;
       float effFloor = isPartyWall ? (vFloor - 100.0) : vFloor;
@@ -53,7 +53,7 @@ function buildingMat() {
         bldRoofSurf(seed, vInfo.y, isRoof, glass, marbleS, vWPos, fwW, ribAA, seamAA, roofNoiseAA, closeK, bCol, bumpH, pbrAO, pbrR, isZincR, vWN);
       } else if (marbleS) {
         vec2 jg = vec2(vUvW.x / 2.2, vUvW.y / 1.6); vec2 jf = abs(fract(jg) - 0.5); float jw = fwUv.y / 1.6 + fwUv.x / 2.2;
-        vec4 wp = sampleWallPBR(vUvW * 0.22, 0.0);
+        vec4 wp = sampleWallPBRFilt(vUvW * 0.22, 0.0);
         bCol *= (0.95 + 0.08 * wp.b) * (1.0 - 0.07 * (1.0 - smoothstep(0.47 - jw, 0.5, max(jf.x, jf.y))) * (1.0 - smoothstep(0.22, 0.42, jw)));
         bumpH = wp.r * 0.22 + wp.g * 0.15 * closeK; pbrR = 0.35 + 0.2 * wp.a;
       } else if (bWin.y > 0.0 && !isPartyWall) {
@@ -177,7 +177,7 @@ function buildingMat() {
       }
       // Smooth continuous multi-scale wall PBR (uniform-flow texture reads + fast 2-octave grime)
       if (isRoof < 0.5 && !marbleS) {
-        vec4 wp1 = sampleWallPBR(vUvW * 0.16 + vec2(seed * 0.11, 0.0), _wCell);
+        vec4 wp1 = sampleWallPBRFilt(vUvW * 0.16 + vec2(seed * 0.11, 0.0), _wCell);
         float wallM0 = 1.0 - winMask;
         float zDet = smoothstep(0.32, 0.95, uPpm);
         float aoVal = bldWallAO(wp1);
@@ -241,8 +241,9 @@ function buildingMat() {
         float nFade = smoothstep(0.52, 1.25, uZoom);
         if (nFade > 0.005) {
           vec3 baseN = normal;
-          float bk = (isRoof > 1.5 ? 0.135 : (isRoof > 0.5 ? 0.098 : 0.125)) * (0.45 + 0.55 * closeK) * (1.0 - smoothstep(0.14, 0.42, fwU)) * (1.0 - uCel * 0.88) * smoothstep(0.0, 0.35, 1.0 - winMask) * smoothstep(0.52, 1.25, uZoom);
-          vec3 wallN = bumpN(-vViewPosition, baseN, dBump * bk * 12.0, faceDirection);
+          float _fwBump = isRoof > 0.5 ? max(fwU, fwW) : fwU;
+          float bk = (isRoof > 1.5 ? 0.135 : (isRoof > 0.5 ? 0.098 : 0.125)) * (0.45 + 0.55 * closeK) * (1.0 - smoothstep(0.06, 0.22, _fwBump)) * (1.0 - uCel * 0.88) * smoothstep(0.0, 0.35, 1.0 - winMask) * smoothstep(0.52, 1.25, uZoom);
+          vec3 wallN = bumpN(-vViewPosition, baseN, dBump * bk * 7.5, faceDirection);
           vec3 pN = normalize(vWN + vTan * (paneTilt.x * 0.50) + vec3(0.0, 1.0, 0.0) * (paneTilt.y * 0.50));
           vec3 glassN = normalize((viewMatrix * vec4(pN, 0.0)).xyz);
           vec3 outN = normalize(mix(wallN, glassN, clamp(winMask * (1.0 - frameMask) * nFade, 0.0, 1.0)));

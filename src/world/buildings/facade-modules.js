@@ -373,10 +373,18 @@ export function initFacadeModules(ctx) {
         int _role = int(floor(clamp(vMatRole, 0.0, 1.0) * 7.0 + 0.5));
         vec4 mp1 = vec4(0.5, 0.5, 0.85, 0.5);
         vec4 mp2 = mp1;
+        vec2 _mp1Uv = wuvM * 0.24;
+        vec2 _mp2Uv = wuvM * 1.35;
+        float _mp1R = max(length(dFdx(_mp1Uv)), length(dFdy(_mp1Uv)));
+        float _mp2R = max(length(dFdx(_mp2Uv)), length(dFdy(_mp2Uv)));
         if (detM > 0.01 && (_role == 0 || _role == 1 || _role == 4 || _role == 6)) {
           float _mCell = (_role == 4 || _role == 6) ? 2.0 : (_role == 1 ? 3.0 : 0.0);
-          mp1 = sampleWallPBR(wuvM * 0.24, _mCell);
-          if (closeM > 0.01 || _role == 1 || _role == 6) mp2 = sampleWallPBR(wuvM * 1.35, _mCell);
+          vec4 _mMean = _mCell > 2.5 ? vec4(0.511, 0.504, 0.916, 0.695)
+            : (_mCell > 1.5 ? vec4(0.514, 0.500, 0.935, 0.256) : vec4(0.515, 0.505, 0.939, 0.616));
+          mp1 = mix(_mMean, sampleWallPBR(_mp1Uv, _mCell), 1.0 - smoothstep(0.015, 0.060, _mp1R));
+          if (closeM > 0.01 || _role == 1 || _role == 6) {
+            mp2 = mix(_mMean, sampleWallPBR(_mp2Uv, _mCell), 1.0 - smoothstep(0.015, 0.060, _mp2R));
+          }
         }
         float mBev = (uZoom > 0.55 && (_role == 0 || _role == 1)) ? archBevelMask(_wnR, uZoom) : 0.0;
         float _rBump = 0.0;
@@ -512,7 +520,9 @@ export function initFacadeModules(ctx) {
         float _wetW = wetAt(vWPos.xz);
         vec3 _frameTint = isG > 0.5 ? vec3(0.16, 0.18, 0.21) : diffuseColor.rgb;
         vec3 _glassBase = mix(vec3(0.028, 0.046, 0.072), vec3(0.020, 0.036, 0.058), _wetW * 0.55);
-        float _wPbrB = sampleWallPBR(vec2(_wallUW, vWPos.y) * 0.8, 0.0).b;
+        vec2 _wBuv = vec2(_wallUW, vWPos.y) * 0.8;
+        float _wBR = max(length(dFdx(_wBuv)), length(dFdy(_wBuv)));
+        float _wPbrB = mix(0.939, sampleWallPBR(_wBuv, 0.0).b, 1.0 - smoothstep(0.015, 0.060, _wBR));
         vec3 _frameCol = diffuseColor.rgb * (0.92 + 0.12 * _wPbrB) * (1.0 - 0.18 * _wetW);
         diffuseColor.rgb = mix(_frameCol, _glassBase, isG);
         float _mFw = max(length(dFdx(vWPos)), length(dFdy(vWPos)));

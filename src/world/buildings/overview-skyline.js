@@ -290,7 +290,7 @@ export function createOverviewSkylineMaterial({ patch, rep }) {
         if (!_marble && _glass < 0.5) bldWallTypology(_seed, vSkyId.y, _H, 0.0, vec2(_hC, _y), _fwU, _ruko, _bc, _winM, _bumpW, _mRough, _mMetal);
         if (!_marble) {
           float _wCellL2 = bldWallCell(_seed, vSkyId.y, _H, _ruko);
-          vec4 _wpL2 = sampleWallPBR(vec2(_hC, _y) * 0.16 + vec2(_seed * 0.11, 0.0), _wCellL2);
+          vec4 _wpL2 = sampleWallPBRFilt(vec2(_hC, _y) * 0.16 + vec2(_seed * 0.11, 0.0), _wCellL2);
           float _wallM2 = 1.0 - _winM;
           _bc *= mix(1.0, bldWallAO(_wpL2), _wallM2 * 0.94 * (1.0 - uCel * 0.90)) * mix(1.0, bldWallBlotch(vec2(_hC, _y), _seed, _fwU), _wallM2 * (1.0 - uCel * 0.88));
           _pbrR = bldWallRough(_wpL2);

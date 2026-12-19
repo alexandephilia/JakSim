@@ -130,6 +130,34 @@ float bldWallCell(float seed, float sty, float H, bool ruko) {
   if (ruko || (sty > 5.5 && sty < 6.5)) return 3.0;
   return 0.0;
 }
+vec4 bldTileMean(float cell) {
+  if (cell < 0.5) return vec4(0.501, 0.500, 0.832, 0.655);
+  if (cell < 1.5) return vec4(0.509, 0.501, 0.896, 0.524);
+  if (cell < 2.5) return vec4(0.517, 0.500, 0.911, 0.280);
+  return vec4(0.511, 0.505, 0.928, 0.696);
+}
+vec4 bldWallMean(float cell) {
+  if (cell < 0.5) return vec4(0.515, 0.505, 0.939, 0.616);
+  if (cell < 1.5) return vec4(0.518, 0.500, 0.841, 0.788);
+  if (cell < 2.5) return vec4(0.514, 0.500, 0.935, 0.256);
+  return vec4(0.511, 0.504, 0.916, 0.695);
+}
+/* Nyquist pre-filter matching renderer.js 0.011 atlas derivative clamp (mip 3.5):
+   blends smoothly to exact quadrant mean before sub-pixel checkerboard moire erupts. */
+vec4 sampleTilePBRFilt(vec2 uv, float cell) {
+  vec2 dx = dFdx(uv), dy = dFdy(uv);
+  float rate = max(length(dx), length(dy));
+  vec4 raw = sampleTilePBR(uv, cell);
+  float keep = 1.0 - smoothstep(0.013, 0.052, rate);
+  return mix(bldTileMean(cell), raw, keep);
+}
+vec4 sampleWallPBRFilt(vec2 uv, float cell) {
+  vec2 dx = dFdx(uv), dy = dFdy(uv);
+  float rate = max(length(dx), length(dy));
+  vec4 raw = sampleWallPBR(uv, cell);
+  float keep = 1.0 - smoothstep(0.015, 0.060, rate);
+  return mix(bldWallMean(cell), raw, keep);
+}
 void bldRoofSurf(float seed, float sty, float isRoof, float glass, bool marbleS, vec3 bpos, float fwW, float ribAA, float seamAA, float roofNoiseAA, float closeK,
                  inout vec3 bCol, inout float bumpH, inout float pbrAO, inout float pbrR, inout float isZincR, vec3 roofN) {
   vec3 _rNw = dot(roofN, roofN) > 1e-6 ? normalize(roofN) : vec3(0.0, 1.0, 0.0);
@@ -159,11 +187,11 @@ void bldRoofSurf(float seed, float sty, float isRoof, float glass, bool marbleS,
             : mix(vec3(0.22, 0.24, 0.27), vec3(0.34, 0.35, 0.37), hash11(seed * 5.1));
         float _rCell = (sty > 6.48 || (sty > 6.29 && sty < 6.48 && hash11(seed * 13.3) >= (sty > 6.35 ? 0.08 : 0.03) && hash11(seed * 13.3) < (sty > 6.35 ? 0.85 : 0.66))) ? 2.0 : ((sty > 6.05 && sty <= 6.29) ? 1.0 : 0.0);
         #ifdef MOBILE_SHADER
-        vec4 tp = sampleWallPBR(roofUv * 0.26 + vec2(seed * 0.13, 0.0), 0.0);
+        vec4 tp = sampleWallPBRFilt(roofUv * 0.26 + vec2(seed * 0.13, 0.0), 0.0);
         vec4 tp2 = tp;
         #else
-        vec4 tp = sampleTilePBR(roofUv * 0.24 + vec2(seed * 0.13, 0.0), _rCell);
-        vec4 tp2 = sampleTilePBR(roofUv * 0.68 + vec2(0.0, seed * 0.09), _rCell);
+        vec4 tp = sampleTilePBRFilt(roofUv * 0.24 + vec2(seed * 0.13, 0.0), _rCell);
+        vec4 tp2 = sampleTilePBRFilt(roofUv * 0.68 + vec2(0.0, seed * 0.09), _rCell);
         #endif
         if (sty > 6.56 && sty < 6.72) {
           /* kanopi terbuka (gaya 6.6): atap spandek/baja bergelombang rapi (Nyquist AA) */
@@ -259,17 +287,17 @@ void bldRoofSurf(float seed, float sty, float isRoof, float glass, bool marbleS,
         }
         if (isZincR > 0.5) bCol = srgb(tile) * mix(0.99, 0.92 + 0.16 * vnoise(bpos.xz * 0.8), roofNoiseAA);
         } else if (marbleS) {
-        vec4 wpm = sampleWallPBR(bpos.xz * 0.14 + seed * 0.1, 0.0);
+        vec4 wpm = sampleWallPBRFilt(bpos.xz * 0.14 + seed * 0.1, 0.0);
         bCol = srgb(mix(vec3(0.58,0.57,0.54), vec3(0.66,0.65,0.61), vnoise(bpos.xz * 0.2))) * (0.82 + 0.20 * wpm.b) * (1.0 - 0.16 * smoothstep(0.5, 0.8, vnoise(bpos.xz * 0.05 + seed)));
         bumpH = wpm.r * 0.55 + wpm.g * 0.38 * closeK; pbrR = wpm.a;
         } else {
         /* atap datar arsitektural v4: deck beton & membran ballast 4x4 dari sampleTilePBR cell 3 + sambungan ekspansi 4.2m */
         #ifdef MOBILE_SHADER
-        vec4 wp1 = sampleWallPBR(bpos.xz * 0.11 + vec2(seed * 0.07), 0.0);
-        vec4 wp2 = closeK > 0.0 ? sampleWallPBR(bpos.xz * 0.38 + vec2(seed * 0.19), 0.0) : wp1;
+        vec4 wp1 = sampleWallPBRFilt(bpos.xz * 0.11 + vec2(seed * 0.07), 0.0);
+        vec4 wp2 = closeK > 0.0 ? sampleWallPBRFilt(bpos.xz * 0.38 + vec2(seed * 0.19), 0.0) : wp1;
         #else
-        vec4 wp1 = sampleTilePBR(bpos.xz * 0.11 + vec2(seed * 0.07), 3.0);
-        vec4 wp2 = closeK > 0.0 ? sampleTilePBR(bpos.xz * 0.38 + vec2(seed * 0.19), 3.0) : wp1;
+        vec4 wp1 = sampleTilePBRFilt(bpos.xz * 0.11 + vec2(seed * 0.07), 3.0);
+        vec4 wp2 = closeK > 0.0 ? sampleTilePBRFilt(bpos.xz * 0.38 + vec2(seed * 0.19), 3.0) : wp1;
         #endif
         vec2 _rnP = bpos.xz * 0.15 + seed, _rsP = bpos.xz * 0.06 + seed * 2.0;
         float n = vnoise(_rnP) * 0.68 + vnoise(_rnP * 2.1) * 0.32;

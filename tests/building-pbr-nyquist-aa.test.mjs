@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { resolvePbrStyle } from '../src/core/pbr-styles.js';
+
+const read = (rel) => fs.readFileSync(path.resolve(rel), 'utf8');
+
+test('1. building-albedo.js defines Nyquist PBR atlas filters and eliminates raw calls in bldRoofSurf', () => {
+  const albedo = read('src/world/buildings/building-albedo.js');
+  for (const sym of ['bldTileMean(', 'bldWallMean(', 'sampleTilePBRFilt(', 'sampleWallPBRFilt(']) {
+    assert.ok(albedo.includes(sym), `missing ${sym} in building-albedo.js`);
+  }
+  const roofStart = albedo.indexOf('void bldRoofSurf(');
+  const roofEnd = albedo.indexOf('float bldRoofGlint(');
+  assert.ok(roofStart > 0 && roofEnd > roofStart);
+  const roofBody = albedo.slice(roofStart, roofEnd);
+  assert.equal(/\bsampleTilePBR\s*\(/.test(roofBody), false, 'bldRoofSurf must not make raw sampleTilePBR() calls');
+  assert.equal(/\bsampleWallPBR\s*\(/.test(roofBody), false, 'bldRoofSurf must not make raw sampleWallPBR() calls');
+  assert.ok(roofBody.includes('sampleTilePBRFilt(') && roofBody.includes('sampleWallPBRFilt('));
+});
+
+test('2. building-mat.js and overview-skyline.js use Nyquist wall sampling and matched roof AA/bump damping', () => {
+  const bm = read('src/world/buildings/building-mat.js');
+  const sky = read('src/world/buildings/overview-skyline.js');
+  assert.ok(bm.includes('float roofNoiseAA = 1.0 - smoothstep(0.22, 0.65, fwW);'), 'building-mat.js roofNoiseAA must match overview-skyline.js');
+  assert.equal(/\bsampleWallPBR\s*\(/.test(bm), false, 'building-mat.js must route all wall PBR reads through sampleWallPBRFilt');
+  assert.ok(bm.includes('sampleWallPBRFilt('));
+  assert.ok(bm.includes('float _fwBump = isRoof > 0.5 ? max(fwU, fwW) : fwU;'));
+  assert.ok(bm.includes('dBump * bk * 7.5'));
+  assert.equal(bm.includes('dBump * bk * 12.0'), false);
+  assert.equal(/\bsampleWallPBR\s*\(/.test(sky), false, 'overview-skyline.js must route wall PBR reads through sampleWallPBRFilt');
+  assert.ok(sky.includes('sampleWallPBRFilt('));
+});
+
+test('3. facade-modules.js and toolkit.js apply uniform-flow Nyquist rate filtering and remove 22x/26x bump spikes', () => {
+  const fm = read('src/world/buildings/facade-modules.js');
+  assert.ok(fm.includes('_mp1R') && fm.includes('_mp2R') && fm.includes('_wBR'), 'facade-modules.js must compute Nyquist derivative rates before branches');
+  assert.ok(fm.includes('smoothstep(0.015, 0.060, _mp1R)'));
+  assert.ok(fm.includes('smoothstep(0.015, 0.060, _wBR)'));
+
+  const tk = read('src/world/landmarks/toolkit.js');
+  assert.ok(tk.includes('_tRate') && tk.includes('_sRate') && tk.includes('_rRate') && tk.includes('_asUvRate') && tk.includes('_asRRate'));
+  assert.ok(tk.includes('float _asBumpAA = 1.0 - smoothstep(0.07, 0.24, _asFw);'));
+  assert.ok(tk.includes('normal = bumpN(-vViewPosition, normal, _asdB * _asRBk * 7.0, faceDirection);'));
+  assert.equal(tk.includes('* tk * 26.0'), false, 'tileM must not keep 26x bump spike');
+  assert.equal(tk.includes('* sk * 22.0'), false, 'stoneLM must not keep 22x bump spike');
+  assert.equal(tk.includes('* rk * 22.0'), false, 'roofLM must not keep 22x bump spike');
+  assert.equal(tk.includes('* _asRBk * 10.0'), false, '_archSolidMergedBase must not keep 10x bump spike');
+});
+
+test('4. DPR cap stays low (<= 0.90) and default depth cavity stays softened without TAA', () => {
+  const cap = read('src/core/capabilities.js');
+  assert.match(cap, /const deskDprCap = T4\(0\.85, 0\.88, 0\.90, 0\.90\)/, 'desktop DPR cap must stay <= 0.90');
+
+  const p3 = resolvePbrStyle(3);
+  assert.ok(p3.cavCcv <= 0.11, `default cavCcv too strong for un-AA'd depth cavity: ${p3.cavCcv}`);
+  assert.ok(p3.cavCvx <= 0.02, `default cavCvx too strong for un-AA'd depth cavity: ${p3.cavCvx}`);
+  assert.ok(p3.cavCvx < p3.cavCcv);
+});
