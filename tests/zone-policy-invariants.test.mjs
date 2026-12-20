@@ -154,6 +154,106 @@ test('5. Compiler, runtime osm-buildings.js, and place-emitter.js all enforce th
   assert.match(osm, /r\._zoneQuarantined/);
   assert.match(pe, /import \{ queryRestrictedCompound \} from '\.\.\/arch\/zone-policy\.js';/);
   assert.match(pe, /allowSimulatedRetail === false/);
-  assert.match(so, /import \{ queryRestrictedCompound, isForbiddenTypology \} from '\.\.\/\.\.\/src\/world\/arch\/zone-policy\.js';/);
+  assert.match(so, /import \{ queryRestrictedCompound, isForbiddenTypology(?:, evaluateRegionalSuppression)? \} from '\.\.\/\.\.\/src\/world\/arch\/zone-policy\.js';/);
   assert.match(cp, /'src\/world\/arch\/zone-policy\.js'/);
+});
+
+test('Mapped compounds exclude public bus stops outside the OSM land-use polygon', () => {
+  const raw = JSON.parse(zlib.gunzipSync(fs.readFileSync('public/data/jakpus.json.gz')));
+  const expected = new Map([
+    ['w201183532', 'stasiun_gambir'],
+    ['w201183535', 'stasiun_gambir'],
+    ['w1213999352', undefined],
+    ['w1214031147', undefined],
+  ]);
+  for (const b of raw) {
+    if (b.k !== 'b' || !expected.has(b.id)) continue;
+    const [x, z] = ringCenter(b.r[0], raw[0].q);
+    assert.equal(queryRestrictedCompound(x, z)?.id, expected.get(b.id), b.id);
+    expected.delete(b.id);
+  }
+  assert.equal(expected.size, 0);
+  assert.equal(queryRestrictedCompound(600, -1620).id, 'katedral_jakarta');
+  assert.equal(queryRestrictedCompound(200, -800).id, 'monas_medan_merdeka');
+  assert.equal(queryRestrictedCompound(290, -800).fallbackLu, INFERRED_LU.TRANSIT_IND);
+});
+
+import { corridorGuard, diskHitsRing } from '../src/world/arch/zone-clearance.js';
+
+test('Palace boundary excludes the southwest corner and covers the western compound', () => {
+  assert.equal(queryRestrictedCompound(-630,-1400),null);
+  assert.equal(queryRestrictedCompound(-635,-1715).source,'w499205074');
+  assert.equal(queryRestrictedCompound(380,-1500).source,'w1582428321');
+});
+
+test('A minority overlap reserves space without reclassifying the building. Courtyards subtract area.', () => {
+  const rect=(x,z,X,Z)=>[[x,z],[X,z],[X,Z],[x,Z],[x,z]];
+  const outer=rect(-150,-1622,-140,-1612);
+  const hole=rect(-149,-1617,-141,-1613);
+  assert.equal(queryRestrictedCompound(-145,-1621,[outer]).id,'mahkamah_agung');
+  assert.equal(queryRestrictedCompound(-145,-1616,[outer,hole]),null);
+  assert.equal(queryRestrictedCompound(-145,-1616,[outer,hole],true).id,'mahkamah_agung');
+  assert.equal(queryRestrictedCompound(-145,-1616,[rect(-150,-1622,-140,-1618)],true),null);
+});
+
+test('Road and paint strips catch thin blockers, respect courtyards and ignore raised floors', () => {
+  const obstacle=[[[5,1.4],[5.1,1.4],[5.1,2],[5,2]]];
+  const guard=corridorGuard([{r:obstacle}],r=>r);
+  assert.equal(guard(0,0,10,0,3.2),true);
+  assert.equal(guard(10,0,0,0,2),false);
+  assert.equal(corridorGuard([{r:obstacle,mh:8}],r=>r)(0,0,10,0,6),false);
+  const rings=[[[0,0],[20,0],[20,20],[0,20]],[[2,2],[18,2],[18,18],[2,18]]];
+  assert.equal(corridorGuard([{r:rings}],r=>r)(4,4,16,16,3.4),false);
+});
+
+test('Prop radius checks agree for compact and live geometry at every approach angle', () => {
+  const ring=[[0,0],[4,0],[4,4],[0,4]];
+  const flat=new Float32Array([20,20,...ring.flat()]);
+  for(let i=0;i<360;i++) {
+    const x=2+4*Math.cos(i*Math.PI/180),z=2+4*Math.sin(i*Math.PI/180);
+    const expected=Math.hypot(Math.max(0,-x,x-4),Math.max(0,-z,z-4))<=1.5;
+    assert.equal(diskHitsRing(x,z,1.5,ring),expected);
+    assert.equal(diskHitsRing(x,z,1.5,flat,1,4,true),expected);
+  }
+});
+
+import { filletGroundRoad } from '../src/world/roads.js';
+import { fitPalaceAccess } from '../src/world/arch/zone-clearance.js';
+import { createPredictiveWorldStreamer } from '../src/core/world-streamer.js';
+
+test('Palace drive and office walk clear every ground footprint without moving junctions', () => {
+  const raw=JSON.parse(zlib.gunzipSync(fs.readFileSync('public/data/jakpus.json.gz')));
+  const decode=h=>Array.from({length:h.length/2},(_,i)=>[h[2*i]*raw[0].q,h[2*i+1]*raw[0].q]);
+  const blocked=corridorGuard(raw.filter(b=>b.k==='b' && b.r?.[0] && b.r[0][0]<0 && b.r[0][1]*raw[0].q < -1200),decode);
+  for(const id of ['w916231051','w1223659739']) {
+    const road=raw.find(r=>r.id===id), before=decode(road.p);
+    const after=fitPalaceAccess(road,before,blocked);
+    const hits=path=>path.filter(([x,z],i)=>i && blocked(...path[i-1],x,z,road.w)).length;
+    assert.equal(hits(before),id==='w916231051'?3:1);
+    assert.equal(hits(after),0);
+    assert.deepEqual(after[0],before[0]);
+    if(road.c==='service') {
+      assert.deepEqual(after.at(-1),before.at(-1));
+      for (const lite of [false,true]) assert.equal(hits(filletGroundRoad(road,after,lite)),0);
+    }
+    assert.deepEqual(fitPalaceAccess(road,after,blocked),after);
+    assert.deepEqual(decode(road.p),before);
+  }
+});
+
+test('A focused region wins a shared extent even if listed second and releases the loading indicator', async () => {
+  const built=[];
+  const streamer=createPredictiveWorldStreamer({
+    regions:[0,400].map((cx,i)=>({id:'r'+i,bundle:'south',cx,cz:0,r:500,tasks:['t'+i]})),
+    loadBundle:async()=>[0,1].map(i=>['t'+i,()=>built.push(i)]),
+    buildTask:async(id,name,fn)=>fn(),flushSubzone:async()=>{},
+  });
+  assert.equal(streamer.statusAt(400,0),'unloaded');
+  assert.equal(streamer.statusAt(2000,0),null);
+  streamer.update(400,0,1,1000);
+  await new Promise(resolve=>setImmediate(resolve));
+  streamer.update(400,0,1,1100);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(built[0],1);
+  assert.equal(streamer.statusAt(400,0),'resident');
 });

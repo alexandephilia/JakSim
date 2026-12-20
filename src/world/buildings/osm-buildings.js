@@ -1,3 +1,4 @@
+import { groundShells } from '../arch/compound-access.js';
 import architectureRegions from './architecture-regions.json' with {type:'json'};
 import worldQuarantine from './world-quarantine.json' with {type:'json'};
 const QUARANTINE_SUPPRESS_IDS = new Set(worldQuarantine?.strictSuppressIds || []);
@@ -2008,6 +2009,8 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
       if (r.st === 0 || r.st === 6) r.st = 3;
       return 'komersial';
     }
+    // A district vote must not turn a permitted civic building back into a villa.
+    if (r._zonePolicy?.policy) return r._zonePolicy.typ;
     if (r.t || r.lm) return typ; const z = r.zone; if (r.typHint && typ !== 'ruko') typ = r.typHint; /* koreksi tipologi inferensi sesuai kawasan */
     const isEliteDist = district === 'menteng_elite' || district === 'kebayoran_elite' || district === 'kebayoran_senopati' || district === 'patra_kuningan';
     const isKampDist = district === 'tanah_abang_kampung';
@@ -2306,7 +2309,10 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     // Keep the reclaimed Jl Veteran I footway out of the building occupancy mask.
     const occupancy = VETERAN_SHOPS[r.id] && r.lm?.kind === 'own'
       ? veteranStreetFootprint(rings[0],roadIntel).shell : rings[0];
-    OCC.push(occupancy); BID.set(r.id, id); if (r.lm || r.hNote) FT[id].hSrc = r.lm ? r.lm.note : r.hNote;
+    if (r.id === 'r9627236' || r.id === 'w403720943') {
+      for (const shell of groundShells(r.id, [occupancy])) OCC.push(shell[0]);
+    } else OCC.push(occupancy);
+    BID.set(r.id, id); if (r.lm || r.hNote) FT[id].hSrc = r.lm ? r.lm.note : r.hNote;
     if (r.mon) { ctx.state.MONAS = { r, rings, c, id }; FT[id].top = 140; continue; }
     if (r.dome && r.hp) {
       const domeY = r.isq ? ISQ.ringTop : r.h;
@@ -2484,7 +2490,7 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     const worship = !r.lm && (/^(mosque|church|cathedral)$/.test(r.t || '') || /^(masjid|gereja|mushol)/i.test(String(r.n || '')));
     if (worship) r.rf = 0; /* kubah, tajug, dan menara lonceng dipasang emitCivicMacro di atas dak */
     let mass = null, massRise = 0;
-    if (single && mh === 0 && !r.siteRole && !r.retail && !r.n && !r.lm && !isJacket && !worship && !r._onPodium && !r._parcelPlaceName && !r._parcelIsBespoke && !ctx.CFG?.mobileLite
+    if (single && mh === 0 && !r._zonePolicy && !r.siteRole && !r.retail && !r.n && !r.lm && !isJacket && !worship && !r._onPodium && !r._parcelPlaceName && !r._parcelIsBespoke && !ctx.CFG?.mobileLite
       && !/school|kindergarten|university|college|hospital|government|townhall|embassy|military|public|civic|station|roof|garage/.test(t0)) {
       const o = ARCH.obb(rings[0]), fe = (r._parcelFrontConf || 0) >= 0.45 && r._parcelFrontEdge < rings[0].length ? r._parcelFrontEdge : -1;
       let frontDir = null;

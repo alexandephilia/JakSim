@@ -7,7 +7,7 @@ import { dirname, join, normalize } from 'node:path';
 // imports a file nobody committed builds here and fails on Vercel.
 test('every relative import in a tracked module resolves to a tracked file', t => {
   let files;
-  try { files = execFileSync('git', ['ls-files', 'src', 'index.html'], { encoding: 'utf8' }).split('\n').filter(Boolean); }
+  try { files = execFileSync('git', ['ls-tree', '-r', '--name-only', 'HEAD', '--', 'src', 'sites', 'index.html'], { encoding: 'utf8' }).split('\n').filter(Boolean); }
   catch { t.skip('not a git checkout'); return; }
   const tracked = new Set(files.map(f => normalize(f)));
   const missing = [];

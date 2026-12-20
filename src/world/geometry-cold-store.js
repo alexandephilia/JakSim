@@ -787,7 +787,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
       if (!e.mesh.parent) { if (!e.busy) drop(e, true); continue; }
       const inView = isSpatiallyInView(e);
       const activeWanted = Boolean(e.mesh.userData.lodWanted || isDrawableVisible(e));
-      const needed = e.pinned || (inView && activeWanted);
+      const needed = e.pinned || e.mesh.userData.activationWanted === true || (inView && activeWanted);
       e.needed = needed;
       if (needed && e.arrays && e.geo.boundingSphere === PARKED) e.geo.boundingSphere = e.sphere;
       // Only keep hysteresis recency on meshes that are actually drawable or LOD-wanted;
@@ -1002,5 +1002,5 @@ export function createGeometryColdStore(ctx, opts = {}) {
     try { pool.dispose(); } catch (_) {}
   }
 
-  return { residency: mesh => byGeo.get(mesh.geometry), ensureBounds, scan, adoptMesh, update, getStats, hasPackPressure, spillColdBlobsToOpfs, getBuildField: () => buildField, dispose };
+  return { wakeForActivation: wake, residency: mesh => byGeo.get(mesh.geometry), ensureBounds, scan, adoptMesh, update, getStats, hasPackPressure, spillColdBlobsToOpfs, getBuildField: () => buildField, dispose };
 }

@@ -3802,7 +3802,16 @@ _vpM('luBake', _vpt); _vpt = performance.now();
 }
 
 /* ---------- tiang bendera Merah Putih (posisi OSM + barisan kehormatan Silang Monas), kain berkibar mengikuti angin ---------- */
-const FLAGS = []; { const d = DX.flag?.d || []; for (let i = 0; i < d.length; i += 2) FLAGS.push([d[i] * Qd, d[i + 1] * Qd]); }
+const FLAGS = []; {
+  const d = DX.flag?.d || [];
+  for (let i = 0; i < d.length; i += 2) {
+    const fx = d[i] * Qd, fz = d[i + 1] * Qd;
+    // Kemlu RI twin-pool flanking diplomatic poles are rendered by kemenlu-precinct.js at true pedestal scale; keep central Sang Saka (646.5,-1042.5) waving!
+    if ((fx >= 628 && fx <= 641 && fz >= -1027 && fz <= -1017) || (fx >= 652 && fx <= 665 && fz >= -1064 && fz <= -1053)) continue;
+    if (Math.hypot(fx - 646.5, fz + 1042.5) < 2.0) FLAGS.push([fx, fz, 12.2, 1.08, 0]);
+    else FLAGS.push([fx, fz]);
+  }
+}
 if (ctx.state.MONAS) { const [mx, mz] = ctx.state.MONAS.c; for (let k = 0; k < 4; k++) { const cf = LK.frame(mx, mz, k * Math.PI / 2); for (const dF of [64, 78]) for (const sd of [-1, 1]) FLAGS.push(cf.P(dF, sd * 13.8)); } }
 { const im = REC.b.find(b => b.n === 'Istana Merdeka'); if (im) { const fr = LK.obbOf(orient(im.r.map(pts2))[0]); FLAGS.push([fr.cx, -1419, 16.5, 1.42, 1]); } } // Sang Saka Merah Putih 18 m halaman depan Istana Merdeka (berkibar dinamis mengikuti angin)
 if (REC.b.some(b => b.id === 'w28706103') && !FLAGS.some(([x,z])=>Math.hypot(x-KEMENDAGRI_FLAG[0],z-KEMENDAGRI_FLAG[1])<2)) FLAGS.push(KEMENDAGRI_FLAG);

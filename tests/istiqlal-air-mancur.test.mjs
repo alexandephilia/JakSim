@@ -137,3 +137,19 @@ test('Round-2 Polish Contracts: opaque optical inner water, boosted Silaban geys
   assert.match(bldSrc, /const domeY = r\.isq \? ISQ\.ringTop : r\.h;/, 'Masjid Istiqlal Ø45 m main dome must anchor cleanly at ISQ.ringTop (33.4 m)');
 });
 
+test('Halte Istiqlal & Jl. Al Ikhlas Promenade Fix: zero floating ramp box, grounded wedge ramps, closed fence corner & sterile OBBs', () => {
+  const halteSrc = read('../src/world/streetscape/transjakarta-haltes.js');
+  // 1) Fake floating white-railed box at (392.4, -1275.4) must stay purged from katedral-istiqlal-hi.js
+  assert.doesNotMatch(katSrc, /const fRamp = frame\(392\.4, -1275\.4/, 'floating white-railed box fRamp on Al Ikhlas corner plaza must remain removed');
+  // 2) Fence corner gap closed seamlessly into lake east railing at (389.9, -1280.0) + sterile OBBs covering promenade & median
+  assert.match(katSrc, /emitFencePolyline\(\[\[366\.0, -1268\.0\], \[387\.0, -1276\.0\], \[389\.9, -1280\.0\]\]/, 'Masjid Istiqlal fence must close cleanly into Al Ikhlas lake railing');
+  assert.match(katSrc, /istiqlal_al_ikhlas_promenade/, 'Al Ikhlas promenade must register sterile OBB to block generic utility poles');
+  assert.match(katSrc, /istiqlal_perwira_median/, 'Jl. Perwira busway median must register sterile OBB');
+  // 3) Broken hairpin footway w1498908893 suppressed cleanly in roads.js
+  assert.match(rdSrc, /'w1498908893'/, 'broken hairpin footway w1498908893 must be suppressed in CSW_SUPPRESS_FOOT_IDS');
+  // 4) Citywide corridor halte ramps use solid grounded ExtrudeGeometry wedge + vertical stanchion posts (zero floating planks!)
+  assert.match(halteSrc, /const wg = new THREE\.ExtrudeGeometry\(sh, \{ depth: 2\.2/, 'corridor halte ramps must use solid grounded concrete wedge geometry');
+  assert.match(halteSrc, /for \(let pk = 0; pk <= 4; pk\+\+\)/, 'corridor halte ramp handrails must be welded onto vertical stanchion posts');
+  assert.match(halteSrc, /const isIstiqlalHalte = r\.id === 'w1214031147'/, 'Halte Istiqlal east brick plaza must suppress generic orange construction jersey barriers');
+});
+

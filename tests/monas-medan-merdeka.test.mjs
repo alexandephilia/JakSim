@@ -106,6 +106,13 @@ test('Monas Outer Ring Superblocks: all 48 curated OSM IDs exist, own: true, zer
   assert.ok(keys.length + majKeys.length >= 48, `Expected >=48 combined outer-ring curated IDs, got ${keys.length + majKeys.length}`);
   for (const id of keys) {
     assert.ok(osmIds.has(id), `Outer-ring ID ${id} missing from jakpus.json.gz`);
+    if (id === 'w155110690') {
+      assert.match(codeOnly, /import\s*\{[^}]*drawPerwiraNeighbors[^}]*\}\s*from\s*['"]\.\/perwira-canal-buildings\.js['"]/);
+      assert.match(codeOnly, /drawPerwiraNeighbors\(ctx,/);
+      const perwira = read('src/world/landmarks/perwira-canal-buildings.js').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+      assert.match(perwira, /export function drawPerwiraNeighbors\([\s\S]*?addDet\(['"]w155110690['"],/);
+      continue;
+    }
     assert.match(codeOnly, new RegExp(`['"]${id}['"]`), `Missing builder registration for ${id}`);
   }
   for (const id of majKeys) {
@@ -118,7 +125,11 @@ test('Monas Outer Ring Superblocks: all 48 curated OSM IDs exist, own: true, zer
 
   // Verify blinding white flat roof fixes on Pertamina HQ, Kemenag, and ESDM
   const southRing = read('src/world/landmarks/monas-south-ring.js');
-  assert.match(southRing, /Recessed dark waterproof roof well \+ crisp hollow white crown parapet/, 'Pertamina HQ dark roof well fix missing');
+  assert.match(southRing, /addDet\('w314516557'.*buildPertaminaHeadOffice\(ctx,/);
+  const hq = read('src/world/landmarks/perwira-pertamina.js');
+  assert.match(hq, /put\('wall',LK\.hollowParapet\(F\.r,H-\.37,H\+\.66/);
+  assert.match(hq, /slab\('roof',LK\.safeInset\(F\.r,\.54\),H-\.34,H\+\.02\)/);
+
   assert.doesNotMatch(southRing, /box\(fBsiNorth,\s*0,\s*-3\.5,\s*0\.10,\s*38\.0,\s*0\.06/, 'Coplanar BSI North asphalt slab (y=0.16) must stay removed to prevent terrain Z-fighting');
   assert.doesNotMatch(southRing, /box\(fBsiEast,\s*0,\s*4\.5,\s*0\.11,\s*110\.0,\s*0\.05/, 'Coplanar BSI East paving slab (y=0.16) must stay removed to prevent terrain Z-fighting');
   assert.match(southRing, /CUSTOM_STERILE_RECTS\.push\(\[-472,\s*-316,\s*-346,\s*-195\]\)/, 'BSI Tower + ESDM forecourt sterile rect missing');

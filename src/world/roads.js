@@ -1,3 +1,5 @@
+import { prepareCompoundAccess } from './arch/compound-access.js';
+import { corridorGuard, fitPalaceAccess } from './arch/zone-clearance.js';
 import { PLAZA_TIMUR_CARRIER, onPlazaTimurSculptureWalk } from './landmarks/gbk-plaza-timur-site.js';
 import { fitPemudaBusway, islandEnd as pemudaIslandEnd } from './pemuda-island-plan.js';
 import { fitPlazaSalehRoad } from './streetscape/plaza-saleh-road.js';
@@ -271,6 +273,10 @@ const CSW_SUPPRESS_FOOT_IDS = new Set([
   'w1103591600', 'w1103591601', // APL JPO minor landing stubs replaced with exact physical approaches
   /* Stasiun Juanda: station-internal footway mapped right under the east track */
   'w1576937750',
+  /* Halte Istiqlal / Jl. Perwira broken hairpin footway slashing diagonally across Koridor 2 busway w721901548
+     & leaving a detached grey concrete flap below BUSWAY KHUSUS TRANSJAKARTA (replaced by continuous Al Ikhlas
+     terracotta brick plaza + raised Jl. Perwira busway separator median island in katedral-istiqlal-hi.js!) */
+  'w1498908893',
 ]);
 /* Unified 1961 Jembatan Semanggi (Jl. Gatot Subroto + Tol Dalam Kota) & 4 Cloverleaf Loops (Daun Semanggi):
    C1-continuous analytical elevation field across Jl. Sudirman (|sg| <= 46m -> +6.95m flat crest clearing BOTH Jl. Sudirman & outer bypasses w760021879/w760021882 by >5.1m!),
@@ -298,6 +304,8 @@ const semanggiMainY = (x, z, y0) => {
   const ss = t * t * (3 - 2 * t);
   return y0 + (6.95 - y0) * (1 - ss);
 };
+prepareCompoundAccess(REC.r, Qd);
+const hitsBuilding = corridorGuard(REC.b, pts2);
 repairPetojoRoadSeams(REC.r, Qd);
 prepareCidengSections(REC.r, Qd);
 prepareMelatiSections(REC.r, Qd);
@@ -691,7 +699,7 @@ for (const r of REC.r) {
           const a = op[k], b = op[k + 1], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
           const u = Math.max(0, Math.min(1, ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dz) / l2));
           const qx = a[0] + dx * u, qz = a[1] + dz * u, d = Math.hypot(qx - pt[0], qz - pt[1]);
-          if (d < bestD && _kmSegClear(pt[0], pt[1], qx, qz)) { bestD = d; bestPt = [qx, qz]; }
+          if (d < bestD && _kmSegClear(pt[0], pt[1], qx, qz) && !hitsBuilding(pt[0], pt[1], Math.round(qx*qInv)*Qd, Math.round(qz*qInv)*Qd, r.w || 6)) { bestD = d; bestPt = [qx, qz]; }
         }
       }
       if (bestPt) {
@@ -1247,7 +1255,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
   for (const r of REC.r) {
     if ((++_ri0 & 1023) === 0 && performance.now() - _rt0 > 24) { await tick0(); _rt0 = performance.now(); }
     if (GT_TOMANG_STUB_IDS.has(r.id) || CSW_SUPPRESS_FOOT_IDS.has(r.id)) continue;
-    let pts = r._slipiTrace || pts2(r.p);
+    let pts = fitPalaceAccess(r, r._slipiTrace || pts2(r.p), hitsBuilding);
     /* Underpass Tomang: geser halus +1.35 m ke selatan (+0.60, +1.21) agar bersih dari jalur busway utara w722458805! */
     const UP_DX = 0.60, UP_DZ = 1.21;
     let isUnderpass = false;
@@ -2844,10 +2852,17 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     // A mapped multi-leg Thamrin pelican keeps its short BRT spans only if a
     // main segment of that SAME crossing survived intersection clipping.
     if (!hasMainSpan) continue;
-    addXwPt(m[0], m[1]); xwIdx++;
-    const yZeb = paintY ?? (0.620 + ((xwIdx % 17) / 17) * 0.016);
+
+    const yZeb = paintY ?? (0.620 + (((xwIdx+1) % 17) / 17) * 0.016);
     const carriers = pacificEdges.east?.carriers;
-    const fitted = fitPacificCrossing(pacificEdges, rawPts, cleanRuns);
+    // fitPacificCrossing writes cuts and panels. Publish those only for accepted paint.
+    const plan = pacificEdges.east && cleanRuns.length===3
+      ? { ...pacificEdges, cuts:new Map(pacificEdges.cuts), panels:pacificEdges.panels.slice() }
+      : pacificEdges;
+    const fitted = fitPacificCrossing(plan, rawPts, cleanRuns);
+    if ((fitted ?? cleanRuns).some(([a,b,c,d]) => hitsBuilding(a,b,c,d,3.2))) continue;
+    if (fitted && plan !== pacificEdges) Object.assign(pacificEdges, plan);
+    addXwPt(m[0], m[1]); xwIdx++;
     for (const [ax, az, bx, bz, yRun = yZeb] of fitted ?? cleanRuns) {
       registerXwSeg(ax, az, bx, bz);
       const segPl = new PL([[ax, az], [bx, bz]]);
@@ -2890,6 +2905,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
         if (segDist2D(ax, az, bx, bz, s[0], s[1], s[2], s[3]) < 2.2) { hitSeg = true; break; }
       }
       if (hitSeg) continue;
+      if (hitsBuilding(ax,az,bx,bz,3.4)) continue;
       addXwPt(mx, mz);
       registerXwSeg(ax, az, bx, bz);
       xwIdx++;

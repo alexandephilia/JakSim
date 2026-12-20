@@ -262,17 +262,18 @@ function pushDoubleCuppedQuad(P, N, UV, C, cx, cy, cz, ta, tb, nOut, w, h, bend,
   const tris = [
     [0, 2, 3], [0, 3, 1],
     [2, 4, 5], [2, 5, 3],
-    // Back face with opposite winding sharing the sunlit outward canopy normal
+    // Back faces reverse the horizontal normal and retain the upward fill.
     [0, 3, 2], [0, 1, 3],
     [2, 5, 4], [2, 3, 5],
   ];
   const nl = Math.hypot(nOut[0], nOut[1], nOut[2]) || 1;
   const nx = nOut[0] / nl, ny = nOut[1] / nl, nz = nOut[2] / nl;
-  for (const [a, b, c] of tris) {
+  for (let i=0; i<tris.length; i++) {
+    const [a,b,c] = tris[i], side = i<4 ? 1 : -1;
     for (const idx of [a, b, c]) {
       const q = pts[idx];
       P.push(q[0], q[1], q[2]);
-      N.push(nx, ny, nz);
+      N.push(side*nx, ny, side*nz);
       UV.push(q[3], q[4]);
       C.push(q[5], q[6], q[7]);
     }

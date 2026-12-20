@@ -136,6 +136,8 @@ test('regional activation retains the original layer masks across decode, upload
     return m;
   });
   const hold=meshes[1];
+  let awakened;
+  ctx.coldStore.wakeForActivation=e=>{awakened=e;};
   hold.entry={world:hold.geometry.boundingSphere,arrays:false};
   hold.geometry.computeBoundingSphere();
   hold.entry.world=hold.geometry.boundingSphere;
@@ -144,6 +146,9 @@ test('regional activation retains the original layer masks across decode, upload
   const staged=activation.prepare('west');
   activation.pump();
   assert.ok(meshes.every(m=>m.layers.mask===0));
+  assert.equal(awakened,hold.entry);
+  hold.userData.lodWanted=false;
+  assert.equal(hold.userData.activationWanted,true);
   hold.entry.arrays=true;
   for(let i=0;i<10;i++){
     calls=0;
@@ -219,4 +224,5 @@ test('regional activation recursively stages groups idempotently and clears lodW
   await p;
   assert.equal(child.layers.mask, 3);
   assert.equal(child.userData.lodWanted, false);
+  assert.equal(child.userData.activationWanted, undefined);
 });

@@ -1,3 +1,4 @@
+import { diskHitsRing } from '../arch/zone-clearance.js';
 import { isTvriArrivalLot } from '../landmarks/gerbang-pemuda-frontage.js';
 import { isBantengLot } from '../landmarks/banteng-perwira-parcels.js';
 import { openPemudaBusway } from '../pemuda-island-plan.js';
@@ -539,15 +540,6 @@ for (let oi = 0; oi < OCC.length; oi++) {
 /* Lightweight compact TypedArray CSR building index kept alive post-hydration (~2.8-6.5 MB, zero JS objects)
    so runtime LocalCrowdNavigator, late West/South regions & shrub intake never lose building obstacle queries! */
 let _compactBld = null;
-function _inFlatRing(x, z, xy, start, count) {
-  let inside = false;
-  for (let i = 0, j = count - 1; i < count; j = i++) {
-    const xi = xy[(start + i) * 2], zi = xy[(start + i) * 2 + 1];
-    const xj = xy[(start + j) * 2], zj = xy[(start + j) * 2 + 1];
-    if (((zi > z) !== (zj > z)) && (x < ((xj - xi) * (z - zi)) / (zj - zi || 1e-9) + xi)) inside = !inside;
-  }
-  return inside;
-}
 function _buildCompactBldIndex(occList, keepPoly) {
   const n = occList ? occList.length : 0;
   if (!n) return null;
@@ -614,39 +606,32 @@ function _buildCompactBldIndex(occList, keepPoly) {
   return { n, cell, gx0, gz0, nx, nz, aabb, cellOff, cellIds, ringOff, ringXY };
 }
 const inBld = (x, z, pad = 0.8) => {
-  if (OCC_ARR) {
-    const ix = Math.floor(x / OG_C) - _oGX0, iz = Math.floor(z / OG_C) - _oGZ0;
-    if (ix < 0 || ix >= _oNX || iz < 0 || iz >= _oNZ) return false;
-    const arr = OCC_ARR[iz * _oNX + ix]; if (!arr) return false;
-    for (let i = 0; i < arr.length; i++) {
-      const b = arr[i];
-      if (x < b[1] - pad || x > b[2] + pad || z < b[3] - pad || z > b[4] + pad) continue;
-      const rg = b[0];
-      if (inRing(x, z, rg) || inRing(x + pad, z, rg) || inRing(x - pad, z, rg) || inRing(x, z + pad, rg) || inRing(x, z - pad, rg)) return true;
-    }
-    return false;
-  }
   const cb = _compactBld;
-  if (!cb) return false;
-  const ix = Math.floor(x / cb.cell) - cb.gx0, iz = Math.floor(z / cb.cell) - cb.gz0;
-  if (ix < 0 || ix >= cb.nx || iz < 0 || iz >= cb.nz) return false;
-  const sl = iz * cb.nx + ix;
-  const s0 = cb.cellOff[sl], s1 = cb.cellOff[sl + 1];
-  const aabb = cb.aabb, rOff = cb.ringOff, rXY = cb.ringXY;
-  for (let k = s0; k < s1; k++) {
-    const bi = cb.cellIds[k];
-    const o = bi * 4;
-    if (x < aabb[o] - pad || x > aabb[o + 1] + pad || z < aabb[o + 2] - pad || z > aabb[o + 3] + pad) continue;
-    if (!rOff) return true;
-    const rs = rOff[bi], cnt = rOff[bi + 1] - rs;
-    if (cnt < 3) continue;
-    if (
-      _inFlatRing(x, z, rXY, rs, cnt) ||
-      _inFlatRing(x + pad, z, rXY, rs, cnt) ||
-      _inFlatRing(x - pad, z, rXY, rs, cnt) ||
-      _inFlatRing(x, z + pad, rXY, rs, cnt) ||
-      _inFlatRing(x, z - pad, rXY, rs, cnt)
-    ) return true;
+  if ((!OCC_ARR && !cb) || !Number.isFinite(x+z+pad)) return false;
+  const cell=cb?.cell ?? OG_C, nx=cb?.nx ?? _oNX, nz=cb?.nz ?? _oNZ;
+  const gx=cb?.gx0 ?? _oGX0, gz=cb?.gz0 ?? _oGZ0;
+  const extra = Math.max(0, pad-2);
+  const x0 = Math.max(0, Math.floor((x-extra)/cell)-gx);
+  const x1 = Math.min(nx-1, Math.floor((x+extra)/cell)-gx);
+  const z0 = Math.max(0, Math.floor((z-extra)/cell)-gz);
+  const z1 = Math.min(nz-1, Math.floor((z+extra)/cell)-gz);
+  for (let iz=z0; iz<=z1; iz++) for (let ix=x0; ix<=x1; ix++) {
+    const slot=iz*nx+ix;
+    if (OCC_ARR) {
+      const arr=OCC_ARR[slot];
+      if (!arr) continue;
+      for (const b of arr) {
+        if (x<b[1]-pad || x>b[2]+pad || z<b[3]-pad || z>b[4]+pad) continue;
+        if (diskHitsRing(x,z,pad,b[0])) return true;
+      }
+    } else {
+      const box=cb.aabb, off=cb.ringOff;
+      for(let k=cb.cellOff[slot]; k<cb.cellOff[slot+1]; k++) {
+        const i=cb.cellIds[k], o=i*4;
+        if (x<box[o]-pad || x>box[o+1]+pad || z<box[o+2]-pad || z>box[o+3]+pad) continue;
+        if (!off || diskHitsRing(x,z,pad,cb.ringXY,off[i],off[i+1]-off[i],true)) return true;
+      }
+    }
   }
   return false;
 };

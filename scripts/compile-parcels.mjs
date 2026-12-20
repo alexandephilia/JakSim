@@ -644,7 +644,7 @@ function compileParcels(RAW) {
     const [rdtrPoly, rdtrJoin] = RDTR_G.size ? rdtrForBuilding(cx, cz, ring) : [null, 0];
 
     const entry = {
-      idx: i, r, ring, A, x0, x1, z0, z1, cx, cz, civicKind, osmLuType, osmLuName, ovLuCode,
+      idx: i, r, ring, zoneHoles: r.r.length > 1 ? r.r.slice(1).map(h => Array.from({length:h.length/2}, (_,j)=>[h[2*j]*Qd,h[2*j+1]*Qd])) : null, A, x0, x1, z0, z1, cx, cz, civicKind, osmLuType, osmLuName, ovLuCode,
       curId, ovEnr, ovCatRes, effH, enrichedHeightDm,
       isBespokeOwned, isCuratedIdentity, hasOverturePlace, hasOvertureHeight,
       hasOvertureLu: ovLuCode > 0 && !osmLuType,

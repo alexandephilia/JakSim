@@ -1,3 +1,4 @@
+import { groundShells } from '../arch/compound-access.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mk3DChannelMat, put3DText } from './text-3d.js';
@@ -463,7 +464,10 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
     /* 4) Teras Raksasa + PLAZA AL-FATTAH INNER COURTYARD BERLANTAI TERAKOTA HANGAT + KOLONADE PUTIH 2 LAPIS! */
     { const R3 = orient(isq.r.map(pts2)), TOP = 3.6, outer = R3[0], holes = R3.slice(1);
       const inTer = (x, z) => inRing(x, z, outer) && !holes.some(h => inRing(x, z, h)) && !inRing(x, z, hring);
-      LMK.put(isqMarble, ext([outer, ...holes], -0.5, TOP), fid);
+      // Preserve the continuous prayer terrace above both covered drives.
+      const soffit = TOP - 0.25;
+      for (const shell of groundShells(isq.id, R3)) LMK.put(isqMarble, ext(orient(shell), -0.5, soffit), fid);
+      LMK.put(isqMarble, ext(R3, soffit, TOP), fid);
       for (const r of R3) for (const e of edges(r, 4)) { const m = [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2];
         const sv = inTer(m[0] - e.n[0] * 3, m[1] - e.n[1] * 3) ? 1 : inTer(m[0] + e.n[0] * 3, m[1] + e.n[1] * 3) ? -1 : 0; if (!sv) continue;
         const nc = Math.max(2, Math.round(e.l / 4.2)), ef = e.fr;
@@ -990,35 +994,53 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
             }
           }
 
-          /* 5) East Shore Jl. Al Ikhlas Terracotta Brick Promenade + Brown Square-Tube Guardrail + SE Access Ramp (strictly clear of red Koridor 2 busway!) */
+          /* 5) East Shore Jl. Al Ikhlas Terracotta Brick Promenade + Continuous Halte Istiqlal East Plaza + Covered Canopy (May 2025 SV & 2026 Satellite!) */
           const eastPromPoly = roundedPoly(ccw([
             [389.5, -1279.0], [398.5, -1278.5], [397.8, -1289.0], [399.8, -1305.0],
             [401.2, -1316.0], [394.5, -1316.0], [391.5, -1290.5],
           ]), 1.4, 3);
           LMK.put(isqBrickWalk, ext([eastPromPoly], -0.15, 0.25), fid);
-          // SE corner red-paved arrival plaza & accessible white-railed ramp cleanly NORTH of Koridor 2 busway w721901548 (z <= -1271.5!)
+          // Continuous SE red-brick pedestrian plaza bridging seamlessly from Halte Istiqlal east end (383.2,-1266.2) to Jl. Al Ikhlas
+          // (strictly NORTH of Koridor 2 busway w458897501/w721901548 -> ZERO raw grass gap & ZERO fake floating ramp box!)
           const sePlazaPoly = roundedPoly(ccw([
-            [386.8, -1274.5], [395.0, -1272.2], [398.5, -1274.8], [398.5, -1279.2], [389.5, -1279.2],
-          ]), 1.0, 3);
+            [382.2, -1266.2], [386.6, -1263.4], [395.2, -1267.8], [398.6, -1273.5],
+            [398.5, -1279.6], [389.5, -1279.6], [386.8, -1275.8], [381.0, -1272.8],
+          ]), 0.9, 3);
           LMK.put(isqBrickWalk, ext([sePlazaPoly], -0.15, 0.25), fid);
+          // Clean east-side red-terracotta brick sidewalk along Jl. Al Ikhlas (w119577319 east edge, 2026 Satellite!)
+          const eastAlIkhlasWalk = roundedPoly(ccw([
+            [404.2, -1283.0], [407.6, -1284.5], [406.8, -1304.5], [404.6, -1304.5], [403.4, -1289.2],
+          ]), 0.7, 2);
+          LMK.put(isqBrickWalk, ext([eastAlIkhlasWalk], -0.15, 0.24), fid);
+          // May 2025 Street View: Continuous dark-bronze covered pedestrian walkway canopy hugging Masjid Istiqlal's curved fence
+          // from Halte Istiqlal east corner toward Jl. Al Ikhlas + beige utility cabinet + yellow tactile strip + black-yellow bollards!
           {
-            const fRamp = frame(392.4, -1275.4, -0.32);
-            LMK.put(isqGranite, box(fRamp, 0, 0, -0.10, 6.8, 0.42, 2.1), fid);
-            LMK.put(isqMarble,  box(fRamp, 0, 0,  0.30, 6.6, 0.08, 1.85), fid);
-            for (const sv of [-0.92, 0.92]) {
-              LMK.put(isqMarble, box(fRamp, 0, sv, 1.05, 6.7, 0.08, 0.08), fid);
-              LMK.put(isqMarble, box(fRamp, 0, sv, 0.72, 6.7, 0.06, 0.06), fid);
-              for (let ru = -3.1; ru <= 3.11; ru += 1.55) {
-                LMK.put(isqTealPost, box(fRamp, ru, sv, 0.32, 0.09, 0.80, 0.09), fid);
-              }
+            const fCan = frame(387.4, -1272.8, Math.atan2(-1275.4 - (-1269.6), 390.6 - 383.8));
+            LMK.put(isqRailBrz, box(fCan, 0, 0, 2.74, 7.6, 0.16, 2.15), fid);
+            LMK.put(isqFenceDk, box(fCan, 0, 0, 2.86, 7.7, 0.07, 2.22), fid);
+            LMK.put(isqGlow,    box(fCan, 0, 0, 2.68, 6.4, 0.05, 0.28), fid);
+            for (const su of [-3.2, 0, 3.2]) {
+              const [px, pz] = fCan.P(su, -0.78);
+              LMK.put(isqFenceDk, cyl(px, pz, 0.24, 2.52, 0.075, 0.075, 6), fid);
             }
-            // Black-and-yellow striped safety bollards at SE corner (clear of red busway!)
-            for (const [bx, bz] of [[394.6, -1272.8], [396.2, -1273.6], [397.8, -1274.6], [398.8, -1276.2]]) {
-              LMK.put(isqFenceDk,   cyl(bx, bz, -0.05, 0.96, 0.08, 0.08, 8), fid);
-              LMK.put(isqYellowBay, cyl(bx, bz,  0.66, 0.14, 0.086, 0.086, 8), fid);
+            // Small beige utility transformer cabinet tucked against Masjid Istiqlal fence corner (observed May 2025 SV!)
+            const fCab = frame(388.4, -1275.4, -0.52);
+            LMK.put(isqGranite, box(fCab, 0, 0, 0.24, 1.35, 0.18, 0.78), fid);
+            LMK.put(isqMarble,  box(fCab, 0, 0, 0.42, 1.18, 1.48, 0.64), fid);
+            LMK.put(isqFenceDk, box(fCab, 0, 0, 1.90, 1.24, 0.08, 0.68), fid);
+            // Yellow tactile guide strip connecting Halte Istiqlal east ramp mouth onto Jl. Al Ikhlas terracotta corner
+            const fTac = frame(391.4, -1269.6, Math.atan2(-1272.2 - (-1267.0), 395.6 - 387.2));
+            LMK.put(isqYellowBay, box(fTac, 0, 0, 0.255, 8.8, 0.018, 0.36), fid);
+            // Black-and-yellow striped safety bollards neatly hugging the outer SE curb corner (May 2025 SV!)
+            for (const [bx, bz] of [
+              [388.2, -1264.8], [390.6, -1266.0], [393.0, -1267.2],
+              [395.2, -1268.6], [396.8, -1270.6], [397.8, -1272.8], [398.1, -1275.4],
+            ]) {
+              LMK.put(isqFenceDk,   cyl(bx, bz, -0.05, 0.94, 0.075, 0.075, 8), fid);
+              LMK.put(isqYellowBay, cyl(bx, bz,  0.64, 0.13, 0.082, 0.082, 8), fid);
             }
           }
-          // Black-and-white kanstin curb along Jl. Al Ikhlas west edge & brown horizontal waterfront guardrail along lake east coping
+          // Continuous black-and-white kanstin curb wrapping from Halte Istiqlal east end all the way up Jl. Al Ikhlas!
           const emitKanstin = (pts) => {
             for (let i = 0; i < pts.length - 1; i++) {
               const p0 = pts[i], p1 = pts[i + 1], segL = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
@@ -1031,7 +1053,36 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
               }
             }
           };
-          emitKanstin([[398.5, -1278.5], [397.8, -1289.0], [399.5, -1304.5], [400.2, -1316.0]]);
+          emitKanstin([
+            [386.6, -1263.6], [395.2, -1268.0], [398.4, -1273.8],
+            [398.5, -1278.5], [397.8, -1289.0], [399.5, -1304.5], [400.2, -1316.0],
+          ]);
+          emitKanstin([[404.0, -1283.2], [403.3, -1289.2], [404.5, -1304.5]]);
+          // May 2025 SV: Raised concrete Busway Koridor 2 separator median island along Jl. Perwira (y = 0.0..0.60 m,
+          // matching busway datum 0.592 m -> eliminates floating concrete cliff shadow under BUSWAY KHUSUS TRANSJAKARTA!)
+          {
+            const fMed = frame(380.2, -1251.4, Math.atan2(-1258.5 - (-1244.3), 394.4 - 366.0));
+            LMK.put(isqParkPave,  box(fMed, 0, 0, -0.08, 30.8, 0.64, 2.35), fid);
+            LMK.put(isqBrickWalk, box(fMed, 0, 0,  0.56, 30.2, 0.03, 1.80), fid);
+            LMK.put(isqYellowBay, box(fMed, 0, 0,  0.59, 29.4, 0.015, 0.32), fid);
+            for (const sv of [-1.22, 1.22]) {
+              const nSeg = 24, seg = 30.8 / nSeg;
+              for (let k = 0; k < nSeg; k++) {
+                LMK.put((k & 1) === 0 ? isqMarble : isqFenceDk, box(fMed, -15.4 + (k + 0.5) * seg, sv, 0.02, seg - 0.02, 0.62, 0.22), fid);
+              }
+            }
+            // White ribbed cylindrical median planters (verified May 2025 SV!)
+            for (const pu of [-11.5, -3.5, 4.5, 12.0]) {
+              const [px, pz] = fMed.P(pu, 0);
+              LMK.put(isqMarble, cyl(px, pz, 0.58, 0.54, 0.42, 0.36, 10), fid);
+              extraShrubs.push([px, 1.06, pz, pu, 0.72, 0.48, 0.72, 0.20, 0.50, 0.18, 'shrubPucuk']);
+            }
+          }
+          // Register sterile exclusions covering Jl. Al Ikhlas terracotta promenade, Halte Istiqlal east plaza & Perwira busway median
+          // so generic utility poles, wires, & random planters NEVER stab into the promenade or median!
+          addSterileOBB(396.5, -1296.0, 12.5, 24.5, 0, 'istiqlal_al_ikhlas_promenade');
+          addSterileOBB(388.5, -1267.5, 13.5, 9.5, -0.46, 'istiqlal_halte_east_plaza');
+          addSterileOBB(381.0, -1251.5, 22.0, 4.5, -0.46, 'istiqlal_perwira_median');
           const emitWaterRail = (pts, yBase = 0.24) => {
             for (let i = 0; i < pts.length - 1; i++) {
               const p0 = pts[i], p1 = pts[i + 1], segL = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
@@ -1062,7 +1113,8 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
 
           /* 6) South Jl. Perwira Perimeter Fence + Ochre Sidewalk Pedestrian Shelters + West Jl. Inspeksi Fence (May 2025 SV!) */
           emitFencePolyline([[284.5, -1224.0], [301.0, -1231.0], [356.0, -1257.0]], fid, isqGranite);
-          emitFencePolyline([[366.0, -1268.0], [387.0, -1276.0]], fid, isqGranite);
+          // Close the corner cleanly into the lake east railing anchor at (389.9, -1280.0) -> ZERO 5 m corner gap!
+          emitFencePolyline([[366.0, -1268.0], [387.0, -1276.0], [389.9, -1280.0]], fid, isqGranite);
           emitFencePolyline([
             [284.5, -1224.0], [275.5, -1243.0], [273.0, -1257.0], [272.5, -1271.0],
             [273.2, -1286.5], [279.5, -1306.5], [292.5, -1328.0], [303.5, -1344.5],

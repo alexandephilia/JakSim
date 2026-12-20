@@ -1207,8 +1207,8 @@ export function buildTransJakartaHaltes(ctx, deps) {
     let osmRampAccess = null;
     for (const endSign of [-1, 1]) {
       const sEdge = endSign > 0 ? pca.s1 : pca.s0;
-      const rx0 = c[0] + pca.ax * (sEdge + endSign * 2.8);
-      const rz0 = c[1] + pca.az * (sEdge + endSign * 2.8);
+      const rx0 = c[0] + pca.ax * (sEdge + endSign * 2.02);
+      const rz0 = c[1] + pca.az * (sEdge + endSign * 2.02);
       if (!isElevK13 && !roadNear(rx0, rz0, -1, 0.25) && (!ctx.inBld || !ctx.inBld(rx0, rz0, 0.35))) {
         openEntryEnds.push({ endSign, sEdge, rx0, rz0 });
         if (!osmRampAccess) {
@@ -1811,25 +1811,58 @@ export function buildTransJakartaHaltes(ctx, deps) {
 
     /* ==================== ENVIRONMENTAL STREETSCAPE AROUND ENTRY PLAZAS ====================
        STRICT UNOBSTRUCTED ENTRANCE INVARIANT:
-       - Concrete accessible entry ramp runs cleanly down centerline z=0 (width 2.2 m, |z| <= 1.1 m)
+       - Solid grounded concrete accessible entry ramp flush against platform end (ZERO floating diving-board slab!)
+       - Dual stainless handrails welded onto vertical stanchion posts every ~1 m (ZERO floating bars!)
        - Totem pylons, planters & orange safety barriers FLANK the ramp at |lat| >= 2.05 m (NEVER on z=0!) */
     const endYaw = Math.atan2(-pca.az, pca.ax) + Math.PI * 0.5;
     const flankLat = Math.max(2.15, Math.min(2.85, pca.W * 0.44));
+    const isIstiqlalHalte = r.id === 'w1214031147';
+    const rampLen = 4.2;
+    const rampYaw = Math.atan2(-pca.az, pca.ax);
     for (const endSign of [-1, 1]) {
       const sEdge = endSign > 0 ? pca.s1 : pca.s0;
-      const rx0 = c[0] + pca.ax * (sEdge + endSign * 2.8);
-      const rz0 = c[1] + pca.az * (sEdge + endSign * 2.8);
+      const rx0 = c[0] + pca.ax * (sEdge + endSign * (rampLen * 0.5 - 0.08));
+      const rz0 = c[1] + pca.az * (sEdge + endSign * (rampLen * 0.5 - 0.08));
       const hasRamp = !isElevK13 && !roadNear(rx0, rz0, -1, 0.25) && (!ctx.inBld || !ctx.inBld(rx0, rz0, 0.35));
 
-      /* 1) Sloped Accessible Concrete Entry Ramp with Dual Stainless Handrails (centerline z=0, 100% clear!) */
+      /* 1) Solid Grounded Concrete Entry Ramp Wedge + Vertical-Post Dual Stainless Handrails (flush against platform!) */
       if (hasRamp) {
+        const yHi = Math.max(swY + 0.25, top);
+        const yLo = swY + 0.02;
+        const yBase = -0.12;
+        const slopeAng = Math.atan2(yHi - yLo, rampLen);
+        const slopeLen = Math.hypot(rampLen, yHi - yLo);
+        const dirAng = endSign > 0 ? rampYaw : rampYaw + Math.PI;
         const rFr = new THREE.Matrix4().compose(
-          new THREE.Vector3(rx0, swY + 0.54, rz0),
-          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-pca.az, pca.ax)),
+          new THREE.Vector3(c[0] + pca.ax * (sEdge - endSign * 0.08), 0, c[1] + pca.az * (sEdge - endSign * 0.08)),
+          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), dirAng),
           new THREE.Vector3(1, 1, 1)
         );
-        box(HG, 4.2, 0.16, 2.2, 0, 0, 0, rFr, CON, endSign > 0 ? -0.22 : 0.22);
-        for (const rz of [-1.02, 1.02]) box(HG, 4.2, 0.06, 0.06, 0, 0.92, rz, rFr, ALUM, endSign > 0 ? -0.22 : 0.22);
+        // Solid concrete right-trapezoid ramp body grounded to -0.12 m (local +X runs outward from halte edge to foot!)
+        const sh = new THREE.Shape([
+          new THREE.Vector2(0, yBase),
+          new THREE.Vector2(rampLen, yBase),
+          new THREE.Vector2(rampLen, yLo),
+          new THREE.Vector2(0, yHi),
+        ]);
+        const wg = new THREE.ExtrudeGeometry(sh, { depth: 2.2, bevelEnabled: false, curveSegments: 1 });
+        wg.translate(0, 0, -1.1);
+        wg.deleteAttribute('uv');
+        wg.applyMatrix4(rFr);
+        putC(wg, CON);
+        // Low raised concrete curb cheeks + sloped top/mid stainless rails + 5 vertical stanchion posts per side!
+        const yMidDeck = (yHi + yLo) * 0.5;
+        for (const rz of [-1.04, 1.04]) {
+          box(HG, slopeLen, 0.10, 0.12, rampLen * 0.5, yMidDeck + 0.04, rz, rFr, DKG, -slopeAng);
+          box(HG, slopeLen, 0.055, 0.055, rampLen * 0.5, yMidDeck + 0.92, rz, rFr, ALUM, -slopeAng);
+          box(HG, slopeLen, 0.045, 0.045, rampLen * 0.5, yMidDeck + 0.52, rz, rFr, ALUM, -slopeAng);
+          for (let pk = 0; pk <= 4; pk++) {
+            const t = 0.04 + (pk / 4) * 0.92;
+            const pxL = t * rampLen;
+            const pyDeck = yHi * (1 - t) + yLo * t;
+            box(HG, 0.055, 0.92, 0.055, pxL, pyDeck + 0.46, rz, rFr, ALUM);
+          }
+        }
       }
 
       /* 2) Tall Blue-White TransJakarta Totem Pylon STRICTLY FLANKING the entrance curb (NEVER inside ramp/walkway!) */
@@ -1858,18 +1891,20 @@ export function buildTransJakartaHaltes(ctx, deps) {
         }
       }
 
-      /* 3) Flanking White Thamrin Concrete Planter Boxes cleanly outside the ramp handrails (|lat| = flankLat + 0.45) */
-      const plAxisS = sEdge + endSign * 3.6;
-      for (const sideS of [-1, 1]) {
-        const px = c[0] + pca.ax * plAxisS + pca.bx * (sideS * (flankLat + 0.35));
-        const pz = c[1] + pca.az * plAxisS + pca.bz * (sideS * (flankLat + 0.35));
-        if (!roadNear(px, pz, -1, 0.25) && (!ctx.inBld || !ctx.inBld(px, pz, 0.45))) {
-          addPlanterBox(HG, box, px, swY, pz, endYaw, 0.92);
+      /* 3) Flanking White Thamrin Concrete Planter Boxes cleanly outside the ramp handrails (skip on Halte Istiqlal east brick plaza per May 2025 SV!) */
+      if (!(isIstiqlalHalte && endSign === 1)) {
+        const plAxisS = sEdge + endSign * 3.6;
+        for (const sideS of [-1, 1]) {
+          const px = c[0] + pca.ax * plAxisS + pca.bx * (sideS * (flankLat + 0.35));
+          const pz = c[1] + pca.az * plAxisS + pca.bz * (sideS * (flankLat + 0.35));
+          if (!roadNear(px, pz, -1, 0.25) && (!ctx.inBld || !ctx.inBld(px, pz, 0.45))) {
+            addPlanterBox(HG, box, px, swY, pz, endYaw, 0.92);
+          }
         }
       }
 
-      /* 4) Orange Safety Barrier & Cones flanking curb apron beside ramp foot (NEVER across ramp mouth z=0!) */
-      if (endSign === 1) {
+      /* 4) Orange Safety Barrier & Cones flanking curb apron beside ramp foot (skip on Halte Istiqlal east brick plaza which uses black-yellow bollards!) */
+      if (endSign === 1 && !isIstiqlalHalte) {
         const barAxisS = sEdge + endSign * 4.6;
         for (const sideS of [-1, 1]) {
           const bx0 = c[0] + pca.ax * barAxisS + pca.bx * (sideS * (flankLat + 0.20));

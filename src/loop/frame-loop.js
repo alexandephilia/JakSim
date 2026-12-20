@@ -535,7 +535,7 @@ function tickBody(rafNow) {
     const moonVolK = THREE.MathUtils.smoothstep(U.uNight.value, 0.58, 0.92);
     const vk = Math.max(day * Math.max(goldenK, middayShaft), twVol * 0.14 * horizK, moonVolK * 0.28) * (1 - ENV.rainT * 0.28) * (1 - U.uCel.value);
     AQ.volK += ((CFG.vol && !/novol/.test(location.search) ? 1 : 0) - AQ.volK) * (1 - Math.exp(-dt * 5)); if (AQ.volK < 0.005) AQ.volK = 0;
-    const clearCloseOrStressed = rainVol < 0.01 && (ENV.stormT || 0) < 0.05 && (z >= 2.2 || AQ.lvl >= 2);
+    const clearCloseOrStressed = rainVol < 0.01 && (ENV.stormT || 0) < 0.05 && (CAM.cur.zoom >= 2.2 || AQ.lvl >= 2);
     U.uVolOn.value = !ctx.state._archBypassVol && !clearCloseOrStressed && !fullCel && U.uHeightTex.value && (Math.max(vk, rainVol * 0.45) * AQ.volK > 0.045) ? 1 : 0;
     if (!U.uVolOn.value && SA.cov > 0) SA.cov *= Math.max(0, 1 - dt * 1.2);
     if (U.uSmogTex.value) U.uSmogP.value.w = GPU.tier >= 2 && U.uVolOn.value > 0.5 && AQ.lvl < 3 ? 2 : 1; /* [SMOG v2] stabil di AQ L0..L2 */

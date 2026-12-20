@@ -144,11 +144,15 @@ export function initFacadeModules(ctx) {
     const isCanonical = Boolean(outputs?.['public/compiled/parcels-canonical.bin.gz']);
     const opts = new URLSearchParams(location.search);
     const useSites = parcelStore && opts.get('cohorts') !== '0';
-    const cohort = useSites
-      ? (isCanonical
-          ? (await import('./site-cohorts-canonical.json', { with: { type: 'json' } })).default
-          : (await import('./site-cohorts.json', { with: { type: 'json' } })).default)
-      : null;
+    // Vite serves JSON as JS modules. Only native Node imports need a JSON attribute.
+    let cohort = null;
+    if (useSites) {
+      const nativePath = isCanonical ? './site-cohorts-canonical.json' : './site-cohorts.json';
+      const pack = !import.meta.env
+        ? await import(/* @vite-ignore */ nativePath, { with: { type: 'json' } })
+        : isCanonical ? await import('./site-cohorts-canonical.json') : await import('./site-cohorts.json');
+      cohort = pack.default;
+    }
     if (useSites && (cohort.version !== 1 || !Object.values(outputs || {}).includes(cohort.key) ||
         !Object.values(outputs || {}).includes(cohort.world))) throw new Error('jakarta.auto / cohort / bind: stale JKP7 or world pack');
     const mounts = useSites ? cohort.mounts : null;

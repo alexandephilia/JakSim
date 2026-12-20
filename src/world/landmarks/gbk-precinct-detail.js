@@ -1,3 +1,4 @@
+import { groundShells } from '../arch/compound-access.js';
 import { createGbkWalkClearance } from './gbk-walk-clearance.js';
 import { mkOfficialLogoMat, mountLogoOnFrame } from './official-logos.js';
 import { emitPlazaTimur } from './gbk-plaza-timur.js';
@@ -518,10 +519,22 @@ export function initGbkPrecinctDetail(ctx) {
   for (const [abcId, paxelCode] of [['w403720957', 'PAXELBOX C060'], ['w403720943', 'PAXELBOX C061']]) {
     addDet(abcId, ({ fid, ring }) => {
       const { fr, L, W, hL, hW } = rectFromRing(ring, frame);
-      LMK.put(matGraniteLt, box(fr, 0, 0, PLINTH_EMBED_Y, L + 1.2, 0.36 - PLINTH_EMBED_Y, W + 1.4), fid);
-      // Recessed locker/changing core + double-sided covered colonnade veranda
-      LMK.put(matCream,     box(fr, 0, 0, 0.36, L - 1.6, 3.85, Math.max(3.2, W - 2.0)), fid);
-      LMK.put(matDarkGlass, box(fr, 0, 0, 1.05, L - 1.42, 2.25, Math.max(3.38, W - 1.82)), fid);
+      if (abcId === 'w403720943') {
+        // The walk crosses the entire pavilion. Leave both ends open, including
+        // the plinth, without cutting the continuous roof or moving the path.
+        const flank = (mat,l,w,y0,y1) => {
+          const loop=[fr.P(-l,-w),fr.P(l,-w),fr.P(l,w),fr.P(-l,w)];
+          for (const shell of groundShells(abcId,[loop])) LMK.put(mat,ext(orient(shell),y0,y1),fid);
+        };
+        flank(matGraniteLt,hL+0.6,hW+0.7,PLINTH_EMBED_Y,0.36);
+        flank(matCream,hL-0.8,hW-1,0.36,4.21);
+        flank(matDarkGlass,hL-0.71,hW-0.91,1.05,3.30);
+      } else {
+        LMK.put(matGraniteLt, box(fr, 0, 0, PLINTH_EMBED_Y, L + 1.2, 0.36 - PLINTH_EMBED_Y, W + 1.4), fid);
+        // Recessed locker/changing core + double-sided covered colonnade veranda
+        LMK.put(matCream,     box(fr, 0, 0, 0.36, L - 1.6, 3.85, Math.max(3.2, W - 2.0)), fid);
+        LMK.put(matDarkGlass, box(fr, 0, 0, 1.05, L - 1.42, 2.25, Math.max(3.38, W - 1.82)), fid);
+      }
       const nB = Math.max(8, Math.round(L / 4.2));
       for (const sd of [-1, 1]) {
         for (let i = 0; i <= nB; i++) {

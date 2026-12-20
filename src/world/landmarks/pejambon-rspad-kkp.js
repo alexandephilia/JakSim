@@ -6,6 +6,7 @@ import { mkOfficialLogoMat, mkCutoutWordmarkMat, mountLogoOnFrame } from './offi
 import { put3DText, put3DTextOnRing, mk3DChannelMat } from './text-3d.js';
 import { putKemenagFrontageMonument, putKemenagEndScreen, putKemenagRoofCores, putKemenagEntryPlinth } from './kemenag-banteng.js';
 import { PEJAMBON_CULINARY_CURATION, buildPejambonCulinaryBlock } from './pejambon-culinary-block.js';
+import { KEMENLU_CURATION, buildKemenluPrecinct } from './kemenlu-precinct.js';
 import {
   IMMANUEL_PERTAMINA_CURATION,
   buildImmanuelPertaminaPrecinct,
@@ -37,13 +38,8 @@ export const PEJAMBON_RSPAD_KKP_CURATION = {
   w490035265: { n: 'Mess Mabesad Pejambon · Gedung E', h: 28, st: 3, t: 'residential', own: true, note: 'Mess Mabesad TNI AD Pejambon Gedung E: blok hunian dinas sisi utara Jl. Pejambon dengan taman parkir & atap limasan genteng terakota.' },
   w490032583: { n: 'Mess Mabesad Pejambon · Gedung A', h: 14, st: 3, t: 'residential', own: true, note: 'Mess Mabesad TNI AD Pejambon Gedung A (4 lantai): blok hunian & fasilitas penunjang beratap limasan terakota.' },
 
-  /* ---- KOMPLEKS KEMENTERIAN LUAR NEGERI RI (KEMENLU PEJAMBON) ---- */
-  w1201802725: { n: 'Gedung Pancasila · Kementerian Luar Negeri RI (1830)', h: 12.5, st: 3, t: 'government_office', own: true, note: 'Gedung Pancasila (1830, Ir. J. Tromp, Cagar Budaya): istana Neoklasik Indies Empire ber-portiko 8 kolom Ionia, pediment Garuda Pancasila + huruf emas GEDUNG PANCASILA, jendela krepyak kayu jati, & atap limasan genteng kolonial.' },
-  w494607321:  { n: 'Kementerian Luar Negeri RI · Gedung Tower Utama (1975)', h: 39.5, st: 3, t: 'government_office', own: true, note: 'Gedung Utama Kementerian Luar Negeri RI (Perentjana Djaja 1975 / Parama Loka 1990, Jl. Taman Pejambon No. 6): menara modernis-internasional 11 lantai serba putih ber-pita jendela horizontal gelap tersembunyi, dinding geser ujung putih masif, atap parapet datar ber-louver sejajar dinding & tiang antena diplomatik.' },
-  w122152151:  { n: 'Kementerian Luar Negeri RI · Gedung Roeslan Abdulgani', h: 31.5, st: 3, t: 'government_office', own: true, note: 'Gedung Roeslan Abdulgani Kemenlu RI: menara diplomatik putih 9 lantai selaras Gedung Utama ber-pita kaca horizontal tersembunyi.' },
-  w122152068:  { n: 'Kementerian Luar Negeri RI · Gedung Pelayanan Terpadu', h: 13.5, st: 3, t: 'government_office', own: true, note: 'Gedung Pelayanan Terpadu & Konsuler Kemenlu RI: sayap modernis putih ber-pita jendela horizontal & kanopi kedatangan.' },
-  r7319360:    { n: 'Kementerian Luar Negeri RI · Gedung Garuda', h: 11, st: 3, t: 'government_office', own: true, note: 'Gedung Garuda Kemenlu RI (eks Raad van Indië / BP7): sayap cagar budaya kolonial-tropis putih beratap limasan genteng terakota.' },
-  w1215072311: { n: 'Kantin Diplomasi · Kemenlu RI', h: 8.5, st: 3, t: 'government_office', own: true, note: 'Paviliun Kantin Diplomasi Kemenlu RI tepi Kali Ciliwung Pejambon beratap limasan terakota.' },
+  /* ---- KOMPLEKS KEMENTERIAN LUAR NEGERI RI (KEMENLU PEJAMBON — 11 curated footprints in kemenlu-precinct.js) ---- */
+  ...KEMENLU_CURATION,
 
   /* ---- HOTEL BOROBUDUR JAKARTA — GARDEN WING APARTMENTS (Jasa Ferrie Partners & Wiratman) ---- */
   w1162337666: { n: 'Hotel Borobudur Jakarta · Garden Wing Apartments I', h: 20.5, st: 3, t: 'apartments', own: true, note: 'Garden Wing Apartments Hotel Borobudur Jakarta (Blok Utara, 6 lantai, Jasa Ferrie Partners): hunian resor bertingkat putih ber-balkon planter kantilever chamfer, kaca perunggu tersembunyi, kanopi atap genteng terakota lantai atas, & taman tropis 23 acre.' },
@@ -558,151 +554,8 @@ export function initPejambonRspadKkp(ctx) {
     });
   }
 
-  /* 5) GEDUNG PANCASILA (1830, J. Tromp — Indies Empire Neoclassical Heritage Palace at Kemenlu RI!) */
-  addDet('w1201802725', ({ fid, ring, cx, cz }) => {
-    const o = obbOf(ring);
-    const podH = 1.45, bodyH = 9.2;
-    // Stepped classical limestone podium base
-    LMK.put(matGraniteLt, ext([TEC.offsetRing(ring, 0.85)], -0.25, podH * 0.5), fid);
-    LMK.put(matColWhite,  ext([TEC.offsetRing(ring, 0.45)], podH * 0.5, podH), fid);
-    // Main Indies Empire Neoclassical white-stucco body with deep perimeter recessed galleries
-    LMK.put(matColWhite, ext([TEC.offsetRing(ring, -0.35)], podH, podH + bodyH), fid);
-    // Continuous upper classical architrave, frieze & protruding dentil cornice
-    LMK.put(matColWhite, ext([TEC.offsetRing(ring, 0.32)], podH + bodyH - 0.85, podH + bodyH + 0.15), fid);
-    LMK.put(matTravertine, ext([TEC.offsetRing(ring, 0.48)], podH + bodyH + 0.15, podH + bodyH + 0.45), fid);
-
-    // Grand Front Ceremonial Portico facing Jl. Taman Pejambon (West-North-West) with 8 Fluted Ionic Columns & Pediment!
-    const eFront = TEC.pickEdge(ring, -1, -0.25, 12);
-    if (eFront) {
-      const pFr = frame(eFront.mx, eFront.mz, Math.atan2(eFront.nx, eFront.nz)); // +u points OUTWARD!
-      const pW = Math.min(20.5, eFront.l * 0.62);
-      const pD = 5.4;
-      // Extended marble portico platform + 5 ceremonial entry stairs
-      LMK.put(matColWhite, box(pFr, pD * 0.5, 0, 0, pD + 0.6, podH, pW + 1.2), fid);
-      for (let st = 0; st < 5; st++) {
-        LMK.put(matGraniteLt, box(pFr, pD + 0.35 + st * 0.48, 0, 0, 0.52, podH * (1 - st / 5), pW - 2.0 + st * 0.3), fid);
-      }
-      // 8 Ionic Classical Columns supporting the portico
-      for (let k = 0; k < 8; k++) {
-        const dv = -pW * 0.46 + (k / 7) * (pW * 0.92);
-        const [qx, qz] = pFr.P(pD - 0.55, dv);
-        ORN.col(qx, qz, podH, bodyH - 1.1, 0.36, 'ionic', fid, matColWhite, pFr.ry);
-      }
-      // Full Classical Neoclassical Pediment with Golden Garuda Pancasila relief inside tympanum!
-      ORN.pediment(pFr, -0.4, pD, 0, podH + bodyH - 1.1, pW + 0.6, fid, {
-        mat: matColWhite, roofMat: matTerraRoof, entH: 1.15, pH: pW * 0.14, garuda: true,
-      });
-      // Verified golden 3D "GEDUNG PANCASILA" lettering proud on white classical front frieze (kemlu_main.jpg)
-      LMK.put(matAluDark, box(pFr, pD + 0.16, 0, podH + bodyH - 0.88, 0.14, 0.94, Math.min(13.2, pW * 0.72)), fid);
-      const [gxT, gzT] = pFr.P(pD + 0.30, 0);
-      put3DText(LMK, mat3dGld, 'GEDUNG PANCASILA', gxT, podH + bodyH - 0.80, gzT, eFront.nx, eFront.nz, 0.78, 0.16, fid, 0.18, 0.06);
-      // Ceremonial Flagpole standing on the front forecourt lawn
-      const [fx, fz] = pFr.P(pD + 11.5, 0);
-      putFlagpole(fx, fz, 12.5, fid);
-    }
-
-    // Perimeter Indies Empire Krepyak Louvered Windows & Classical Balustrades on all facades
-    for (const e of TEC.polyEdges(ring, 8.0)) {
-      const nWin = Math.max(3, Math.floor((e.l - 4.0) / 4.2));
-      for (let k = 0; k < nWin; k++) {
-        const u = 2.4 + (k + 0.5) * ((e.l - 4.8) / nWin);
-        ORN.krepyakWin(e.fr, u, e.outS * 0.12, podH + 2.4, 1.45, 3.4, fid, matDipGlass, matColWhite);
-      }
-      ORN.balustrade(e.fr, 1.5, e.l - 1.5, e.outS * 0.25, podH + bodyH + 0.45, 0.95, fid, matColWhite, true);
-    }
-    // Authentic Dutch Colonial Hipped Terracotta Roof
-    smartTerracottaRoof(ring, podH + bodyH + 0.35, fid, { matFascia: matColWhite, eaveOut: 1.25, rise: 4.8 });
-    if (FT[fid]) FT[fid].top = podH + bodyH + 5.5;
-  });
-
-  /* 6) KOMPLEKS KEMENLU RI — TOWER UTAMA (39.5m, Perentjana Djaja 1975 / Parama Loka 1990),
-        ROESLAN ABDULGANI (31.5m), PELAYANAN TERPADU (13.5m), GARUDA (11m), KANTIN (8.5m) */
-  addDet('w494607321', ({ fid, ring, r }) => {
-    const holes = r.r.length > 1 ? orient(r.r.map(pts2)).slice(1) : null;
-    const rCham = TEC.chamferRing(ring, 0.65);
-    const yRoof = 38.0;
-    // Verified crisp bright-white horizontal precast ribbon bands + deeply recessed continuous dark strip glazing + blank white shear end-walls (kemlu_main.jpg!)
-    TEC.ribbonStripWall(rCham, 0, yRoof, fid, {
-      matSpandrel: matColWhite,
-      matGlass: matDipGlass,
-      matMullion: matAluDark,
-      matPlinth: matGranitePl,
-      matReveal: matIvoryStone,
-      floorH: 3.35,
-      spandrelH: 1.62,
-      recess: 0.78,
-      mullionBay: 2.5,
-      plinthH: 3.8,
-      endWallMaxL: 16.5,
-      cornerShearW: 2.1,
-    });
-    // Clean white parapet + light weathered concrete deck + wall-aligned flush mechanical louver screen + twin diplomatic radio masts (ZERO crooked overhanging box!)
-    TEC.roofAssembly(rCham, yRoof, fid, {
-      kind: 'flat_parapet',
-      matParapet: matColWhite,
-      matCoping: matIvoryStone,
-      matDeck: matRoofLight,
-      matMech: matAluDark,
-      matLouver: matAluSilver,
-      parapetH: 1.45,
-      parapetT: 0.54,
-      withPenthouse: true,
-      penthouseH: 1.85,
-      withAntennas: true,
-      holes,
-    });
-    const eEnt = TEC.pickEdge(rCham, -1, 0.15, 14);
-    const pc = TEC.groundedPorteCochere(eEnt, fid, {
-      matDeck: matGraniteLt, matColumn: matColWhite, matFascia: matAluDark,
-      matSoffit: matTeakWood, matGlow: lbGlow, width: 20, depth: 5.4, clearH: 5.4, nCols: 4,
-    });
-    if (pc) {
-      const sKem = mkOfficialLogoMat(ctx, 'garuda-pancasila', {
-        mode: 'badge-text', bg: '#1e242c', fg: '#f6f4ec', accent: '#c9a342',
-        title: 'KEMENTERIAN LUAR NEGERI', sub: 'REPUBLIK INDONESIA', wPx: 1024, hPx: 256,
-      });
-      const pcFr = frame(pc.frontX, pc.frontZ, Math.atan2(-pc.nx, pc.nz));
-      mountLogoOnFrame(ctx, pcFr, 0, 0.14, pc.midY, 13.0, 2.15, 0, sKem, { label: 'Kemenlu_Canopy' });
-    }
-    if (FT[fid]) FT[fid].top = 41.5;
-  });
-
-  // Kemenlu RI sibling office & heritage wings (unified crisp white Perentjana Djaja ribbon language + terracotta heritage pavilions!)
-  for (const [id, H, isPitch] of [
-    ['w122152151', 31.5, false], // Gedung Roeslan Abdulgani
-    ['w122152068', 13.5, false], // Gedung Pelayanan Terpadu
-    ['r7319360',   10.5, true],  // Gedung Garuda
-    ['w1215072311', 8.2, true],  // Kantin Diplomasi
-  ]) {
-    addDet(id, ({ fid, ring, r }) => {
-      const holes = r.r.length > 1 ? orient(r.r.map(pts2)).slice(1) : null;
-      const rUse = isPitch ? ring : TEC.chamferRing(ring, 0.65);
-      const yTop = isPitch ? H - 2.6 : H - 1.35;
-      if (isPitch) {
-        TEC.recessedBayWall(rUse, 0, yTop, fid, {
-          matFrame: matColWhite, matGlass: matDipGlass, matAccent: matIvoryStone, matPlinth: matGranitePl,
-          plinthH: 1.3, floorH: 3.55, bayW: 4.2, recess: 0.66, spandrelH: 0.96, pierW: 0.50, browD: 0.32, cornerPierW: 1.35,
-        });
-        smartTerracottaRoof(rUse, yTop, fid, { matFascia: matColWhite, eaveOut: 1.05, rise: 3.1 });
-      } else {
-        TEC.ribbonStripWall(rUse, 0, yTop, fid, {
-          matSpandrel: matColWhite, matGlass: matDipGlass, matMullion: matAluDark, matPlinth: matGranitePl, matReveal: matIvoryStone,
-          floorH: 3.35, spandrelH: 1.58, recess: 0.72, mullionBay: 2.5, plinthH: 2.8, endWallMaxL: 13.5, cornerShearW: 1.75,
-        });
-        TEC.roofAssembly(rUse, yTop, fid, {
-          kind: 'flat_parapet', matParapet: matColWhite, matCoping: matIvoryStone, matDeck: matRoofLight,
-          matMech: matAluDark, matLouver: matAluSilver, parapetH: 1.35, parapetT: 0.50,
-          withPenthouse: H >= 24, penthouseH: 1.80, holes,
-        });
-        const eEnt = TEC.pickEdge(rUse, -1, 0, 10);
-        TEC.groundedPorteCochere(eEnt, fid, {
-          matDeck: matGraniteLt, matColumn: matColWhite, matFascia: matAluDark,
-          matSoffit: matTeakWood, matGlow: lbGlow, width: 13.5, depth: 4.4, clearH: 4.5, nCols: 3,
-        });
-      }
-      if (FT[fid]) FT[fid].top = H + 2.0;
-    });
-  }
+  /* 5 & 6) KOMPLEKS KEMENLU RI & GEDUNG PANCASILA (all 11 curated footprints + 6-scale parcel)
+        Owned cleanly in `kemenlu-precinct.js` and invoked below in Part B2! */
 
   /* 6B) HOTEL BOROBUDUR JAKARTA — GARDEN WING APARTMENTS (w1162337666, w122152271, w122152167)
          VERIFIED via garden_wing.jpg (1920x1277): 6-story (20.5m) stepped sawtooth crisp-white tropical resort
@@ -1354,8 +1207,10 @@ export function initPejambonRspadKkp(ctx) {
       if (inKeepClearArea(x, z, 1.4)) return true;
       // Yellow pedestrian footbridge over Kali Ciliwung beside DITKESAD / RSPAD
       if (x >= 752 && x <= 816 && z >= -934 && z <= -904) return true;
-      // Gedung Pancasila front pediment & Kemenlu black-granite gate wall sightline
-      if (x >= 620 && x <= 658 && z >= -1052 && z <= -1010) return true;
+      // Gedung Pancasila ceremonial forecourt, twin pools, monument sightline, inner courtyard & North Parking / Tennis Court
+      if (x >= 612 && x <= 688 && z >= -1068 && z <= -1004) return true;
+      if (x >= 646 && x <= 688 && z >= -1006 && z <= -968) return true;
+      if (x >= 680 && x <= 785 && z >= -1140 && z <= -1076) return true;
       // Blue transit shelter along terracotta corridor east of Kemenlu
       if (x >= 776 && x <= 796 && z >= -1088 && z <= -1064) return true;
       return false;
@@ -1511,41 +1366,19 @@ export function initPejambonRspadKkp(ctx) {
       LMK.put(matColWhite,  box(sf, 0, 0, 0.17, 13.0, 0.02, 0.10), -1);
     }
 
-    // 4) Kemenlu RI & Gedung Pancasila ceremonial forecourt, wrought-iron Taman Pejambon fence, monument sign & diplomatic campus lawns (VERIFIED in kemlu_main.jpg!)
-    // Segment-by-segment dark forest-green wrought-iron fence with gilded gold finials along Jl. Taman Pejambon frontage
-    for (let fz = -1066; fz <= -986; fz += 3.6) {
-      const fx = 621.5;
-      if (inZoneBld(fx, fz, 1.0) || nearZoneRoad(fx, fz, 1.0)) continue;
-      const ff = frame(fx, fz, 0.0);
-      LMK.put(matGranitePl,  box(ff, 0, 0, 0.0, 0.66, 0.45, 3.65), -1);
-      LMK.put(matForestIron, box(ff, 0, 0, 0.45, 0.14, 2.05, 3.55), -1);
-      LMK.put(matForestIron, cyl(fx, fz, 0.45, 2.28, 0.11, 0.11, 6), -1);
-      LMK.put(goldM, new THREE.SphereGeometry(0.16, 7, 6).translate(fx, 2.80, fz), -1);
-    }
-    // Monumental polished black-granite entrance plaque ("KEMENTERIAN LUAR NEGERI REPUBLIK INDONESIA") cleanly facing Jl. Taman Pejambon!
-    {
-      const wx = 624.5, wz = -1042.0;
-      const wf = frame(wx, wz, 0.0);
-      LMK.put(matGraniteLt, box(wf, 0.4, 0, 0.0, 3.2, 0.16, 11.4), -1);
-      LMK.put(matAluDark,   box(wf, 0, 0, 0.14, 0.62, 2.05, 9.6), -1);
-      LMK.put(goldM,        box(wf, 0, 0, 2.18, 0.72, 0.10, 9.8), -1);
-      const sKemWall = mkCutoutWordmarkMat(ctx, 'KEMENTERIAN LUAR NEGERI', {
-        sub: 'REPUBLIK INDONESIA · PEJAMBON', color: '#f2f4f8', subColor: '#e6c86e', wPx: 1024, hPx: 256,
-      });
-      mountLogoOnFrame(ctx, frame(wx - 0.34, wz, Math.PI * 0.5), 0, 0.04, 1.18, 8.6, 1.56, 0, sKemWall, { label: 'Kemenlu_GateWall' });
-    }
-    // Diplomatic campus manicured lawns (removed overlapping flat [776,-982] / [770,-948] canal-side pads that Z-fought terrain!)
-    const dipLawns = [
-      [748, -1060, 0.08, 22, 26], [744, -1094, 0.08, 26, 18], [642, -966, 0.04, 24, 22],
-      [632, -1076, 0.06, 22, 20],
-    ];
-    for (const [lx, lz, lyaw, lw, ld] of dipLawns) {
-      if (nearZoneRoad(lx, lz, 1.2) || inZoneWater(lx, lz, 1.2)) continue;
-      const lfr = frame(lx, lz, lyaw);
-      LMK.put(matGraniteLt, box(lfr, 0, 0, -0.10, lw + 1.2, 0.28, ld + 1.2), -1);
-      LMK.put(matLawnRich,  box(lfr, 0, 0, 0.18, lw, 0.08, ld), -1);
-      LMK.put(matLeafD,     box(lfr, 0, -ld * 0.42, 0.26, lw * 0.72, 0.65, 0.72), -1);
-    }
+    // 4) Kompleks Kementerian Luar Negeri RI & Gedung Pancasila (full 6-scale reconstruction in `kemenlu-precinct.js`!)
+    buildKemenluPrecinct(ctx, {
+      FT, LMK, ORN, REC, TEC, addDet, archSolidPBR, areaR, box, centroid, cyl, ext, frame,
+      goldM, inRing, lbGlow, obbOf, orient, pts2, smartTerracottaRoof, spotClear, treeSpotClear,
+      nearZoneRoad, inZoneWater, parkCars,
+      mats: {
+        matIvoryStone, matWarmSand, matTravertine, matColWhite, matGranitePl, matGraniteLt,
+        matAluSilver, matAluDark, matForestIron, matBurgundy, matTerraRoof, matTerraRidge,
+        matKkpNavy, matTeakWood, matHeliYellow, matLawnRich, matAsphaltLot, matFlagRed,
+        matPoolAqua, matDipGlass, matPertBlue, matAgamaGrn,
+        mat3dGld, mat3dWht,
+      },
+    });
     // Mess Perwira Denma Mabesad (r7319359) inner parking courtyard (w498981708 — paved grey asphalt + small east garden patch, raised cleanly above terrain!)
     if (!nearZoneRoad(856, -895, 1.0) && !inZoneWater(856, -895, 1.0)) {
       const mfr = frame(856, -895, 0.04);
@@ -1554,10 +1387,6 @@ export function initPejambonRspadKkp(ctx) {
       LMK.put(matLawnRich,   box(mfr, 10.6, 0, 0.24, 2.8, 0.08, 18.0), -1);
       for (const pz of [-9, -3, 3, 9]) LMK.put(matColWhite, box(mfr, -7.2, pz, 0.30, 4.6, 0.02, 0.12), -1);
     }
-    // Diplomatic flag array along Kemenlu arrival lawn
-    if (spotClear(642, -1046, 1.4, 1.4, 1.4)) putFlagpole(642, -1046, 11.8, -1, true);
-    putGuardGate(612, -1006, 0.0);
-    putParkingCourt(680, -935, 0.02, 6, 1);
 
     // Borobudur's pool, garden, courts and landscape have one owner in banteng-buildings.
     // A second set of square lawns with asphalt stripes used to be emitted here across the water.
@@ -1632,7 +1461,7 @@ export function initPejambonRspadKkp(ctx) {
       [468, -708, 0.0, false], [476, -918, 0.0, false],
       [505, -530, 0.1, false], [848, -466, 0.0, false],
       [678, -638, 1.5, false], [682, -748, 1.5, true],  [684, -852, 1.5, false],
-      [616, -1080, 0.1, false],[776, -1096, 0.4, false],
+      [616, -1080, 0.1, false],
       [924, -906, 0.1, true],  [976, -720, 0.0, false], [1018, -622, 0.0, true],
       [904, -592, 0.0, false],
     ];
@@ -1645,6 +1474,7 @@ export function initPejambonRspadKkp(ctx) {
         const jx = x + (((x * 13 + z * 7) % 11) - 5) * 0.7;
         const jz = z + (((x * 5 + z * 17) % 11) - 5) * 0.7;
         if (jx>=580 && jx<=728 && jz>=-1363 && jz<=-1138) continue; // surveyed civic courts, native plant clusters above
+        if (jx>=578 && jx<=816 && jz>=-1140 && jz<=-890) continue;  // surveyed Kemlu RI & Gedung Pancasila compound (`kemenlu-precinct.js`)
         if (jx>=450 && jx<=536 && jz>=-884 && jz<=-816) continue;   // surveyed Jl. Pejambon culinary block & mosque parcel above
         if (jx>=438 && jx<=722 && jz>=-825 && jz<=-545) continue;   // surveyed Immanuel, Grha Pertamina, Pejambon II-V & Galnas frontage above
         if (!treeSpotClear(jx, jz, 3.0, 2.6, 2.2)) continue;

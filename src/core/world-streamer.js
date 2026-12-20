@@ -717,6 +717,18 @@ export function createPredictiveWorldStreamer({
     if (matched) _scheduleNextBuild();
   }
 
+  // Overlapping streaming extents must not let an adjacent district win
+  // just because both have zero distance to the camera.
+  function focusRegion(x,z) {
+    let best=null, distance=Infinity;
+    for (const r of regionList) {
+      if (!r.bbox || _boxDist(x,z,r.bbox)>0) continue;
+      const d=(r.cx-x)**2+(r.cz-z)**2;
+      if (d<distance) { best=r; distance=d; }
+    }
+    return best;
+  }
+
   function update(camX, camZ, camZoom, nowMs = performance.now()) {
     updateKinematics(camX, camZ, camZoom, nowMs);
 
@@ -732,13 +744,14 @@ export function createPredictiveWorldStreamer({
     }
 
     let needSchedule = false;
+    const focus = focusRegion(camX,camZ);
     let idleBundle = null, idleDist = Infinity;
     let idleRegion = null, idleRegionDist = Infinity;
     for (let i = 0; i < regionList.length; i++) {
       const r = regionList[i];
       const sc = scorePoint(r.cx, r.cz, r.r, r.bbox);
       r.ring = sc.ring;
-      r.priority = r.forced ? Math.min(sc.priority, 5000) : sc.priority;
+      r.priority = r.forced ? Math.min(sc.priority, 5000) : sc.priority - (r===focus ? 2000 : 0);
 
       if (r.state === REGION_STATE.RESIDENT || r.state === REGION_STATE.BUILDING || r.state === REGION_STATE.STAGING || r.state === REGION_STATE.FAILED) {
         continue;
@@ -862,6 +875,7 @@ export function createPredictiveWorldStreamer({
     allDone,
     isBusy: () => _building,
     getKinematics: () => kin,
+    statusAt: (x,z) => focusRegion(x,z)?.state ?? null,
     getRegionState: (id) => regionMap.get(id)?.state ?? null,
     getStats,
   };

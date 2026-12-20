@@ -447,7 +447,7 @@ async function boot() {
   const yieldFrame = () => (ctx.state.stage1Active ? yieldBoot() : loaderPipeline.yieldTask({ interactive: true, preferRaf: true }));
   let _sliceYieldCnt = 0;
   const yieldSlice = () => {
-    if (ctx.state.stage1Active) return yieldBoot();
+    if (ctx.state.stage1Active || !ctx.state.presentationReady) return yieldBoot();
     const camMoving = !document.hidden && Boolean((ctx.ptrs && ctx.ptrs.size > 0) || (ctx.JIT && (ctx.JIT.stillF || 0) < 4));
     if (camMoving) return loaderPipeline.yieldTask({ interactive: true, preferRaf: true });
     const interactive = !document.hidden && ((++_sliceYieldCnt & 3) === 0);
@@ -455,7 +455,7 @@ async function boot() {
   };
   ctx.yieldStreamSlice = yieldSlice;
   const flushChunk = (withShadows = false) => async () => {
-    const liveStream = !!ctx.state.hydrationDone;
+    const liveStream = !!ctx.state.presentationReady;
     if (ctx.LMK?.bins?.size) {
       const camMoving = liveStream && !document.hidden && Boolean((ctx.ptrs && ctx.ptrs.size > 0) || (ctx.JIT && (ctx.JIT.stillF || 0) < 4));
       if (ctx.LMK.flushAsync) await ctx.LMK.flushAsync(yieldSlice, liveStream ? (mLite ? 2.4 : (camMoving ? 3.2 : 6.5)) : (mLite ? 12 : 20));
@@ -555,10 +555,8 @@ async function boot() {
     if (Array.isArray(ctx.OCC)) ctx.OCC.length = 0;
   };
 
-  /* Authoritative Predictive World Streamer:
-     - Tracks camera frustum, velocity, heading, direction reversals, & zoom level across 9 spatial West/South sub-zones
-     - Prefetches JS bundles in Ring 2, builds ONLY prioritized Ring 0/1 sub-zones in <= 4.5ms time-sliced LMK flushes
-     - Pivots priority & cancels stale queued sub-zones on rapid direction reversal (zero blanket whole-city preload!) */
+  // Publish complete districts before the first interactive frame. Mesh residency
+  // stays camera driven so the full city need not fit on the GPU at once.
   const activation = createRegionActivation(ctx);
   ctx.stageArchitecture = activation.stage;
   ctx.pumpRegionActivation = activation.pump;
@@ -611,7 +609,7 @@ async function boot() {
       }
       // Flush per-module across frame boundaries so LMK bins never accumulate multi-second dedup/merge stalls!
       try {
-        if (ctx.LMK?.bins?.size) {
+        if (ctx.LMK?.bins?.size && (ctx.state.presentationReady || mLite)) {
           await yieldSlice();
           await step(`lmkFlush_${taskName}`, flushChunk(false));
         }
@@ -635,6 +633,8 @@ async function boot() {
         } finally {
           ctx._syncEmitRegion = null;
         }
+        // Merge once per district while hidden, never across different owners.
+        if (ctx.LMK?.bins?.size) await flushChunk(false)();
         await yieldSlice();
         ctx.flushStage1Trees?.(allMounted);
         /* Bind newly streamed SPBUs, toll gates, landmark seats, halte decks & citizen ledger regions dynamically! */
@@ -679,22 +679,14 @@ async function boot() {
     },
   });
   ctx.worldStreamer = worldStreamer;
-  const openingFrustum = new THREE.Frustum(), projection = new THREE.Matrix4(), bounds = new THREE.Box3();
   ctx.openingArchitectureReady = () => {
-    const cam = ctx.state.cam;
-    openingFrustum.setFromProjectionMatrix(projection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse),cam.coordinateSystem,cam.reversedDepth);
-    let reqRegions = 0, resRegions = 0, waitRegionId = '';
+    let reqRegions = 0, resRegions = 0;
     for (const region of SPATIAL_REGIONS) {
-      const [x,z,X,Z] = region.bbox;
-      bounds.min.set(x,-2,z);
-      bounds.max.set(X,120,Z);
-      if (!openingFrustum.intersectsBox(bounds)) continue;
       reqRegions++;
       const status = worldStreamer.getRegionState(region.id);
       if (status === 'resident') {
         resRegions++;
       } else {
-        if (!waitRegionId) waitRegionId = region.id;
         if (status === 'failed') {
           ctx.tryPresent = null;
           showBootFailure(new Error('Architecture unavailable: '+region.id));
@@ -714,7 +706,7 @@ async function boot() {
       const lodFrac = lodPending > 0 ? 0.5 : 1;
       const frac = Math.min(0.99, regFrac * 0.55 + psFrac * 0.35 + lodFrac * 0.10);
       const lbl = !regionsOk
-        ? `Memuat zona sekitar (${waitRegionId.replace(/_/g, ' ')})…`
+        ? `Menyiapkan kawasan (${resRegions}/${reqRegions})…`
         : !placesOk
           ? `Menyiapkan detail bangunan & parsel (${psProg.ready}/${Math.max(psProg.ready, psProg.total)})…`
           : `Menyelesaikan LOD arsitektur (${lodPending})…`;
@@ -791,25 +783,10 @@ async function boot() {
       };
     }
 
-    // 1. Central Jakarta (loaded dynamically on both Desktop and Mobile; West & South stream on-demand via ensureDistrictLandmarks!)
     try {
       loaderPipeline.beginStage('stage1_central', 'Mengunduh arsitektur Jakarta Pusat…');
-      // Early-fetch ONLY regional JS bundle(s) intersecting the opening camera frustum in parallel with Central (zero blanket preload).
-      if (ctx.state.cam) {
-        const camO = ctx.state.cam;
-        camO.updateMatrixWorld();
-        openingFrustum.setFromProjectionMatrix(projection.multiplyMatrices(camO.projectionMatrix, camO.matrixWorldInverse), camO.coordinateSystem, camO.reversedDepth);
-        let needWest = false, needSouth = false;
-        for (const rg of SPATIAL_REGIONS) {
-          bounds.min.set(rg.bbox[0], -2, rg.bbox[1]);
-          bounds.max.set(rg.bbox[2], 120, rg.bbox[3]);
-          if (!openingFrustum.intersectsBox(bounds)) continue;
-          if (rg.bundle === 'west') needWest = true;
-          else if (rg.bundle === 'south') needSouth = true;
-        }
-        if (needWest) import('./world/landmarks/stage1-west.js').catch(() => {});
-        if (needSouth) import('./world/landmarks/stage1-south.js').catch(() => {});
-      }
+      // Speculative downloads only. The streamer owns retries and failure reporting.
+      void Promise.allSettled([import('./world/landmarks/stage1-west.js'), import('./world/landmarks/stage1-south.js')]);
       const centralMod = await step('loadCentralChunk', () => import('./world/landmarks/stage1-central.js'));
       loaderPipeline.updateStage('stage1_central', 0.12, 'Membangun arsitektur Jakarta Pusat…');
       // On desktop, defer LMK flush into tailStage1Tasks' single `lmkFlushStage1` so Central + Monas/HI Plazas + APL/JPO + KS Tubun

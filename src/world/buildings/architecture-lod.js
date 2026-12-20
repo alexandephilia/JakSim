@@ -148,7 +148,11 @@ export function createRegionActivation(ctx) {
         const e = ctx.coldStore?.residency?.(m);
         if (m.visible && m.parent && (e ? frustum.intersectsSphere(e.world) : (m.geometry && frustum.intersectsObject(m)))) {
           if (e && !e.gpu && !e.arrays) {
+            // LOD commit can overwrite lodWanted while publication is blocked.
+            // Keep an independent request alive until this leaf advances.
             m.userData.lodWanted = true;
+            m.userData.activationWanted = true;
+            ctx.coldStore?.wakeForActivation?.(e);
             return;
           }
           if (!e?.gpu && !Array.isArray(m.material) && m.material?.visible) {
@@ -156,6 +160,7 @@ export function createRegionActivation(ctx) {
             uploads++;
           }
         }
+        if (m.userData.activationWanted) m.userData.activationWanted = undefined;
         waiting.cursor++;
         if (uploads >= maxUploads || performance.now() >= deadline) return;
       }
@@ -172,6 +177,11 @@ export function createRegionActivation(ctx) {
       ctx.architectureLOD?.publishRegion(id);
       resolve();
     } catch (error) {
+      const leaf = leaves[waiting.cursor];
+      if (leaf?.userData.activationWanted) {
+        leaf.userData.activationWanted = undefined;
+        if (!leaf.userData.archCell) leaf.userData.lodWanted = false;
+      }
       reject(error);
     }
     batches.delete(id);
