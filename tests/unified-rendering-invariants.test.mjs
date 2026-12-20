@@ -86,7 +86,7 @@ test('consistent locked DPR sweet spot, Hardware MSAA 2x on sceneRT + Fused FXAA
   const pip = read('src/post/pipeline.js');
   const fl = read('src/loop/frame-loop.js');
   assert.match(cap, /const useTaa = !fastMobile && !_qs\.has\('notaa'\)/, 'Desktop temporal stabilizer (zero-jitter TAAPass) must stay ON by default (?notaa opt-out)');
-  assert.match(cap, /const msaaWant = mobileUltra \? 0 : 2/, 'sceneRT must use balanced hardware 2x MSAA (0 on mobileUltra)');
+  assert.match(cap, /const msaaWant = 0/, 'sceneRT must default to zero-MSAA with fused organic graphic smoothing (opt-in ?msaa=2)');
   assert.match(cap, /const deskDprCap = T4\(0\.75, 0\.80, 0\.82, 0\.85\)/, 'Desktop baseline DPR cap must stay soft low-DPR <= 0.85 (never 2x Retina bloat)');
   assert.match(cap, /const anisotropy = mobileLite \? 4 : 8/, 'Anisotropic filtering must be 8x desktop / 4x mobile to stop oblique texture shimmer');
   assert.match(cap, /projectionJitter: false/, 'Projection jitter must default to OFF');

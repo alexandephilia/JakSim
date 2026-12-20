@@ -282,10 +282,10 @@ export function createConfig(gpu) {
      render 1.1 CSS px with 4x MSAA (1.5 cost 86% more fill for a gain TAA/MSAA mostly recover) and the weakest tier
      keeps 1.0 with 2x MSAA. pxBudget caps total device pixels so tablets, 5K/4K monitors and zoomed-out pages
      cannot multiply fill-rate past what the tier sustains. */
-  /* Hybrid 2x MSAA + Zero-Jitter TAAPass Temporal Stabilizer (Default on Desktop):
-     - Primary geometric AA: Hardware 2x MSAA on RGBA16F + Depth32F (tier >= 0, 0 on mobileUltra, clamped to WebGL2 msaaMax) directly on sceneRT.
-     - Temporal stabilizer: Zero-jitter exact-affine TAAPass ON by default on desktop (opt-out via ?notaa) to stabilize sub-pixel facades, shadows, GTAO, and SSCS during camera pan/zoom without Halton wobble or FXAA boiling.
-     - Fallback spatial AA: Fused FXAA-lite in GRADE runs ONLY when TAA is off (mobile / ?notaa). SMAA, projection jitter, and CAS sharpening stay OFF.
+  /* Zero-MSAA / Zero-SMAA Organic Smoothing Pipeline (Default):
+     - Primary geometric smoothing: Fused directional luma-edge + sub-pixel low-pass smoother inside GRADE (0 extra FBO/pass, 0 MSAA resolve stall, 0 SMAA lookup textures; opt-in MSAA via ?msaa=2).
+     - Temporal stabilizer: Zero-jitter exact-affine TAAPass ON by default on desktop (opt-out via ?notaa) to stabilize sub-pixel facades, shadows, GTAO, and SSCS during camera pan/zoom without Halton wobble.
+     - Projection jitter, SMAA, and CAS sharpening stay OFF.
      - Internal DPR: Desktop low soft-miniature cap 0.75..0.85 (override via ?dpr=1.0), Mobile 0.85 (mobileUltra 0.75).
      - Desktop pxBudget capped at 1.05M so large/ultrawide windows keep consistent soft miniature density and fast fill-rate.
      - Anisotropic filtering: 8x desktop / 4x mobile (kills oblique isometric roof/road/facade texture shimmer at near-zero GPU cost). */
@@ -295,7 +295,7 @@ export function createConfig(gpu) {
   const rtHalfFloat = !mobileUltra && gpu.colorBufferHalfFloat;
   const msaaMax = Math.max(0, Math.min(rtHalfFloat ? gpu.msaaHalfFloat : gpu.msaaRgba8, gpu.msaaDepth));
   const useTaa = !fastMobile && !_qs.has('notaa');
-  const msaaWant = mobileUltra ? 0 : 2;
+  const msaaWant = 0;
   const anisotropy = mobileLite ? 4 : 8;
 
   const qDpr = parseFloat(_qs.get('dpr') || '0');
@@ -327,7 +327,7 @@ export function createConfig(gpu) {
     cityShadow: mobileLite ? 0 : T4(1024, 1536, 2048, 2048),
     dynEvery: mobileLite ? 6 : T4(5, 4, 3, 3),
     taa: useTaa,
-    fxaaLite: !useTaa,
+    fxaaLite: true,
     projectionJitter: false,
     casSharpen: false,
     anisotropy,
