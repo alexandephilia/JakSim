@@ -2,6 +2,7 @@ import { buildSkyloft } from './dukuh-hotels.js';
 import { buildMorrissey, buildJambuluwuk, buildAshleyWahid, buildAkmani } from './thamrin-hotel-passes.js';
 import { buildMillennium } from './fachrudin-sirih.js';
 import { buildArtotel, buildDafam, buildHongKongCafe, buildSundaBank } from './jalan-sunda.js';
+import { KOLESE_KANISIUS_CURATION, initKoleseKanisius } from './kolese-kanisius.js';
 import * as THREE from 'three';
 import { mkOfficialLogoMat, mountLogoOnEdge, mountLogoFlushOnRing, pickEdgeFacing } from './official-logos.js';
 import { midriseKit } from './midrise-kit.js';
@@ -37,6 +38,7 @@ export const KEBON_SIRIH_HOTELS_CURATION = {
   w495324458:  { n: 'The Akmani Hotel Jakarta', h: 35, st: 3, t: 'hotel', own: true, note: 'The Akmani Hotel (Jl. K.H. Wahid Hasyim No. 91): hotel butik modern travertine-kayu jati hangat.' },
   w485254696:  { n: 'Paragon Wahid Hasyim / Hotel Paragon', h: 39, st: 3, t: 'hotel', own: true, note: 'Hotel Paragon Kebon Sirih / Menteng: menara hotel krem-zamrud bertingkat di koridor Menteng.' },
   w500574525:  { n: 'Amaris Hotel Slipi Jakarta', h: 42, st: 3, t: 'hotel', own: true, note: 'Amaris Hotel Slipi (Jl. Letjen S. Parman): fasad putih modern beraksen garis vertikal hijau-jingga cerah khas Santika Indonesia.' },
+  ...KOLESE_KANISIUS_CURATION,
 };
 
 /**
@@ -518,4 +520,5 @@ export function initKebonSirihHotels(ctx) {
       });
     });
   }
+  initKoleseKanisius(ctx);
 }

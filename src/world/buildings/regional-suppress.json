@@ -1,6 +1,14 @@
 {
   "version": 1,
-  "suppressIds": [],
+  "suppressIds": [
+    "ov_093ff9f504",
+    "ov_0b81009f18",
+    "ov_280485ec5f",
+    "ov_48c25139cd",
+    "ov_4cd64caaee",
+    "ov_6c93590e1a",
+    "ov_a6e643b05b"
+  ],
   "regionalPolicies": [
     {
       "id": "restricted_compounds_overture_purge",
