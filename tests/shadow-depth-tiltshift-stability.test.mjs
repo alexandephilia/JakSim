@@ -74,7 +74,7 @@ test('shadow receiverPlaneDepthBias quad guard, PCSS edge attenuation, deferZoom
   assert.match(cap, /shadow:.*T4\(1024, 1536, 2048, 3072\)/);
   assert.match(sh, /const needHalfZ = _shQuantHalfZ\(\(dMax - dMin\) \* 0\.5 \+ 96\);/);
   assert.match(sh, /else if \(F0 && panFast && needHalfZ < F0\.halfZ/);
-  assert.match(sh, /&& \(nowMs - \(SH\._lastPanBakeMs \|\| 0\)\) < 95\s*\n\s*&& insideBaked/);
+  assert.match(sh, /&& \(nowMs - \(SH\._lastPanBakeMs \|\| 0\)\) < 240\s*\n\s*&& insideBaked/);
   assert.doesNotMatch(sh, /U\.uCityOn\.value > 0\.5 \|\| insideBaked/);
   assert.match(sh, /sun\.shadow\.normalBias = Math\.min\(1\.45, Math\.max\(0\.024, tex \* 0\.30\)\);/);
   assert.match(sh, /_aoRadSmooth/);
@@ -113,7 +113,7 @@ test('desktop temporal stabilizer (zero-jitter TAAPass) reprojects Orthographic 
   const fl = read('src/loop/frame-loop.js');
 
   assert.match(cap, /const useTaa = !fastMobile && !_qs\.has\('notaa'\);/);
-  assert.match(cap, /const deskDprCap = T4\(0\.90, 0\.95, 1\.00, 1\.00\);/);
+  assert.match(cap, /const deskDprCap = T4\(0\.85, 0\.88, 0\.90, 0\.90\);/);
   assert.match(cap, /projectionJitter: false,/);
   assert.match(cap, /const anisotropy = mobileLite \? 4 : 8;/);
   assert.match(fl, /if \(GRADE\.uniforms\.uFxaaOn\) GRADE\.uniforms\.uFxaaOn\.value = useT \? 0\.0 : 1\.0;/);

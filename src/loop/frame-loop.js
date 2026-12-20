@@ -1320,16 +1320,16 @@ function tickBody(rafNow) {
   const _loaderOccluded = ctx.state.presentationReady === false && !ctx.state.__warming;
   const _dragBusy = Boolean(ctx.ptrs && ctx.ptrs.size > 0);
   ctx.pumpRegionActivation?.(_loaderOccluded ? 48 : _dragBusy ? 2 : _camMovingNow ? 6 : 12, _loaderOccluded ? 24.0 : _dragBusy ? 1.5 : _camMovingNow ? 3.8 : 6.0);
-  ctx.architectureLOD?.commit(inCelPre,_inLod2Overview,CAM.cur.x,CAM.cur.z,U.uCullR.value,uploadArchitecture);
+  ctx.architectureLOD?.commit(inCelPre,_inLod2Overview,CAM.cur.x,CAM.cur.z,U.uCullR.value,uploadArchitecture, _loaderOccluded ? 6 : (_camMovingNow ? 3 : 2));
   // While fully occluded by the opaque loader, keep admission, streaming, decode,
   // and shader warmup running at full speed without burning invisible 3D frames.
   if (_loaderOccluded && (ctx.state.stage1Active || (ctx.state.hydrationDone && !ctx.openingArchitectureReady?.()))) {
     ctx.pumpShaderWarmup?.(0);
     return;
   }
-  // Keep the last composited frame during a cold miss. The next tick
-  // still advances workers, camera requests and resource admission above.
-  if (!ctx.state.__warming && ctx.architectureLOD && !ctx.architectureLOD.canPresent()) return;
+  // Only hold presentation while the opaque loader is up; never hard-freeze
+  // interactive zoom-out/pan frames waiting on a distant cold cell decode.
+  if (_loaderOccluded && !ctx.state.__warming && ctx.architectureLOD && !ctx.architectureLOD.canPresent()) return;
   const ghostSourcesChanged = ctx.syncDisasterGhostSources?.(ctx.state._staticVisDirty);
   if (!ctx.state.__warming && ctx.pumpShaderWarmup) ctx.pumpShaderWarmup(performance.now() - _tWork0);
   fitShadow(L);

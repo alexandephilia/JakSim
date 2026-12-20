@@ -680,8 +680,16 @@ async function boot() {
   });
   ctx.worldStreamer = worldStreamer;
   ctx.openingArchitectureReady = () => {
+    const { x, z } = ctx.CAM.cur;
+    const openR = Math.max(450, (ctx.U?.uCullR?.value || 900) + 120);
     let reqRegions = 0, resRegions = 0;
     for (const region of SPATIAL_REGIONS) {
+      const bb = region.bbox;
+      if (bb) {
+        const dx = x < bb[0] ? bb[0] - x : x > bb[2] ? x - bb[2] : 0;
+        const dz = z < bb[1] ? bb[1] - z : z > bb[3] ? z - bb[3] : 0;
+        if (dx * dx + dz * dz > openR * openR) continue;
+      }
       reqRegions++;
       const status = worldStreamer.getRegionState(region.id);
       if (status === 'resident') {
@@ -695,7 +703,6 @@ async function boot() {
         worldStreamer.requestRegion(region.id,true);
       }
     }
-    const {x,z} = ctx.CAM.cur;
     const psProg = ctx.placeStreamer?.openingProgress?.(x, z, ctx.U.uCullR.value) || { ready: 1, total: 1, pending: 0 };
     const lodPending = ctx.architectureLOD?.pending || 0;
     const placesOk = !ctx.placeStreamer || ctx.placeStreamer.openingReady(x, z, ctx.U.uCullR.value);

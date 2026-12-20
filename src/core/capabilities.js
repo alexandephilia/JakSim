@@ -289,9 +289,9 @@ export function createConfig(gpu) {
      - Internal DPR: Desktop integer-aligned 1.00 cap (0.90/0.95 low tiers; override via ?dpr=1.25), Mobile 1.00 (mobileUltra 0.85).
      - Desktop pxBudget capped at 1.65M so large/ultrawide windows keep consistent soft miniature density and fill-rate.
      - Anisotropic filtering: 8x desktop / 4x mobile (kills oblique isometric roof/road/facade texture shimmer at near-zero GPU cost). */
-  const deskDprCap = T4(0.90, 0.95, 1.00, 1.00);
-  const dprCap = mobileUltra ? 0.85 : (mobileLite || MOBILE) ? 1.00 : deskDprCap;
-  const pxBudgetTier = mobileUltra ? 0.38e6 : (mobileLite || MOBILE) ? 0.46e6 : IS_TABLET ? 1.15e6 : T4(1.25e6, 1.45e6, 1.55e6, 1.65e6);
+  const deskDprCap = T4(0.85, 0.88, 0.90, 0.90);
+  const dprCap = mobileUltra ? 0.80 : (mobileLite || MOBILE) ? 0.90 : deskDprCap;
+  const pxBudgetTier = mobileUltra ? 0.34e6 : (mobileLite || MOBILE) ? 0.42e6 : IS_TABLET ? 0.96e6 : T4(0.98e6, 1.08e6, 1.18e6, 1.25e6);
   const rtHalfFloat = !mobileUltra && gpu.colorBufferHalfFloat;
   const msaaMax = Math.max(0, Math.min(rtHalfFloat ? gpu.msaaHalfFloat : gpu.msaaRgba8, gpu.msaaDepth));
   const useTaa = !fastMobile && !_qs.has('notaa');

@@ -621,7 +621,7 @@ function fitShadow(L) {
   // so visible buildings never fall out of sun.shadow into coarse CITYSH and snap back 200 ms later.
   const deferZoomShadow = Boolean(
     shChanged && SH.sig && !ctx.state.__warming && activeZoom && F0 && F0.lk === lk
-    && (nowMs - (SH._lastPanBakeMs || 0)) < 95
+    && (nowMs - (SH._lastPanBakeMs || 0)) < 240
     && insideBaked
   );
   const deferPanShadow = deferZoomShadow || Boolean(
