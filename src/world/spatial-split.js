@@ -64,7 +64,7 @@ const PARKED = new THREE.Sphere(new THREE.Vector3(0, -1e9, 0), 1);
  * Returns the number of meshes split. Safe to call repeatedly: each mesh is examined once.
  */
 export function createGiantMeshSplitter(ctx, opts = {}) {
-  const cell = opts.cell ?? 1024, minRadius = opts.minRadius ?? 1200, minVerts = opts.minVerts ?? 45000;
+  const cell = opts.cell ?? 384, minRadius = opts.minRadius ?? 420, minVerts = opts.minVerts ?? 24000;
   const seen = new WeakSet();
   const stats = { split: 0, children: 0, verts: 0 };
   const EMPTY = new THREE.BufferGeometry();
@@ -136,30 +136,40 @@ export function createGiantMeshSplitter(ctx, opts = {}) {
 // Split dense opaque landmark batches before merging, while primitive bounds
 // still exist. Keep each primitive intact and preserve source order in a bin.
 // The original key still owns LOD and streaming. Only draw bounds get tighter.
+function* splitLandmarkBin(key, part, depth) {
+  if (part.length < 2) { yield [key, part]; return; }
+  let vertices = 0, x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  for (const g of part) {
+    const { min, max } = g.boundingBox;
+    const x = (min.x + max.x) * 0.5, z = (min.z + max.z) * 0.5;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+    z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+    vertices += g.attributes.position.count;
+  }
+  const minVerts = depth === 0 ? 36000 : 54000;
+  const minSpan = depth === 0 ? 320 : 220;
+  if (depth >= 2 || vertices < minVerts || Math.max(x1 - x0, z1 - z0) < minSpan) { yield [key, part]; return; }
+  const xm = x1 - x0 >= minSpan ? (x1 + x0) * 0.5 : Infinity;
+  const zm = z1 - z0 >= minSpan ? (z1 + z0) * 0.5 : Infinity;
+  const bins = [[], [], [], []];
+  for (const g of part) {
+    const { min, max } = g.boundingBox;
+    const ix = (min.x + max.x) * 0.5 >= xm ? 1 : 0;
+    const iz = (min.z + max.z) * 0.5 >= zm ? 2 : 0;
+    bins[ix + iz].push(g);
+  }
+  let nonEmpty = 0;
+  for (const bin of bins) if (bin.length) nonEmpty++;
+  if (nonEmpty < 2) { yield [key, part]; return; }
+  part.length = 0;
+  for (const bin of bins) if (bin.length) yield* splitLandmarkBin(key, bin, depth + 1);
+}
+
 export function* landmarkDrawGroups(cells, enabled = true) {
   for (const entry of cells) {
     const [key, part] = entry;
     if (!enabled || part.length < 2) { yield entry; continue; }
-    let vertices = 0, x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-    for (const g of part) {
-      const { min, max } = g.boundingBox;
-      const x = (min.x + max.x) * 0.5, z = (min.z + max.z) * 0.5;
-      x0 = Math.min(x0, x); x1 = Math.max(x1, x);
-      z0 = Math.min(z0, z); z1 = Math.max(z1, z);
-      vertices += g.attributes.position.count;
-    }
-    if (vertices < 36000 || Math.max(x1-x0, z1-z0) < 320) { yield entry; continue; }
-    const xm = x1-x0 >= 320 ? (x1+x0)*0.5 : Infinity;
-    const zm = z1-z0 >= 320 ? (z1+z0)*0.5 : Infinity;
-    const bins = [[], [], [], []];
-    for (const g of part) {
-      const { min, max } = g.boundingBox;
-      const ix = (min.x + max.x) * 0.5 >= xm ? 1 : 0;
-      const iz = (min.z + max.z) * 0.5 >= zm ? 2 : 0;
-      bins[ix + iz].push(g);
-    }
-    part.length = 0;
-    for (const bin of bins) if (bin.length) yield [key, bin];
+    yield* splitLandmarkBin(key, part, 0);
   }
 }
 

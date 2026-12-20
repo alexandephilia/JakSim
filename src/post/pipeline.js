@@ -1047,8 +1047,9 @@ class VolumetricPass extends Pass {
         dYawV > 0.24 || (dZoomV / Math.max(ccV?.zoom || 1, 0.1)) > 0.24 ||
         Math.abs(sunXNow - lcV[5]) > 0.08 || Math.abs(sunYNow - lcV[6]) > 0.08;
       const fV = ctx.state?.frame || 0;
-      const idlePeriod = (ctx.AQ?.lvl || 0) >= 2 ? 4 : 3;
-      const doRay = !this.hValid || camMovedV || (fV % idlePeriod) === 0;
+      const idlePeriod = (ctx.AQ?.lvl || 0) >= 2 ? 5 : 3;
+      const panReproj = camMovedV && !jumped && this.hValid && (ctx.AQ?.lvl || 0) >= 2;
+      const doRay = !this.hValid || jumped || (panReproj ? (fV & 1) === 0 : (camMovedV || (fV % idlePeriod) === 0));
       this.rayMat.uniforms.uCamMoving.value = camMovedV ? 1 : 0;
       if (doRay) {
         this._rayRenderCount++;
@@ -1119,11 +1120,11 @@ class CloudOverlayPass extends Pass {
     this.cloudScene = new THREE.Scene();
     for (const o of [boltMesh, flashBeam]) { if (o) this.cloudScene.add(o); }
     this.rtCloud = new THREE.WebGLRenderTarget(4, 4, {
-      type: RT_TYPE, depthBuffer: false,
+      type: THREE.UnsignedByteType, depthBuffer: false,
       minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter
     });
     this.rtCloudPrev = CFG.mobileUltra ? null : new THREE.WebGLRenderTarget(4, 4, {
-      type: RT_TYPE, depthBuffer: false,
+      type: THREE.UnsignedByteType, depthBuffer: false,
       minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter
     });
     this._cloudHasValid = false;
@@ -1988,11 +1989,11 @@ class CloudOverlayPass extends Pass {
     this.blitTol = new THREE.Vector2(4, 0);
     /* Half-res Cirrostratus/Cirrus RT (4x fewer pixels; updated on camera motion or 10 Hz when still) */
     this.rtCirrus = new THREE.WebGLRenderTarget(4, 4, {
-      type: RT_TYPE, depthBuffer: false,
+      type: THREE.UnsignedByteType, depthBuffer: false,
       minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter
     });
     this.rtCirrusPrev = CFG.mobileUltra ? null : new THREE.WebGLRenderTarget(4, 4, {
-      type: RT_TYPE, depthBuffer: false,
+      type: THREE.UnsignedByteType, depthBuffer: false,
       minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter
     });
     this._cirHasValid = false;
@@ -2519,10 +2520,27 @@ class CloudOverlayPass extends Pass {
       else CLOUD_OVL_U.uIsOrtho.value = isOrthoNow;
       const hasCumOrRain = cloudMesh.visible || (U.uRainOn.value > 0.02 && U.uCel.value < 0.35);
       const hasVeil = cloudVeilMesh.visible && U.uCel.value < 0.35;
+      const hasWeatherFx = Boolean(
+        rain.visible ||
+        (boltMesh && boltMesh.visible) ||
+        (flashBeam && flashBeam.visible) ||
+        cloudU.uPlume?.value?.[0]?.w > 0 ||
+        cloudU.uMeteorEntryK?.value?.x > 0.005 ||
+        cloudU.uAirClearP?.value?.z > 0.005
+      );
       /* [CRITICAL ANTI-SHAKE FIX]: CloudOverlayPass berjalan POST-TAA -> WAJIB pakai matriks proyeksi BERSIH (tanpa Halton sub-pixel jitter)! */
       if (JIT && JIT.projClean) {
         ctx.state.cam.projectionMatrix.copy(JIT.projClean);
         ctx.state.cam.projectionMatrixInverse.copy(JIT.invProjClean);
+      }
+      const viewMask = hasCumOrRain
+        ? cloudViewMask(ctx.state.cam, U.uCl.value, cloudU.uClMeta.value, cloudU.uClState.value, this.cloudVP)
+        : 0;
+      const hasCumEff = hasCumOrRain && (viewMask !== 0 || hasWeatherFx);
+      if (!hasCumEff && !hasVeil && !(contrailMesh && contrailMesh.visible) && !this.renderToScreen) {
+        this.needsSwap = false;
+        if (GRADE?.uniforms?.uFuseCloud) GRADE.uniforms.uFuseCloud.value = 0;
+        return;
       }
       this.invProj.copy(ctx.state.cam.projectionMatrixInverse);
       this.camWorld.copy(ctx.state.cam.matrixWorld);
@@ -2530,11 +2548,11 @@ class CloudOverlayPass extends Pass {
       const zoomTol = Math.min(1e-4, Math.max(1e-5, (ctx.CAM.cur.zoom || 1) * 1e-4));
       const vu = this.volCloudMat.uniforms;
       vu.uIsOrthoC.value = isOrthoNow;
-      vu.uCumOn.value = cloudMesh.visible ? 1 : 0;
+      vu.uCumOn.value = (cloudMesh.visible && viewMask !== 0) ? 1 : 0;
       vu.uVeilOn.value = hasVeil ? 1 : 0;
       vu.uCirLayers.value = CFG.cirrusLayers || 2;
       let didCloudIdleRender = false;
-      if (hasCumOrRain) {
+      if (hasCumEff) {
         const nowCl = performance.now();
         const cc = ctx.CAM.cur, lc = this._clCam;
         const nightV = U.uNight.value, stormV = cloudU.uStormK.value, ovV = cloudU.uOvercastK.value;
@@ -2565,7 +2583,7 @@ class CloudOverlayPass extends Pass {
         const hasPtr = U.uClPtr.value.w >= 0.02;
         const aqHi = !!(ctx.AQ && ctx.AQ.lvl >= 2);
         const curF = ctx.state?.frame || 0;
-        const idlePeriod = wxMorphing ? 2 : ((CFG.mobileLite || aqHi) ? 4 : 3);
+        const idlePeriod = wxMorphing ? 2 : ((CFG.mobileLite || (aqHi && !rain.visible)) ? 5 : 3);
         const immediateCloud = camMoved || cloudU.uAirPower.value.lengthSq() > 0 || cloudU.uPlume.value[0].w > 0 || cloudU.uMeteorEntryK.value.x > 0.005 || cloudU.uAirClearP.value.z > 0.005 || hasFlash || hasPtr || !this._cloudHasValid || !this.rtCloudPrev;
         let doCloudRender = false;
         let cloudBlend = 1.0;
@@ -2601,7 +2619,6 @@ class CloudOverlayPass extends Pass {
           lc[9] = cwe[12]; lc[10] = cwe[13]; lc[11] = cwe[14]; lc[12] = cwe[8]; lc[13] = cwe[9]; lc[14] = cwe[10];
           /* CPU-precompute nearest coalescence neighbor (temporal low-pass + hysteresis) + 41x12 lobe table once/frame! */
         const clArr = U.uCl.value, metaArr = cloudU.uClMeta.value, stArr = cloudU.uClState.value, animArr = cloudU.uClAnim.value, exArr = cloudU.uClExtra.value, mgArr = this.clMerge;
-        const viewMask = cloudViewMask(ctx.state.cam, clArr, metaArr, stArr, this.cloudVP);
         const needLobePack = !this._lobePacked || (nowCl - (this._lastLobeMs || 0)) >= 64 || wxMorphing || hasFlash || hasPtr
           || cloudU.uAirPower.value.lengthSq() > 0 || cloudU.uMeteorEntryK.value.x > 0.005 || cloudU.uAirClearP.value.z > 0.005;
         if (needLobePack) {
@@ -2857,7 +2874,7 @@ class CloudOverlayPass extends Pass {
           this.qCirrus.render(renderer);
         }
       }
-      const needBlit = hasCumOrRain || (hasVeil && cloudVeilU.uVeilK.value > 0.01);
+      const needBlit = hasCumEff || (hasVeil && cloudVeilU.uVeilK.value > 0.01);
       // Contrails are already drawn into readBuffer and stay physically occluded underneath tFuseCloud in GRADE;
       // only rain/lightning need pre-bloom blitQ separation so bolts never bloom through opaque storm bellies.
       const hasMidLayerFx = Boolean(
@@ -2873,7 +2890,7 @@ class CloudOverlayPass extends Pass {
         this.needsSwap = false;
         const gu = GRADE.uniforms;
         gu.uFuseCloud.value = 1;
-        gu.uFuseHasCloud.value = hasCumOrRain ? 1 : 0;
+        gu.uFuseHasCloud.value = hasCumEff ? 1 : 0;
         gu.uFuseVeilOn.value = this.volCloudMat.uniforms.uVeilOn.value;
         gu.uFuseVeilK.value = cloudVeilU.uVeilK.value;
         gu.tFuseCloud.value = this.rtCloud.texture;
@@ -2887,7 +2904,7 @@ class CloudOverlayPass extends Pass {
         this.needsSwap = true;
         if (GRADE?.uniforms?.uFuseCloud) GRADE.uniforms.uFuseCloud.value = 0;
         this.blitMat.uniforms.tCol.value = readBuffer.texture;
-        this.blitMat.uniforms.uHasCloud.value = hasCumOrRain ? 1 : 0;
+        this.blitMat.uniforms.uHasCloud.value = hasCumEff ? 1 : 0;
         renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
         renderer.autoClear = false;
         this.blitQ.render(renderer);

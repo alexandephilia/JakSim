@@ -1090,7 +1090,7 @@ const LMK = { bins: new Map(), lat: [],
       const keepPick = false;
       const skipFine = mLite;
       const skipDet = !!ctx.CFG?.mobileUltra;
-      for (const part of macroCells.values()) {
+      for (const [, part] of landmarkDrawGroups(macroCells, true)) {
         if (allowYield) yield;
         const g = mergeGeometries(part); if (!g) continue;
         stampDamageOwners(g, part);
@@ -1142,7 +1142,7 @@ const LMK = { bins: new Map(), lat: [],
       const keepPick = false;
       const skipFine = mLite;
       const skipDet = !!ctx.CFG?.mobileUltra;
-      const dense = bSet === bSolid || bSet === bSolidDS;
+      const dense = true;
       for (const [, part] of landmarkDrawGroups(bSet.macro, dense)) {
         if (allowYield) yield;
         const g = mergeGeometries(part); if (!g) continue;

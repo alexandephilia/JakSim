@@ -535,7 +535,8 @@ function tickBody(rafNow) {
     const moonVolK = THREE.MathUtils.smoothstep(U.uNight.value, 0.58, 0.92);
     const vk = Math.max(day * Math.max(goldenK, middayShaft), twVol * 0.14 * horizK, moonVolK * 0.28) * (1 - ENV.rainT * 0.28) * (1 - U.uCel.value);
     AQ.volK += ((CFG.vol && !/novol/.test(location.search) ? 1 : 0) - AQ.volK) * (1 - Math.exp(-dt * 5)); if (AQ.volK < 0.005) AQ.volK = 0;
-    U.uVolOn.value = !ctx.state._archBypassVol && !fullCel && U.uHeightTex.value && (Math.max(vk, rainVol * 0.45) * AQ.volK > 0.045) ? 1 : 0;
+    const clearCloseOrStressed = rainVol < 0.01 && (ENV.stormT || 0) < 0.05 && (z >= 2.2 || AQ.lvl >= 2);
+    U.uVolOn.value = !ctx.state._archBypassVol && !clearCloseOrStressed && !fullCel && U.uHeightTex.value && (Math.max(vk, rainVol * 0.45) * AQ.volK > 0.045) ? 1 : 0;
     if (!U.uVolOn.value && SA.cov > 0) SA.cov *= Math.max(0, 1 - dt * 1.2);
     if (U.uSmogTex.value) U.uSmogP.value.w = GPU.tier >= 2 && U.uVolOn.value > 0.5 && AQ.lvl < 3 ? 2 : 1; /* [SMOG v2] stabil di AQ L0..L2 */
     U.uShadowBlend.value = 0;
@@ -679,15 +680,16 @@ function tickBody(rafNow) {
           m.castShadow = vis && d.cast && castOn && (!d.closeCast || dCam < closeR + d.cell * 0.55);
         }
         if ((prevVis && prevCast) !== (m.visible && m.castShadow)) anyShadowVisChanged = true; }
+      const aqDetMul = AQ.lvl >= 2 ? 1.75 : AQ.lvl >= 1 ? 1.35 : 1.0;
       for (let i = 0; i < LMK_DETAIL.length; i++) {
         const d = LMK_DETAIL[i], m = d.m, dCam = Math.hypot(d.cx - CAM.cur.x, d.cz - CAM.cur.z);
         const padR = d.cellR || 520;
         const maxR = THREE.MathUtils.lerp(orthoR + padR, vr + padR + 40, p2);
-        const pMin = d.minZ * (GPU.tier ? 1 : 1.25);
+        const pMin = d.minZ * (GPU.tier ? 1 : 1.25) * aqDetMul;
         const prevVis = m.visible, prevCast = m.castShadow;
         const vis = !inCelPre && (prevVis ? (ppmNow > pMin * 0.84 && dCam < maxR * 1.12) : (ppmNow > pMin * 0.96 && dCam < maxR));
         m.visible = vis;
-        m.castShadow = vis && (prevCast ? ppmNow > d.castZ * 0.80 : ppmNow > d.castZ * 0.96);
+        m.castShadow = vis && AQ.lvl === 0 && (prevCast ? ppmNow > d.castZ * 0.80 : ppmNow > d.castZ * 0.96);
         if ((prevVis && prevCast) !== (m.visible && m.castShadow)) anyShadowVisChanged = true;
       }
       if (anyShadowVisChanged) ctx.state._staticVisDirty = true; } }
@@ -746,7 +748,7 @@ function tickBody(rafNow) {
   if (ctx.stepTraffic && (!_loaderOccludedSim || !_sim.trInit)) {
     /* Hysteresis around overview 5 Hz boundary prevents cadence thrashing during continuous zoom across ppm=0.9! */
     _sim.trOverview = _sim.trOverview ? (ppmNow < 1.02) : (ppmNow < 0.85);
-    const trStep = _sim.trOverview ? (1 / 5) : (AQ.cpuLvl >= 2 || MOBILE) ? (1 / 20) : (1 / 30);
+    const trStep = _sim.trOverview ? (1 / 5) : AQ.cpuLvl >= 2 ? (1 / 15) : MOBILE ? (1 / 20) : (1 / 30);
     _sim.trAcc = Math.min(_sim.trAcc + dt, trStep * 2);
     const trDeferZoom = _fastZoom && _sim.trInit && dt > 0 && _sim.trAcc < trStep * 1.65;
     const trYieldToPed = (_pedStarved && _sim.trInit && dt > 0 && _sim.trAcc < trStep * 1.85) || trDeferZoom;
@@ -761,7 +763,8 @@ function tickBody(rafNow) {
     if (ctx.interpolateTraffic) {
       const trAlpha = dt === 0 ? 1.0 : Math.max(0, Math.min(1, _sim.trAcc / trStep));
       // At wide macro overview (zoom < 0.48, cars < 1.5 px), amortize 5,000+ vehicle matrix rebuilds to ~20 Hz (zero visible difference, huge CPU win!)
-      if (!_sim.trOverview || z >= 0.48 || _heavySimRan || (ctx.state.frame % 3 === 0)) {
+      const trInterpDue = _heavySimRan || (_sim.trOverview && z < 0.48 ? (ctx.state.frame % 3 === 0) : (AQ.cpuLvl >= 2 && z < 1.35 ? ((ctx.state.frame & 1) === 0) : true));
+      if (trInterpDue) {
         ctx.interpolateTraffic(trAlpha);
       }
     }

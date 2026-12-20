@@ -1267,14 +1267,40 @@ function stepAQ(workMs = 0) {
   }
   /* 2) GPU bottleneck shedding (never degrade GPU quality/DPR when bottleneck is pure CPU!) */
   const gpuHot = gpuAvg > 0 && gpuAvg > budgetMs * 0.90;
+  const gpuSevere = gpuAvg > budgetMs * 1.35;
   const gpuCool = gpuAvg <= 0 || gpuAvg < budgetMs * 0.66;
   const fpsGpuSlow = fps < lowFps && (gpuAvg > 0 ? gpuAvg > budgetMs * 0.75 : !cpuHot);
-  if ((gpuHot || fpsGpuSlow) && AQ.lvl < 3 && (AQ.bad = (AQ.bad || 0) + 1) >= 3 && now - (AQ.chg || 0) > 6000) { AQ.bad = 0; AQ.chg = now; applyQ(AQ.lvl + 1); AQ.good = 0; }
+  const needBad = gpuSevere ? 2 : 3;
+  const cooldownMs = gpuSevere ? 2500 : 6000;
+  if ((gpuHot || fpsGpuSlow) && AQ.lvl < 3 && (AQ.bad = (AQ.bad || 0) + 1) >= needBad && now - (AQ.chg || 0) > cooldownMs) { AQ.bad = 0; AQ.chg = now; applyQ(AQ.lvl + 1); AQ.good = 0; }
   else if (fps > hiFps && gpuCool && AQ.lvl > 0 && now - (AQ.chg || 0) > 12000) { AQ.bad = 0; if (++AQ.good >= 3) { applyQ(AQ.lvl - 1); AQ.good = 0; AQ.upAt = now; AQ.chg = now; } } else { AQ.good = 0; if (!fpsGpuSlow && !gpuHot) AQ.bad = 0; } }
 let _aoRadSmooth = 3.2, _aoMoveK = 0;
+function setFastMode(on) {
+  const enable = !!on;
+  ctx.state._fastMode = enable;
+  if (enable) {
+    AQ.off = true;
+    applyQ(3);
+    ctx.state._archBypassVol = true;
+    if (gtao) { gtao.enabled = false; gtao.blendIntensity = 0; }
+    if (sscsPass) { sscsPass.enabled = false; if (sscsPass.uniforms?.uSscsOn) sscsPass.uniforms.uSscsOn.value = 0; }
+    if (ctx.BOKEH_PASS) { ctx.BOKEH_PASS.enabled = false; if (ctx.BOKEH_PASS.uniforms?.uStr) ctx.BOKEH_PASS.uniforms.uStr.value = 0; }
+    if (ctx.bloom) { ctx.bloom.enabled = false; if (GRADE?.uniforms?.uBloomStr) GRADE.uniforms.uBloomStr.value = 0; }
+  } else {
+    AQ.off = /noaq/.test(location.search);
+    ctx.state._archBypassVol = false;
+    if (ctx.BOKEH_PASS && CFG.bokeh !== false && CFG.bokehMode !== 'off') ctx.BOKEH_PASS.enabled = true;
+    if (ctx.bloom && CFG.bloomMips > 0 && ctx.bloom.supported !== false) ctx.bloom.enabled = true;
+    applyQ(0);
+  }
+  updateFpsTitle();
+  return enable;
+}
+if (typeof window !== 'undefined') window.__setFastMode = setFastMode;
+if (/(?:[?&])fast=1\b/.test(location.search)) setFastMode(true);
 /* Single source of truth for GTAO (enabled, zoom ramp, Time-of-Day/sun-elevation curve, tight radius/thickness & uGtaoInt). */
 function stepFX(dt) { const k = 1 - Math.exp(-dt * 5);
-  const aoWant = (CFG.ao && ctx.state.AO_ON && AQ.lvl < 2 && !CFG.fastMobile) ? 1 : 0;
+  const aoWant = (!ctx.state._fastMode && CFG.ao && ctx.state.AO_ON && AQ.lvl < 2 && !(AQ.lvl >= 1 && AQ.gpuMs > 24) && !CFG.fastMobile) ? 1 : 0;
   AQ.aoK += (aoWant - AQ.aoK) * k; if (AQ.aoK < 0.005) AQ.aoK = 0; if (AQ.aoK > 0.995) AQ.aoK = 1;
   if (!gtao) return;
   const aoMoveWant = isCamMovingForShadow() ? 1 : 0;
@@ -1406,6 +1432,6 @@ function getResourceInventory() {
 }
 
   Object.assign(ctx, {
-    AQ, DYN, PROF, SH, WIND, applyQ, fitShadow, getResourceInventory, getRtSummary, gpuTimerBegin, gpuTimerEnd, gpuTimerReset, placeScrim, pm, renderCityShadow, renderDynShadow, renderSunShadow, resize, scheduleResize, ribMesh, shadowFrame, shadowFrameEnd, shadowRegistry, stepAQ, stepFX, stepSnake, stepSweep, stepWind, clock
+    AQ, DYN, PROF, SH, WIND, applyQ, fitShadow, getResourceInventory, getRtSummary, gpuTimerBegin, gpuTimerEnd, gpuTimerReset, placeScrim, pm, renderCityShadow, renderDynShadow, renderSunShadow, resize, scheduleResize, ribMesh, setFastMode, shadowFrame, shadowFrameEnd, shadowRegistry, stepAQ, stepFX, stepSnake, stepSweep, stepWind, clock
   });
 }
