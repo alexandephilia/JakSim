@@ -3707,7 +3707,7 @@ const GRADE = new ShaderPass({
     tDiffuse: { value: null }, tDepth: { value: null },
     tBloom: { value: null }, tBloomMid: { value: null },
     tBokeh: { value: null }, uBokehOn: { value: 1 },
-    uBloomStr: { value: 0.25 }, uFxaaOn: { value: CFG.fxaaLite ? 1.0 : (CFG.taa ? 0.0 : 1.0) },
+    uBloomStr: { value: 0.25 }, uFxaaOn: { value: CFG.taa ? 0.0 : 1.0 },
     uRes: { value: new THREE.Vector2(innerWidth * CFG.dpr, innerHeight * CFG.dpr) },
     uFocus: { value: 0.5 }, uFocusUV: { value: new THREE.Vector2(0.5, 0.5) }, uBand: { value: CFG.tilt.band }, uStr: { value: 1 }, uScrim: { value: 1 }, uTopH: { value: 0.16 }, uMaxPx: { value: CFG.tilt.maxPx }, uPersp: { value: 0 },
     uFocusPos: { value: new THREE.Vector3(0, 0, 0) }, uFocusNorm: { value: new THREE.Vector3(0, 0.14, -0.99) }, uAirKeep: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, uFocusSpan: { value: 500 }, uBokehDebug: { value: 0 },
@@ -5011,7 +5011,7 @@ const GRADE = new ShaderPass({
         /* Selective organic spatial AA paired with hardware 4x MSAA (desktop) / 2x MSAA (mobile):
            skips subtle low-contrast surfaces already smoothed by MSAA while softening remaining
            high-contrast shader, specular, and alpha edges cleanly (zero fullscreen blur, fewer taps). */
-        float edgeMin = max(0.020, lMax * 0.085);
+        float edgeMin = max(0.026, lMax * 0.100);
         if (lRange > edgeMin) {
           vec3 sNW = max(texture2D(tDiffuse, sUv0 + vec2(-px.x,  px.y)).rgb, vec3(0.0));
           vec3 sNE = max(texture2D(tDiffuse, sUv0 + vec2( px.x,  px.y)).rgb, vec3(0.0));
@@ -5045,13 +5045,13 @@ const GRADE = new ShaderPass({
           vec3 rgbAvg = (2.0 * (sN + sS + sE + sW) + (sNW + sNE + sSW + sSE)) * (1.0 / 12.0);
           float subpixRaw = clamp(abs(lAvg - l0p) / max(lRange, 1e-4), 0.0, 1.0);
           float subpixS = smoothstep(0.0, 1.0, subpixRaw);
-          float subpixCap = mix(0.48, 0.24, smoothstep(0.45, 2.00, uZoomG));
+          float subpixCap = mix(0.42, 0.18, smoothstep(0.45, 2.00, uZoomG));
           float subpixK = subpixS * subpixS * subpixCap;
-          vec3 filtRgb = mix(aaRgb, rgbAvg, subpixK * 0.60);
-          float aaStrength = mix(0.84, 0.68, smoothstep(0.55, 2.20, uZoomG));
-          float edgeK = smoothstep(0.020, 0.115, lRange);
-          float edgeFade = smoothstep(edgeMin, edgeMin + 0.018, lRange);
-          hdr0 = mix(hdr0, filtRgb, edgeFade * clamp(max(aaStrength * edgeK, subpixK), 0.0, 0.85));
+          vec3 filtRgb = mix(aaRgb, rgbAvg, subpixK * 0.55);
+          float aaStrength = mix(0.76, 0.56, smoothstep(0.55, 2.20, uZoomG));
+          float edgeK = smoothstep(0.026, 0.125, lRange);
+          float edgeFade = smoothstep(edgeMin, edgeMin + 0.020, lRange);
+          hdr0 = mix(hdr0, filtRgb, edgeFade * clamp(max(aaStrength * edgeK, subpixK), 0.0, 0.80));
         }
       }
       /* [DEPTH-AWARE LINEAR HDR OPTICAL BOKEH COMPOSITE]
@@ -5453,15 +5453,6 @@ Object.assign(bokehPass.uniforms, _sharedTiltU);
 if (bokehPass.preMat) Object.assign(bokehPass.preMat.uniforms, _sharedTiltU);
 if (bokehPass.discMat) Object.assign(bokehPass.discMat.uniforms, _sharedTiltU);
 if (typeof window !== 'undefined') window.__bokehDebug = m => { if (GRADE?.uniforms?.uBokehDebug) GRADE.uniforms.uBokehDebug.value = +m || 0; };
-if (GRADE?.uniforms?.uFxaaOn) {
-  let _fxaaOverride = CFG.fxaaLite ? 1.0 : (CFG.taa ? 0.0 : 1.0);
-  Object.defineProperty(GRADE.uniforms.uFxaaOn, 'value', {
-    enumerable: true,
-    configurable: true,
-    get() { return CFG.fxaaLite ? 1.0 : _fxaaOverride; },
-    set(v) { _fxaaOverride = v; },
-  });
-}
 composer.addPass(GRADE);
 const TILTS = [bokehPass];
 

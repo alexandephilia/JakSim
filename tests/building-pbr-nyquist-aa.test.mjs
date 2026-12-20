@@ -51,7 +51,7 @@ test('3. facade-modules.js and toolkit.js apply uniform-flow Nyquist rate filter
 
 test('4. DPR cap stays integer-aligned low (<= 1.00) and default depth cavity stays softened', () => {
   const cap = read('src/core/capabilities.js');
-  assert.match(cap, /const deskDprCap = T4\(0\.75, 0\.80, 0\.82, 0\.85\)/, 'desktop DPR cap must stay soft low-DPR <= 0.85');
+  assert.match(cap, /const deskDprCap = T4\(0\.90, 0\.95, 1\.00, 1\.00\)/, 'desktop DPR cap must stay integer-aligned <= 1.00');
 
   const p3 = resolvePbrStyle(3);
   assert.ok(p3.cavCcv <= 0.11, `default cavCcv too strong for un-AA'd depth cavity: ${p3.cavCcv}`);
@@ -66,8 +66,8 @@ test('5. renderer.js global PBR samplers and pipeline.js low-DPR FXAA-lite / cav
 
   const pip = read('src/post/pipeline.js');
   assert.ok(pip.includes('smoothstep(0.12, 0.28, pxM)'), 'pipeline.js must tighten un-AAd depth cavity range');
-  assert.ok(pip.includes('float edgeMin = max(0.020, lMax * 0.085);'), 'pipeline.js organic smoother edge threshold must match zero-MSAA tuning');
-  assert.ok(pip.includes('float aaStrength = mix(0.84, 0.68,'), 'pipeline.js organic smoother strength must match zero-MSAA tuning');
+  assert.ok(pip.includes('float edgeMin = max(0.026, lMax * 0.100);'), 'pipeline.js FXAA-lite edge threshold must match low-DPR tuning');
+  assert.ok(pip.includes('float aaStrength = mix(0.76, 0.56,'), 'pipeline.js FXAA-lite strength must match low-DPR tuning');
 });
 
 test('6. roof Cell 3 flat decks stay monolithic with low-slope pitch routing and zero 4.2m checkerboard grids', () => {
