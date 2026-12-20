@@ -198,20 +198,45 @@ export function initSlipiHarapanKitaParcels(ctx, shared) {
     emitRoofMEP(ring, o, H, matTaCream, fid, { scaleR, cx, cz });
   });
 
-  /* Bank Bukopin Slipi (w122159946, 28 m — korporat putih-kaca hijau-biru + drop-off kanopi + huruf timbul 3D!) */
+  /* Bank Bukopin Slipi (w122159946, 28 m — korporat putih-kaca hijau-biru + drop-off kanopi berkolom + parapet rongga & MEP rapi!) */
   addDet('w122159946', ({ fid, ring, o, scaleR, cx, cz }) => {
     const H = 28.0;
+    const fBk = frame(cx, cz, dominantWallAngle(ring));
     LMK.put(matAndesite,   ext([scaleR(ring, 1.008)], -0.15, 2.4), fid);
     LMK.put(matW77Turq,    ext([safeInset(ring, 0.48) || scaleR(ring, 0.95)], 2.4, H - 1.6), fid);
     for (let y = 2.4; y < H - 1.6; y += 3.8) LMK.put(matWhiteClean, ext([scaleR(ring, 1.012)], y, y + 1.15), fid);
-    LMK.put(matBpGrn,      ext([scaleR(ring, 1.020)], H - 2.2, H - 0.5), fid);
-    LMK.put(spbuYel,       ext([scaleR(ring, 1.022)], H - 0.5, H + 0.12), fid);
-    emitRoofMEP(ring, o, H, matWhiteClean, fid, { scaleR, cx, cz });
+    /* Vertical structural pilasters wrapping the recessed turquoise glass facade */
+    for (const e of edges(ring, 8)) {
+      const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
+      const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
+      for (let s = 1.6; s < e.l - 1.0; s += 5.2) {
+        LMK.put(matWhiteClean, box(e.fr, s, -0.16 * outS, 2.4, 0.55, H - 4.0, 0.46), fid);
+      }
+    }
+    /* Crisp hollow crown fascia & parapet (stop solid bands BELOW deck so ZERO green/yellow roof z-fight!) */
+    const bRing = scaleR(ring, 1.018);
+    LMK.put(matBpGrn,      ext([bRing], H - 2.2, H - 0.12), fid);
+    LMK.put(matCoolGrey,   ext([safeInset(ring, 1.0) || scaleR(ring, 0.93)], H - 0.30, H + 0.16), fid);
+    LMK.put(matBpGrn,      hollowParapet(bRing, H - 0.14, H + 0.88, 0.14, 0.88), fid);
+    LMK.put(spbuYel,       hollowParapet(scaleR(ring, 1.021), H + 0.86, H + 1.14, 0.10, 0.42), fid);
+    /* Screened louvered MEP penthouse (replaces blinding flat white box) */
+    LMK.put(matCoolGrey,   box(fBk, -2.0, 0, H + 0.16, 8.8, 2.25, 6.2), fid);
+    LMK.put(matDarkCharc,  box(fBk, -2.0, 0, H + 0.82, 9.0, 1.05, 5.2), fid);
+    LMK.put(matAluSilver,  box(fBk, -2.0, 0, H + 2.40, 9.2, 0.22, 6.6), fid);
+    for (const dvc of [-1.8, 1.8]) {
+      const [tx, tz] = fBk.P(4.2, dvc);
+      LMK.put(matCoolGrey,   cyl(tx, tz, H + 0.16, 1.75, 1.05, 1.12, 10), fid);
+      LMK.put(matDarkCharc,  cyl(tx, tz, H + 1.90, 0.18, 0.78, 0.78, 10), fid);
+    }
     const eW = pickEdgeDir(ring, cx, cz, -1, 0, 12) || longestEdges(ring, 12)[0];
     if (eW) {
       const fCan = frame(eW.mx + eW.ox * 3.4, eW.mz + eW.oz * 3.4, Math.atan2(eW.oz, eW.ox));
       LMK.put(matWhiteClean, box(fCan, 0, 0, 4.6, 6.2, 0.42, 13.5), fid);
       LMK.put(matBpGrn,      box(fCan, 3.05, 0, 4.65, 0.16, 0.30, 13.5), fid);
+      /* Grounded porte-cochère support columns embedded to -0.15 m */
+      for (const dv of [-5.6, 5.6]) {
+        LMK.put(matAndesite, cyl(...fCan.P(2.4, dv), -0.15, 4.78, 0.28, 0.26, 10), fid);
+      }
       mount3DSignOnEdge(eW, H - 1.25, 'KB BANK BUKOPIN', matWhiteClean, 1.20, 0.24, fid, 0.48);
     }
   });
@@ -229,26 +254,66 @@ export function initSlipiHarapanKitaParcels(ctx, shared) {
   });
 
   /* Gedung Parkir Bertingkat Terbuka: Wisma Slipi (w698260775), Wisma Asia Annex (w505438013),
-     Menara Peninsula / Wisma 77 Parking Decks (w507212601 & w1027699883) — hilangkan kotak abu/cokelat aneh! */
+     Menara Peninsula / Wisma 77 Parking Decks (w507212601 & w1027699883) —
+     kolom struktural keliling, marka stall parkir + wheel stop kuning, inti tangga/lift & ramp atap (NOL mobil nangkring!) */
   for (const [pid, pH] of [
     ['w698260775', 18.0],
     ['w505438013', 15.0],
     ['w507212601', 16.5],
     ['w1027699883', 22.0],
   ]) {
-    addDet(pid, ({ fid, ring, o, scaleR, cx, cz }) => {
+    addDet(pid, ({ fid, ring, scaleR, cx, cz }) => {
       LMK.put(matAndesite, ext([scaleR(ring, 1.006)], -0.15, 1.2), fid);
       /* Inti parkir gelap reses + pita slab beton putih-abu horizontal terbuka tiap 3.0 m! */
       LMK.put(matDarkCharc, ext([safeInset(ring, 0.90) || scaleR(ring, 0.92)], 1.2, pH - 0.4), fid);
       for (let y = 1.2; y < pH; y += 3.0) {
         LMK.put(matWhiteClean, ext([ring], y, y + 1.15), fid);
       }
-      /* Dek parkir atap terbuka + parapet keliling + 4 mobil parkir di lantai atap! */
-      LMK.put(matHospAsph,   ext([safeInset(ring, 0.9) || scaleR(ring, 0.93)], pH - 0.35, pH + 0.12), fid);
-      LMK.put(matWhiteClean, hollowParapet(ring, pH - 0.35, pH + 1.15, 0.14, 0.72), fid);
+      /* Kolom struktural vertikal pengikat slab parkir keliling */
+      for (const e of edges(ring, 6)) {
+        const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
+        const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
+        for (let s = 0.8; s < e.l - 0.4; s += 5.8) {
+          LMK.put(matWhiteClean, box(e.fr, s, -0.12 * outS, -0.15, 0.58, pH + 0.15, 0.54), fid);
+        }
+      }
+      /* Dek parkir atap terbuka + parapet rongga + guardrail baja gelap + marka stall & inti tangga/lift */
+      LMK.put(matHospAsph,   ext([safeInset(ring, 0.85) || scaleR(ring, 0.93)], pH - 0.35, pH + 0.12), fid);
+      LMK.put(matWhiteClean, hollowParapet(ring, pH - 0.35, pH + 1.05, 0.16, 0.72), fid);
+      LMK.put(matDarkCharc,  hollowParapet(scaleR(ring, 0.992), pH + 1.05, pH + 1.42, 0.08, 0.10), fid);
       const fR = frame(cx, cz, dominantWallAngle(ring));
-      for (let k = -1; k <= 2; k++) {
-        parkVehicle(ctx, ...fR.P(k * 4.2 - 2.0, -2.6), fR.ry - Math.PI * 0.5, pH + 0.12);
+      // Measure safe inner extents along dominant wall angle
+      let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+      for (const [px, pz] of ring) {
+        const du = (px - cx) * fR.u[0] + (pz - cz) * fR.u[1];
+        const dv = (px - cx) * fR.v[0] + (pz - cz) * fR.v[1];
+        if (du < u0) u0 = du; if (du > u1) u1 = du;
+        if (dv < v0) v0 = dv; if (dv > v1) v1 = dv;
+      }
+      const inW = Math.max(8, (u1 - u0) - 4.0);
+      const inD = Math.max(8, (v1 - v0) - 4.0);
+      // Enclosed stairwell / lift lobby core + HVAC on roof deck
+      const coreU = -inW * 0.30, coreV = -inD * 0.22;
+      LMK.put(matCoolGrey,  box(fR, coreU, coreV, pH + 0.12, Math.min(7.5, inW * 0.26), 2.85, Math.min(5.6, inD * 0.28)), fid);
+      LMK.put(matAluSilver, box(fR, coreU, coreV, pH + 2.95, Math.min(7.9, inW * 0.28), 0.22, Math.min(6.0, inD * 0.30)), fid);
+      LMK.put(matDarkCharc, box(fR, coreU + 1.8, coreV + Math.min(2.8, inD * 0.14), pH + 0.22, 1.35, 2.05, 0.18), fid);
+      // Sloped concrete ramp entry hood
+      const rmpU = inW * 0.24, rmpV = -inD * 0.24;
+      LMK.put(matCoolGrey,  box(fR, rmpU, rmpV, pH + 0.12, Math.min(8.2, inW * 0.28), 1.45, Math.min(4.2, inD * 0.20)), fid);
+      LMK.put(matDarkCharc, box(fR, rmpU, rmpV, pH + 1.56, Math.min(8.5, inW * 0.30), 0.16, Math.min(4.5, inD * 0.22)), fid);
+      // Crisp white parking stall stripes & yellow wheel stops along south bay row
+      const bayV = inD * 0.26;
+      const nBays = Math.max(3, Math.floor((inW - 2.0) / 2.8));
+      const bayStart = -((nBays - 1) * 2.8) * 0.5;
+      for (let i = 0; i <= nBays; i++) {
+        LMK.put(matWhiteClean, box(fR, bayStart - 1.4 + i * 2.8, bayV, pH + 0.135, 0.12, 0.025, 4.6), fid);
+        if (i < nBays) {
+          LMK.put(spbuYel, box(fR, bayStart + i * 2.8, bayV + 1.85, pH + 0.135, 1.65, 0.10, 0.18), fid);
+        }
+      }
+      // Dashed driving aisle centerline
+      for (let au = -inW * 0.38; au <= inW * 0.38; au += 4.2) {
+        LMK.put(matWhiteClean, box(fR, au, 0.0, pH + 0.135, 2.0, 0.02, 0.14), fid);
       }
     });
   }

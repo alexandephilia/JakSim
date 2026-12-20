@@ -1317,17 +1317,18 @@ export function initTanahAbangSlipi(ctx) {
     }
   });
 
-  /* Helper shared fifth-facade tower crown (hollow parapet + screened chillers + cooling towers -> ZERO black flat slabs!) */
+  /* Helper shared fifth-facade tower crown (hollow parapet + screened louvered chillers + cooling towers -> ZERO flat solid caps or white cubes!) */
   const emitTowerCrownMEP = (ring, H, parMat, fid, cx, cz, spireH = 0) => {
-    LMK.put(matCoolGrey, ext([safeInset(ring, 1.2) || ring], H - 0.30, H + 0.14), fid);
+    LMK.put(matCoolGrey, ext([safeInset(ring, 1.1) || ring], H - 0.30, H + 0.16), fid);
     LMK.put(parMat,      hollowParapet(ring, H - 0.35, H + 1.45, 0.16, 1.05), fid);
     const f0 = frame(cx, cz, dominantWallAngle(ring));
-    LMK.put(matCoolGrey,  box(f0, -3.5, 0, H + 0.14, 10.5, 2.45, 7.8), fid);
-    LMK.put(matAluSilver, box(f0, -3.5, 0, H + 2.58, 10.9, 0.22, 8.2), fid);
+    LMK.put(matCoolGrey,  box(f0, -3.5, 0, H + 0.16, 10.5, 2.45, 7.8), fid);
+    LMK.put(matDarkCharc, box(f0, -3.5, 0, H + 0.85, 10.7, 1.15, 6.4), fid);
+    LMK.put(matAluSilver, box(f0, -3.5, 0, H + 2.60, 10.9, 0.22, 8.2), fid);
     for (const dvc of [-2.2, 2.2]) {
       const [tx, tz] = f0.P(5.2, dvc);
-      LMK.put(matWhiteClean, cyl(tx, tz, H + 0.14, 2.05, 1.22, 1.28, 10), fid);
-      LMK.put(matDarkCharc,  cyl(tx, tz, H + 2.18, 0.20, 0.88, 0.88, 10), fid);
+      LMK.put(matCoolGrey,   cyl(tx, tz, H + 0.16, 2.05, 1.22, 1.28, 10), fid);
+      LMK.put(matDarkCharc,  cyl(tx, tz, H + 2.20, 0.20, 0.88, 0.88, 10), fid);
     }
     if (spireH > 0) LMK.put(spireM, cyl(cx, cz, H + 2.6, spireH, 0.18, 0.06, 6), fid);
   };
@@ -1382,19 +1383,23 @@ export function initTanahAbangSlipi(ctx) {
     }
   });
 
-  /* Menara BCA · Wisma Asia (w495395115, 68 m — official BCA logo + 3D `WISMA ASIA` + screened chiller roof!) */
+  /* Menara BCA · Wisma Asia (w495395115, 68 m — official BCA logo + 3D `WISMA ASIA` + dark-slate deck & screened chiller roof!) */
   addDet('w495395115', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h;
     LMK.put(matAndesite,  ext([scaleR(ring, 1.008)], -0.15, 2.8), fid);
     LMK.put(w1SkyGlass,   ext([safeInset(ring, 0.45) || scaleR(ring, 0.96)], 2.8, H - 2.6), fid);
     for (let y = 7.0; y < H - 3.0; y += 4.2) LMK.put(matAluSilver, ext([scaleR(ring, 1.012)], y, y + 0.55), fid);
-    LMK.put(spbuBlu,      ext([scaleR(ring, 1.020)], H - 2.8, H + 0.2), fid);
+    // Stop blue crown fascia BELOW roof deck (H - 0.12) so waterproof dark-slate roof shows cleanly inside hollow parapet!
+    LMK.put(spbuBlu,      ext([scaleR(ring, 1.020)], H - 2.8, H - 0.12), fid);
     emitTowerCrownMEP(scaleR(ring, 1.020), H, spbuBlu, fid, cx, cz, 8.5);
     const eW = pickEdgeDir(ring, cx, cz, -1, 0, 14) || longestEdges(ring, 14)[0];
     if (eW) {
       const fCan = frame(eW.mx + eW.ox * 3.8, eW.mz + eW.oz * 3.8, Math.atan2(eW.oz, eW.ox));
       LMK.put(spbuBlu,       box(fCan, 0, 0, 4.8, 7.2, 0.48, 16.0), fid);
       LMK.put(matAluSilver,  box(fCan, 0, 0, 4.6, 6.8, 0.14, 15.6), fid);
+      for (const dv of [-6.4, 6.4]) {
+        LMK.put(matAluSilver, cyl(...fCan.P(2.6, dv), -0.15, 4.80, 0.28, 0.26, 10), fid);
+      }
       mountOfficialOnEdge(eW, H - 1.2, 13.5, 3.4, logoBcaSlipi, spbuBlu, fid, 0.45, 0);
       mount3DSignOnEdge(eW, H + 1.55, 'WISMA ASIA', matWhiteClean, 1.35, 0.28, fid, 0.48);
     }
@@ -1556,6 +1561,9 @@ export function initTanahAbangSlipi(ctx) {
       const fCan = frame(eWToto.mx + eWToto.ox * 3.8, eWToto.mz + eWToto.oz * 3.8, Math.atan2(eWToto.oz, eWToto.ox));
       LMK.put(matWhiteClean, box(fCan, 0, 0, 7.6, 7.2, 0.48, 22.0), fid);
       LMK.put(w1SkyGlass,    box(fCan, 0, 0, 8.05, 6.2, 0.12, 20.4), fid);
+      for (const dv of [-9.2, 9.2]) {
+        LMK.put(matAluSilver, cyl(...fCan.P(2.6, dv), -0.15, 7.78, 0.30, 0.28, 10), fid);
+      }
       const pW = Math.min(34, eWToto.l * 0.72), nFin = 22;
       for (let k = 0; k < nFin; k++) {
         const u = eWToto.l * 0.5 - pW * 0.48 + (k / (nFin - 1)) * (pW * 0.96);
@@ -1565,10 +1573,14 @@ export function initTanahAbangSlipi(ctx) {
       mount3DSignOnEdge(eWToto, 24.4, 'TOTO', matWhiteClean, 1.95, 0.34, fid, 2.2);
       mount3DSignOnEdge(eWToto, H + 0.15, 'TOTO WISMA 81', matWhiteClean, 1.55, 0.30, fid, 0.60);
     }
-    /* Fifth facade: parapet rongga aluminium + taman atap hijau + chiller terskrining (NOL kotak hitam di atas!) */
+    /* Fifth facade: parapet rongga aluminium + planter taman atap berbingkai beton + chiller terskrining */
     emitTowerCrownMEP(scaleR(ring, 1.012), H, matAluSilver, fid, cx, cz, 7.5);
     const fTr = frame(cx, cz, dominantWallAngle(ring));
-    LMK.put(matLeafD, box(fTr, 10.0, 0, H + 0.20, 10.0, 0.42, 16.0), fid);
+    LMK.put(matCoolGrey, box(fTr, 9.2, 0, H + 0.16, 10.6, 0.55, 16.6), fid);
+    LMK.put(matLeafD,    box(fTr, 9.2, 0, H + 0.58, 9.6, 0.32, 15.6), fid);
+    for (const pv of [-5.2, 0, 5.2]) {
+      LMK.put(matLeafL, box(fTr, 9.2, pv, H + 0.86, 4.2, 0.38, 2.6), fid);
+    }
   });
 
   /* B) KAPAL API GROUP GLOBAL HQ (w493636125 Gedung B 28m & w493636133 Gedung A 22m — 1:1 foto kapal_api.jpg, Atelier Cosmas Gozali!)
