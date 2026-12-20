@@ -1,8 +1,10 @@
+import { runRegionalSlices } from './regional-slices.js';
 import { parkVehicle } from '../../sim/parked-cars.js';
 import * as THREE from 'three';
 import { civicKit } from './civic-kit.js';
 import { roofGear } from './roof-gear.js';
 import { flowerKit } from './street-lots.js';
+import { landmarkBox as box } from './landmark-box.js';
 import { tubeBetween } from '../arch/tectonic-kernel.js';
 import { buildPusenlis, buildTubunOffice } from './pusenlis-ks-tubun.js';
 import { put3DText } from './text-3d.js';
@@ -14,10 +16,14 @@ import { buildRusunKSTubun, initRusunKSTubunParcel, buildTubunTaxBlock, buildTub
 import { initSlipiHarapanKitaParcels } from './slipi-harapan-kita-parcels.js';
 
 export function initTanahAbangSlipi(ctx) {
+  return runRegionalSlices(ctx, emitTanahAbangSlipi(ctx));
+}
+
+function* emitTanahAbangSlipi(ctx) {
   const { frame, hip, tris, quad, offR, safeInset, hollowParapet, polyLimasan, dominantWallAngle } = ctx.LK;
   const { REC, pts2 } = ctx;
   const {
-    LMK, OCC, WORLD_ANCHORS, addDet, archGlassPBR, archSolidPBR, box, cyl, edges, ext, goldM, lbGlow, matAndesite, matAplGlass, matBpGrn, matBrassPBR, matCoolGrey, matCourtBlue, matCourtGreen, matCyanGlass, matDarkCharc, matLeafD, matLeafL, matMaroon, matPullmanTeal, matSohoBladeGlass, matTerra, matWhiteClean, mkArchSign, placeSignOnEdge, putArchSign, scene, spbuBlu, spbuRed, spbuYel, spireM, stoneLM, tileM, w1Bronze, w1Champ, w1Green, w1PO, w1Pool, w1SkyGlass, woodLM
+    LMK, OCC, WORLD_ANCHORS, addDet, archGlassPBR, archSolidPBR, cyl, edges, ext, goldM, lbGlow, matAndesite, matAplGlass, matBpGrn, matBrassPBR, matCoolGrey, matCourtBlue, matCourtGreen, matCyanGlass, matDarkCharc, matLeafD, matLeafL, matMaroon, matPullmanTeal, matSohoBladeGlass, matTerra, matWhiteClean, mkArchSign, placeSignOnEdge, putArchSign, scene, spbuBlu, spbuRed, spbuYel, spireM, stoneLM, tileM, w1Bronze, w1Champ, w1Green, w1PO, w1Pool, w1SkyGlass, woodLM
   } = ctx;
 
   /* ---- Material PBR foto-referensi khusus koridor Tanah Abang – Petamburan – Bhayangkara – RS Pelni – Pejompongan – Slipi ---- */
@@ -78,12 +84,12 @@ export function initTanahAbangSlipi(ctx) {
      1. PASAR TANAH ABANG SUPER-COMPLEX (BLOK A, BLOK B, BLOK C, BLOK F, PGMTA,
         MASJID AL-MA'MUR, SKYBRIDGES, UNDERPASS TANAH ABANG & DISTRICT CONTEXT)
      ============================================================================ */
-  initTanahAbangCore(ctx, {
+  yield* initTanahAbangCore(ctx, {
     matTaCream, matTaOrange, matTaDarkBronze, matRusunCoral, matBlackMarble,
     matAluSilver, matHarkitTeal, matPeninPeach, matCemLawn, matWaterBasin,
     makeLabelSign, longestEdges, pushOccRect,
   });
-  initTanahAbangDistrict(ctx, {
+  yield* initTanahAbangDistrict(ctx, {
     matTaCream, matTaLime, matTaOrange, matTaDarkBronze, matRusunCoral,
     matRusunMint, matRusunBlue, matBlackMarble, matAluSilver,
     matHarkitTeal, matPeninPeach, matCemLawn, matWaterBasin, matCourtBlue,
@@ -91,6 +97,7 @@ export function initTanahAbangSlipi(ctx) {
   });
 
   /* Pasar Tanah Abang Blok G (w155110267, 19 m — 1:1 foto pasar_ta_blok_g.jpg: pilar oranye, spandrel biru kobalt, pita kuning, pagar perimeter hijau + fifth-facade articulated roof deck!) */
+  yield;
   addDet('w155110267', ({ r, fid, ring, scaleR, cx, cz, o }) => {
     const H = r.h;
     LMK.put(matAndesite, ext([scaleR(ring, 1.008)], 0, 1.2), fid);
@@ -154,6 +161,7 @@ export function initTanahAbangSlipi(ctx) {
     white:matWhiteClean, lime:matTaCream, grey:matVerandaBlu, stone:matAndesite,
     tile:matTerra, dark:matDarkCharc, teal:matShutterTeal, lawn:matCemLawn,
   };
+  yield;
   addDet(TEXTILE_ID, site=>buildTextileMuseum(ctx,site,museumMats));
   addDet(BATIK_GALLERY_ID, site=>buildBatikGallery(ctx,site,museumMats));
 
@@ -162,6 +170,7 @@ export function initTanahAbangSlipi(ctx) {
         1:1 foto mausoleum_og_khouw.jpg: rotunda marmer hitam Italia oktagonal, 8 pasang kolom Korintia,
         pintu kisi kuningan emas, kubah Art Deco bertingkat, patung malaikat marmer putih, & petak makam rindang!
      ============================================================================ */
+  yield;
   {
     /* TPU Petamburan is NOT a lawn park (Google Maps Satellite 2026, sat_tpu_pam_overview / sat_pam_ipa_zoom):
        one continuous burial ground from the Sudin Pertamanan office (z≈1595) down to the stream at z≈1985,
@@ -251,6 +260,7 @@ export function initTanahAbangSlipi(ctx) {
       }
       scene.add(im);
     };
+    yield;
     spawnTpuInst(gSlab, slabItems);
     spawnTpuInst(gSlab.clone(), nisanItems);
     spawnTpuInst(gBong, bongItems);
@@ -322,6 +332,7 @@ export function initTanahAbangSlipi(ctx) {
     /* MAUSOLEUM O.G. KHOUW (1932, karya G. Racina — Marmer Hitam Italia Art Deco, cx=-2521, cz=1692!) */
     const mx = -2521, mz = 1692;
     /* Plint granit hitam 3 undakan oktagonal */
+    yield;
     LMK.put(matBlackMarble, cyl(mx, mz, 0.05, 0.55, 11.4, 11.8, 8), -1);
     LMK.put(matBlackMarble, cyl(mx, mz, 0.60, 0.55, 10.2, 10.6, 8), -1);
     LMK.put(matBlackMarble, cyl(mx, mz, 1.15, 0.65,  9.0,  9.4, 8), -1);
@@ -396,6 +407,7 @@ export function initTanahAbangSlipi(ctx) {
   });
 
   /* Pelayanan Mobil Jenazah (w496829720): open garage bay with the green DKI hearse vans next to the TPU west gate */
+  yield;
   addDet('w496829720', ({ fid, ring, scaleR, cx, cz, o }) => {
     LMK.put(matAndesite,  ext([scaleR(ring, 1.01)], -0.15, 0.4), fid);
     LMK.put(matTaCream,   ext([ring], 0.4, 3.6), fid);
@@ -453,6 +465,7 @@ export function initTanahAbangSlipi(ctx) {
     LMK.put(matPolriNavy,  box(frame(tx, tz, 0), 0, 0, 4.4, 25.2, 0.56, 6.4), -1);
     LMK.put(goldM,         box(frame(tx, tz, 0), 0, 0, 4.96, 25.2, 0.22, 6.4), -1);
     for (let dx = -10.5; dx <= 10.5; dx += 5.25) LMK.put(matWhiteClean, cyl(tx + dx, tz - 2.3, 1.25, 3.2, 0.18, 0.18, 8), -1);
+    yield;
     pushOccRect(tx, tz, 12.8, 3.6);
     if (waSeats) {
       for (let dx = -9; dx <= 9; dx += 2.6) waSeats.push({ x: tx + dx, y: 1.32, z: tz - 0.5, yaw: -Math.PI * 0.5, kind: 'amphi', occ: -1 });
@@ -528,6 +541,7 @@ export function initTanahAbangSlipi(ctx) {
   });
 
   /* RS Pelni Gedung Rawat Inap (w487378302) & Ruang Teratai (w582182388) */
+  yield;
   for (const hid of ['w487378302', 'w582182388']) {
     addDet(hid, ({ r, fid, ring, scaleR }) => {
       const H = r.h, glassCore = safeInset(ring, 0.48) || scaleR(ring, 0.94);
@@ -589,6 +603,7 @@ export function initTanahAbangSlipi(ctx) {
      still burial ground (handled by the TPU block above), and the Jl. Penjernihan I plot is PAM Jaya's logistics &
      procurement yard (warehouse w492962114, parked service trucks, pipe stock) between the road and the Ciliwung/BKB bank.
      The IPA clarifiers are elsewhere and are not modelled until verified. buildClarifier/buildBasin stay available. */
+  yield;
   void buildClarifier; void buildBasin;
   {
     /* PAM Jaya logistics yard (x≈-1625..-1550, z≈1880..1930, on service road w974606528) */
@@ -686,18 +701,35 @@ export function initTanahAbangSlipi(ctx) {
   };
 
   /* Shared official logos (100% authentic public/logos/*.png, zero generic canvas boxes!) */
-  const logoKemenkes = mkOfficialLogoMat(ctx, 'kemenkes',    { mode: 'badge-text', title: 'KEMENKES RI', bg: '#f6f6f2', fg: '#0e6b5e', accent: '#1a9e8f', badgeFrac: 0.34, wPx: 1024, hPx: 256 });
-  const logoPanin    = mkOfficialLogoMat(ctx, 'panin',       { mode: 'fascia', bg: '#f6f7f9', accent: '#0f4c81', wPx: 1024, hPx: 280 });
-  const logoBri      = mkOfficialLogoMat(ctx, 'bri',         { mode: 'fascia', bg: '#00529c', accent: '#f37021', wPx: 1024, hPx: 280 });
-  const logoKimiaF   = mkOfficialLogoMat(ctx, 'kimia-farma', { mode: 'fascia', bg: '#f6f7f9', accent: '#f37021', wPx: 1024, hPx: 280 });
-  const logoBcaSlipi = mkOfficialLogoMat(ctx, 'bca',         { mode: 'fascia', bg: '#0e4595', accent: '#e6b832', wPx: 1024, hPx: 280 });
-  const logoCgvSlipi = mkOfficialLogoMat(ctx, 'cgv',         { mode: 'fascia', bg: '#16181c', accent: '#e51937', wPx: 1024, hPx: 280 });
+  const logoKemenkes   = mkOfficialLogoMat(ctx, 'kemenkes',       { mode: 'badge-text', title: 'KEMENKES RI', bg: '#f6f6f2', fg: '#0e6b5e', accent: '#1a9e8f', badgeFrac: 0.34, wPx: 1024, hPx: 256 });
+  const logoPanin      = mkOfficialLogoMat(ctx, 'panin',          { mode: 'fascia', bg: '#f6f7f9', accent: '#0f4c81', wPx: 1024, hPx: 280 });
+  const logoBri        = mkOfficialLogoMat(ctx, 'bri',            { mode: 'fascia', bg: '#00529c', accent: '#f37021', wPx: 1024, hPx: 280 });
+  const logoKimiaF     = mkOfficialLogoMat(ctx, 'kimia-farma',    { mode: 'fascia', bg: '#f6f7f9', accent: '#f37021', wPx: 1024, hPx: 280 });
+  const logoBcaSlipi   = mkOfficialLogoMat(ctx, 'bca',            { mode: 'fascia', bg: '#0e4595', accent: '#e6b832', wPx: 1024, hPx: 280 });
+  const logoCgvSlipi   = mkOfficialLogoMat(ctx, 'cgv',            { mode: 'fascia', bg: '#16181c', accent: '#e51937', wPx: 1024, hPx: 280 });
+  const logoHokbenSlp  = mkOfficialLogoMat(ctx, 'hokben',         { mode: 'fascia', bg: '#f5c400', accent: '#d9261c', wPx: 512,  hPx: 512 });
+  const logoJcoSlp     = mkOfficialLogoMat(ctx, 'jco',            { mode: 'fascia', bg: '#e89030', accent: '#5a2f10', wPx: 1024, hPx: 384 });
+  const logoOptikSlp   = mkOfficialLogoMat(ctx, 'optik-melawai',  { mode: 'fascia', bg: '#f7f7f7', accent: '#c9232c', wPx: 512,  hPx: 512 });
+  const logoKopiSlp    = mkOfficialLogoMat(ctx, 'kopi-kenangan',  { mode: 'fascia', bg: '#15171a', accent: '#e04f6b', wPx: 512,  hPx: 512 });
+  const logoBankIndo   = mkOfficialLogoMat(ctx, 'bank-indonesia', { mode: 'badge-text', title: 'BANK INDONESIA', bg: '#f4f5f7', fg: '#0f2f57', accent: '#1a4c8a', badgeFrac: 0.30, wPx: 1024, hPx: 256 });
+  const matSlipiCfc    = makeLabelSign('slipi_cfc',      'CFC',                 'FRIED CHICKEN',    '#c81f25', '#ffffff', '#f5c400', 512, 512);
+  const matSlipiSuperI = makeLabelSign('slipi_superindo', 'SUPER INDO',          'SUPERMARKET',      '#154896', '#ffffff', '#d9261c', 512, 512);
+  const matSlipiMrDiy  = makeLabelSign('slipi_mrdiy',     'MR.DIY',              'ALWAYS LOW',       '#f6c700', '#c81f25', '#1a1c21', 512, 512);
+  const matSlipiMako   = makeLabelSign('slipi_mako',      'MAKO',                'CAKE & BAKERY',    '#1c1e22', '#f7f7f7', '#d9261c', 768, 224);
+  const matSlipiJohnny = makeLabelSign('slipi_johnny',    'JOHNNY ANDREAN',      'SALON',            '#181a1f', '#ffffff', '#cbd1d8', 768, 256);
+  const matSlipiEmblem = makeLabelSign('slipi_emblem',    'PLAZA SLIPI JAYA',    'JAKARTA BARAT',    '#f5f5f3', '#c81f25', '#e51937', 512, 512);
+  const matDharmBoard  = makeLabelSign('dharmais_board',  'PUSAT KANKER NASIONAL', 'RS KANKER DHARMAIS', '#f6f6f2', '#9e1f24', '#0e6b5e', 1024, 288);
+  const matDharmGate   = makeLabelSign('dharmais_gate',   'RS KANKER DHARMAIS',  'KEMENKES RI',      '#f6f6f2', '#0e6b5e', '#1a9e8f', 1024, 224);
+  const matRbiSign     = makeLabelSign('rbi_slipi_sign',  'KAV 15-16 RBI SLIPI', 'BANK INDONESIA',   '#3d4046', '#f2f2ee', '#c8b89a', 1024, 256);
+  const matSlipiRedACP = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xcf2b27, roughness: 0.36, metalness: 0.14 }), 'slipiRedACP', { scale: 0.42, wetK: 0.18 });
+  const matSlipiGreyACP = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc8ccd1, roughness: 0.38, metalness: 0.22 }), 'slipiGreyACP', { scale: 0.38, wetK: 0.18 });
 
   /* 8A) RSAB HARAPAN KITA — GEDUNG UTAMA (w122159980 — 1:1 sat_rsab_rsjpd_detail.png & sv_rsab_harapan_kita_front.png Jan 2026!):
          Warm cream limestone facade with paired vertical dark windows, recessed ground outpatient lobby,
          SLEEK CONTINUOUS VAULTED SILVER-METAL & TEAL-GLASS ROOF (ZERO stepped floating Lego boxes!),
          polygon-contained fifth facade, TRUE 3D `RSAB HARAPAN KITA` channel letters + official Kemenkes logo,
          + MASSIVE 34-CAR FRONT PARKING PLAZA w/ blue parking booths, kanstin islands, & teal perimeter fence! */
+  yield;
   addDet('w122159980', ({ r, fid, ring, o, scaleR, cx, cz }) => {
     const H = 19.2;
     const uM = (o.u0 + o.u1) * 0.5, vM = (o.v0 + o.v1) * 0.5;
@@ -807,6 +839,7 @@ export function initTanahAbangSlipi(ctx) {
   });
 
   /* RSAB Harapan Kita Rear & North Pitched-Roof Hospital Wings (w496038037, w496038028, w496038029, w496038036, w496038045 — sat_harapan_dharmais_zoom.png!) */
+  yield;
   for (const rwId of ['w496038037', 'w496038028', 'w496038029', 'w496038036', 'w496038045']) {
     addDet(rwId, ({ r, fid, ring, scaleR, cx, cz }) => {
       const H = Math.max(11.5, Math.min(16, r.h));
@@ -825,6 +858,7 @@ export function initTanahAbangSlipi(ctx) {
 
   /* 8B) PUSAT JANTUNG NASIONAL HARAPAN KITA — RSJPD (w496038145 Main Teal-White Block + w496038108 + w496038099 + w496038103 Paviliun Sukaman!)
          1:1 sv_rsjpd_harapan_kita_front.png (Apr 2025) & sat_harapan_dharmais_zoom.png! */
+  yield;
   for (const [jId, jH, isMain] of [['w496038145', 28.0, true], ['w496038108', 28.0, false], ['w496038099', 24.0, false]]) {
     addDet(jId, ({ r, fid, ring, o, scaleR, cx, cz }) => {
       const H = jH;
@@ -887,6 +921,7 @@ export function initTanahAbangSlipi(ctx) {
   /* Poliklinik Eksekutif Paviliun Sukaman (w496038103 — 1:1 sat_harapan_dharmais_zoom.png right!):
      Crisp modern white pavilion crowned with its ICONIC 4-CELL GEOMETRIC DIAMOND GLASS-PYRAMID SKYLIGHT ATRIUM
      + MAXX Coffee & Dandang Gula outdoor courtyard patio w/ parasols & tropical palms! */
+  yield;
   addDet('w496038103', ({ r, fid, ring, o, scaleR, cx, cz }) => {
     const H = 17.5;
     const uM = (o.u0 + o.u1) * 0.5, vM = (o.v0 + o.v1) * 0.5;
@@ -917,6 +952,7 @@ export function initTanahAbangSlipi(ctx) {
          - Deep cantilevered horizontal concrete sun-shading eaves on EVERY floor framing exposed brick columns & dark bronze glazing
          - Tiered Indonesian TERRACOTTA CLAY HIPPED ROOFS (`polyLimasan`) cascading to a colonnaded ground outpatient gallery
          - Raised natural-stone retaining garden terrace w/ manicured hedges, globe garden lamps, & conblock parking court! */
+  yield;
   addDet('w495395052', ({ r, fid, ring, o, scaleR, cx, cz }) => {
     const H = 26.5;
     LMK.put(matAndesite,  ext([scaleR(ring, 1.008)], -0.18, 1.6), fid);
@@ -939,40 +975,69 @@ export function initTanahAbangSlipi(ctx) {
         LMK.put(matTaCream,    box(e.fr, s, -0.58 * outS, 1.4, 0.52, 3.8, 0.52), fid); // ground verandah Tuscan columns
       }
     }
-    /* Articulated fifth facade on RS Kanker Dharmais (ZERO dead flat brown pancake!):
-       Hollow terracotta-tiled perimeter mansard eaves + recessed slate-concrete roof deck +
-       3 pitched terracotta ridge pavilions + central skylight clerestory + screened MEP chillers! */
+    /* Articulated fifth facade on RS Kanker Dharmais (exact sat_slipi_harapan_overview & Google Maps 2026!):
+       NO dead flat cream slab! Always place the terracotta hipped roof pavilions, central mechanical ridge,
+       skylight atrium, and HVAC chillers across the REAL wing spans instead of discarding them with boxInsideRing. */
     LMK.put(matTaCream,   ext([scaleR(ring, 1.022)], H - 0.9, H + 0.15), fid);
-    LMK.put(matCoolGrey,  ext([safeInset(ring, 1.8) || scaleR(ring, 0.92)], H - 0.15, H + 0.24), fid);
-    LMK.put(matDharmClay, hollowParapet(scaleR(ring, 1.028), H + 0.10, H + 2.35, 0.55, 2.8), fid);
-    const dhSafe = safeInset(ring, 3.2) || scaleR(ring, 0.88);
+    LMK.put(matCoolGrey,  ext([safeInset(ring, 1.6) || scaleR(ring, 0.92)], H - 0.15, H + 0.24), fid);
+    LMK.put(matDharmClay, hollowParapet(scaleR(ring, 1.028), H + 0.10, H + 2.15, 0.55, 2.4), fid);
+    // Main terracotta hipped roof massing directly derived from footprint inset + articulated wing hips & ridges
+    // (eliminates the flat truncated plateau visible in aerial SW views!)
+    const dhRoofRing = safeInset(ring, 1.8) || scaleR(ring, 0.92);
+    LMK.put(matDharmClay, polyLimasan(dhRoofRing, H + 0.18, 2.2, 0.56, 2.4, 4), fid);
     const fDh = frame(cx, cz, dominantWallAngle(ring));
-    /* 3 articulated terracotta hip pavilions along the main hospital spine + skylight atrium + MEP chiller deck */
-    for (const [duD, dvD, pwD, pdD] of [[-42, -4, 24, 16], [0, -2, 28, 18], [40, -4, 24, 16]]) {
-      if (boxInsideRing(dhSafe, fDh, duD, dvD, pwD, pdD)) {
-        LMK.put(matTaCream,   box(fDh, duD, dvD, H + 0.22, pwD - 0.8, 1.85, pdD - 0.8), fid);
-        LMK.put(matDharmClay, hip(fDh, duD - pwD * 0.5, duD + pwD * 0.5, dvD - pdD * 0.5, dvD + pdD * 0.5, H + 2.05, H + 5.65), fid);
+    const dhSafe = safeInset(ring, 1.2) || scaleR(ring, 0.94);
+    for (const [duD, dvD, pwD, pdD, phD] of [
+      [-30, -18, 30, 18, 4.8],
+      [-28,  14, 28, 18, 4.8],
+      [  0,   0, 28, 22, 5.4],
+      [ 28, -14, 28, 18, 4.8],
+      [ 28,  14, 28, 18, 4.8],
+    ]) {
+      const [pxD, pzD] = fDh.P(duD, dvD);
+      if (ptInRing(dhSafe, pxD, pzD)) {
+        LMK.put(matTaCream,   box(fDh, duD, dvD, H + 1.15, pwD - 1.8, 1.35, pdD - 1.8), fid);
+        LMK.put(matDharmClay, hip(fDh, duD - pwD * 0.5, duD + pwD * 0.5, dvD - pdD * 0.5, dvD + pdD * 0.5, H + 2.45, H + 2.45 + phD), fid);
       }
     }
-    if (boxInsideRing(dhSafe, fDh, -18, 8, 14, 7)) {
-      LMK.put(w1SkyGlass,   box(fDh, -18, 8, H + 0.24, 13.6, 1.35, 6.6), fid);
-      LMK.put(matAluSilver, box(fDh, -18, 8, H + 1.58, 14.0, 0.18, 7.0), fid);
-    }
-    if (boxInsideRing(dhSafe, fDh, 18, 8, 13, 8)) {
-      LMK.put(matCoolGrey,  box(fDh, 18, 8, H + 0.24, 12.6, 2.25, 7.6), fid);
-      LMK.put(matAluSilver, box(fDh, 18, 8, H + 2.48, 13.0, 0.22, 8.0), fid);
-      for (const dvc of [-2.0, 2.0]) LMK.put(matWhiteClean, cyl(...fDh.P(26, 8 + dvc), H + 0.24, 1.95, 1.15, 1.22, 10), fid);
-    }
+    // Exposed skylight clerestory + screened MEP chillers + cooling towers on the roof deck
+    LMK.put(w1SkyGlass,    box(fDh, -8, 10, H + 2.20, 13.6, 1.25, 6.6), fid);
+    LMK.put(matAluSilver,  box(fDh, -8, 10, H + 3.44, 14.0, 0.20, 7.0), fid);
+    LMK.put(matCoolGrey,   box(fDh, 14, -10, H + 2.20, 11.8, 2.25, 7.6), fid);
+    LMK.put(matAluSilver,  box(fDh, 14, -10, H + 4.44, 12.2, 0.22, 8.0), fid);
+    for (const dvc of [-2.0, 2.0]) LMK.put(matWhiteClean, cyl(...fDh.P(21.5, -10 + dvc), H + 2.20, 2.05, 1.12, 1.18, 10), fid);
 
-    /* Main entrance drop-off porte-cochere + TRUE 3D `RS KANKER DHARMAIS` channel letters + official Kemenkes logo! */
-    const eW = pickEdgeDir(ring, cx, cz, -1, 0, 18) || longestEdges(ring, 16)[0];
+    /* Main entrance 4-tier pendopo porte-cochere + prominent Kemenkes logo on upper cream end wall +
+       iconic TWO-SIDED white rooftop billboard ("PUSAT KANKER NASIONAL / RS KANKER DHARMAIS")! */
+    const eW = pickEdgeDir(ring, cx, cz, -1, 0, 16) || longestEdges(ring, 16)[0];
     if (eW) {
-      const fp = frame(eW.mx + eW.ox * 5.0, eW.mz + eW.oz * 5.0, Math.atan2(eW.oz, eW.ox));
-      LMK.put(matDharmClay,  hip(fp, -4.6, 4.6, -10.5, 10.5, 4.85, 7.25), fid);
+      const fp = frame(eW.mx + eW.ox * 4.4, eW.mz + eW.oz * 4.4, Math.atan2(eW.oz, eW.ox));
+      LMK.put(matDharmClay,  hip(fp, -4.6, 4.6, -10.5, 10.5, 4.85, 6.65), fid);
+      LMK.put(matDharmClay,  hip(fp, -3.2, 3.2, -7.8,  7.8,  6.45, 8.15), fid);
       LMK.put(matTaCream,    box(fp, 0, 0, 4.45, 8.8, 0.48, 20.4), fid);
-      for (const dv of [-8.8, -3.0, 3.0, 8.8]) LMK.put(matTaCream, cyl(...fp.P(3.6, dv), -0.14, 4.62, 0.30, 0.28, 8), fid);
-      mount3DSignOnEdge(eW, H - 0.65, 'RS KANKER DHARMAIS', matTaCream, 1.45, 0.28, fid, 0.55);
-      mountOfficialOnEdge(eW, 6.2, 9.6, 2.4, logoKemenkes, matDharmClay, fid, 9.5, 0);
+      for (const dv of [-8.8, -3.0, 3.0, 8.8]) LMK.put(matDharmBrick, cyl(...fp.P(3.4, dv), -0.14, 4.62, 0.30, 0.28, 8), fid);
+      // Prominent Kemenkes RSK Dharmais logo high on the west-facing facade (clear above canopy & trees!)
+      mountOfficialOnEdge(eW, H - 4.2, 12.6, 3.15, logoKemenkes, matTaCream, fid, 0.72, 0);
+      // Two-sided white rooftop billboard directly on top of the west facade parapet with crisp 3D lettering
+      const fBb = frame(eW.mx + eW.ox * 0.4, eW.mz + eW.oz * 0.4, Math.atan2(eW.oz, eW.ox));
+      LMK.put(matAluSilver,  box(fBb, 0, 0, H + 0.15, 0.48, 2.2, 16.0), fid);
+      for (const sv of [-6.0, 0, 6.0]) LMK.put(matDarkCharc, cyl(...fBb.P(0, sv), H + 0.15, 5.2, 0.18, 0.18, 6), fid);
+      mountLogoOnFrame(ctx, fBb, 0.36, 0, H + 4.35, 18.2, 5.1, Math.atan2(eW.ox, eW.oz), matDharmBoard, { mat: matWhiteClean, depth: 0.44, fid, label: 'Dharmais_Rooftop_Board' });
+      mountLogoOnFrame(ctx, fBb, -0.36, 0, H + 4.35, 18.2, 5.1, Math.atan2(-eW.ox, -eW.oz), matDharmBoard, { mat: matWhiteClean, depth: 0.44, fid, label: 'Dharmais_Rooftop_Board_Back' });
+      mount3DSignOnEdge(eW, H + 3.85, 'RS KANKER DHARMAIS', matDharmBrick, 1.35, 0.24, fid, 0.92);
+      // Also mount south-facing 3D rooftop channel text so aerial south-west angles read clearly!
+      const eS = pickEdgeDir(ring, cx, cz, 0, 1, 14);
+      if (eS) {
+        mount3DSignOnEdge(eS, H + 1.85, 'RS KANKER DHARMAIS', matTaCream, 1.45, 0.28, fid, 0.72);
+        mountOfficialOnEdge(eS, H - 3.8, 11.4, 2.85, logoKemenkes, matTaCream, fid, 0.72, 0);
+      }
+      // Street entrance gate wall with green/turquoise Kemenkes RSK Dharmais sign + flat grey canopy
+      const fgGate = frame(-3336.5, 368.0, 0);
+      LMK.put(matDharmBrick, box(fgGate, 0, -9.5, -0.14, 0.85, 3.2, 8.2), fid);
+      LMK.put(matDharmBrick, box(fgGate, 0,  9.5, -0.14, 0.85, 3.2, 8.2), fid);
+      LMK.put(matCoolGrey,   box(fgGate, 0,  0.0,  4.25, 3.4,  0.32, 13.5), fid);
+      for (const dv of [-5.2, 5.2]) LMK.put(matAluSilver, box(fgGate, 0, dv, -0.14, 0.48, 4.4, 0.48), fid);
+      mountLogoOnFrame(ctx, fgGate, -0.48, 0, 4.55, 8.6, 1.9, -Math.PI * 0.5, matDharmGate, { mat: matWhiteClean, depth: 0.28, fid, label: 'Dharmais_Gate_Sign' });
     }
     /* Raised stone garden terrace & interlocking conblock parking bays west/south of Dharmais (sv_dharmais_front.png!) */
     {
@@ -998,6 +1063,7 @@ export function initTanahAbangSlipi(ctx) {
          ZERO FAKE YELLOW HELIPAD CIRCLE!
          Bold TERRACOTTA-ORANGE / RUST-RED vertical ACP facade framing recessed dark-glass ribbon windows w/ slanted louvers,
          contrasted against PURE WHITE lateral shear walls, double-height open entrance colonnade, & organized hollow-parapet MEP roof! */
+  yield;
   addDet('w1331301711', ({ r, fid, ring, o, scaleR, cx, cz }) => {
     const H = 76.0;
     const uM = (o.u0 + o.u1) * 0.5, vM = (o.v0 + o.v1) * 0.5;
@@ -1028,26 +1094,28 @@ export function initTanahAbangSlipi(ctx) {
         LMK.put(matTowerCRed, box(e.fr, s, -0.25 * outS, -0.14, 1.15, 7.8, 1.15), fid);
       }
     }
-    /* Authentic organized polygon-contained fifth-facade rooftop (sat_harapan_dharmais_zoom.png — ZERO floating boxes!) */
-    const tcSafe = safeInset(ring, 2.2) || scaleR(ring, 0.88);
-    LMK.put(matCoolGrey,   ext([safeInset(ring, 1.4) || scaleR(ring, 0.92)], H - 0.5, H + 0.15), fid);
-    LMK.put(matWhiteClean, hollowParapet(ring, H - 0.6, H + 2.2, 0.18, 1.10), fid);
-    LMK.put(matTowerCRed,  hollowParapet(ring, H + 2.2, H + 2.85, 0.18, 1.15), fid);
-    if (boxInsideRing(tcSafe, o, uM - 4.5, vM, 10.0, 11.5)) {
-      LMK.put(matDarkCharc, box(o, uM - 4.5, vM, H + 0.15, 10.0, 2.8, 11.5), fid);
-      LMK.put(matAluSilver, box(o, uM - 4.5, vM, H + 2.95, 10.4, 0.24, 11.9), fid);
-    }
-    if (boxInsideRing(tcSafe, o, uM + 7.5, vM, 6.8, 9.0)) {
-      LMK.put(matWhiteClean, box(o, uM + 7.5, vM, H + 0.15, 6.8, 3.4, 9.0), fid);
+    /* Authentic organized fifth-facade rooftop matching real Tower C / Gedung Cendana photos:
+       dark parapet + white rooftop HVAC / cooling towers + ZERO fake illuminated giant crown text on parapet. */
+    const tcSafe = safeInset(ring, 1.8) || scaleR(ring, 0.90);
+    LMK.put(matCoolGrey,   ext([safeInset(ring, 1.2) || scaleR(ring, 0.94)], H - 0.5, H + 0.15), fid);
+    LMK.put(matDarkCharc,  hollowParapet(ring, H - 0.5, H + 1.85, 0.20, 1.05), fid);
+    LMK.put(matTowerCRed,  hollowParapet(ring, H + 1.85, H + 2.45, 0.20, 1.10), fid);
+    const fTc = frame(cx, cz, dominantWallAngle(ring));
+    LMK.put(matDarkCharc,  box(fTc, -4.2, 0, H + 0.15, 9.8, 2.6, 11.2), fid);
+    LMK.put(matAluSilver,  box(fTc, -4.2, 0, H + 2.75, 10.2, 0.22, 11.6), fid);
+    LMK.put(matWhiteClean, box(fTc, 6.5, -2.0, H + 0.15, 6.4, 3.0, 8.2), fid);
+    for (const dvc of [-2.4, 2.4]) {
+      LMK.put(matWhiteClean, cyl(...fTc.P(11.8, dvc), H + 0.15, 2.05, 1.10, 1.18, 10), fid);
+      LMK.put(matDarkCharc,  cyl(...fTc.P(11.8, dvc), H + 2.20, 0.20, 0.85, 0.85, 10), fid);
     }
     const eW = pickEdgeDir(ring, cx, cz, -1, 0, 14) || es[0];
     if (eW) {
-      const fCan = frame(eW.mx + eW.ox * 4.2, eW.mz + eW.oz * 4.2, Math.atan2(eW.oz, eW.ox));
-      LMK.put(matWhiteClean, box(fCan, 0, 0, 5.4, 8.2, 0.45, 16.0), fid);
-      LMK.put(w1SkyGlass,    box(fCan, 0, 0, 5.84, 7.2, 0.08, 14.8), fid);
-      /* TRUE 3D extruded channel letters `RS DHARMAIS` + official Kemenkes logo on Tower C crown! */
-      mount3DSignOnEdge(eW, H + 0.45, 'RS DHARMAIS', matWhiteClean, 1.55, 0.30, fid, 0.55);
-      mountOfficialOnEdge(eW, 6.9, 8.4, 2.1, logoKemenkes, matWhiteClean, fid, 8.3, 0);
+      const fCan = frame(eW.mx + eW.ox * 3.2, eW.mz + eW.oz * 3.2, Math.atan2(eW.oz, eW.ox));
+      LMK.put(matWhiteClean, box(fCan, 0, 0, 5.4, 6.2, 0.45, 14.8), fid);
+      LMK.put(w1SkyGlass,    box(fCan, 0, 0, 5.84, 5.4, 0.08, 13.8), fid);
+      for (const dv of [-5.8, 5.8]) LMK.put(matWhiteClean, cyl(...fCan.P(2.3, dv), -0.15, 5.45, 0.26, 0.26, 8), fid);
+      // Clean official Kemenkes plaque proud of vertical piers on upper podium fascia facing S. Parman
+      mountOfficialOnEdge(eW, 10.6, 10.4, 2.6, logoKemenkes, matWhiteClean, fid, 1.05, 0);
     }
   });
 
@@ -1067,6 +1135,7 @@ export function initTanahAbangSlipi(ctx) {
     LMK.put(matTaCream,   new THREE.ConeGeometry(1.12, 4.6, 10).translate(mx, 18.6, mz), fid);
     LMK.put(goldM,        cyl(mx, mz, 20.8, 1.4, 0.08, 0.03, 6), fid);
   });
+  yield;
   addDet('w495395058', ({ fid, ring, scaleR, cx, cz }) => {
     const H = 9.2;
     LMK.put(matAndesite,   ext([scaleR(ring, 1.01)], -0.15, 1.2), fid);
@@ -1136,6 +1205,7 @@ export function initTanahAbangSlipi(ctx) {
   });
 
   /* Branded Commercial Parcel: KIMIA FARMA Apotek & Klinik S. Parman (w494099242 — official Kimia Farma logo + 3D letters!) */
+  yield;
   addDet('w494099242', ({ fid, ring, o, scaleR, cx, cz }) => {
     const H = 7.6;
     LMK.put(matAndesite,   ext([scaleR(ring, 1.008)], -0.15, 0.6), fid);
@@ -1152,31 +1222,63 @@ export function initTanahAbangSlipi(ctx) {
     }
   });
 
-  /* Komplek Bank Indonesia Kav. 15-16 (w120911812 — terracotta-hipped row + REAL black-iron & cream-pier fence w/ dense bamboo hedge, sv_plaza_slipi_jaya.png!) */
+  /* Kompleks Perumahan Bank Indonesia Kav. 15-16 / KAV 15-16 RBI SLIPI (w120911812 —
+     verified Apr/May 2025 Street View + Google Maps Satellite: cream stucco walls, dark windows,
+     terracotta hipped roof WITH 6 evenly spaced rooftop skylight/vent openings along ridge,
+     cream-pier + pyramid-cap + black spear-iron perimeter fence, NORTH driveway entrance gate w/
+     boom barrier, concrete guardhouse w/ orange water tank, curved `KAV 15-16 RBI SLIPI` monument wall,
+     and official Bank Indonesia plaque + north outdoor basketball court!) */
   addDet('w120911812', ({ fid, ring, scaleR, cx, cz }) => {
-    const H = 9.5;
-    LMK.put(matAndesite, ext([scaleR(ring, 1.008)], -0.15, 0.9), fid);
-    LMK.put(matW77DarkG, ext([safeInset(ring, 0.45) || scaleR(ring, 0.95)], 0.9, H - 0.6), fid);
-    for (let y = 0.9; y < H - 0.6; y += 3.8) LMK.put(matTaCream, ext([ring], y, y + 1.75), fid);
+    const H = 8.2;
+    LMK.put(matAndesite,  ext([scaleR(ring, 1.008)], -0.15, 0.8), fid);
+    LMK.put(matW77DarkG,  ext([safeInset(ring, 0.45) || scaleR(ring, 0.95)], 0.8, H - 0.6), fid);
+    for (let y = 0.8; y < H - 0.6; y += 3.6) LMK.put(matTaCream, ext([ring], y, y + 1.75), fid);
     for (const e of edges(ring, 10)) {
       const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
       const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
-      for (let s = 2.4; s < e.l - 1.8; s += 5.4) LMK.put(matTaCream, box(e.fr, s, -0.22 * outS, 0.9, 0.56, H - 1.4, 0.46), fid);
+      for (let s = 2.4; s < e.l - 1.8; s += 5.4) LMK.put(matTaCream, box(e.fr, s, -0.22 * outS, 0.8, 0.56, H - 1.3, 0.46), fid);
     }
-    LMK.put(matTaCream,  ext([scaleR(ring, 1.018)], H - 0.6, H + 0.14), fid);
-    LMK.put(matTerra,    polyLimasan(scaleR(ring, 1.045), H + 0.12, 3.8, 0.45, 3.2, 4), fid);
-    /* Iconic Komplek BI Kav. 15-16 perimeter cream-pier & black wrought-iron fence + dense bamboo hedge along S. Parman west (sv_plaza_slipi_jaya.png!) */
-    for (let fz = 438; fz <= 544; fz += 5.2) {
+    LMK.put(matTaCream,   ext([scaleR(ring, 1.018)], H - 0.6, H + 0.14), fid);
+    LMK.put(matTerra,     polyLimasan(scaleR(ring, 1.045), H + 0.12, 3.8, 0.45, 3.2, 4), fid);
+    // 6 evenly spaced square/rectangular light-grey rooftop skylight/vent openings along the ridge (exact sat view!)
+    const fBi = frame(cx, cz, dominantWallAngle(ring));
+    for (let k = -2.5; k <= 2.5; k += 1.0) {
+      const dv = k * 14.5;
+      LMK.put(matWhiteClean, box(fBi, 0, dv, H + 2.85, 3.6, 0.72, 3.6), fid);
+      LMK.put(w1SkyGlass,    box(fBi, 0, dv, H + 3.55, 2.9, 0.14, 2.9), fid);
+    }
+    // Ridge beam cap
+    LMK.put(matAluSilver, box(fBi, 0, 0, H + 3.75, 0.42, 0.24, 84.0), fid);
+
+    // Perimeter fence along S. Parman west — leaves OPEN north driveway gate gap (z = 428..444)!
+    for (let fz = 446; fz <= 544; fz += 5.2) {
       if (ctx.roadNear?.(-3414.5, fz, -1, 0.8)) continue;
-      LMK.put(matTaCream,   box(frame(-3414.5, fz, 0), 0, 0, -0.12, 0.46, 2.25, 0.46), fid);
+      LMK.put(matTaCream,   box(frame(-3414.5, fz, 0), 0, 0, -0.12, 0.48, 2.15, 0.48), fid);
+      LMK.put(matTaCream,   box(frame(-3414.5, fz, 0), 0, 0,  2.02, 0.60, 0.18, 0.60), fid); // pyramid cap
       LMK.put(matTaCream,   box(frame(-3414.5, fz + 2.6, 0), 0, 0, -0.12, 0.24, 0.88, 4.8), fid);
       LMK.put(matDarkCharc, box(frame(-3414.5, fz + 2.6, 0), 0, 0,  0.76, 0.08, 1.25, 4.7), fid);
       pushSlipiShrub(-3416.2, fz + 2.6, 0, 1.6, 2.2, 2.6, 0.18, 0.46, 0.16);
     }
+    // North entrance driveway gate (Jl. Inspeksi Slipi): open black gates, striped boom barrier,
+    // flat-roofed concrete guardhouse w/ orange water tank, & curved `KAV 15-16 RBI SLIPI` monument wall!
+    const fGate = frame(-3416.5, 437.5, 0);
+    LMK.put(matHospAsph,  box(fGate, -8.0, 0, -0.14, 22.0, 0.22, 10.8), fid); // entry driveway apron
+    LMK.put(matDarkCharc, box(fGate,  0.2, -5.0, 0.0, 0.16, 1.85, 3.2), fid); // open black gate leaf S
+    LMK.put(matDarkCharc, box(fGate,  0.2,  5.0, 0.0, 0.16, 1.85, 3.2), fid); // open black gate leaf N
+    LMK.put(spbuYel,      box(fGate, -1.6,  0.0, 1.02, 0.12, 0.12, 5.4), fid); // boom barrier
+    // Guardhouse (pos satpam) north of gate with orange rooftop water tank
+    LMK.put(matCoolGrey,  box(fGate, -3.2, -8.0, -0.14, 3.4, 2.85, 3.2), fid);
+    LMK.put(matAluSilver, box(fGate, -3.2, -8.0,  2.70, 4.0, 0.22, 3.8), fid);
+    LMK.put(matTaOrange,  cyl(...fGate.P(-3.8, -8.5), 2.90, 1.25, 0.56, 0.56, 10), fid);
+    // Curved dark-textured monument sign wall `KAV 15-16 RBI SLIPI` + official Bank Indonesia plaque
+    LMK.put(matDarkCharc, box(fGate, 0.8, -9.2, -0.14, 0.58, 2.35, 7.6), fid);
+    mountLogoOnFrame(ctx, fGate, 1.15, -9.2, 1.35, 6.8, 1.7, Math.PI * 0.5, matRbiSign, { mat: matDarkCharc, depth: 0.24, fid, label: 'RBI_Monument_Sign' });
+    mountLogoOnFrame(ctx, fGate, 1.15,  9.2, 1.65, 6.4, 1.6, Math.PI * 0.5, logoBankIndo, { mat: matWhiteClean, depth: 0.24, fid, label: 'RBI_BI_Logo' });
   });
 
   /* 8G) FULL JL. LETJEN S. PARMAN STREETSCAPE, CONTEXTUAL ENVIRONMENT, WISMA 81 VOLTRON EV + REAR LOT,
          JL. KOTA BAMBU SELATAN WARUNG CORRIDOR, & 180+ LUSH SLIM-TRUNK TREES + 160+ SHRUBS! */
+  yield;
   {
     /* 1) Authentic roadside Jakarta hospital-side culinary warung stalls along south wall of RSJPD (z ≈ 247, x = -3330..-3180) */
     const awningMats = [spbuBlu, matTaOrange, spbuRed, matRsabWallGn];
@@ -1273,6 +1375,7 @@ export function initTanahAbangSlipi(ctx) {
       [-3440, 390, 'ketapang_tier', 0.96], [-3440, 420, 'tabebuya', 0.94],      [-3460, 550, 'palem', 0.98],
       [-3460, 580, 'ketapang_tier', 0.96], [-3460, 650, 'tabebuya_yel', 0.94],  [-3460, 680, 'glodokan', 0.96],
     ];
+    yield;
     for (let ci = 0; ci < campusTrees.length; ci++) {
       const [tx, tz, sp, sc] = campusTrees[ci];
       pushSlipiTree(tx, tz, sp, sc);
@@ -1334,6 +1437,7 @@ export function initTanahAbangSlipi(ctx) {
   };
 
   /* Wisma 77 Tower 1 (w121240655, 68 m — sirip perak-putih horizontal & kaca biru-hijau gelap + kanopi segitiga + parapet rongga MEP!) */
+  yield;
   addDet('w121240655', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h; // 68 m
     LMK.put(matAndesite,  ext([scaleR(ring, 1.008)], -0.15, 2.6), fid);
@@ -1405,32 +1509,97 @@ export function initTanahAbangSlipi(ctx) {
     }
   });
 
-  /* Plaza Slipi Jaya (w120911811, 22 m — 3D `PLAZA SLIPI JAYA` + CGV + central glass atrium skylight + grand porte-cochere!) */
+  /* Plaza Slipi Jaya (w120911811, 22 m — 1:1 May 2025 Street View & Google Maps Satellite!):
+     - Light-grey gridded ACP cladding + BRIGHT RED-ORANGE horizontal roof fascia & vertical central spine/piers
+     - Authentic billboard grid: central `PLAZA SLIPI JAYA` disc, left 2x2 (`CFC`, `Super Indo`, `MR.DIY`, `HokBen`),
+       right (`J.CO` wide orange, `OPTIK MELAWAI`, `kopi kenangan`), NE upper-corner red `CGV`
+     - Dark rooftop penthouse with `MAKO`, `CGV`, `JOHNNY ANDREAN` + TWO N-S corrugated silver metal roof bays + HVAC + telecom mast
+     - Silver-grey canopy on BRIGHT RED round columns pulled back safely inside the parcel (zero lane clipping!)
+     - Ticket booth, orange boom barrier, green hedge planters, and ground-floor tenant storefronts (`J.CO`, `MAKO`, `HokBen`)! */
+  yield;
   addDet('w120911811', ({ r, fid, ring, o, scaleR, cx, cz }) => {
     const H = r.h;
-    LMK.put(matAndesite,   ext([scaleR(ring, 1.008)], -0.15, 1.6), fid);
-    LMK.put(w1SkyGlass,    ext([safeInset(ring, 0.48) || scaleR(ring, 0.94)], 3.4, 12.8), fid);
-    LMK.put(matWhiteClean, ext([ring], 1.6, 3.8), fid);
-    LMK.put(matWhiteClean, ext([ring], 12.5, H - 2.4), fid);
-    LMK.put(spbuBlu,       ext([scaleR(ring, 1.018)], H - 2.8, H - 0.6), fid);
-    LMK.put(matCoolGrey,   ext([safeInset(ring, 1.4) || scaleR(ring, 0.92)], H - 0.3, H + 0.14), fid);
-    LMK.put(matAluSilver,  hollowParapet(ring, H - 0.6, H + 1.25, 0.16, 0.95), fid);
-    /* Skylight atrium piramida kaca + chiller frame rapi di atap mall (NOL kotak abu polos!) */
+    LMK.put(matAndesite,     ext([scaleR(ring, 1.008)], -0.15, 1.5), fid);
+    // Upper recessed dark ribbon windows (NE/SE/south) behind light-grey ACP cladding
+    LMK.put(matW77DarkG,     ext([safeInset(ring, 0.55) || scaleR(ring, 0.94)], 1.5, H - 2.6), fid);
+    LMK.put(matSlipiGreyACP, ext([ring], 1.5, 4.6), fid);
+    LMK.put(matSlipiGreyACP, ext([ring], 5.6, 13.8), fid);
+    LMK.put(matSlipiGreyACP, ext([ring], 15.6, H - 2.2), fid);
+    // Iconic BRIGHT RED-ORANGE ACP roofline fascia wrapping the entire building
+    LMK.put(matSlipiRedACP,  ext([scaleR(ring, 1.018)], H - 2.4, H + 0.12), fid);
+    // Darker flat perimeter roof deck + thin parapet rim
+    LMK.put(matCoolGrey,     ext([safeInset(ring, 1.4) || scaleR(ring, 0.92)], H - 0.30, H + 0.14), fid);
+    LMK.put(matSlipiRedACP,  hollowParapet(scaleR(ring, 1.018), H - 0.25, H + 0.72, 0.18, 0.85), fid);
+
+    // Real roof (Google Maps Satellite 2026): TWO N-S light-grey standing-seam pitched bays + SE HVAC + south lattice mast!
     const fM = frame(cx, cz, dominantWallAngle(ring));
-    LMK.put(matAluSilver,  box(fM, 0, -4, H + 0.14, 22.0, 1.15, 18.0), fid);
-    LMK.put(w1SkyGlass,    new THREE.ConeGeometry(13.5, 4.8, 4).rotateY(Math.PI * 0.25).translate(cx, H + 3.65, cz - 4), fid);
-    LMK.put(matCoolGrey,   box(fM, 0, 16, H + 0.14, 18.0, 2.35, 9.5), fid);
-    LMK.put(matAluSilver,  box(fM, 0, 16, H + 2.48, 18.4, 0.20, 9.9), fid);
-    for (const dxC of [-5.5, 0, 5.5]) LMK.put(matWhiteClean, cyl(...fM.P(dxC, 23.5), H + 0.14, 1.85, 1.15, 1.22, 10), fid);
+    for (const duB of [-11.5, 4.5]) {
+      LMK.put(matAluSilver, hip(fM, duB - 7.5, duB + 7.5, -26.0, 22.0, H + 0.14, H + 2.65), fid);
+      // Standing-seam ribs along the two silver metal bays
+      for (let rs = -22.0; rs <= 18.0; rs += 4.5) {
+        LMK.put(matCoolGrey, box(fM, duB, rs, H + 1.30, 14.2, 0.16, 0.18), fid);
+      }
+    }
+    // SE flat-roof HVAC/cooling units + south-central lattice telecom tower
+    LMK.put(matCoolGrey,  box(fM, 18.5, 16.0, H + 0.14, 9.5, 2.15, 7.6), fid);
+    LMK.put(matAluSilver, box(fM, 18.5, 16.0, H + 2.28, 9.9, 0.20, 8.0), fid);
+    for (const dxC of [-3.0, 0, 3.0]) LMK.put(matWhiteClean, cyl(...fM.P(18.5 + dxC, 22.5), H + 0.14, 1.75, 0.95, 1.05, 10), fid);
+    LMK.put(matAluSilver, cyl(...fM.P(-16.0, 23.0), H + 0.14, 14.0, 0.42, 0.14, 4), fid);
+    LMK.put(matSlipiRedACP, cyl(...fM.P(-16.0, 23.0), H + 14.1, 1.4, 0.18, 0.12, 6), fid);
+
     const eE = pickEdgeDir(ring, cx, cz, 1, 0, 14) || longestEdges(ring, 14)[0];
     if (eE) {
-      /* Kanopi porte-cochere utama Plaza Slipi Jaya menghadap Jl. S. Parman */
-      const fCan = frame(eE.mx + eE.ox * 4.2, eE.mz + eE.oz * 4.2, Math.atan2(eE.oz, eE.ox));
-      LMK.put(spbuBlu,       box(fCan, 0, 0, 5.2, 8.2, 0.56, 22.0), fid);
-      LMK.put(w1SkyGlass,    box(fCan, 0, 0, 5.72, 6.8, 0.14, 20.0), fid);
-      for (const dv of [-9.2, -3.0, 3.0, 9.2]) LMK.put(matAluSilver, cyl(...fCan.P(3.2, dv), -0.14, 5.3, 0.26, 0.24, 8), fid);
-      mount3DSignOnEdge(eE, H - 2.0, 'PLAZA SLIPI JAYA', matWhiteClean, 1.45, 0.28, fid, 0.48);
-      mountOfficialOnEdge(eE, 16.5, 9.2, 2.4, logoCgvSlipi, matDarkCharc, fid, 0.36, -12.0);
+      const fFac = frame(eE.mx + eE.ox * 0.45, eE.mz + eE.oz * 0.45, Math.atan2(eE.oz, eE.ox));
+      const yawE = Math.atan2(eE.ox, eE.oz);
+      // Iconic BRIGHT RED vertical central spine + framing piers flanking the billboard bays
+      LMK.put(matSlipiRedACP, box(fFac, 0.0,  0.0, 4.4, 0.72, H - 4.4, 8.8), fid);
+      LMK.put(matSlipiRedACP, box(fFac, 0.0, -14.8, 5.2, 0.68, H - 5.6, 2.2), fid);
+      LMK.put(matSlipiRedACP, box(fFac, 0.0,  14.8, 5.2, 0.68, H - 5.6, 2.2), fid);
+      // Central white circular/framed PLAZA SLIPI JAYA emblem on red spine
+      mountLogoOnFrame(ctx, fFac, 0.46, 0.0, 12.6, 6.8, 6.8, yawE, matSlipiEmblem, { mat: matWhiteClean, depth: 0.28, fid, label: 'SlipiJaya_Center' });
+
+      // Left (south) 2x2 billboard grid: CFC, Super Indo, MR.DIY, HokBen
+      mountLogoOnFrame(ctx, fFac, 0.36, -10.8, 15.2, 5.6, 4.8, yawE, matSlipiCfc,     { mat: matDarkCharc, depth: 0.24, fid, label: 'Slipi_CFC' });
+      mountLogoOnFrame(ctx, fFac, 0.36,  -5.0, 15.2, 5.6, 4.8, yawE, matSlipiSuperI,  { mat: matDarkCharc, depth: 0.24, fid, label: 'Slipi_SuperIndo' });
+      mountLogoOnFrame(ctx, fFac, 0.36, -10.8,  9.6, 5.6, 4.8, yawE, matSlipiMrDiy,   { mat: matDarkCharc, depth: 0.24, fid, label: 'Slipi_MRDIY' });
+      mountLogoOnFrame(ctx, fFac, 0.36,  -5.0,  9.6, 5.6, 4.8, yawE, logoHokbenSlp,   { mat: matDarkCharc, depth: 0.24, fid, label: 'Slipi_HokBen' });
+
+      // Right (north) billboard grid: wide orange J.CO above OPTIK MELAWAI + kopi kenangan
+      mountLogoOnFrame(ctx, fFac, 0.36,   9.6, 15.2, 11.4, 4.6, yawE, logoJcoSlp,     { mat: matDarkCharc, depth: 0.24, fid, label: 'Slipi_JCO' });
+      mountLogoOnFrame(ctx, fFac, 0.36,   6.6,  9.8,  5.4, 4.6, yawE, logoOptikSlp,   { mat: matDarkCharc, depth: 0.24, fid, label: 'Slipi_Optik' });
+      mountLogoOnFrame(ctx, fFac, 0.36,  12.6,  9.8,  5.4, 4.6, yawE, logoKopiSlp,    { mat: matDarkCharc, depth: 0.24, fid, label: 'Slipi_KopiKenangan' });
+
+      // Rooftop dark-grey rectangular penthouse above red fascia: MAKO, CGV*, JOHNNY ANDREAN
+      LMK.put(matDarkCharc, box(fFac, -1.6, 4.0, H + 0.14, 3.8, 3.6, 28.0), fid);
+      mountLogoOnFrame(ctx, fFac, 0.38, -5.0, H + 2.0, 9.2, 2.7, yawE, matSlipiMako,   { mat: matDarkCharc, depth: 0.28, fid, label: 'Slipi_Roof_MAKO' });
+      mountLogoOnFrame(ctx, fFac, 0.38,  4.8, H + 2.0, 8.6, 2.7, yawE, logoCgvSlipi,   { mat: matDarkCharc, depth: 0.28, fid, label: 'Slipi_Roof_CGV' });
+      mountLogoOnFrame(ctx, fFac, 0.38, 13.8, H + 2.0, 7.6, 2.7, yawE, matSlipiJohnny, { mat: matDarkCharc, depth: 0.28, fid, label: 'Slipi_Roof_Johnny' });
+      // NE recessed corner CGV sign
+      mountLogoOnFrame(ctx, fFac, 0.36, 20.5, 14.8, 6.2, 1.9, yawE, logoCgvSlipi, { mat: matDarkCharc, depth: 0.22, fid, label: 'Slipi_NE_CGV' });
+
+      // Ground-floor storefront fascia logos (J.CO, MAKO, HokBen) behind trimmed green hedge planter
+      mountLogoOnFrame(ctx, fFac, 0.34,  -1.5, 4.6, 5.4, 1.6, yawE, logoJcoSlp,    { mat: matDarkCharc, depth: 0.18, fid, label: 'Slipi_GF_JCO' });
+      mountLogoOnFrame(ctx, fFac, 0.34,   5.2, 4.6, 5.8, 1.6, yawE, matSlipiMako,  { mat: matDarkCharc, depth: 0.18, fid, label: 'Slipi_GF_MAKO' });
+      mountLogoOnFrame(ctx, fFac, 0.34,  13.2, 4.6, 5.8, 1.6, yawE, logoHokbenSlp, { mat: matWhiteClean, depth: 0.18, fid, label: 'Slipi_GF_HokBen' });
+      // Trimmed green hedge planter strip along ground frontage
+      LMK.put(matAndesite, box(fFac, 2.2, 8.0, -0.10, 1.4, 0.72, 22.0), fid);
+      LMK.put(matLeafD,    box(fFac, 2.2, 8.0,  0.60, 1.15, 0.85, 21.4), fid);
+
+      // Silver-grey flat drop-off canopy on BRIGHT RED round columns (pulled back inside parcel — ZERO lane overhang!)
+      const fCan = frame(eE.mx + eE.ox * 2.2, eE.mz + eE.oz * 2.2, Math.atan2(eE.oz, eE.ox));
+      LMK.put(matAluSilver,   box(fCan, 0, 0, 4.95, 4.4, 0.48, 18.6), fid);
+      LMK.put(matSlipiRedACP, box(fCan, 2.15, 0, 4.95, 0.18, 0.54, 18.8), fid);
+      for (const dv of [-7.8, -2.6, 2.6, 7.8]) {
+        LMK.put(matSlipiRedACP, cyl(...fCan.P(1.5, dv), -0.15, 5.05, 0.28, 0.28, 10), fid);
+      }
+      // Entry ticket booth + orange boom barrier north of main canopy
+      LMK.put(matPolriNavy, box(fFac, 3.0, 11.4, -0.12, 1.85, 2.45, 2.15), fid);
+      LMK.put(matTaOrange,  box(fFac, 3.0, 14.2,  0.98, 0.12, 0.12, 3.6), fid);
+    }
+    // 3D rooftop headline on south corner facing Kemanggisan flyover
+    const eS = pickEdgeDir(ring, cx, cz, 0, 1, 12);
+    if (eS) {
+      mount3DSignOnEdge(eS, H - 1.2, 'PLAZA SLIPI JAYA', matWhiteClean, 1.45, 0.28, fid, 0.55);
     }
   });
 
@@ -1474,6 +1643,7 @@ export function initTanahAbangSlipi(ctx) {
     }
   });
 
+  yield;
   addDet('w122160048', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h;
     LMK.put(matAndesite,  ext([scaleR(ring, 1.008)], -0.15, 3.0), fid);
@@ -1538,6 +1708,7 @@ export function initTanahAbangSlipi(ctx) {
 
   /* A) WISMA 81 / TOTO TOWER SLIPI (w505191630, 56 m, 12–14F — PT Airmas Asri, GREENSHIP Platinum!):
         Full curtain-wall kaca biru-tua Low-E reflektif di KE-4 sisi + podium sirip gelombang putih-perak "water-drop" + taman atap & chiller! */
+  yield;
   addDet('w505191630', ({ r, fid, ring, o, cx, cz, scaleR }) => {
     const H = 56.0;
     LMK.put(matAndesite,       ext([scaleR(ring, 1.008)], -0.15, 1.6), fid);
@@ -1625,6 +1796,7 @@ export function initTanahAbangSlipi(ctx) {
       }
     });
   };
+  yield;
   buildKapalApi('w493636125', true);
   buildKapalApi('w493636133', false);
 
@@ -1672,6 +1844,7 @@ export function initTanahAbangSlipi(ctx) {
       placeSignOnEdge(es[0], cx, cz, H - 0.8, Math.min(20, es[0].l * 0.45), 2.8, dpSign, 1.25);
     }
   });
+  yield;
   addDet('w492512041', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h;
     LMK.put(matWhiteClean, ext([scaleR(ring, 0.994)], 0, H - 0.5), fid);
@@ -1737,6 +1910,7 @@ export function initTanahAbangSlipi(ctx) {
     });
   };
   // Public exterior and grounds only. One FID across all roof sections.
+  yield;
   addDet('w122152161', site=>buildPusenlis(ctx,site,{
     body:matTaCream, trim:matAluSilver, blue:matRoofBlue,
     stone:matAndesite, dark:matDarkCharc, roof:matVerandaBlu,
@@ -1858,6 +2032,7 @@ export function initTanahAbangSlipi(ctx) {
       }
     });
   };
+  yield;
   buildPasarJaya('w120910680', 'PASAR SLIPI', matTaOrange);
   buildPasarJaya('w315562271', 'PASAR PINTU AIR', matHarkitTeal);
   buildPasarJaya('w155110132', 'PASAR LONTAR KEBON MELATI', spbuBlu);
@@ -1915,6 +2090,7 @@ export function initTanahAbangSlipi(ctx) {
   buildCivicTerra('w496829688', 'STT BETHEL INDONESIA', 'PETAMBURAN · JAKARTA', matPolriNavy);
   buildCivicTerra('w156918903', 'PT SALTEK · KOTA BAMBU', 'KOMPLEKS NIAGA SLIPI I', spbuBlu, matAluSilver);
   buildCivicTerra('w156919180', 'RS PATRIA IKKT', 'RUMAH SAKIT · SLIPI', matHarkitTeal, matCoolGrey);
+  yield;
   buildCivicTerra('w122159982', 'PUSDIKLAT BNI', 'BNI CORPORATE UNIVERSITY', matBniTeal, matTaOrange);
   buildCivicTerra('w487352808', 'SMP & SMA REGINA PACIS', 'JAKARTA BARAT', matPolriNavy);
 
@@ -1983,6 +2159,7 @@ export function initTanahAbangSlipi(ctx) {
       tips.push([V3(ft.P3(0, 0, HT)), 3.5]);
       return tips;
     });
+    yield;
     for (let i = 0; i + 1 < heads.length; i++) heads[i].forEach(([A, sag], w) => {
       const B = heads[i + 1][w][0], N = 12;
       const at = t => new THREE.Vector3().lerpVectors(A, B, t).setY(A.y + (B.y - A.y) * t - sag * 4 * t * (1 - t));

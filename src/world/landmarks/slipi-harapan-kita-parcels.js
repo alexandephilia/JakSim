@@ -465,16 +465,17 @@ export function initSlipiHarapanKitaParcels(ctx, shared) {
     emitLotPad(-3486, 746, 68, 108, 0.02, matHospAsph);// Pelataran parkir & bongkar muat Pasar Slipi
     emitParkStrip(-3424, 224, 6, 0, 4.8, 0, true);     // Parkir BRI & Kimia Farma
     emitParkStrip(-3422, 326, 8, 0, 4.8, 0, true);     // Parkir Wisma Slipi
-    emitParkStrip(-3414, 582, 9, 0, 5.0, 0, true);     // Parkir & drop-off depan Plaza Slipi Jaya!
-    /* Pylon komersial depan Plaza Slipi Jaya (CGV · Superindo · Solaria) */
-    const pxS = -3412.5, pzS = 634.0;
-    if (!ctx.roadNear?.(pxS, pzS, -1, 1.0)) {
+    // Outdoor basketball court inside north end of RBI Slipi Kav. 15-16 (verified sat view!)
+    emitSchoolCourt(-3448, 418, 0, 14, 24, false);
+    // Plaza Slipi Jaya pylon (Super Indo red/blue blade) pulled safely west inside sidewalk curb!
+    const pxS = -3418.2, pzS = 626.0;
+    if (!ctx.roadNear?.(pxS, pzS, -1, 0.6)) {
       const fPs = frame(pxS, pzS, 0);
-      LMK.put(matAndesite,  box(fPs, 0, 0, -0.12, 1.2, 0.45, 2.2), -1);
-      LMK.put(matPolriNavy, box(fPs, 0, 0,  0.30, 0.72, 8.4, 1.95), -1);
-      LMK.put(spbuRed,      box(fPs, 0, 0,  6.40, 0.80, 1.65, 2.05), -1);
-      LMK.put(spbuYel,      box(fPs, 0, 0,  4.45, 0.80, 1.45, 2.05), -1);
-      LMK.put(matBpGrn,     box(fPs, 0, 0,  2.65, 0.80, 1.35, 2.05), -1);
+      LMK.put(matAndesite,  box(fPs, 0, 0, -0.12, 1.1, 0.45, 1.8), -1);
+      LMK.put(matDarkCharc, box(fPs, 0, 0,  0.30, 0.36, 9.2, 0.36), -1);
+      LMK.put(spbuRed,      box(fPs, 0, 0,  6.20, 0.72, 3.15, 2.25), -1);
+      LMK.put(spbuBlu,      box(fPs, 0, 0,  4.25, 0.72, 1.85, 2.25), -1);
+      LMK.put(matWhiteClean, box(fPs, 0, 0, 6.95, 0.78, 0.42, 1.85), -1);
     }
   }
 }
