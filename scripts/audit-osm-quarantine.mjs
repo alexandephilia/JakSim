@@ -82,7 +82,18 @@ export function classifyOsmBuildings({
   curatedCleanupIds = new Set(),
   corroboratedIds = new Set(),
   regionBox = null,
+  coordScale = 1,
+  skipHeld = false,
+  extraSuppressIds = null,
+  maxStrictSuppress = 1200,
 }) {
+  const scaleArr = (arr) => {
+    if (!Array.isArray(arr) || coordScale === 1) return arr;
+    const out = new Array(arr.length);
+    for (let k = 0; k < arr.length; k++) out[k] = arr[k] * coordScale;
+    return out;
+  };
+
   // 1) Index ground-level road segments into 32 m spatial hash
   const roadGrid = new Map();
   for (let ri = 0; ri < roads.length; ri++) {
@@ -90,10 +101,11 @@ export function classifyOsmBuildings({
     if (!r || !Array.isArray(r.p) || r.p.length < 4) continue;
     if (r.br || r.tu || (r.ly && r.ly > 0) || (r.y && r.y > 1.5)) continue;
     if (r.c === 'footway' || r.c === 'path' || r.c === 'cycleway' || r.c === 'steps' || r.c === 'pedestrian') continue;
+    const rp = scaleArr(r.p);
     const hw = Math.max(1.6, (r.w || 5) * 0.5);
     const pad = hw;
-    for (let k = 0; k + 3 < r.p.length; k += 2) {
-      const ax = r.p[k], az = r.p[k + 1], bx = r.p[k + 2], bz = r.p[k + 3];
+    for (let k = 0; k + 3 < rp.length; k += 2) {
+      const ax = rp[k], az = rp[k + 1], bx = rp[k + 2], bz = rp[k + 3];
       if (!Number.isFinite(ax) || !Number.isFinite(az) || !Number.isFinite(bx) || !Number.isFinite(bz)) continue;
       const seg = { ax, az, bx, bz, hw, id: r.id || '' };
       const gx0 = Math.floor((Math.min(ax, bx) - pad) / CELL);
@@ -118,12 +130,26 @@ export function classifyOsmBuildings({
   const topConflicts = [];
   const topDuplicates = [];
   const topInvalid = [];
-  const strictSuppressIds = [];
+  const suppressBuckets = {
+    explicit: [],
+    invalid: [],
+    verifiedOverlap: [],
+    cleanupClash: [],
+    duplicate: [],
+    roadCentroid: [],
+  };
+
+  if (extraSuppressIds) {
+    for (const id of extraSuppressIds) {
+      if (id && !verifiedIds.has(id)) suppressBuckets.explicit.push(String(id));
+    }
+  }
 
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
     if (!b) continue;
-    const flat = b.r?.[0];
+    if (skipHeld && (b.siteRole === 'held' || b.siteRole === 'roof-child')) continue;
+    const flat = scaleArr(b.r?.[0]);
     const st = _polyStats(flat);
     if (regionBox) {
       if (!st.valid || st.cx < regionBox[0] || st.cz < regionBox[1] || st.cx > regionBox[2] || st.cz > regionBox[3]) {
@@ -133,14 +159,18 @@ export function classifyOsmBuildings({
     const id = b.id || `b_${i}`;
     if (!st.valid || st.area < 10) {
       counts.Invalid++;
-      strictSuppressIds.push(id);
+      if (!verifiedIds.has(id) && !(b.n && String(b.n).trim())) suppressBuckets.invalid.push(id);
       if (topInvalid.length < 10) topInvalid.push({ id, area: +st.area.toFixed(1), verts: st.n, name: b.n || '' });
       continue;
     }
     const lv = Number.isFinite(b.lv) ? b.lv : 0;
     const h = Number.isFinite(b.h) ? b.h : (lv > 0 ? lv * 3.5 : 0);
+    const rawT = String(b.t || '').toLowerCase();
     const item = {
       idx: items.length, id, flat, st, name: b.n || '', h, lv,
+      rawT,
+      untyped: !rawT || rawT === 'yes',
+      groundLevel: !b.mh && b.rf !== 2,
       verified: verifiedIds.has(id),
       cleanup: curatedCleanupIds.has(id),
       corroborated: corroboratedIds.has(id) || Boolean(b.n && String(b.n).trim().length > 0),
@@ -226,8 +256,14 @@ export function classifyOsmBuildings({
 
     if (conflictReason) {
       counts.Conflicting++;
-      if (conflictReason === 'road_centroid_overlap' && !it.name && it.st.area < 220) {
-        strictSuppressIds.push(it.id);
+      if (!it.name) {
+        if (conflictReason === 'verified_landmark_overlap') {
+          suppressBuckets.verifiedOverlap.push(it.id);
+        } else if (conflictReason === 'curated_cleanup_clash') {
+          suppressBuckets.cleanupClash.push(it.id);
+        } else if (conflictReason === 'road_centroid_overlap' && it.untyped && it.groundLevel && it.st.area < 220) {
+          suppressBuckets.roadCentroid.push(it.id);
+        }
       }
       if (topConflicts.length < 15) {
         topConflicts.push({ id: it.id, reason: conflictReason, ref: conflictRef, area: +it.st.area.toFixed(1), name: it.name });
@@ -263,7 +299,7 @@ export function classifyOsmBuildings({
       counts.podiumTowerParts++;
     } else if (dupOf) {
       counts.Duplicate++;
-      if (!it.name) strictSuppressIds.push(it.id);
+      if (!it.name) suppressBuckets.duplicate.push(it.id);
       if (topDuplicates.length < 15) {
         topDuplicates.push({ id: it.id, dupOf: dupOf.id, ratio: dupOf.ratio, area: +it.st.area.toFixed(1), h: it.h, name: it.name });
       }
@@ -275,13 +311,24 @@ export function classifyOsmBuildings({
   }
 
   const total = counts.Verified + counts.Corroborated + counts.Inferred + counts.Conflicting + counts.Duplicate + counts.Invalid;
-  const uniqueSuppress = [...new Set(strictSuppressIds)].sort();
+  const bucketOrder = ['explicit', 'invalid', 'verifiedOverlap', 'cleanupClash', 'duplicate', 'roadCentroid'];
+  const pickedSet = new Set();
+  const suppressBucketCounts = {};
+  for (const bk of bucketOrder) {
+    const arr = [...new Set(suppressBuckets[bk])].sort();
+    suppressBucketCounts[bk] = arr.length;
+    for (let i = 0; i < arr.length && pickedSet.size < maxStrictSuppress; i++) {
+      pickedSet.add(arr[i]);
+    }
+  }
+  const uniqueSuppress = [...pickedSet].sort();
   return {
     total,
     counts,
     quarantined: counts.Conflicting + counts.Duplicate + counts.Invalid,
     strictSuppressCount: uniqueSuppress.length,
     strictSuppressIds: uniqueSuppress,
+    suppressBucketCounts,
     topConflicts,
     topDuplicates,
     topInvalid,
@@ -349,6 +396,7 @@ function main() {
   if (!(region in REGIONS)) throw new Error(`Unknown --region "${region}" (expected all|gambir|sarinah)`);
 
   const world = JSON.parse(zlib.gunzipSync(fs.readFileSync('public/compiled/world.json.gz')).toString('utf8'));
+  const coordScale = Number(world[0]?.q) > 0 ? Number(world[0].q) : 1;
   const buildings = [];
   const roads = [];
   for (let i = 0; i < world.length; i++) {
@@ -361,9 +409,16 @@ function main() {
     const sem = JSON.parse(fs.readFileSync('public/compiled/sim-semantics.json', 'utf8'));
     for (const id of Object.keys(sem.buildingsById || {})) corroboratedIds.add(id);
   }
+  const extraSuppressIds = new Set();
+  const regPath = 'src/world/buildings/regional-suppress.json';
+  if (fs.existsSync(regPath)) {
+    const regDoc = JSON.parse(fs.readFileSync(regPath, 'utf8'));
+    for (const id of regDoc.suppressIds || []) extraSuppressIds.add(String(id));
+  }
   const { verifiedIds, curatedCleanupIds, landmarkRuntime } = _scanLandmarkOwnershipAndRuntimeCost();
   const report = {
     region,
+    coordScale,
     generatedFrom: 'public/compiled/world.json.gz',
     verifiedIdCount: verifiedIds.size,
     cleanupIdCount: curatedCleanupIds.size,
@@ -376,6 +431,9 @@ function main() {
       curatedCleanupIds,
       corroboratedIds,
       regionBox: REGIONS[region],
+      coordScale,
+      skipHeld: true,
+      extraSuppressIds,
     }),
   };
 
@@ -383,8 +441,10 @@ function main() {
     const qOut = {
       version: 1,
       source: 'public/compiled/world.json.gz',
+      coordScale,
       totalAudited: report.total,
       counts: report.counts,
+      suppressBucketCounts: report.suppressBucketCounts,
       strictSuppressCount: report.strictSuppressCount,
       strictSuppressIds: report.strictSuppressIds,
     };

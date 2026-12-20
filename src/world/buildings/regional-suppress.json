@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "suppressIds": [],
+  "regionalPolicies": [
+    {
+      "id": "restricted_compounds_overture_purge",
+      "label": "Purge synthetic Overture gapfill inside all 10 restricted compounds",
+      "scope": "restricted_compounds",
+      "suppressOvertureGapfill": true,
+      "suppressUnverified": false,
+      "enabled": true
+    },
+    {
+      "id": "curated_gambir_merdeka_core",
+      "label": "Gambir / Medan Merdeka / Istana / Istiqlal / Pejambon / Pasar Baru core",
+      "bbox": [-960, -1920, 920, -180],
+      "suppressOvertureGapfill": "low_confidence",
+      "suppressUnverified": false,
+      "enabled": true
+    },
+    {
+      "id": "curated_thamrin_hi_scbd_gbk",
+      "label": "Thamrin / Bundaran HI / Sudirman / SCBD / Senayan / GBK / DPR",
+      "bbox": [-3450, -180, 620, 4600],
+      "suppressOvertureGapfill": "low_confidence",
+      "suppressUnverified": false,
+      "enabled": true
+    },
+    {
+      "id": "curated_west_grogol_cp",
+      "label": "West Jakarta / Grogol / Central Park / Taman Anggrek",
+      "bbox": [-4200, -1400, -1800, 1200],
+      "suppressOvertureGapfill": "low_confidence",
+      "suppressUnverified": false,
+      "enabled": true
+    }
+  ],
+  "clearBoxes": []
+}

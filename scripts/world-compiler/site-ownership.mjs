@@ -5,7 +5,7 @@ import { ringSignedArea } from '../../src/world/arch/tectonic-kernel.js';
 import { createRoadCorridorIndex } from '../../src/world/road-corridor-intel.js';
 import { INFERRED_TYP as T } from '../../src/world/buildings/civic-taxonomy.js';
 import { rdtrCode } from '../../src/world/buildings/rdtr-zoning.js';
-import { queryRestrictedCompound, isForbiddenTypology } from '../../src/world/arch/zone-policy.js';
+import { queryRestrictedCompound, isForbiddenTypology, evaluateRegionalSuppression } from '../../src/world/arch/zone-policy.js';
 
 const area = polys => polys.reduce((a,rings) => a + rings.reduce((s,ring,i) =>
   s + (i ? -1 : 1)*Math.abs(ringSignedArea(ring)),0),0);
@@ -268,7 +268,20 @@ export function applySiteRoles(parsed,spatial) {
       spatial.counts.zoningVeto=(spatial.counts.zoningVeto || 0)+1;
     }
     // Authoritative restricted compound policy vetoes residential/strip fallbacks inside state/civic/park/transit compounds.
-    const zp = queryRestrictedCompound(b.cx, b.cz);
+    const zp = queryRestrictedCompound(b.cx, b.cz, b.ring ? [b.ring, ...(b.zoneHoles || [])] : null);
+    const regSup = evaluateRegionalSuppression(r, b.cx, b.cz, b.A, {
+      verified: Boolean(b.envelope || b.locked || b.isBespokeOwned),
+      corroborated: Boolean(r.n || b.hasOverturePlace || b.civicKind),
+      hasVerifiedRetail: Boolean(r.retail?.verified && r.retail?.name),
+      rings: b.ring ? [b.ring, ...(b.zoneHoles || [])] : null,
+      compoundPolicy: zp,
+      devIds: null,
+    });
+    if (regSup.suppressed && r.siteRole !== 'held' && r.siteRole !== 'roof-child') {
+      r.siteRole = 'held';
+      r.siteSuppressReason = regSup.reason;
+      spatial.counts.regionalPolicyHeld = (spatial.counts.regionalPolicyHeld || 0) + 1;
+    }
     if (zp && !r.siteRole && !r.retail?.name && !b.envelope && isForbiddenTypology(zp, b.inferredTyp)) {
       r.siteRole = 'ancillary';
       if (zp.fallbackLu) b.inferredLu = zp.fallbackLu;

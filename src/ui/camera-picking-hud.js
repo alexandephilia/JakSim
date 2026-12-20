@@ -1,3 +1,9 @@
+import {
+  queryRestrictedCompound,
+  REGIONAL_SUPPRESS_MANIFEST,
+  DEV_QUARANTINE_STORAGE_KEY,
+  refreshDevQuarantineCache,
+} from '../world/arch/zone-policy.js';
 import { cameraTanHalfFov, zoomCameraAbout } from '../core/camera-motion.js';
 import * as THREE from 'three';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
@@ -1483,6 +1489,11 @@ if (typeof document !== 'undefined' && document.head && !document.getElementById
     '#tip .ci-sub-t{font:700 10px/1.15 var(--sans);letter-spacing:.04em;text-transform:uppercase;color:var(--faint);margin:7px 0 4px}',
     '#tip .ci-roles{display:flex;flex-wrap:wrap;gap:3px 12px;font:400 11.5px/1.3 var(--sans);color:var(--dim)}',
     '#tip .ci-roles b{font:700 11.5px/1.3 var(--mono);font-variant-numeric:tabular-nums;color:var(--ink)}',
+    '#tip .ci-qact{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding-top:7px;border-top:1px solid var(--line)}',
+    '#tip .ci-qbtn{appearance:none;border:0;border-radius:var(--r-in);padding:5px 9px;background:rgba(246,247,242,.08);color:var(--ink);font:700 11px/1.2 var(--sans);cursor:pointer}',
+    '#tip .ci-qbtn:hover{background:rgba(246,247,242,.15)}',
+    '#tip .ci-qbtn.is-danger{background:rgba(248,113,113,.16);color:#f87171}',
+    '#tip .ci-qbtn.is-danger:hover{background:rgba(248,113,113,.26)}',
   ].join('');
   document.head.appendChild(st);
 }
@@ -1621,6 +1632,65 @@ function renderEntityTipDOM(container, ent) {
     }
   });
 }
+const _qClearBoxes = [];
+function _loadQuarantineQueue() {
+  try {
+    const raw = globalThis?.localStorage?.getItem?.(DEV_QUARANTINE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter(e => e && (typeof e === 'string' || e.id)) : [];
+  } catch {
+    return [];
+  }
+}
+function _saveQuarantineQueue(entries) {
+  try {
+    if (entries.length) globalThis?.localStorage?.setItem?.(DEV_QUARANTINE_STORAGE_KEY, JSON.stringify(entries));
+    else globalThis?.localStorage?.removeItem?.(DEV_QUARANTINE_STORAGE_KEY);
+  } catch {}
+  refreshDevQuarantineCache();
+}
+function _quarantineIdSet(entries) {
+  const s = new Set();
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    const id = typeof e === 'string' ? e : (e?.id != null ? String(e.id) : '');
+    if (id) s.add(id);
+  }
+  return s;
+}
+function _buildMergedSuppressManifest() {
+  const entries = _loadQuarantineQueue();
+  const ids = new Set((REGIONAL_SUPPRESS_MANIFEST?.suppressIds || []).map(String));
+  for (const id of _quarantineIdSet(entries)) ids.add(id);
+  const boxes = [
+    ...(Array.isArray(REGIONAL_SUPPRESS_MANIFEST?.clearBoxes) ? REGIONAL_SUPPRESS_MANIFEST.clearBoxes : []),
+    ..._qClearBoxes,
+  ];
+  return {
+    version: 1,
+    suppressIds: [...ids].sort(),
+    regionalPolicies: Array.isArray(REGIONAL_SUPPRESS_MANIFEST?.regionalPolicies)
+      ? REGIONAL_SUPPRESS_MANIFEST.regionalPolicies
+      : [],
+    clearBoxes: boxes,
+  };
+}
+function _copyManifestJson(btnEl) {
+  const text = JSON.stringify(_buildMergedSuppressManifest(), null, 2) + '\n';
+  if (navigator?.clipboard?.writeText) {
+    navigator.clipboard.writeText(text).then(() => {
+      if (btnEl) {
+        const prev = btnEl.textContent;
+        btnEl.textContent = 'Copied';
+        setTimeout(() => { if (btnEl.isConnected) btnEl.textContent = prev; }, 1200);
+      }
+    }).catch(() => { console.info(text); });
+  } else {
+    console.info(text);
+  }
+}
+
 function renderTipDOM(container, fi) {
   const F = FT[fi], r = F.rec, rows = []; let ico = ICON[F.kind] || ICON.b, cls = '', name = r.n;
   if (F.kind === 'b') {
@@ -1636,6 +1706,9 @@ function renderTipDOM(container, fi) {
     else if (!name && pr?.roadName) name = `${cls} · ${pr.roadName}`;
     rows.push(['Kawasan', distLabel]);
     if (r.id) rows.push(['OSM ID', String(r.id), true]);
+    if (r.ovId || (r.id && String(r.id).startsWith('ov_'))) {
+      rows.push(['Sumber', r.cf ? `Overture (${r.cf})` : 'Overture']);
+    }
     if (r.retail) {
       const {directory, chains, source, street, format, interior} = r.retail;
       const other = chains.filter(chain => !directory?.some(item => item.chain === chain));
@@ -1699,8 +1772,14 @@ function renderTipDOM(container, fi) {
 
   cls = titleCase(cls);
   const occModel = F.kind === 'b' ? buildBuildingOccupancyModel(ctx, r.id) : null;
+  const canQuarantine = F.kind === 'b' && Boolean(r.id) && !r.mon;
+  const qEntries = canQuarantine ? _loadQuarantineQueue() : null;
+  const qId = canQuarantine ? String(r.id) : '';
+  const isStaged = canQuarantine ? _quarantineIdSet(qEntries).has(qId) : false;
+  const stagedCount = qEntries ? qEntries.length : 0;
+  const showQAct = canQuarantine && (fi === ctx.state.pinnedF || isStaged);
   const titleStr = name || (cls + ' tanpa nama');
-  const sig = JSON.stringify([titleStr, cls, ico, rows, occModel]);
+  const sig = JSON.stringify([titleStr, cls, ico, rows, occModel, showQAct, isStaged, stagedCount]);
   return _mountTipShell(container, 'f:' + fi, sig, ico, '#64c494', titleStr, cls, body => {
     body.appendChild(_buildDl(rows));
     if (occModel) {
@@ -1737,6 +1816,48 @@ function renderTipDOM(container, fi) {
         }
         sec.append(rt, rWrap);
       }
+    }
+    if (showQAct) {
+      const bar = document.createElement('div'); bar.className = 'ci-qact';
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = isStaged ? 'ci-qbtn' : 'ci-qbtn is-danger';
+      toggleBtn.textContent = isStaged ? 'Restore' : 'Quarantine';
+      toggleBtn.onclick = ev => {
+        ev.stopPropagation();
+        const cur = _loadQuarantineQueue().filter(e => (typeof e === 'string' ? e : String(e?.id || '')) !== qId);
+        if (!isStaged) {
+          cur.push({
+            id: qId,
+            dist: r.district || '',
+            x: Math.round((F.c?.[0] || 0) * 10) / 10,
+            z: Math.round((F.c?.[1] || 0) * 10) / 10,
+            h: Math.round((r.h || 0) * 10) / 10,
+            ov: Boolean(r.ovId || qId.startsWith('ov_')),
+            cf: r.cf || '',
+            t: r.t || '',
+            reason: 'manual_click',
+          });
+        }
+        _saveQuarantineQueue(cur);
+        renderTipDOM(tip, fi);
+        ctx.state.tipH = tip.offsetHeight || 180;
+      };
+      bar.appendChild(toggleBtn);
+      if (stagedCount > 0) {
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'ci-qbtn';
+        copyBtn.textContent = `Copy JSON (${stagedCount})`;
+        copyBtn.onclick = ev => { ev.stopPropagation(); _copyManifestJson(copyBtn); };
+        const reloadBtn = document.createElement('button');
+        reloadBtn.type = 'button';
+        reloadBtn.className = 'ci-qbtn';
+        reloadBtn.textContent = 'Reload';
+        reloadBtn.onclick = ev => { ev.stopPropagation(); location.reload(); };
+        bar.append(copyBtn, reloadBtn);
+      }
+      body.appendChild(bar);
     }
   });
 }
@@ -2136,20 +2257,24 @@ const LABELS = AREA_LABELS.map(([t, d, lon, lat, h, macro, prio, radius = 1100],
 });
 /* breadcrumb header: "Menteng › Taman Suropati". Jika judul chip sudah memuat nama makro, pakai subjudul agar tidak dobel */
 const hereEl = $('#hereT');
-let _hereTxt = '';
+let _hereTxt = '', _hereStatus;
 function crumbOf(L) { const M = MACRO_BY_KEY.get(L.macro); if (!M) return L.t; const second = L.t.toLowerCase().includes(M.name.toLowerCase()) ? L.d : L.t; return `${M.name} › ${second}`; }
-function updateHere() {
+function updateHere(status) {
   if (!hereEl) return;
   const c = CAM.cur; let best = null, bd = Infinity;
   for (const L of LABELS) { const d = (L.cx - c.x) ** 2 + (L.cz - c.z) ** 2; if (d < bd && d < L.radius2) { bd = d; best = L; } }
   let txt;
-  if (best) txt = crumbOf(best);
+  const compound = queryRestrictedCompound(c.x, c.z);
+  if (compound) txt = compound.name;
+  else if (best) txt = crumbOf(best);
   else {
     const dk = resolveJakartaDistrict(c.x, c.z, ctx.state.ZONEAT ? ctx.state.ZONEAT(c.x, c.z) : 'mixed');
     const dl = DISTRICT_DISPLAY_NAME[dk];
     if (dl && dk !== 'general_urban') txt = dl;
     else { let bm = null, bmd = Infinity; for (const M of MACROS) { const d = (M.cx - c.x) ** 2 + (M.cz - c.z) ** 2; if (d < bmd) { bmd = d; bm = M; } } txt = bm ? bm.name : 'Jakarta'; }
   }
+  if (status === 'failed') txt += ' · Load failed';
+  else if (status && status !== 'resident') txt += ' · Loading…';
   if (txt === _hereTxt) return;
   _hereTxt = txt; hereEl.textContent = txt;
   if (!REDUCED) hereEl?.animate?.([{ opacity: 0.55 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
@@ -2202,12 +2327,14 @@ function layoutTier(list, vis, vpW, vpH, isMacro) {
 function updateLabels() {
   const c = CAM.cur, cam = ctx.state.cam, vpW = Math.max(1, innerWidth), vpH = Math.max(1, innerHeight);
   const p = cam.position, q = cam.quaternion, on = LABELS_ON ? 1 : 0;
-  if (on === _lOn && vpW === _lW && vpH === _lH
+  const status = ctx.worldStreamer?.statusAt?.(c.x, c.z);
+  if (status === _hereStatus && on === _lOn && vpW === _lW && vpH === _lH
       && Math.abs(p.x - _lPx) < 0.01 && Math.abs(p.y - _lPy) < 0.01 && Math.abs(p.z - _lPz) < 0.01
       && Math.abs(q.x - _lQx) < 1e-4 && Math.abs(q.y - _lQy) < 1e-4 && Math.abs(q.z - _lQz) < 1e-4
       && Math.abs(c.zoom - _lZm) < 1e-5 && Math.abs(c.proj - _lPr) < 1e-4) return;
   _lOn = on; _lPx = p.x; _lPy = p.y; _lPz = p.z; _lQx = q.x; _lQy = q.y; _lQz = q.z; _lZm = c.zoom; _lPr = c.proj; _lW = vpW; _lH = vpH;
-  updateHere();
+  _hereStatus = status;
+  updateHere(status);
   const z = c.zoom, T = LBL_TIER, ss = THREE.MathUtils.smoothstep;
   const vMacro = LABELS_ON ? 1 - ss(z, T.macroOut0, T.macroOut1) : 0;
   layoutTier(MACROS, vMacro, vpW, vpH, true);
@@ -2594,6 +2721,32 @@ window.__inspectBuilding = (osmIdOrFi, opts = null) => {
   return fi;
 };
 window.__unpinInspector = () => unpin();
+window.__quarantineTools = {
+  list: () => _loadQuarantineQueue(),
+  add: (id, meta = {}) => {
+    const key = String(id || '').trim();
+    if (!key) return false;
+    const cur = _loadQuarantineQueue().filter(e => (typeof e === 'string' ? e : String(e?.id || '')) !== key);
+    cur.push({ id: key, ...meta, reason: meta.reason || 'manual_api' });
+    _saveQuarantineQueue(cur);
+    return true;
+  },
+  remove: (id) => {
+    const key = String(id || '').trim();
+    const cur = _loadQuarantineQueue();
+    const next = cur.filter(e => (typeof e === 'string' ? e : String(e?.id || '')) !== key);
+    _saveQuarantineQueue(next);
+    return next.length !== cur.length;
+  },
+  clear: () => { _qClearBoxes.length = 0; _saveQuarantineQueue([]); },
+  addClearBox: (id, x0, z0, x1, z1, label = '', keepNamed = true) => {
+    if (![x0, z0, x1, z1].every(Number.isFinite) || x1 <= x0 || z1 <= z0) return false;
+    _qClearBoxes.push({ id: String(id || `box_${_qClearBoxes.length + 1}`), label, bbox: [x0, z0, x1, z1], keepNamed, enabled: true });
+    return true;
+  },
+  exportManifest: () => _buildMergedSuppressManifest(),
+  copyJson: () => _copyManifestJson(null),
+};
 
   Object.assign(ctx, {
     CAM, CEL, D, MOUSE, OL, PITCH, _tgtV, applyCamera, clockEl, drawMini, fmt, focus, groundAt, groundPlane, ndc, phaseEl, phaseOf, project, ptrs, ray, rebuildPickIndex, resolveHover, setCel, setOutline, setProj, showTip, stepOutline, timeEl, tip, tipwrap, toggleCel, toggleGray, toggleWireframe, unpin, updateHUD, updateLabels, updatePhaseUI, viewH
