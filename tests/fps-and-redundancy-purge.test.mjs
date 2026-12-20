@@ -17,7 +17,7 @@ test('1. SANE redundant full-res pass eliminated and IEEE NaN guard fused into s
 test('2. capabilities.js locks FPS-balanced MSAA, DPR, shadows, bokeh, clouds, grass, and fleet caps', () => {
   const cap = read('src/core/capabilities.js');
   assert.match(cap, /const msaaWant = mobileUltra \? 0 : 2;/);
-  assert.match(cap, /const deskDprCap = T4\(0\.90, 0\.95, 1\.00, 1\.00\);/);
+  assert.match(cap, /const deskDprCap = T4\(0\.75, 0\.80, 0\.82, 0\.85\);/);
   assert.match(cap, /bokehMode: mobileUltra \? 'off' : \(mobileLite \? 'lite' : 'full'\),/);
   assert.match(cap, /shadow:.*T4\(1024, 1536, 2048, 3072\)/);
   assert.match(cap, /dynShadow:.*T4\(512, 512, 512, 768\)/);

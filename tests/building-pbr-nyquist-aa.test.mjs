@@ -51,7 +51,7 @@ test('3. facade-modules.js and toolkit.js apply uniform-flow Nyquist rate filter
 
 test('4. DPR cap stays integer-aligned low (<= 1.00) and default depth cavity stays softened', () => {
   const cap = read('src/core/capabilities.js');
-  assert.match(cap, /const deskDprCap = T4\(0\.90, 0\.95, 1\.00, 1\.00\)/, 'desktop DPR cap must stay integer-aligned <= 1.00');
+  assert.match(cap, /const deskDprCap = T4\(0\.75, 0\.80, 0\.82, 0\.85\)/, 'desktop DPR cap must stay soft low-DPR <= 0.85');
 
   const p3 = resolvePbrStyle(3);
   assert.ok(p3.cavCcv <= 0.11, `default cavCcv too strong for un-AA'd depth cavity: ${p3.cavCcv}`);

@@ -113,7 +113,7 @@ test('desktop temporal stabilizer (zero-jitter TAAPass) reprojects Orthographic 
   const fl = read('src/loop/frame-loop.js');
 
   assert.match(cap, /const useTaa = !fastMobile && !_qs\.has\('notaa'\);/);
-  assert.match(cap, /const deskDprCap = T4\(0\.90, 0\.95, 1\.00, 1\.00\);/);
+  assert.match(cap, /const deskDprCap = T4\(0\.75, 0\.80, 0\.82, 0\.85\);/);
   assert.match(cap, /projectionJitter: false,/);
   assert.match(cap, /const anisotropy = mobileLite \? 4 : 8;/);
   assert.match(fl, /if \(GRADE\.uniforms\.uFxaaOn\) GRADE\.uniforms\.uFxaaOn\.value = useT \? 0\.0 : 1\.0;/);
