@@ -193,4 +193,9 @@ test('5. Dev Click-to-Quarantine UI wiring in camera-picking-hud.js', () => {
   assert.equal(/\bMath\.random\s*\(/.test(hud), false, 'camera-picking-hud.js must not use Math.random()');
   assert.ok(DEV_QUARANTINE_STORAGE_KEY === 'jaksim.regionalSuppressQueue');
   assert.ok(RESTRICTED_COMPOUNDS.length >= 10);
+
+  const viteCfg = read('vite.config.js');
+  const akBlock = viteCfg.match(/if\s*\(([\s\S]*?)\)\s*return\s*'arch-kernel'/);
+  assert.ok(akBlock && akBlock[1].includes('/src/world/buildings/regional-suppress.json'),
+    'vite.config.js must co-locate regional-suppress.json inside arch-kernel to prevent circular-chunk TDZ boot crash');
 });

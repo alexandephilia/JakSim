@@ -446,6 +446,7 @@ export default defineConfig({
           if (
             id.includes('/src/world/arch/') ||
             id.includes('/src/world/buildings/civic-taxonomy.js') ||
+            id.includes('/src/world/buildings/regional-suppress.json') ||
             id.includes('/src/world/landmarks/text-3d.js') ||
             id.includes('/src/world/tile-stream-manager.js') ||
             id.includes('/src/world/road-corridor-intel.js')
