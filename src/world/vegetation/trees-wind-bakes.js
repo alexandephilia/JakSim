@@ -1,7 +1,8 @@
+import { buildTreeCells, createTreeVisibility } from './tree-visibility.js';
 import { isKempinskiFrontWall, frontWallPanels } from '../landmarks/hotel-indonesia-frontage.js';
 import { frontLawnGuard } from '../landmarks/banteng-perwira-parcels.js';
 import { isGambirEastGateBarrier } from '../streetscape/gambir-gate-barrier.js';
-import { inGambirAdmin } from '../gambir-admin-scope.js';
+import { queryRestrictedCompound } from '../arch/zone-policy.js';
 import { syntheticCanopyConflicts } from '../gambir-ground-admission.js';
 import { intersectsHIIsland } from '../hi-island-keepout.js';
 import { isImmanuelApproach } from '../landmarks/immanuel-gambir.js';
@@ -1105,7 +1106,7 @@ _vpM('spatialHashes', _vpt); _vpt = performance.now();
     const [x, z, sp, yVol] = _yCand[i];
     if (keepY < 1 && hj(x * 0.31 + 1.7, z * 0.29 + 3.1) > keepY) continue;
     if (nearT(x, z)) continue;
-    if (!inGambirAdmin(x,z)) TREES.push([x, z, sp, 3, yVol]);
+    if (!queryRestrictedCompound(x, z, null, true)) TREES.push([x, z, sp, 3, yVol]);
     setTH(x, z); nY++; // Reserve the sample in this *local* thinning grid only: do not change adjacent wards' quotas.
   }
   /* lahan lepas (inferensi): rumpun pohon berkelompok (value noise) di grid 13 m yang ≥5 m dari gedung, di luar jalan, sungai, air,
@@ -1144,7 +1145,7 @@ _vpM('spatialHashes', _vpt); _vpt = performance.now();
     for (let oi = 0; oi < offsets.length && nY < CAPY; oi++) {
       const x = cx + offsets[oi][0];
       const z = cz + offsets[oi][1];
-      if (nearT(x,z) || inGambirAdmin(x,z) || inA(x,z) || inB(x,z,1.4) ||
+      if (nearT(x,z) || queryRestrictedCompound(x,z,null,true) || inA(x,z) || inB(x,z,1.4) ||
           onR(x,z) || isInOpenWater(x,z,1.1) || window.__elevDeckAt?.(x,z,2.8)) continue;
       const q = hj(x*0.81 + oi*1.3, z*0.63 - oi*0.7);
       const wideBed = minDim >= 12 && !inB(x, z, 7.5);
@@ -1248,7 +1249,7 @@ _vpM('spatialHashes', _vpt); _vpt = performance.now();
     const [px, pz, sp, isM, lVol] = _lCand[i];
     if (!isM && keepL < 1 && hj(px * 0.23 + 5.1, pz * 0.19 + 2.7) > keepL) continue;
     if (nearT(px, pz)) continue;
-    if (!inGambirAdmin(px,pz)) TREES.push([px, pz, sp, 3, lVol]);
+    if (!queryRestrictedCompound(px, pz, null, true)) TREES.push([px, pz, sp, 3, lVol]);
     setTH(px, pz); nL++;
   }
 
@@ -1264,7 +1265,7 @@ _vpM('spatialHashes', _vpt); _vpt = performance.now();
     const plantJp = (x, z, sp, src = 1, volMul = 1.08) => {
       if (nJpCorr >= CAP_JP_CORR) return false;
       if (x < SX0 + 10 || x > SX1 - 10 || z < SZ0 + 10 || z >= 2420) return false;
-      if (nearT(x, z) || inGambirAdmin(x, z) || inA(x, z) || onR(x, z) || isInOpenWater(x, z, 1.15)) return false;
+      if (nearT(x, z) || queryRestrictedCompound(x, z, null, true) || inA(x, z) || onR(x, z) || isInOpenWater(x, z, 1.15)) return false;
       if (inB(x, z, 1.45) || window.__elevDeckAt?.(x, z, 2.8)) return false;
       TREES.push([x, z, sp, src, volMul]);
       setTH(x, z);
@@ -2916,6 +2917,9 @@ ctx.TREE_TILES_ROOT = treeTilesRoot;
       (near ? tile.nearBySp : tile.farBySp).set(sp, { arr, meshes });
     }
     treeWind.bindTile(tile, sp);
+    const batch = tile.wind.get(sp);
+    if (!batch.cells) (tile.drawBatches ??= []).push(batch);
+    batch.cells = buildTreeCells(batch);
   }
 
   const tileByTk = new Map();
@@ -3225,6 +3229,7 @@ ctx.TREE_TILES_ROOT = treeTilesRoot;
   };
 }
 ctx.TREE_TILES = TREE_TILES;
+ctx.treeVisibility = createTreeVisibility(TREE_TILES, treeTilesRoot);
 ctx.TREE_FAR_CITY = TREE_FAR_CITY;
 let treeKey = '', _lastAllFar = null; const TREE_STATS = [0, 0, 0];
 const _tFrust = new THREE.Frustum(), _tM4 = new THREE.Matrix4(), _tSph = new THREE.Sphere(), _tBox = new THREE.Box3();

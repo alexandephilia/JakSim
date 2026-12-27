@@ -346,8 +346,8 @@ test('zoning grid: real compiled Jakarta atlas produces thousands of zero-overla
       for (const iv of th.through.islands) assert.ok(Math.abs(v-iv)>rd.w/2+0.74);
     }
   }
-  assert.ok(res.lots.length >= 90000 && res.lots.length <= 125000, `unexpected lot count ${res.lots.length}`);
-  assert.ok(frontage(main)>55000 && main.filter(l=>l.zone.startsWith('C-')).length>7000);
+  assert.ok(res.lots.length >= 45000 && res.lots.length <= 95000, `unexpected replacement-only lot count ${res.lots.length}`);
+  assert.ok(frontage(main) > 18000 && main.filter(l=>l.zone.startsWith('C-')).length > 2500);
 
   // Verify ZERO lots spawn directly underneath elevated flyover/bridge decks
   const elevSegs = [];
@@ -394,13 +394,16 @@ test('zoning grid: real compiled Jakarta atlas produces thousands of zero-overla
     'minimarket_familymart', 'minimarket_lawson', 'cafe_kopi_tropis', 'apotek_klinik_2lt', 'bank_kcp_3lt',
     'warteg_bahari_2lt', 'rm_padang_2lt', 'rumah_warung_2lt', 'warung_warkop_1lt',
     'bengkel_motor_1lt', 'musholla_kampung', 'kost_betawi_3lt', 'ruko_heritage_2lt',
-    'sekolah_jakarta_2lt', 'masjid_jami_jakarta', 'klinik_puskesmas_2lt',
-    'kantor_kelurahan_2lt', 'pasar_tradisional_los', 'hotel_butik_4lt',
-    'lapangan_rw_jakarta', 'parkir_terbuka_cbd', 'rptra_jakarta', 'proyek_konstruksi_cbd',
   ]) {
     assert.ok((res.stats.byAsset[reqAsset] || 0) >= 15, `expected >= 15 instances of ${reqAsset}, got ${res.stats.byAsset[reqAsset] || 0}`);
   }
-  assert.ok((res.stats.byAsset.gereja_tropis_jakarta || 0) >= 5, `expected >= 5 neighborhood churches, got ${res.stats.byAsset.gereja_tropis_jakarta || 0}`);
+  for (const civicAsset of [
+    'sekolah_jakarta_2lt', 'masjid_jami_jakarta', 'klinik_puskesmas_2lt',
+    'kantor_kelurahan_2lt', 'pasar_tradisional_los', 'hotel_butik_4lt', 'gereja_tropis_jakarta',
+    'lapangan_rw_jakarta', 'parkir_terbuka_cbd', 'rptra_jakarta', 'proyek_konstruksi_cbd',
+  ]) {
+    assert.ok((res.stats.byAsset[civicAsset] || 0) >= 1, `expected >= 1 replacement instance of ${civicAsset}, got ${res.stats.byAsset[civicAsset] || 0}`);
+  }
   assert.ok(res.stats.brandedLots >= 300, `expected >= 300 official branded parcels with instanced signboards, got ${res.stats.brandedLots}`);
 
   // Verify smart spacing (no two minimarkets < 84m, banks < 109m, pharmacies < 99m, cafes < 54m, musholla < 144m, rm_padang < 74m, bengkel < 94m)
@@ -443,6 +446,41 @@ test('zoning grid: real compiled Jakarta atlas produces thousands of zero-overla
   const avgTrisPerLot = totalCityTris / Math.max(1, res.lots.length);
   assert.ok(avgTrisPerLot <= 700, `average instanced lot triangles must stay lean (<= 700/lot, got ${avgTrisPerLot.toFixed(1)})`);
   assert.ok(totalCityTris < 82_000_000, `citywide instanced lot triangles must stay lean (< 82M, got ${(totalCityTris / 1e6).toFixed(1)}M)`);
+
+  // Verify ZERO stray houses/rukos inside Mega-Malls, Gambir/Medan Merdeka State Precinct, DPR/MPR/TVRI/SPARK, Senayan/GBK/Malls, SCBD, and Bundaran HI/GI/PI!
+  const protectedEnvelopes = [
+    ['Podomoro/Central Park/Neo Soho', -4425, -1055, -3910, -490],
+    ['Mall Taman Anggrek', -4028, -755, -3760, -412],
+    ['Taman Anggrek Res/Hublife', -4080, -438, -3922, -342],
+    ['Gambir Istana/MA/Mabes AD', -745, -1765, 295, -1330],
+    ['Gambir Medan Merdeka Barat', -765, -1385, -480, -295],
+    ['Gambir Medan Merdeka Selatan/Balai Kota', -765, -415, 615, -195],
+    ['Gambir Stasiun/Medan Merdeka Timur', 245, -1355, 615, -360],
+    ['Gambir Istiqlal/Katedral/Banteng/Kemenkeu', 265, -1725, 1165, -1175],
+    ['Gambir Kemenlu/RSPAD', 565, -1200, 1030, -865],
+    ['DPR/MPR/KLHK/TVRI/Kemenpora', -3435, 2500, -2715, 3420],
+    ['DPR East/SPARK/Danau Sentani', -2720, 2870, -2430, 3420],
+    ['GBK Senayan Core', -3240, 3420, -2070, 4530],
+    ['Senayan Golf/Hotel Mulia', -3395, 3420, -3180, 4160],
+    ['Plaza Senayan/Fairmont/FX/Ratu Plaza/Kemendikbud', -3455, 4150, -2565, 4865],
+    ['Senayan City/STC/Panin', -3455, 4750, -2830, 4945],
+    ['JCC/The Sultan Hotel', -2365, 3420, -2015, 4240],
+    ['SCBD/Pacific Place/IDX/Energy/District 8', -2485, 4330, -1655, 5040],
+    ['Grand Indonesia/Plaza Indonesia/Pullman', -950, 980, -370, 1495],
+  ];
+  for (const [label, x0, z0, x1, z1] of protectedEnvelopes) {
+    const stray = res.lots.filter(l => l.cx >= x0 && l.cx <= x1 && l.cz >= z0 && l.cz <= z1);
+    assert.equal(stray.length, 0, `expected 0 stray modular lots inside ${label}, got ${stray.length}`);
+  }
+
+  // Verify ZERO lots spawn on service driveways, trunk highways, or state/protocol/SCBD boulevards
+  const roadClassById = new Map(REC.r.map(r => [r.id, String(r.c || '').toLowerCase()]));
+  const protocolRoadRe = /\b(medan merdeka|lapangan banteng|gerbang pemuda|lapangan tembak senayan|pintu satu senayan|asia afrika|sudirman central business district|mohammad husni thamrin|jenderal sudirman|jenderal gatot subroto)\b/i;
+  const badRoadLots = res.lots.filter(l => {
+    const c = roadClassById.get(l.roadId);
+    return c === 'service' || c === 'trunk' || protocolRoadRe.test(l.roadName || '');
+  });
+  assert.equal(badRoadLots.length, 0, `expected 0 lots on service/trunk/protocol roads, got ${badRoadLots.length}`);
 
   // Verify Kebon Kacang, Cideng Barat, AND Cideng · Tarakan curved gangs (-6.18114, 106.80818 -> XZ -2140, -274) ALL populate richly!
   const kkLots = res.lots.filter(l => l.cx >= -860 && l.cx <= -660 && l.cz >= 120 && l.cz <= 300);

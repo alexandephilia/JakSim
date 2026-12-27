@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CEL_VEHICLE_GLSL } from '../shaders/cel-shaders.js';
 import { indexStaticTriangles } from '../world/index-static-triangles.js';
+import { updateVehicleGeometry } from './traffic/vehicle-lod.js';
 import { buildVehicleGeometries } from './traffic-models.js';
 import { createTransJakartaLiverySystem, TJ_FLEET_PALETTE } from './transjakarta-livery.js';
 import { createContainerLiverySystem, CONTAINER_PALETTE, TRACTOR_CAB_PALETTE } from './container-livery.js';
@@ -7005,21 +7006,6 @@ export async function initTraffic(ctx, {graphOnly=false}={}) {
     _trRenderMeta.shOffUX = shOffUX;
     _trRenderMeta.shOffUZ = shOffUZ;
 
-    if (writeReal) {
-      const vehHiZoom = CFG.mobileLite ? 3.4 : 2.6;
-      const motoHiZoom = CFG.mobileLite ? 2.1 : 1.45;
-      for (let i = 0; i < VMESH_KEYS.length; i++) {
-        const k = VMESH_KEYS[i], m = VMESH[k], ud = m.userData;
-        const hiZ = k.startsWith('moto') ? motoHiZoom : vehHiZoom;
-        if (ud.geoLo) { const g = CAM.cur.zoom < 1.25 && ud.geoFar ? ud.geoFar : CAM.cur.zoom < hiZ ? ud.geoLo : ud.geoHi; if (m.geometry !== g) m.geometry = g; }
-      }
-      for (let i = 0; i < PARK_KEYS.length; i++) {
-        const k = PARK_KEYS[i], pm = PARK_MESH[k], ud = pm.userData;
-        const hiZ = k.startsWith('moto') ? motoHiZoom : vehHiZoom;
-        if (ud.geoLo) { const g = CAM.cur.zoom < 1.25 && ud.geoFar ? ud.geoFar : CAM.cur.zoom < hiZ ? ud.geoLo : ud.geoHi; if (pm.geometry !== g) pm.geometry = g; }
-      }
-    }
-
     _visVehs.length = 0;
     for (let ei = 0; ei < _visEdges.length; ei++) {
       const e = _visEdges[ei];
@@ -7815,6 +7801,10 @@ export async function initTraffic(ctx, {graphOnly=false}={}) {
     return VEH.length;
   }
 
+  const lodMeshes = [];
+  for (const key of VMESH_KEYS) if (VMESH[key].userData.geoLo) lodMeshes.push(VMESH[key], key.startsWith('moto'));
+  for (const key of PARK_KEYS) if (PARK_MESH[key].userData.geoLo) lodMeshes.push(PARK_MESH[key], key.startsWith('moto'));
+
   /**
    * 60/120 Hz Zero-Allocation Render Interpolation for ALL visible vehicles, articulated buses,
    * 40ft container trailers, headlights/taillights, tire spray, ground shadows, & parked vehicles.
@@ -7830,7 +7820,13 @@ export async function initTraffic(ctx, {graphOnly=false}={}) {
 
     for (let i = 0; i < VMESH_KEYS.length; i++) _trCounts[VMESH_KEYS[i]] = 0;
     const counts = _trCounts, M = _trM, Q = _trQ, Y = _trY, Pv = _trP, S = _trS;
-    if (writeReal) fleetLivery.reset();
+    if (writeReal) {
+      fleetLivery.reset();
+      const zoom = CAM.cur.zoom, ppm = innerHeight / ctx.viewH(zoom);
+      for (let i = 0; i < lodMeshes.length; i += 2) {
+        updateVehicleGeometry(lodMeshes[i], lodMeshes[i + 1], zoom, ppm, CAM.cur.proj > 0.001, CFG.mobileLite);
+      }
+    }
 
     let nbH = 0, nbT = 0, nt = 0, nsp = 0, nsh = 0;
     const n = _trPool.count;

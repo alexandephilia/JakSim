@@ -1,8 +1,11 @@
 // Split only expensive, geographically dispersed instance layers at mount.
 // No frame-loop sorting or edits to simulation ownership / canonical lot order.
-export function* lotBatches(list, geometry, depth = 0) {
+export function* lotBatches(list, geometry, depth = 0, facade = false) {
   const triangles = (geometry.index?.count ?? geometry.attributes.position.count) / 3;
-  if (depth >= 3 || list.length < 16 || list.length * triangles <= 48000) {
+  // Only very dense wall batches justify extra nodes. At depth six the
+  // 1.6km parent is typically down to 200m blocks. Keep sparse layers whole.
+  const budget = depth < 3 ? 48000 : 96000;
+  if (depth >= (facade ? 6 : 3) || list.length < 16 || list.length * triangles <= budget) {
     yield list;
     return;
   }
@@ -19,6 +22,6 @@ export function* lotBatches(list, geometry, depth = 0) {
   const mid = axis === 'cx' ? (x0+x1)/2 : (z0+z1)/2;
   const lo = [], hi = [];
   for (const lot of list) (lot[axis] < mid ? lo : hi).push(lot);
-  yield* lotBatches(lo, geometry, depth+1);
-  yield* lotBatches(hi, geometry, depth+1);
+  yield* lotBatches(lo, geometry, depth+1, facade);
+  yield* lotBatches(hi, geometry, depth+1, facade);
 }

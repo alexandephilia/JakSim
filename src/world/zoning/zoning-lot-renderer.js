@@ -275,7 +275,7 @@ export function mountZonedLotAssets(ctx) {
     let slots, owners;
     const spawnLayer = (geo, mat, layerTag, tintMode) => {
       if (!geo) return;
-      const parts = coarse ? [list] : lotBatches(list, geo);
+      const parts = coarse ? [list] : lotBatches(list, geo, 0, layerTag === 'wall');
       for (const part of parts) {
         const count = part.length;
         const im = new THREE.InstancedMesh(geo, mat, count);

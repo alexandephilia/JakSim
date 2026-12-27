@@ -622,7 +622,22 @@ for (const r of REC.r) {
     { id: 'syn_kmj_setneg_loop2',    c: 'service',      w: 3.2, n: 'Akses Kompleks Setneg RI',  p: _mkP([[-3844.0, 377.5], [-3858.0, 377.5]]) },
     { id: 'syn_kmj_setneg_loop3',    c: 'service',      w: 3.2, n: 'Akses Kompleks Setneg RI',  p: _mkP([[-3821.0, 314.0], [-3844.0, 313.2], [-3866.5, 312.5]]) },
     { id: 'syn_kmj_bi_west',         c: 'service',      w: 3.2, n: 'Jalan Arjuna I A',          p: _mkP([[-4204.0, 219.5], [-4191.0, 230.0]]) },
+    /* Petojo Selatan / Jl. A.M. Sangaji / Jl. Kaji / Jl. Petojo Binatu verified dead-end road stitches (Google Maps Satellite -6.16833, 106.81500!) */
+    { id: 'syn_ptj_binatu7_w',       c: 'residential',  w: 3.8, n: 'Jalan Petojo Binatu VII',   p: _mkP([[-1304.0, -1583.0], [-1282.5, -1592.5], [-1261.0, -1602.0]]) },
+    { id: 'syn_ptj_binatu7b_n',      c: 'residential',  w: 2.6, n: 'Jalan Petojo Binatu VII B', p: _mkP([[-1246.0, -1717.0], [-1247.2, -1742.8], [-1248.5, -1768.5]]) },
+    { id: 'syn_ptj_kaji3b_mid',      c: 'living_street',w: 2.8, n: 'Gang Kaji III',             p: _mkP([[-1445.0, -1685.0], [-1410.0, -1689.0], [-1375.0, -1691.0]]) },
+    { id: 'syn_ptj_kaji4_spur',      c: 'living_street',w: 2.6, n: 'Gang Kaji IV',              p: _mkP([[-1424.5, -1714.5], [-1418.0, -1688.5]]) },
+    { id: 'syn_ptj_kaji5_mid',       c: 'residential',  w: 3.0, n: 'Jalan Kaji V',              p: _mkP([[-1434.5, -1781.0], [-1394.0, -1785.0], [-1353.0, -1789.0]]) },
+    { id: 'syn_ptj_kaji_n_mid',      c: 'living_street',w: 3.0, n: 'Jalan Kaji Utara',          p: _mkP([[-1459.5, -1850.0], [-1438.0, -1840.5], [-1417.0, -1830.5]]) },
+    { id: 'syn_ptj_kaji_n_loop',     c: 'living_street',w: 2.8, n: 'Jalan Kaji Utara',          p: _mkP([[-1405.0, -1842.0], [-1417.0, -1830.5]]) },
   ];
+  // Normalize over-wide 10.4 m OSM stub on Jl. Petojo Binatu VII to match its 3.8 m continuation
+  for (const r of REC.r) {
+    if (r && (r.id === 'w950252271' || r.id === 'w1369613261') && (r.w || 0) > 4.2) {
+      r.w = 3.8;
+      if (!r.n) r.n = 'Jalan Petojo Binatu VII';
+    }
+  }
   const nativeGateways = prepareScbdGateways(REC.r, _taStitchWays, Qd);
   for (const sw of _taStitchWays) if (!nativeGateways.has(sw.id) &&
     !biNativeLinks.has(sw.id)) REC.r.push(sw);

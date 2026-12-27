@@ -99,7 +99,9 @@ class TileBuf {
     if (this.withArch) {
       const r = linRgb[0], g = linRgb[1], b = linRgb[2];
       this.col.push(r, g, b, r, g, b, r, g, b, r, g, b);
-      this.role.push(role, role, role, role);
+      // The material shader rounds normalized roles back to 0..7.
+      const code = Math.round(role * 255);
+      this.role.push(code, code, code, code);
     } else {
       this.uv.push(x0 * 0.5, z0 * 0.5, x1 * 0.5, z1 * 0.5, x2 * 0.5, z2 * 0.5, x3 * 0.5, z3 * 0.5);
     }
@@ -243,8 +245,8 @@ class TileBuf {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     if (this.withArch) {
       g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-      g.setAttribute('aModFade', new THREE.Float32BufferAttribute(new Float32Array(this.vCount * 2), 2));
-      g.setAttribute('aMatRole', new THREE.Float32BufferAttribute(this.role, 1));
+      g.setAttribute('aModFade', new THREE.BufferAttribute(new Uint8Array(this.vCount * 2), 2, true));
+      g.setAttribute('aMatRole', new THREE.Uint8BufferAttribute(this.role, 1, true));
     } else {
       g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     }
@@ -308,42 +310,8 @@ function resolveLotMassing(lot, spec) {
   return { lotW, lotD, bx0, bx1, bz0, bz1, eaveH, ridgeH, pitched, useSlateRoof };
 }
 
-/**
- * Create BikeNYC-style 400 m merged district tile proxy for all zoned lots.
- */
-export function createLotTileProxy({
-  lots,
-  specs = LOT_ASSET_SPECS,
-  matConc,
-  matWin = null,
-  matTile,
-  matRoof,
-  castShadow = true,
-  scope = null,
-  detailGroup = null,
-  scene = null,
-  tileM = PROXY_TILE_M,
-}) {
-  const group = new THREE.Group();
-  group.name = 'zoned-lot-tile-proxy';
-  group.matrixAutoUpdate = false;
-  group.updateMatrix();
-  group.visible = false;
-
-  const tiles = new Map();
-  for (let i = 0; i < lots.length; i++) {
-    const lot = lots[i];
-    if (!lot || lot.zone === 'yard' || lot.zone === 'attachment') continue;
-    const tx = Math.floor(lot.cx / tileM);
-    const tz = Math.floor(lot.cz / tileM);
-    const key = `${tx},${tz}`;
-    let tile = tiles.get(key);
-    if (!tile) {
-      tile = { key, wall: new TileBuf(true), glass: new TileBuf(true), tile: new TileBuf(false), slate: new TileBuf(false), count: 0 };
-      tiles.set(key, tile);
-    }
-    tile.count++;
-
+function emitTileLots(tile, members, specs, matWin) {
+  for (const lot of members) {
     const cx = lot.cx, cz = lot.cz, baseY = lot.baseY ?? 0;
     const cosY = Math.cos(lot.yaw || 0), sinY = Math.sin(lot.yaw || 0);
     const spec = specs?.[lot.assetId] || null;
@@ -475,6 +443,41 @@ export function createLotTileProxy({
       tile.wall.box(cx, baseY, cz, cosY, sinY, m.bx0, m.bx1, 0.45, 1.35, m.bz1 - 0.06, m.bz1 + 0.08, LIN_SCHOOL_SAGE, R_PLAST, false, 0.95);
     }
   }
+}
+
+/**
+ * Create BikeNYC-style 400 m merged district tile proxy for all zoned lots.
+ */
+export function createLotTileProxy({
+  lots,
+  specs = LOT_ASSET_SPECS,
+  matConc,
+  matWin = null,
+  matTile,
+  matRoof,
+  castShadow = true,
+  scope = null,
+  detailGroup = null,
+  scene = null,
+  tileM = PROXY_TILE_M,
+}) {
+  const group = new THREE.Group();
+  group.name = 'zoned-lot-tile-proxy';
+  group.matrixAutoUpdate = false;
+  group.updateMatrix();
+  group.visible = false;
+
+  const tiles = new Map();
+  for (let i = 0; i < lots.length; i++) {
+    const lot = lots[i];
+    if (!lot || lot.zone === 'yard' || lot.zone === 'attachment') continue;
+    const tx = Math.floor(lot.cx / tileM);
+    const tz = Math.floor(lot.cz / tileM);
+    const key = `${tx},${tz}`;
+    let members = tiles.get(key);
+    if (!members) tiles.set(key, members = []);
+    members.push(lot);
+  }
 
   const meshes = [];
   let totalTriangles = 0;
@@ -502,13 +505,19 @@ export function createLotTileProxy({
     totalTriangles += Math.floor((geo.index ? geo.index.count : geo.attributes.position.count) / 3);
   };
 
-  for (const tile of tiles.values()) {
+  // Retain only references while binning. Bound temporary JS vertex arrays
+  // to one district, preserving source order within each material layer.
+  const tileCount = tiles.size;
+  for (const [key, members] of tiles) {
+    const tile = { key, wall: new TileBuf(true), glass: new TileBuf(true), tile: new TileBuf(false), slate: new TileBuf(false), count: members.length };
+    emitTileLots(tile, members, specs, matWin);
     mountLayer(tile, tile.wall, matConc, 'wall');
     if (matWin) mountLayer(tile, tile.glass, matWin, 'glass');
     mountLayer(tile, tile.tile, matTile, 'tile');
     mountLayer(tile, tile.slate, matRoof, 'slate');
   }
 
+  tiles.clear();
   if (scene) scene.add(group);
 
   let active = false;
@@ -521,7 +530,7 @@ export function createLotTileProxy({
   return {
     group,
     meshes,
-    tileCount: tiles.size,
+    tileCount,
     meshCount: meshes.length,
     totalTriangles,
     get active() { return active; },

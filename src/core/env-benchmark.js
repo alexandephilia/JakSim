@@ -167,6 +167,7 @@ export function initEnvBenchmark(ctx) {
     const info = renderer?.info?.render || {};
     return {
       sceneCosts: sceneCost(renderer, renderPass?.scene),
+      residency: ctx.coldStore?.getStats?.() ?? null,
       geometryCount: renderer?.info?.memory?.geometries,
       textureCount: renderer?.info?.memory?.textures,
       heapMiB: performance.memory ? Math.round(performance.memory.usedJSHeapSize/1048576) : null,
@@ -277,11 +278,13 @@ export function initEnvBenchmark(ctx) {
       const controls=document.createElement('div');
       controls.style.cssText='display:flex;gap:5px;flex-wrap:wrap;margin-top:6px';
       const sampleWhenReady=async()=>{
-        if(ctx.state?.stage1Active || !ctx.animalLedger){
+        if(ctx.state?.stage1Active || !ctx.state?.presentationReady || !ctx.animalLedger){
           if(performance.now()-started<180000) return setTimeout(sampleWhenReady,250);
           summary.textContent='ENV BENCH · city not ready';
           return;
         }
+        // The opening camera can override the URL pose during hydration.
+        if (!api.last && sliceId && !yardId && !shopId) setView(sliceId,viewId || 'closeup');
         controls.remove();
         if (condId) setCondition(condId);
         summary.textContent='ENV BENCH · warming up';
@@ -290,6 +293,8 @@ export function initEnvBenchmark(ctx) {
         api.last=m;
         const top=m.sceneCosts.slice(0,6).map(r=>r.key+' '+r.entries);
         const heavy=[...m.sceneCosts].sort((a,b)=>b.triangles-a.triangles).slice(0,5).map(r=>r.key+' '+Math.round(r.triangles/1000)+'k');
+        const cache = m.residency;
+        const cost = pattern => Math.round(m.sceneCosts.reduce((n,r)=>n+(pattern.test(r.key)?r.triangles:0),0)/1000);
         summary.textContent=`ENV · ${m.fps} FPS · Ayam ${m.chickens} · Angsa ${m.geese} ▾`;
         details.hidden=!!yardId;
         details.textContent = `ENV BENCH [${condId || 'live'} | ${viewId || 'custom'}]\n`
@@ -298,8 +303,10 @@ export function initEnvBenchmark(ctx) {
           + `p95 draws ${m.p95DrawCalls} | tris ${(m.p95Triangles/1e6).toFixed(2)}M | split meshes ${m.splitMeshes} | AQ ${m.quality ?? 'n/a'}\n`
           + `CPU ${m.cpuMs || 'n/a'} | GPU ${m.gpuMs || 'n/a'} ms | ${Object.entries(m.gpuPassMs).filter(([,ms])=>ms>0).map(([key,ms])=>key+' '+ms).join(' ')}\n`
           + `Hardscape ${m.photoHardscape?'photo':'procedural'} | culled batches ${m.skippedLots} | lot proxies ${m.lotProxyActive?m.lotProxyCount:0}/${m.lotProxyCount} | tileProxy ${m.lotTileProxyActive?'ON':'OFF'} (${m.lotTileProxyTiles}t/${m.lotTileProxyMeshes}m)\n`
+          + `Geometry (k): veh ${cost(/^veh$/)} | trees ${cost(/^tree3[WL]/)} | solids ${cost(/^archSolidMerged/)} | lot walls ${cost(/^zlot_(proxy_)?wall/)}\n`
           + `Entries: ${top.join(' · ')}\nTris: ${heavy.join(' · ')}\n`
           + `GPU resources: ${m.geometryCount} geometries · ${m.textureCount} textures | JS heap ${m.heapMiB??'n/a'} MiB\n`
+          + (cache ? `Static cache MiB: CPU ${cache.cpuMB} | compressed ${cache.blobMB} | GPU ${cache.gpuMB} | disk ${cache.opfsMB} | waiting ${cache.waiting} | failed ${cache.failed}\n` : '')
           + `Wet ${m.wet} | Near tufts ${m.nearTufts} | Ayam ${m.chickens} | Angsa ${m.geese}\n`
           + `Yards ${Object.entries(m.yardCounts).map(([k,n])=>k+' '+n).join(' · ')}\n`
           + (yardId ? `Target ${yardId} ${found?'located':'unavailable'}\n` : '')

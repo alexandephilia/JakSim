@@ -80,3 +80,26 @@ Exploratory results. Automatic quality changed in Suropati, so avoid attributing
 | Gambir isometric, `tileProxy ON` (fresh tab, `1280×800`) | 0 | 10.8 | 92.48 / 107.7 | 748 | 6.42 | 35.22 / 56.07 | 3,220 |
 
 *Exploratory single-window runs (`120` frames Bundaran HI/Suropati, `90` frames Gambir). On Bundaran HI isometric at matched `924×893` / `AQ 1`, `tileProxy ON` cut p95 draws `-49.5%` (`1,369 -> 691`), p95 triangles `-30.1%` (`10.62M -> 7.42M`), CPU `-25.3%` (`49.04 -> 36.62 ms`), GPU `-17.0%` (`56.45 -> 46.83 ms`), and JS heap `-445 MiB` (`2,955 -> 2,510 MiB`), completely removing `zlot_*` from the top draw/triangle lists. The `4.8 FPS` / `207.53 ms` mean on the cold first boot reflects initial hydration/GC stall spikes (`mean > p95`), not steady per-frame draw cost. Remaining isometric bottlenecks exposed by `sceneCost` are now `veh` (`1,547k` tris), `tree3LF` (`1,389k` tris), `gnd2` (`772k` tris), `roadSkirt` (`770k` tris), `archSolidMerged` (`91` draws), and `apill` (`60` draws). Reload stability: the 1st consecutive reload after `pagehide` succeeded cleanly; the 2nd consecutive reload in the same tab still hung when JS heap climbed near `~3.2 GiB` (residual non-GPU heap retention in lot arrays/workers remains open). Desktop GPU, physical mobile, rain/wet, and destruction paths remain unverified.
+
+## Bundaran HI geometry and residency, 2026-12-27
+
+Benchmarked in the in-app browser at 1280 × 720 CSS pixels on the local Vite server. Use `/?envBench=1&envSlice=bundaran_hi&envView=isometric&envCond=midday&envFrames=90`. Select Bundaran HI after presentation, then Repeat twice. Each window has 30 warmup frames and 90 measured frames. The table uses the 318-tile atlas, orthographic 1.5×, AQ 3, photo hardscape, tile proxy on. A pre-presentation result from the old automatic sampler was discarded. The new sampler waits for presentation and reapplies the requested district.
+
+| Window | FPS | Mean / p95 ms | p95 draws | p95 M triangles | Vehicle k triangles | Tree wood + leaf entries | Heap MiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Before 1 | 10.9 | 91.90 / 159.1 | 1034 | 6.89 | 1566 | 246 | 2929 |
+| Before 2 | 11.8 | 84.78 / 145.9 | 1057 | 6.87 | 1527 | 246 | 2705 |
+| Before 3 | 13.7 | 72.92 / 120.1 | 1057 | 6.86 | 1525 | 246 | 2751 |
+| After 1 | 20.0 | 50.09 / 80.0 | 971 | 5.90 | 670 | 168 | 2631 |
+| After 2 | 22.1 | 45.21 / 66.7 | 974 | 5.94 | 666 | 168 | 3228 |
+| After 3 | 22.4 | 44.61 / 80.1 | 975 | 5.94 | 663 | 168 | 3400 |
+
+Last-frame render lists give the category counts. The three-window median FPS rose from 11.8 to 22.1. The median window's CPU / GPU estimates were 60.13 / 51.13 ms before and 34.77 / 34.12 ms after. Streaming, traffic and shadow timing varied. The result remains below 60 FPS. Merged solid geometry held at about 750k triangles, with 125 to 122 entries in the median windows. Road skirts and gnd2 remained at 1.035M and 937k triangles. Visually inspected the HI isometric view. Close-up parity and physical mobile performance remain unverified.
+
+The subsequent close-up subdivision for dense wall batches was tested separately. A 32 × 32 grid of minimarkets spaced 50 m apart in one 1.6 km cell, with a 90 m square top-down crop at the first lot, went from 227,072 wall triangles to 56,768 in one visible draw. Total wall batches for this dense synthetic case grew from 8 to 32.
+
+A Node 26 process built 40,000 synthetic lots across 256 tiles using the lot-tile-proxy test fixture, 200 lots per row at 30 m spacing. Both versions emitted 1,640,912 triangles. Attribute and index arrays fell from 104.27 to 79.22 MiB. Median process peak RSS across three launches fell from 530 to 234 MiB. A separate 4,096-lot comparison with ten asset types preserved indices, positions, colors, normals, UVs, decoded material roles and fade values. Browser heap includes unrelated simulation data and fluctuates with garbage collection.
+
+A separate run used a changed zoning dataset (306 tiles) during a world compilation. Three circuits of HI → Suropati close-up → Gambir → HI completed without a crash. The sampled JS heap reached 3,746 MiB in Suropati and ended at 2,388 MiB. Static GPU cache on return to HI measured 739, 803.1 and 803.1 MiB with zero reported failures or waiting entries. The cache counters cover managed geometry only. This short run cannot establish long-term stability or a lower browser heap ceiling.
+
+After recompiling both parcel variants, the first reload stopped at 66% because the generated site cohorts still referenced the previous parcel keys. Rebuilding the matching cohorts and running the site check restored loading. A fresh HI sampler completed with 17 FPS at AQ 2. A repeat during the concurrent repository test suite fell to 7.8 FPS at AQ 3 with a 105 ms CPU estimate. Both samples had zero failed cache requests. These windows use different workloads and are excluded from the 318-tile comparison.

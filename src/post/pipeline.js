@@ -311,8 +311,10 @@ class SceneRenderPass extends Pass {
     try {
       setOrthoDepth(depth, this.camera, U.uCamXZ.value);
       ctx.lotVisibility?.begin(this.camera, renderer.shadowMap);
+      ctx.treeVisibility?.begin(this.camera, renderer.shadowMap);
       renderer.render(this.scene, this.camera);
     } finally {
+      ctx.treeVisibility?.end();
       ctx.lotVisibility?.end();
       depth.w = 0;
       renderer.autoClear = oldAutoClear;

@@ -141,7 +141,7 @@ export function createGiantMeshSplitter(ctx, opts = {}) {
 // Split dense opaque landmark batches before merging, while primitive bounds
 // still exist. Keep each primitive intact and preserve source order in a bin.
 // The original key still owns LOD and streaming. Only draw bounds get tighter.
-function* splitLandmarkBin(key, part, depth) {
+function* splitLandmarkBin(key, part, depth, blockM) {
   if (part.length < 2) { yield [key, part]; return; }
   let vertices = 0, x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
   for (const g of part) {
@@ -154,6 +154,23 @@ function* splitLandmarkBin(key, part, depth) {
   const minVerts = depth === 0 ? 36000 : 54000;
   const minSpan = depth === 0 ? 320 : 220;
   if (depth >= 2 || vertices < minVerts || Math.max(x1 - x0, z1 - z0) < minSpan) { yield [key, part]; return; }
+  // Solid facades use stable street-block bins inside the original material
+  // and LOD cell. A remote outlier no longer shifts every split plane.
+  if (blockM && part[0].attributes.aArchM) {
+    const blocks = new Map();
+    for (const g of part) {
+      const { min, max } = g.boundingBox;
+      const x = Math.floor((min.x + max.x) * 0.5 / blockM);
+      const z = Math.floor((min.z + max.z) * 0.5 / blockM);
+      const id = x * 65536 + z;
+      let block = blocks.get(id);
+      if (!block) blocks.set(id, block = []);
+      block.push(g);
+    }
+    part.length = 0;
+    for (const block of blocks.values()) yield [key, block];
+    return;
+  }
   const xm = x1 - x0 >= minSpan ? (x1 + x0) * 0.5 : Infinity;
   const zm = z1 - z0 >= minSpan ? (z1 + z0) * 0.5 : Infinity;
   const bins = [[], [], [], []];
@@ -170,11 +187,11 @@ function* splitLandmarkBin(key, part, depth) {
   for (const bin of bins) if (bin.length) yield* splitLandmarkBin(key, bin, depth + 1);
 }
 
-export function* landmarkDrawGroups(cells, enabled = true) {
+export function* landmarkDrawGroups(cells, enabled = true, blockM = 0) {
   for (const entry of cells) {
     const [key, part] = entry;
     if (!enabled || part.length < 2) { yield entry; continue; }
-    yield* splitLandmarkBin(key, part, 0);
+    yield* splitLandmarkBin(key, part, 0, blockM);
   }
 }
 

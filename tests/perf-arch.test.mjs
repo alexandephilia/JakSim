@@ -290,7 +290,10 @@ test('Render-cycle pruning invariants: 1x tree windAt, <=900m tree tiles, dynami
   const lobe = tw.slice(tw.indexOf('function addVolLobe('), tw.indexOf('\n  }', tw.indexOf('function addVolLobe(')));
   assert.equal((lobe.match(/\baddCard\(/g) || []).length, 3, 'each foliage lobe must use three intersecting cards');
   assert.match(tw, /if \(far\) \{\s*addVolLobe\(V\(leanX, apexY, leanZ\)[^\n]+\s*for \(let i = 0; i < 3; i\+\+\) \{[^}]*addVolLobe\(ctr,/, 'far broadleaf canopy must retain its apex and three perimeter lobes');
-  assert.ok(tw.includes('uWindMeta.w') && tw.includes('const nearPpm = CFG.mobileLite ? 2.45 : 1.65;'), 'preserve LOD thresholds and weather rain-load droop');
+  assert.ok(tw.includes('uWindMeta.w'), 'preserve weather rain-load droop');
+  assert.ok(tw.includes('const nearPpm = CFG.mobileLite ? 2.65 : 2.25;'), 'preserve volumetric canopy thresholds');
+  assert.ok(tw.includes('tile._wantNear ? (ppmEff >= nearPpm * 0.92) : (ppmEff >= nearPpm * 1.08)'),
+    'preserve distinct zoom-out and zoom-in thresholds for each tile');
   assert.ok(tw.includes('chunkInstanced(lampMesh, 650)'), 'lampPole must chunk into <=650m spatial cells');
   const sw = fs.readFileSync(new URL('../src/atmosphere/sky-weather.js', import.meta.url), 'utf8');
   assert.ok(sw.includes('targetRainLoad') && sw.includes('_windState.rainLoad'), 'stepWindClock must drive diurnal wind speed and pack rain/storm load into uWindMeta.w');

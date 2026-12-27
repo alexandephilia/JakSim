@@ -24,7 +24,7 @@ import { DUKUH_PINGGIR_CURATION } from '../landmarks/dukuh-pinggir-plan.js?curat
 import { SENOPATI_KANO_CURATION } from '../landmarks/senopati-kano-plan.js?curation-only';
 import { ashtaOverlaps } from '../landmarks/ashta-podium-plan.js';
 import { resolveAtlasGroundRings } from '../arch/petojo-road-clearance.js';
-import { enforceZonePolicyOnRecord, RESTRICTED_COMPOUNDS } from '../arch/zone-policy.js';
+import { enforceZonePolicyOnRecord, queryRestrictedCompound, RESTRICTED_COMPOUNDS } from '../arch/zone-policy.js';
 import { STREET_LOTS } from '../../data/street-lots.js';
 import { blockFinish, planMassing } from './massing-variants.js';
 import * as THREE from 'three';
@@ -2237,16 +2237,20 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
       if (!roadIntel.queryGroundRoad(c0[0], c0[1], { driveOnly: false, maxDist: 36 })) { purgeStats.roadlessOrphan++; continue; }
     }
     purgeStats.crookedAnonReplaced++;
-    purgedEvidence.push({
-      cx: c0[0], cz: c0[1],
-      h: r.h || 6,
-      t: r.t || '',
-      n: r.n || '',
-      typ: r._parcelTyp || '',
-      resTier: r._parcelResTier || '',
-      groupKind: r._parcelGroupKind || 0,
-      zone: r.zone || '',
-    });
+    const rawT = String(r.t || '').toLowerCase();
+    const isNonResInstitutional = /^(government|government_office|civic|public|embassy|military|police|fire_station|museum|stadium|grandstand|sports_centre|arena|train_station|transportation|hospital|university|college|mall|power_substation|roof|canopy|parking|garage|industrial|warehouse|service)$/.test(rawT);
+    if (!isNonResInstitutional && !queryRestrictedCompound(c0[0], c0[1], rings0, true)) {
+      purgedEvidence.push({
+        cx: c0[0], cz: c0[1],
+        h: r.h || 6,
+        t: r.t || '',
+        n: r.n || '',
+        typ: r._parcelTyp || '',
+        resTier: r._parcelResTier || '',
+        groupKind: r._parcelGroupKind || 0,
+        zone: r.zone || '',
+      });
+    }
   }
   // Road-Intelligence-Aware Zoning Grid + 27-Asset Modular Architectural Lots (active by default; ?zoning=0 to pause):
   ctx.fuelSites = fuelSites(ctx);

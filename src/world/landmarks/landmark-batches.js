@@ -49,7 +49,8 @@ export function createLandmarkBatches(ctx, details, depth, cloneRangka, interact
   const { mobileLite, mobileUltra } = ctx.CFG || {};
   function* flush(cells, base, rk, policy, collapsed, skip = false) {
     const macro = !policy;
-    for (const [key, part] of landmarkDrawGroups(cells, !skip && (macro || collapsed))) {
+    const blockM = collapsed ? (macro ? 256 : DETAIL_CELL_M / 2) : 0;
+    for (const [key, part] of landmarkDrawGroups(cells, !skip && (macro || collapsed), blockM)) {
       if (interactive) yield;
       if (!skip) {
         const g = yield* mergeLandmarkParts(part, interactive);

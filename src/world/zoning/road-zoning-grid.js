@@ -42,16 +42,51 @@ const SIDEWALK_ROAD_SET = new Set(SIDEWALK_ROAD_CLASSES);
 
 const ROAD_RANK = Object.freeze({
   primary: 1,
-  trunk: 2,
   secondary: 2,
   tertiary: 3,
   residential: 4,
   unclassified: 5,
   living_street: 6,
-  service: 7,
 });
 
-const PARK_OR_OPEN_RE = /^(pk|pa|sp|gr|cem|pl|golf|pitch|park|garden|cemetery)$/;
+// Internal superblock / mega-mall / state-ceremonial / protocol road names that must NEVER spawn roadside houses/rukos
+const SUPERBLOCK_ROAD_RE = /\b(podomoro avenue|mediterania garden|taman anggrek|central park|neo soho|hublife|senayan city|plaza senayan|pacific place|scbd|sudirman central business district|epicentrum|grand indonesia|plaza indonesia|kuningan city|kota kasablanka|gandaria city|madison park|medan merdeka|lapangan banteng|jalan perwira|jalan katedral|jalan gerbang pemuda|jalan lapangan tembak senayan|jalan pintu satu senayan|jalan asia afrika|jalan tinju|jalan manila|jalan jakarta|jalan mohammad husni thamrin|jalan jenderal sudirman|jalan jenderal gatot subroto)\b|^jalan veteran(?:\s+(?:i|ii|iii))?$|^jalan pejambon(?:\s+i)?$/i;
+
+// Verified mega-mall / superblock / state-civic / parliament / sports compound envelopes where modular replacement houses/rukos are strictly forbidden
+const SUPERBLOCK_NO_ZONING_BOXES = Object.freeze([
+  [-4425, -1055, -3910, -490], // Podomoro City: Central Park Mall, Neo Soho, Pullman, APL Tower, Tribeca, Mediterania Garden 1 & 2, Madison Park
+  [-4028, -755, -3760, -412],  // Mall Taman Anggrek & 8 Condo Towers (Vanda..Cattleya)
+  [-4080, -438, -3922, -342],  // Taman Anggrek Residences & Hublife Mall
+  // Gambir / Medan Merdeka / Istana / Banteng / Pejambon Government Precinct
+  [-745, -1765, 295, -1330],   // Istana Kepresidenan, Setneg, Mahkamah Agung, Kemendagri, LAN, Mabes AD, Veteran I-III
+  [-765, -1385, -480, -295],   // Medan Merdeka Barat: Kemenko PMK, RRI, MK, Kemenko Perekonomian, Museum Nasional, Kemenhan, Sapta Pesona, Indosat
+  [-765, -415, 615, -195],     // Medan Merdeka Selatan & Ridwan Rais: Bank Indonesia, BSI, Danareksa, BUMN, Telkom STO, Perpusnas, Balai Kota, Lemhannas, Kedubes AS, Kemendag
+  [535, -540, 765, -445],      // Kementerian Kelautan & Perikanan (Mina Bahari 1-4)
+  [245, -1355, 615, -360],     // Medan Merdeka Timur: Stasiun Gambir, Kemenhub, KOSTRAD, Pertamina, Itjen Kemendagri, Galeri Nasional, GPIB Immanuel
+  [265, -1725, 1165, -1175],   // Masjid Istiqlal, Katedral, Kemenag, Lapangan Banteng, Hotel Borobudur, Kemenkeu (AA Maramis / DJKN)
+  [565, -1200, 1030, -865],    // Kemenlu RI, Gedung Pancasila, RSPAD Gatot Soebroto
+  // DPR / MPR RI + Manggala Wanabakti (KLHK) + TVRI + Kemenpora + Senayan Park (SPARK)
+  [-3435, 2500, -2715, 3420],  // DPR/MPR RI, KLHK Manggala Wanabakti, Lapangan Tembak, Kemenpora, TVRI (clean west of Pejompongan)
+  [-2720, 2870, -2430, 3420],  // DPR East, Danau Sentani, The Dome, Senayan Park (SPARK), Lapangan Hoki GBK (clean south of Pejompongan)
+  // Senayan / GBK / Malls / Hotels / Golf / Kemendikbud / The Sultan
+  [-3395, 3420, -3180, 4160],  // Senayan National Golf Club & Hotel Mulia (clean east of Patal Senayan)
+  [-3455, 4150, -2565, 4865],  // Fairmont, Plaza Senayan, Sentral Senayan 1-3, Arcadia, Wisma Serbaguna, ARTOTEL, Kemendikbud A-F, FX Mall, Ratu Plaza, Summitmas
+  [-3455, 4750, -2830, 4945],  // Senayan City, SCTV Tower, Panin Tower, STC Senayan, Panin Bank Center, Bundaran Senayan
+  [-2365, 3420, -2015, 4240],  // Jakarta Convention Center (JCC), Parkir Timur Senayan, The Sultan Hotel & Residence (clean west of Benhil)
+  // SCBD & Semanggi Superblocks
+  [-2485, 4330, -1655, 5040],  // SCBD: Pacific Place, Ritz-Carlton, IDX/BEI, Menara Mandiri, Energy, Equity, Artha Graha, Capital, Grand Lucky, SCBD Park, District 8
+  [-1525, 3850, -1330, 4175],  // Plaza Semanggi, Universitas Atmajaya, Mangkuluhur City
+  // Thamrin / Bundaran HI Mega-Malls
+  [-950, 980, -370, 1495],     // Plaza Indonesia, Grand Hyatt, Keraton, Pullman, Hotel Indonesia Kempinski, Grand Indonesia, Menara BCA, Mandarin Oriental
+  [-468, 395, -355, 532],      // Sarinah & Parkir Sarinah
+  [-1410, 1135, -1060, 1340],  // Thamrin City
+]);
+
+const MEGA_SITE_NAME_RE = /\b(mall|mal|plaza|city|park|soho|hublife|anggrek|hotel|tower|apartemen|apartment|residences?|condo|hospital|rumah sakit|rsud|universitas|campus|kampus|stasiun|terminal|stadion|stadium|grand indonesia|senayan|scbd|pacific place|epicentrum|kementerian|kementrian|istana|mahkamah|dpr|mpr|tvri|mabes|pertamina|lemhannas|perpusnas|balai kota|katedral|istiqlal)\b/i;
+
+const NON_RES_EVIDENCE_T_RE = /^(government|government_office|civic|public|embassy|military|police|fire_station|museum|stadium|grandstand|sports_centre|arena|train_station|transportation|hospital|university|college|mall|power_substation|roof|canopy|parking|garage|industrial|warehouse|service)$/i;
+
+const PARK_OR_OPEN_RE = /^(pk|pa|sp|gr|cem|pl|fo|pi|gd|rg|pv|pf|sc|golf|pitch|park|garden|cemetery)$/;
 
 // Asset catalog specs (footprint W x D in meters, height, zone family, corner capability, optional official brand signboard mount)
 export const LOT_ASSET_SPECS = Object.freeze({
@@ -373,12 +408,23 @@ export function buildRoadZoningGrid({
   const ECS = opts.EVIDENCE_CELL_M;
   const ik = (gx, gz) => (gx + 8192) * 16384 + (gz + 8192);
 
+  const inSuperblockCompound = (x, z, pad = 0) => {
+    for (let i = 0; i < SUPERBLOCK_NO_ZONING_BOXES.length; i++) {
+      const b = SUPERBLOCK_NO_ZONING_BOXES[i];
+      if (x + pad >= b[0] && x - pad <= b[2] && z + pad >= b[1] && z - pad <= b[3]) return true;
+    }
+    return false;
+  };
+
   // 1) 16 m Urban Evidence Grid (from real purged OSM/Overture urban footprints + semantic building tags)
   const useRdtr = opts.useRdtr ?? ((REC.r?.length || 0) >= 50);
   const rdtrLookup = (x, z) => (useRdtr ? queryRdtrAt(x, z) : { cls: 0, kb: 0, buildable: false, blocked: false });
   const evGrid = new Map();
   for (let i = 0; i < purgedEvidence.length; i++) {
     const e = purgedEvidence[i];
+    const rawT = String(e.t || '').toLowerCase();
+    if (rawT && NON_RES_EVIDENCE_T_RE.test(rawT)) continue;
+    if (inSuperblockCompound(e.cx, e.cz, 0) || queryRestrictedCompound(e.cx, e.cz, null, true)) continue;
     const gx = Math.floor(e.cx / ECS), gz = Math.floor(e.cz / ECS);
     const k = ik(gx, gz);
     let cell = evGrid.get(k);
@@ -436,35 +482,53 @@ export function buildRoadZoningGrid({
   };
 
   const keptGrid = new Map();
+  let maxSiteGap = opts.MIN_KEPT_BLDG_GAP_M;
   for (let i = 0; i < keptBuildings.length; i++) {
     const b = keptBuildings[i];
     const rg = b._rings?.[0] || (b.r?.[0] ? flatToRing(b.r[0], Qd) : null);
     if (!rg || rg.length < 3) continue;
     const bb = ringBBox(rg);
-    insertBox(keptGrid, { ...bb, ring: rg }, 2.0);
+    let area = b._A || 0;
+    if (!area) {
+      let a2 = 0;
+      for (let k = 0; k < rg.length; k++) {
+        const p = rg[k], q = rg[(k + 1) % rg.length];
+        a2 += p[0] * q[1] - q[0] * p[1];
+      }
+      area = Math.abs(a2) * 0.5;
+    }
+    const bh = Number(b.h) || 0;
+    const bName = String(b.n || '');
+    const isMega = area >= 1800 || bh >= 36 || MEGA_SITE_NAME_RE.test(bName);
+    const isMajor = !isMega && (bh >= 16 || area >= 500 || !!b.own || !!b._bespoke);
+    const siteGap = isMega ? 16.0 : (isMajor ? 6.0 : opts.MIN_KEPT_BLDG_GAP_M);
+    if (siteGap > maxSiteGap) maxSiteGap = siteGap;
+    insertBox(keptGrid, { ...bb, ring: rg, siteGap }, siteGap + 2.0);
   }
   const hitsKeptBuilding = (obb, gap) => {
-    const gx0 = Math.floor((obb.x0 - gap) / CS), gx1 = Math.floor((obb.x1 + gap) / CS);
-    const gz0 = Math.floor((obb.z0 - gap) / CS), gz1 = Math.floor((obb.z1 + gap) / CS);
+    const searchPad = Math.max(gap, maxSiteGap);
+    const gx0 = Math.floor((obb.x0 - searchPad) / CS), gx1 = Math.floor((obb.x1 + searchPad) / CS);
+    const gz0 = Math.floor((obb.z0 - searchPad) / CS), gz1 = Math.floor((obb.z1 + searchPad) / CS);
     for (let gx = gx0; gx <= gx1; gx++) {
       for (let gz = gz0; gz <= gz1; gz++) {
         const arr = keptGrid.get(ik(gx, gz));
         if (!arr) continue;
         for (let i = 0; i < arr.length; i++) {
           const kb = arr[i];
-          if (obb.x1 + gap < kb.x0 || obb.x0 - gap > kb.x1 || obb.z1 + gap < kb.z0 || obb.z0 - gap > kb.z1) continue;
+          const effGap = Math.max(gap, kb.siteGap || 0);
+          if (obb.x1 + effGap < kb.x0 || obb.x0 - effGap > kb.x1 || obb.z1 + effGap < kb.z0 || obb.z0 - effGap > kb.z1) continue;
           // A narrow wing can cross between all nine sample points. Test every
           // segment against the padded parcel on both box axes and its normal.
-          if (pointInRing(obb.cx,obb.cz,kb.ring)) return true;
-          const w=obb.hw+gap,d=obb.hd+gap;
-          for (let k=0,j=kb.ring.length-1;k<kb.ring.length;j=k++) {
-            const a=kb.ring[j], b=kb.ring[k];
-            const x=a[0]-obb.cx,z=a[1]-obb.cz;
-            const u=x*obb.ux+z*obb.uz,v=x*obb.vx+z*obb.vz;
-            const dx=b[0]-a[0], dz=b[1]-a[1];
-            const du=dx*obb.ux+dz*obb.uz,dv=dx*obb.vx+dz*obb.vz;
-            if (Math.abs(2*u+du)>2*w+Math.abs(du) || Math.abs(2*v+dv)>2*d+Math.abs(dv)) continue;
-            if (Math.abs(u*dv-v*du)<=w*Math.abs(dv)+d*Math.abs(du)) return true;
+          if (pointInRing(obb.cx, obb.cz, kb.ring)) return true;
+          const w = obb.hw + effGap, d = obb.hd + effGap;
+          for (let k = 0, j = kb.ring.length - 1; k < kb.ring.length; j = k++) {
+            const a = kb.ring[j], b = kb.ring[k];
+            const x = a[0] - obb.cx, z = a[1] - obb.cz;
+            const u = x * obb.ux + z * obb.uz, v = x * obb.vx + z * obb.vz;
+            const dx = b[0] - a[0], dz = b[1] - a[1];
+            const du = dx * obb.ux + dz * obb.uz, dv = dx * obb.vx + dz * obb.vz;
+            if (Math.abs(2 * u + du) > 2 * w + Math.abs(du) || Math.abs(2 * v + dv) > 2 * d + Math.abs(dv)) continue;
+            if (Math.abs(u * dv - v * du) <= w * Math.abs(dv) + d * Math.abs(du)) return true;
           }
         }
       }
@@ -513,7 +577,7 @@ export function buildRoadZoningGrid({
     if (rg.length < 3) continue;
     const bb = ringBBox(rg);
     if (PARK_OR_OPEN_RE.test(a.t || '')) insertBox(parkGrid, { ...bb, ring: rg }, 2.0);
-    else if (a.t === 'w') insertBox(waterPolyGrid, { ...bb, ring: rg }, 4.0);
+    else if (a.t === 'w' || a.t === 'wa') insertBox(waterPolyGrid, { ...bb, ring: rg }, 4.0);
   }
   const hiRec = ctx?.state?.HIREC || null;
   const hiRing = hiRec?.r?.[0] ? flatToRing(hiRec.r[0], Qd) : null;
@@ -688,11 +752,26 @@ export function buildRoadZoningGrid({
     return true;
   };
 
+  const hitsRestrictedCompound = (obb, pad = 2.5) => {
+    if (queryRestrictedCompound(obb.cx, obb.cz, null, true)) return true;
+    const hw = obb.hw + pad, hd = obb.hd + pad;
+    const ux = obb.ux * hw, uz = obb.uz * hw;
+    const vx = obb.vx * hd, vz = obb.vz * hd;
+    if (queryRestrictedCompound(obb.cx + ux + vx, obb.cz + uz + vz, null, true)) return true;
+    if (queryRestrictedCompound(obb.cx - ux + vx, obb.cz - uz + vz, null, true)) return true;
+    if (queryRestrictedCompound(obb.cx + ux - vx, obb.cz + uz - vz, null, true)) return true;
+    if (queryRestrictedCompound(obb.cx - ux - vx, obb.cz - uz - vz, null, true)) return true;
+    return false;
+  };
+
+  const hasPurgedEvidenceAt = (x, z) => queryEvidence(x, z).count >= 1;
   const minX = slab[0] + 60, minZ = slab[1] + 60, maxX = slab[2] - 60, maxZ = slab[3] - 60;
   const isLotValid = (obb, roadPad, lotGap, owner = null) => {
     if (obb.cx < minX || obb.cx > maxX || obb.cz < minZ || obb.cz > maxZ) return false;
     const rad = Math.max(obb.hw, obb.hd);
-    if (queryRestrictedCompound(obb.cx, obb.cz, null, true)) return false;
+    if (inSuperblockCompound(obb.cx, obb.cz, rad + 1.0)) return false;
+    if (hitsRestrictedCompound(obb, 2.5)) return false;
+    if (purgedEvidence.length > 0 && !hasPurgedEvidenceAt(obb.cx, obb.cz)) return false;
     if (isInsideRoundabout(obb.cx, obb.cz, motorRoundabouts, rad + 1.5)) return false;
     if (inSterileRect(obb.cx, obb.cz, rad + 0.8)) return false;
     if (inParkOrWater(obb.cx, obb.cz, rad + 1.2)) return false;
@@ -724,8 +803,8 @@ export function buildRoadZoningGrid({
     const cls = String(rd.c || '').toLowerCase();
     const rank = ROAD_RANK[cls];
     if (!rank || roundaboutIds.has(rd.id)) continue;
-    if (cls === 'service' && (rd.sv === 'parking_aisle' || rd.sv === 'driveway')) continue;
-    const roadW = Number(rd.w) > 0 ? Number(rd.w) : (cls === 'living_street' ? 2.4 : cls === 'service' ? 3.5 : 5.5);
+    if (rd.n && SUPERBLOCK_ROAD_RE.test(rd.n)) continue;
+    const roadW = Number(rd.w) > 0 ? Number(rd.w) : (cls === 'living_street' ? 2.4 : 5.5);
     const hasSw = SIDEWALK_ROAD_SET.has(cls);
     const isTightGang = (cls === 'living_street' && roadW <= 2.4) || (cls === 'service' && roadW <= 3.6);
     // Give every building asset real Jakarta frontage breathing room behind the 3D sidewalk (2.10 m) or local road shoulder/kerb!
@@ -928,13 +1007,13 @@ export function buildRoadZoningGrid({
       const inX = nx0 * side, inZ = nz0 * side; // points from street into corner block
       const fx = -inX, fz = -inZ;               // outward front normal facing prim street!
 
-      // Determine zone & corner asset (OSM evidence OR official DKI RDTR buildable sub-zone; RDTR H.*/B.* strictly blocks!)
+      // Strict Replacement-Only Guard: ONLY place a corner lot where purged generic OSM buildings actually stood!
       const probeX = prim.x + prim.tx * 12 + inX * 10;
       const probeZ = prim.z + prim.tz * 12 + inZ * 10;
       const rdtrC = rdtrLookup(probeX, probeZ);
       if (rdtrC.blocked) continue;
       const ev = queryEvidence(probeX, probeZ);
-      if (ev.count < 1 && !rdtrC.buildable) continue;
+      if (ev.count < 2) continue;
       const zLabel = zoneAt ? zoneAt(probeX, probeZ) : 'mixed';
       if (zLabel === 'park') continue;
 
@@ -1014,7 +1093,7 @@ export function buildRoadZoningGrid({
         const rdtr = rdtrLookup(probeX, probeZ);
         if (rdtr.blocked) { s += 8.0; continue; }
         const ev = queryEvidence(probeX, probeZ);
-        if (ev.count < 1 && !rdtr.buildable) { s += 6.0; continue; }
+        if (ev.count < 1) { s += 6.0; continue; }
         const zLabel = zoneAt ? zoneAt(probeX, probeZ) : 'mixed';
         if (zLabel === 'park') { s += 8.5; continue; }
 
@@ -1066,7 +1145,7 @@ export function buildRoadZoningGrid({
           const localFood=pickDistinct(POOLS['ID-culinary'],hA,lastAssetId);
           const strip=pickDistinct(STRIP_IDS,hash01(px,pz,147),lastAssetId);
           candidates = [
-            ...(mainStreet && (isCbdDist || ev.med>0 || zLabel==='cbd') && hD<.23 && remSeg>=13
+            ...(mainStreet && (isCbdDist || rdtrIsComm || rdtrIsHighRes || ev.med>0 || zLabel==='cbd') && hD<.23 && remSeg>=13
               ? [{id:hA<.5?'apt_familymart':'apt_indomaret',gap:.36}] : []),
             ...(tryBrand ? [{ id: brandPick, gap: 0.28, compact: false }] : []),
             ...(hD<.72 ? [{id:strip,gap:.22}] : []),
