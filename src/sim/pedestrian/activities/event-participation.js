@@ -18,6 +18,7 @@ export function createEventParticipationHook({ ctx, navWorld, spatialHash } = {}
   function _startCurbReturn(h) {
     if (!h) return;
     h._eventAction = null;
+    if (h.active === false || h._disintegrated || h._absorbedByVoid || h._physActive || h._inVoidPull) { h._eventTask = null; return; }
     if (navWorld) {
       navWorld.sample(h.x, h.z, h.y, _curbSmp);
       if (_curbSmp.walkable && !_curbSmp.isRoad && !_curbSmp.isBusway) {
@@ -25,7 +26,7 @@ export function createEventParticipationHook({ ctx, navWorld, spatialHash } = {}
       }
       if (navWorld.findNearestWalkable(h.x, h.z, 20, 0.45, _curbSnap).found) {
         h._eventTask = 'return_to_curb';
-        h._curbReturnX = _curbSnap.x; h._curbReturnZ = _curbSnap.z; h._curbReturnY = _curbSnap.y;
+        h._curbReturnX = _curbSnap.x; h._curbReturnZ = _curbSnap.z;
         h.currentActivity = 'Kembali ke trotoar setelah event';
         return;
       }
@@ -56,21 +57,21 @@ export function createEventParticipationHook({ ctx, navWorld, spatialHash } = {}
     });
   }
 
-  function _stepToward(h, tx, tz, ty, maxSpd, minSpd, dt, checkWalk) {
+  function _stepToward(h, tx, tz, maxSpd, minSpd, dt, returning = false) {
     const dx = tx - h.x, dz = tz - h.z, dist = Math.hypot(dx, dz);
-    if (dist <= 0.42) return 0;
-    const inv = 1 / dist, spd = Math.min(maxSpd, Math.max(minSpd, dist * 1.4));
-    const step = Math.min(dist, spd * Math.max(dt, 1e-3));
+    const inv = dist ? 1 / dist : 0, spd = Math.min(maxSpd, Math.max(minSpd, dist * 1.4));
+    const step = Math.min(dist, spd * dt);
     const nx = h.x + dx * inv * step, nz = h.z + dz * inv * step;
-    if (checkWalk && navWorld) {
-      navWorld.sample(nx, nz, h.y, _curbSmp);
-      if (!_curbSmp.walkable || _curbSmp.isRoad || _curbSmp.isBusway || _curbSmp.surf === SURF_SOLID) return -1;
-      if (spatialHash?.hasBodyCollision(h, nx, nz, _curbSmp.y, MIN_HUMAN_SEP_M * 0.96)) { h.vx = h.vz = h.speed = 0; return 1; }
-      h.y += (_curbSmp.y - h.y) * Math.min(1, dt * 10);
-    } else if (Number.isFinite(ty)) h.y += (ty - h.y) * Math.min(1, dt * 10);
+    h.vx = h.vz = h.speed = 0;
+    if (!navWorld || navWorld.isInCertifiedRegion?.(nx, nz) === false) return -1;
+    navWorld.sample(nx, nz, h.y, _curbSmp);
+    if (_curbSmp.isBusway || _curbSmp.surf === SURF_SOLID || Math.abs(_curbSmp.y - h.y) > 0.35) return -1;
+    if (_curbSmp.isRoad ? !returning || step === dist : !_curbSmp.walkable) return -1;
+    if (spatialHash?.hasBodyCollision(h, nx, nz, _curbSmp.y, MIN_HUMAN_SEP_M)) return 1;
+    h.y = _curbSmp.y;
     h.x = nx; h.z = nz; h.vx = dx * inv * spd; h.vz = dz * inv * spd; h.speed = spd;
     h.yaw = Math.atan2(-h.vz, h.vx);
-    return 1;
+    return step === dist ? 0 : 1;
   }
 
   function evaluatePedEventStep(h, dt, inDisaster = false) {
@@ -79,11 +80,10 @@ export function createEventParticipationHook({ ctx, navWorld, spatialHash } = {}
 
     if (h._eventTask === 'return_to_curb') {
       const tx = h._curbReturnX ?? h.x, tz = h._curbReturnZ ?? h.z;
-      if (_stepToward(h, tx, tz, h._curbReturnY, 2.15, 1.15, dt, false) === 0) {
-        h.x = tx; h.z = tz;
-        if (Number.isFinite(h._curbReturnY)) h.y = h._curbReturnY;
+      const mv = _stepToward(h, tx, tz, 2.15, 1.15, dt, true);
+      if (mv < 0) _startCurbReturn(h);
+      if (mv === 0) {
         h.vx = 0; h.vz = 0; h.speed = 0; h._eventTask = null; h.needsReplan = true;
-        return false;
       }
       return true;
     }
@@ -97,10 +97,9 @@ export function createEventParticipationHook({ ctx, navWorld, spatialHash } = {}
       const ev = dir.activeEvents.find((e) => e.id === cur.eventId);
       if (!ev || ev.state !== 'ACTIVE') { releasePed(h); return h._eventTask === 'return_to_curb'; }
       if (cur.kind === AFF_CITIZEN_EVENT_ROLE) {
-        const mv = _stepToward(h, cur.x, cur.z, cur.y, 1.65, 0.85, dt, true);
+        const mv = _stepToward(h, cur.x, cur.z, 1.65, 0.85, dt);
         if (mv < 0) { releasePed(h); return false; }
         if (mv === 0) {
-          h.x = cur.x; h.z = cur.z; if (Number.isFinite(cur.y)) h.y = cur.y;
           h.vx = 0; h.vz = 0; h.speed = 0; h.yaw = cur.faceYaw ?? h.yaw;
           h._eventAction = cur.action || 'chat';
         } else { h._eventAction = null; }
@@ -108,10 +107,13 @@ export function createEventParticipationHook({ ctx, navWorld, spatialHash } = {}
         return true;
       }
       const d = ev.data || {};
-      const tx = ev.x - (d.tx || 1) * 2.4, tz = ev.z - (d.tz || 0) * 2.4;
-      if (_stepToward(h, tx, tz, NaN, 2.1, 0.8, dt, false) === 0) {
-        h.x = tx; h.z = tz; h.vx = 0; h.vz = 0; h.speed = 0.85;
-        h.yaw = Math.atan2(-(d.tz || 0), d.tx || 1);
+      const slot = d.pushSlots?.find(s => s.id === h.id);
+      if (!slot) { releasePed(h); return false; }
+      const mv = _stepToward(h, slot.x, slot.z, 2.1, 0.8, dt);
+      if (mv < 0) { releasePed(h); return false; }
+      if (mv === 0) {
+        h.vx = h.vz = h.speed = 0;
+        h.yaw = Math.atan2(-(d.tz ?? 0), d.tx ?? 1);
       }
       h.currentActivity = 'Membantu dorong mobil mogok';
       return true;
@@ -122,7 +124,8 @@ export function createEventParticipationHook({ ctx, navWorld, spatialHash } = {}
     for (let i = 0; i < _candAff.length; i++) {
       const aff = _candAff[i];
       if ((aff.kind !== AFF_HELP_PUSH_CAR && aff.kind !== AFF_CITIZEN_EVENT_ROLE) || typeof aff.onClaim !== 'function') continue;
-      if (aff.onClaim(h.id)) {
+      if (aff.kind === AFF_HELP_PUSH_CAR && navWorld?.isSegmentWalkable?.(h.x, h.z, aff.x, aff.z, false) === false) continue;
+      if (aff.onClaim(h.id, h)) {
         _activeByPed.set(h.id, aff); _pedRefById.set(h.id, h);
         h._eventTask = aff.kind; h.currentActivity = aff.activity || 'Menuju mobil mogok';
         return true;

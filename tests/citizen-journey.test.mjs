@@ -240,6 +240,25 @@ test('a scheduled night worker can enter the assigned office after hours, never 
   assert.equal(l.enterBuilding(0,work,110,50),false);
 });
 
+test('night access does not bypass capacity, hazards or admission for other citizens', () => {
+  for (const blocked of ['destroyed', 'burning', 'contaminated', 'blackout', 'full']) {
+    const { l, home, work } = fixture();
+    const office = l.registry.items[work];
+    if (blocked === 'full') {
+      office.capacity = 1;
+      assert.equal(l.registry.enterBuilding(98, work), true);
+    }
+    office.isClosed = office._schedClosed = true;
+    l._setTrait(0, 4, 255);
+    assert.equal(l.registry.enterBuilding(99, work), false);
+    assert.equal(l.enterBuilding(0, home, 0, 12), true);
+    if (blocked !== 'full') office[blocked] = true;
+    assert.equal(l.enterBuilding(0, work, 11, 80), false, blocked);
+    assert.equal(l.insideAffId[0], home);
+    assert.equal(office.isClosed, true);
+  }
+});
+
 test('a sleeping citizen stays inside and leaves on the morning clock with the same identity',()=>{
   const {l,home,work}=fixture();
   l.promoteCitizen(0,TIER_MICRO,0);

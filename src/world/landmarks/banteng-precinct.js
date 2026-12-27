@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { civicKit } from './civic-kit.js';
 import { streetKit } from './grogol-campus.js';
 import { createJakartaUrbanProps } from './jakarta-urban-props.js';
-import { flowerKit } from './street-lots.js';
+import { flowerKit, isCleanSlateRoadside } from './street-lots.js';
 import { buildFencedTennisCourt } from './tectonic-grammar.js';
 import { measure3DText, mk3DChannelMat } from './text-3d.js';
 import { initBantengBuildings } from './banteng-buildings.js';
@@ -73,15 +73,18 @@ export function initBantengPrecinct(ctx) {
   /* Park furniture, stalls, names */
   for (const [x, z, a] of P.lamps) props.putHeritageLamp(x, z, 0.1, a); for (const [x, z, a] of P.benches) props.putBenchAndBins(x, z, a, 0.1); for (const [x, z, a, n] of P.beds) bed(frame(x, z, a), 0, 0, 0.22, 4.4, 1.2, n & 7);
   for (const [x, z] of P.gazebos) { site(stoneLM, cyl(x, z, -0.15, 0.5, 3.6, 3.6, 8)); for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4 + Math.PI / 8; site(white, cyl(x + Math.cos(a) * 3, z + Math.sin(a) * 3, 0.3, 2.9, 0.12, 0.12, 8)); } site(tile, new THREE.ConeGeometry(4.3, 1.9, 8).rotateY(Math.PI / 8).translate(x, 4.1, z)); site(wood, cyl(x, z, 0.35, 0.5, 1.2, 1.2, 12)); }
-  P.kiosks.forEach(([x, z], i) => { const f = frame(x, z, i * 0.7), m = tents[i % 4]; site(pave, box(f, 0, 0, -0.15, 4.2, 0.28, 3.4)); site(white, box(f, 0, -0.5, 0.1, 3, 2.3, 1.8)); site(m, box(f, 0, 0.15, 2.4, 3.8, 0.12, 3)); site(wood, box(f, 0, 0.6, 0.9, 2.6, 0.1, 0.5)); site(lampLM, box(f, 0, 0.42, 2.1, 2.2, 0.12, 0.06)); for (const u of [-1.2, 0.2, 1.3]) site(m, cyl(...f.P(u, 1.3), 0.1, 0.45, 0.17, 0.15, 8)); });
+  const cleanRoadside = isCleanSlateRoadside(ctx);
+  if (!cleanRoadside) P.kiosks.forEach(([x, z], i) => { const f = frame(x, z, i * 0.7), m = tents[i % 4]; site(pave, box(f, 0, 0, -0.15, 4.2, 0.28, 3.4)); site(white, box(f, 0, -0.5, 0.1, 3, 2.3, 1.8)); site(m, box(f, 0, 0.15, 2.4, 3.8, 0.12, 3)); site(wood, box(f, 0, 0.6, 0.9, 2.6, 0.1, 0.5)); site(lampLM, box(f, 0, 0.42, 2.1, 2.2, 0.12, 0.06)); for (const u of [-1.2, 0.2, 1.3]) site(m, cyl(...f.P(u, 1.3), 0.1, 0.45, 0.17, 0.15, 8)); });
   for (const [x, z, t, nx, nz] of P.names) { const h = Math.min(0.9, 10 / measure3DText(t, 1, 0.12)), w = measure3DText(t, h, 0.12) + 1.4, f = outFrame(x, z, nx, nz); site(stoneLM, box(f, 0, 0, -0.15, w + 0.6, 0.6, 1.8)); site(basalt, box(f, 0, 0, 0.4, w, 1.5, 0.6)); text(letter, t, f, 0, 0.32, 1.12, h, -1); bed(f, 0, 1.5, 0.2, w, 1, 2); }
   for (const [x, z, a] of P.haltes) props.putHalteFeeder(x, z, a);
 
   /* Streets round the park */
   const hash = (a, b) => { const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return s - Math.floor(s); };
-  for (const [x, z, a] of P.streets.hedges) { const f = frame(x, z, a); site(stoneLM, box(f, 0, 0, -0.15, 4.8, 0.42, 1.2)); for (let k = 0; k < 3; k++) site(hedge, box(f, (k - 1) * 1.5, 0, 0.25, 1.48, 0.6 + hash(x + k, z) * 0.25, 0.9)); }
-  for (const [x, z, a, i] of P.streets.beds) { bed(frame(x, z, a), 0, 0, 0.2, 4.2, 1.1, i); if (i % 10 === 2) moto(...frame(x, z, a).P(-1.5, 2.6), a, 3); }
-  for (const [x, z, a, i] of P.streets.parterres) { const f = frame(x, z, a); if (i % 3) { bed(f, 0, 0, 0.15, 3.4, 1.4, i); continue; } site(stoneLM, cyl(x, z, -0.15, 0.45, 2.3, 2.3, 16)); site(turf, cyl(x, z, 0.25, 0.14, 2.15, 2.15, 16)); for (const v of [0, 1]) bed(f, 0, v - 0.5, 0.4, 2.4, 0.8, i + v, false); }
+  if (!cleanRoadside) {
+    for (const [x, z, a] of P.streets.hedges) { const f = frame(x, z, a); site(stoneLM, box(f, 0, 0, -0.15, 4.8, 0.42, 1.2)); for (let k = 0; k < 3; k++) site(hedge, box(f, (k - 1) * 1.5, 0, 0.25, 1.48, 0.6 + hash(x + k, z) * 0.25, 0.9)); }
+    for (const [x, z, a, i] of P.streets.beds) { bed(frame(x, z, a), 0, 0, 0.2, 4.2, 1.1, i); if (i % 10 === 2) moto(...frame(x, z, a).P(-1.5, 2.6), a, 3); }
+    for (const [x, z, a, i] of P.streets.parterres) { const f = frame(x, z, a); if (i % 3) { bed(f, 0, 0, 0.15, 3.4, 1.4, i); continue; } site(stoneLM, cyl(x, z, -0.15, 0.45, 2.3, 2.3, 16)); site(turf, cyl(x, z, 0.25, 0.14, 2.15, 2.15, 16)); for (const v of [0, 1]) bed(f, 0, v - 0.5, 0.4, 2.4, 0.8, i + v, false); }
+  }
   initBantengBuildings(ctx, P.K, buildFencedTennisCourt);
   (ctx.state.EXTRA_TREES ||= []).push(...[...P.streets.trees, ...P.trees, ...P.shrubs].map(([x, z, sp, sc]) => [x, z, sp, sc, 0.9, 2]));
 }

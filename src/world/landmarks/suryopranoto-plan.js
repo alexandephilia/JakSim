@@ -1,3 +1,5 @@
+import { runRegionalSlices } from './regional-slices.js';
+
 /**
  * Jl. Suryopranoto + Jl. Balikpapan Raya (Petojo, Harmoni to Cideng) busway corridor.
  *
@@ -36,9 +38,40 @@ const segX = (p, q, r, s) => {
  * Returns fence runs: [{ pts: [[x,z],...], side, road }] each a straight-ish polyline sampled every FENCE.post metres.
  */
 const CAR_CLASS = /^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|service|living_street)(_link)?$/;
-export function planBuswayFences({ roads, xw = [], sig = [], stops = [], haltes = [] }) {
+export function planBuswayFences(inputs) {
+  return runRegionalSlices({}, fenceSteps(inputs));
+}
+
+export function* fenceSteps({ roads, xw = [], sig = [], stops = [], haltes = [] }) {
   const busways = roads.filter(r => r.c === 'busway' && r.l.length > 1 && r.l.every(([x, z]) => spineDist(x, z) < 14));
-  const crossers = roads.filter(r => r.c !== 'busway' && r.c !== 'footway' && r.l.length > 1 && !(r.l.every(([x, z]) => spineDist(x, z) < 14)));
+  if (!busways.length) return [];
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const r of busways) {
+    const pad = r.w / 2 + FENCE.edgeOff;
+    for (const [x, z] of r.l) {
+      x0 = Math.min(x0, x - pad); x1 = Math.max(x1, x + pad);
+      z0 = Math.min(z0, z - pad); z1 = Math.max(z1, z + pad);
+    }
+  }
+  // Both endpoints may be outside the corridor. Reject only disjoint segment
+  // boxes, with the full carriageway clearance, before exact distance tests.
+  const segments = [];
+  let scanned = 0;
+  for (const r of roads) {
+    if ((++scanned & 511) === 0) yield;
+    if (r.c === 'busway' || r.c === 'footway') continue;
+    const width = (r.w || 3) / 2, pad = width + FENCE.carClear;
+    let crosses;
+    const car = CAR_CLASS.test(r.c || '');
+    for (let i = 1; i < r.l.length; i++) {
+      const a = r.l[i - 1], b = r.l[i];
+      const left = Math.min(a[0], b[0]) - pad, right = Math.max(a[0], b[0]) + pad;
+      const top = Math.min(a[1], b[1]) - pad, bottom = Math.max(a[1], b[1]) + pad;
+      if (right < x0 || left > x1 || bottom < z0 || top > z1) continue;
+      crosses ??= !r.l.every(([x, z]) => spineDist(x, z) < 14);
+      if (car || crosses) segments.push({ a, b, left, right, top, bottom, car, crosses, pad, gap: FENCE.gapCross + width });
+    }
+  }
   const inHalte = (x, z) => haltes.some(ring => {
     let xs = Infinity, xe = -Infinity, zs = Infinity, ze = -Infinity;
     for (const [px, pz] of ring) { xs = Math.min(xs, px); xe = Math.max(xe, px); zs = Math.min(zs, pz); ze = Math.max(ze, pz); }
@@ -47,22 +80,27 @@ export function planBuswayFences({ roads, xw = [], sig = [], stops = [], haltes 
   /* Koridor 3/8 is two one-way busway ways side by side: the fence rides the outer edge only, never the gap between them. */
   const inOtherLane = (self, x, z) => busways.some(o => o !== self && o.l.some((p, j) => j > 0 && segDist(x, z, o.l[j - 1], p) < o.w / 2 + 1.0));
   /* Where the mapped carriageway runs right up to the busway, the separator is a kerb, not a fence: a post there would stand in traffic. */
-  const carriage = roads.filter(r => CAR_CLASS.test(r.c || '') && r.l.length > 1);
-  const inCarriage = (x, z) => carriage.some(o => o.l.some((p, j) => j > 0 && segDist(x, z, o.l[j - 1], p) < (o.w || 3) / 2 + FENCE.carClear));
+  const inCarriage = (x, z, nearby) => nearby.some(s => x >= s.left && x <= s.right && z >= s.top && z <= s.bottom && segDist(x, z, s.a, s.b) < s.pad);
   const runs = [];
   for (const r of busways) {
     for (const side of [-1, 1]) {
       const off = r.w / 2 + FENCE.edgeOff;
       const line = [];
       for (let i = 1; i < r.l.length; i++) {
+        yield;
         const a = r.l[i - 1], b = r.l[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
         if (L < 1e-3) continue;
         const tx = (b[0] - a[0]) / L, tz = (b[1] - a[1]) / L, nx = tz * side, nz = -tx * side;
         const pa = [a[0] + nx * off, a[1] + nz * off], pb = [b[0] + nx * off, b[1] + nz * off];
-        const cuts = [];
-        for (const c of crossers) for (let j = 1; j < c.l.length; j++) {
-          const hit = segX(pa, pb, c.l[j - 1], c.l[j]);
-          if (hit) cuts.push([hit, FENCE.gapCross + (c.w || 3) / 2]);
+        const cuts = [], nearby = [];
+        const left = Math.min(pa[0], pb[0]), right = Math.max(pa[0], pb[0]);
+        const top = Math.min(pa[1], pb[1]), bottom = Math.max(pa[1], pb[1]);
+        for (const c of segments) {
+          if (c.right < left || c.left > right || c.bottom < top || c.top > bottom) continue;
+          if (c.car) nearby.push(c);
+          if (!c.crosses) continue;
+          const hit = segX(pa, pb, c.a, c.b);
+          if (hit) cuts.push([hit, c.gap]);
         }
         for (const z of xw) for (let j = 1; j < z.length; j++) {
           const hit = segX(pa, pb, z[j - 1], z[j]);
@@ -70,7 +108,7 @@ export function planBuswayFences({ roads, xw = [], sig = [], stops = [], haltes 
         }
         for (let s = 0; s <= L; s += FENCE.post) {
           const x = pa[0] + tx * s, zz = pa[1] + tz * s;
-          let open = inHarmoni(x, zz) || inHalte(x, zz) || inOtherLane(r, x, zz) || inCarriage(x, zz);
+          let open = inHarmoni(x, zz) || inHalte(x, zz) || inOtherLane(r, x, zz) || inCarriage(x, zz, nearby);
           if (!open) for (const [p, g] of cuts) if (Math.hypot(x - p[0], zz - p[1]) < g) { open = true; break; }
           if (!open) for (const p of sig) if (Math.hypot(x - p[0], zz - p[1]) < FENCE.gapSig) { open = true; break; }
           if (!open) for (const p of stops) if (Math.hypot(x - p[0], zz - p[1]) < FENCE.gapStop + 6) { open = true; break; }

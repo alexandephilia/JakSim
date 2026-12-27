@@ -11,6 +11,12 @@
  *     turn cleanly INTO driveways/garages/parking bays before despawning — NEVER popping on open asphalt.
  */
 
+import {physicalBuildingDrives} from './spatial/building-driveway-access.js';
+import {drivewayUse} from './spatial/parcel-use.js';
+import {roadAccessFor} from './spatial/road-access-policy.js';
+import {canVehicleUseRoad} from './vehicle-ledger.js';
+import {groundMotorWay} from '../world/junction-pins.js';
+
 export const VPORTAL_HOUSE    = 0;
 export const VPORTAL_BUILDING = 1;
 export const VPORTAL_PARKING  = 2;
@@ -182,7 +188,7 @@ export function createVehiclePortalRegistry() {
   const byDeadEnd = new Map();   // edge.i -> portal (turnaround/driveway at dead-end tip)
   const hospitalPortals = [];
   const terminalPortals = [];
-  const seenKeys = new Set();
+  const seenKeys = new Set(), buildingByOsmId=new Map();
   const edgeGrid = new Map();
   let _built = false;
   let _intelBound = false;
@@ -226,7 +232,7 @@ export function createVehiclePortalRegistry() {
   }
 
   /** Find nearest LHT curb-accessible road edge to anchor `(ax, az)` with max search distance `maxD`. */
-  function _findCurbEdge(ax, az, maxD = 26, allowBus = false) {
+  function _findCurbEdge(ax, az, maxD = 26, allowBus = false, drive = null) {
     const gx0 = Math.floor((ax - maxD) * INV_CELL), gx1 = Math.floor((ax + maxD) * INV_CELL);
     const gz0 = Math.floor((az - maxD) * INV_CELL), gz1 = Math.floor((az + maxD) * INV_CELL);
     let bestE = null, bestScore = maxD + 4, bestS = 0, bestCx = 0, bestCz = 0, bestTx = 1, bestTz = 0;
@@ -239,14 +245,20 @@ export function createVehiclePortalRegistry() {
           if (e.bus && !allowBus) continue;
           if (e.isTinyAlley) continue;
           const lane0 = e.lanes[0];
-          projectPointOnPl(lane0, ax, az, _projTmp);
+          if (drive) {
+            if (!e.r || e.r.id===drive.r.id || !groundMotorWay(e.r) || e.yA<-.5 || e.yB<-.5 || e.bus || e.isToll) continue;
+            projectPointOnPl(e.pl,...drive.mouth,_projTmp);
+            if (_projTmp[0]>.75) continue; // mouth must meet the mapped HOST carriageway, not merely be near it
+          }
+          projectPointOnPl(lane0, drive?drive.mouth[0]:ax, drive?drive.mouth[1]:az, _projTmp);
           const d = _projTmp[0];
-          if (d > maxD || d < 2.2) continue;
+          if (d > maxD || (!drive && d < 2.2)) continue;
           const s = _projTmp[1];
           if (s < 3.5 || s > e.pl.L - 3.5) continue;
           /* In Indonesian LHT, left curb normal is (+tz, -tx). Prefer edges where the building sits on the left curb! */
           const vx = ax - _projTmp[2], vz = az - _projTmp[3];
           const sideDot = vx * _projTmp[5] - vz * _projTmp[4];
+          if(drive && sideDot<=0.35) continue; // no crossing a median or opposing lane to enter a drive
           const sidePen = sideDot > 0.35 ? 0 : (e.r?.o ? 8.0 : 12.0);
           const score = d + sidePen;
           if (score < bestScore) {
@@ -266,9 +278,17 @@ export function createVehiclePortalRegistry() {
   }
 
   let _barrierGraph = null;
+  function _isPortalLegallyClear(p) {
+    if (!_barrierGraph || !p || p.kind === VPORTAL_DEADEND) return true;
+    if (!Number.isFinite(p.throatX) || !Number.isFinite(p.curbX)) return true;
+    if (typeof _barrierGraph.isPortalBlocked === 'function' && _barrierGraph.isPortalBlocked(p)) return false;
+    if (_barrierGraph.segmentCrossesBarrier(p.curbX, p.curbZ, p.throatX, p.throatZ, 0.25)) return false;
+    return true;
+  }
+
   function _addPortal(p) {
     if (_barrierGraph && p.kind !== VPORTAL_DEADEND && Number.isFinite(p.throatX) && Number.isFinite(p.curbX)) {
-      if (_barrierGraph.segmentCrossesBarrier(p.curbX, p.curbZ, p.throatX, p.throatZ, 0.25)) return false;
+      if (!_isPortalLegallyClear(p)) return false;
       if (_barrierGraph.curveCrossesBarrier(p, true, evalPortalPathInto, 6, 0.22)) return false;
     }
     const dk = `${p.edge.i}:${Math.round(p.edgeS / 6)}`;
@@ -302,7 +322,7 @@ export function createVehiclePortalRegistry() {
    * Stage-0 eager build from `EDGES`, `ROADS` (short service curb-cuts), `AREAS` (`pa` parking lots),
    * and optional `MODB` / `PARCEL_STORE` so portals exist citywide from Frame 1 (including overview zoom!).
    */
-  function build({ edges = [], roads = [], areas = [], pts2 = null, buildings = [], parcelStore = null, railStations = [], barrierGraph = null } = {}) {
+  function build({ edges = [], roads = [], areas = [], pts2 = null, buildings = [], parcelStore = null, railStations = [], barrierGraph = null, canUseEdge = null } = {}) {
     if (_built) return api;
     _built = true;
     _barrierGraph = barrierGraph || null;
@@ -342,14 +362,23 @@ export function createVehiclePortalRegistry() {
       for (let i = 0; i < roads.length; i++) {
         const rd = roads[i];
         const r = rd?.r;
-        if (!r || r.c !== 'service' || !rd.pl?.p || rd.pl.p.length < 2) continue;
-        if (rd.pl.L >= 10 && rd.pl.L <= 180) continue; // longer ones are already in EDGES
+        if (!r || !groundMotorWay(r) || r.c !== 'service' || !rd.pl?.p || rd.pl.p.length < 2) continue;
+        if (rd.pl.L >= 10 || r.service==='driveway' || r.y || r.underpass || r.ly || roadAccessFor(r,'car')!=='open') continue; // typed drives get the exact owning door below; long services belong to the graph
         const p0 = rd.pl.p[0], p1 = rd.pl.p[rd.pl.p.length - 1];
-        const mx = (p0[0] + p1[0]) * 0.5, mz = (p0[1] + p1[1]) * 0.5;
-        const hit = _findCurbEdge(mx, mz, 16, false);
-        if (!hit) continue;
+        const first=_findCurbEdge(...p1,8,false,{r,mouth:p0});
+        const last=_findCurbEdge(...p0,8,false,{r,mouth:p1});
+        if(!!first===!!last)continue;
+        const hit=first||last,[mx,mz]=first?p1:p0;
+        let allowedMask=MASK_ALLEY;
+        for(const [mode,bit] of Object.entries(VTYPE_BIT)){
+          if(roadAccessFor(r,mode)!=='open'||roadAccessFor(hit.edge.r,mode)!=='open'||
+            (r.w!=null&&!canVehicleUseRoad(mode,r.w))||hit.edge._cut||
+            (canUseEdge&&!canUseEdge(mode,hit.edge)))allowedMask&=~bit;
+        }
+        if(!allowedMask)continue;
         let ox = hit.curbX - mx, oz = hit.curbZ - mz;
-        const ol = Math.hypot(ox, oz) || 1;
+        const ol = Math.hypot(ox, oz);
+        if(ol<3)continue;
         ox /= ol; oz /= ol;
         const yC = hit.edge.yat ? hit.edge.yat(hit.s) : 0.24;
         _addPortal({
@@ -360,14 +389,16 @@ export function createVehiclePortalRegistry() {
           curbZ: hit.curbZ,
           edgeTx: hit.tx,
           edgeTz: hit.tz,
-          throatX: hit.curbX - ox * Math.max(5.5, Math.min(9.0, ol + 2.5)),
-          throatZ: hit.curbZ - oz * Math.max(5.5, Math.min(9.0, ol + 2.5)),
+          throatX: mx,
+          throatZ: mz,
           outX: ox,
           outZ: oz,
           yCurb: yC,
           yThroat: yC,
-          arcLen: 8.5,
-          allowedMask: MASK_ALLEY,
+          arcLen: ol,
+          allowedMask,
+          enterOnly: r.o<0 ? !!last : !!r.o && !!first,
+          exitOnly: r.o<0 ? !!first : !!r.o && !!last,
           concealed: true,
           isHospital: false,
         });
@@ -415,69 +446,53 @@ export function createVehiclePortalRegistry() {
       }
     }
 
-    /* 4) Eager building/house/garage/terminal portals from `MODB` + `PARCEL_STORE` */
-    if (Array.isArray(buildings) && buildings.length) {
-      for (let i = 0; i < buildings.length; i++) {
-        const b = buildings[i];
-        if (!b || !b.p || b.p.length < 3) continue;
-        const parcel = parcelStore?.getById ? parcelStore.getById(b.id) : null;
-        const osmT = (b.t || '').toLowerCase();
-        const isGarage = osmT === 'parking' || osmT === 'garage' || /parkir|garage/i.test(b.n || '');
-        const ck = parcel?.civicKind || 0;
-        const isStation = ck === 11 || osmT === 'train_station' || osmT === 'transportation' || /terminal|stasiun/i.test(b.n || '');
-        const isHosp = ck === 3 || ck === 4 || ck === 5 || osmT === 'hospital' || /rsud|rumah sakit|\brs\b/i.test(b.n || '');
-        if (!isGarage && !isStation && !isHosp && parcel) {
-          if (parcel.frontAccess !== 1 || parcel.roadClass <= 0 || parcel.frontConfidence < 0.45) continue;
-          const privClr = (parcel.frontClearM || 0) - (parcel.publicStripM || 0);
-          if (privClr < 1.8 && (b.h || 6) < 12) continue;
-        }
-        /* Compute street-facing frontEdge midpoint (or centroid fallback) */
-        const pts = b.p;
-        const fe = parcel && parcel.frontEdge !== undefined && parcel.frontEdge < pts.length ? parcel.frontEdge : -1;
-        let ax = 0, az = 0;
-        if (fe >= 0) {
-          const pA = pts[fe], pB = pts[(fe + 1) % pts.length];
-          ax = (pA[0] + pB[0]) * 0.5;
-          az = (pA[1] + pB[1]) * 0.5;
-        } else {
-          for (let k = 0; k < pts.length; k++) { ax += pts[k][0]; az += pts[k][1]; }
-          ax /= pts.length; az /= pts.length;
-        }
-        const hit = _findCurbEdge(ax, az, isStation || isGarage ? 32 : 20, isStation);
-        if (!hit) continue;
-        let ox = hit.curbX - ax, oz = hit.curbZ - az;
-        const ol = Math.hypot(ox, oz) || 1;
-        ox /= ol; oz /= ol;
-        const yC = hit.edge.yat ? hit.edge.yat(hit.s) : 0.24;
-        const typ = parcel?.inferredTyp || 0;
-        const isHouse = !isGarage && !isStation && !isHosp && (typ === 1 || typ === 2 || typ === 3 || ((b.h || 6) <= 10 && osmT === 'house' || osmT === 'residential'));
-        const kind = isStation ? VPORTAL_TERMINAL : isGarage ? VPORTAL_PARKING : isHouse ? VPORTAL_HOUSE : VPORTAL_BUILDING;
-        const isWarehouse = osmT === 'industrial' || osmT === 'warehouse';
-        const allowedMask = isStation ? MASK_TERMINAL
-          : isGarage ? MASK_PARKING
-          : isWarehouse ? MASK_LOGISTIC
-          : isHouse ? MASK_HOUSE
-          : MASK_BUILDING;
-        const inset = Math.min(8.5, Math.max(4.8, ol + 1.4));
-        _addPortal({
-          kind,
-          edge: hit.edge,
-          edgeS: hit.s,
-          curbX: hit.curbX,
-          curbZ: hit.curbZ,
-          edgeTx: hit.tx,
-          edgeTz: hit.tz,
-          throatX: hit.curbX - ox * inset,
-          throatZ: hit.curbZ - oz * inset,
-          outX: ox,
-          outZ: oz,
-          yCurb: yC,
-          yThroat: yC,
-          arcLen: Math.max(7.2, inset * 1.28),
-          allowedMask,
-          concealed: true,
-          isHospital: isHosp,
-        });
+    // A nearby arterial, walking door, venue name or parking-looking frontage cannot give a vehicle a driveway.
+    const drives=physicalBuildingDrives(roads,buildings), driveEdges=new Map(drives.map(d=>[d.r.id,[]])), incoming=new Map();
+    if(drives.length) for(const e of edges) {
+      if(!e?.lanes?.length) continue;
+      driveEdges.get(e.r?.id)?.push(e);
+      for(const n of e.out||[]) if(n?.r && n.r.id!==e.r?.id && driveEdges.has(n.r.id)){
+        if(!incoming.has(n)) incoming.set(n,[]);incoming.get(n).push(e);
+      }
+    }
+    const legal=(mode,e,from=null)=>e && !e._cut && roadAccessFor(e.r,mode)==='open' &&
+      (!canUseEdge || canUseEdge(mode,e,null,from));
+    for (const drive of drives) {
+      const B=drive.owner,b=B.r||B, p=typeof parcelStore?.readInto==='function'?parcelStore.readInto(b.id,{}) : null;
+      const use=drivewayUse(b,p);
+      if(!use)continue;
+      const garage=use==='parking',station=use==='terminal',isHouse=use==='house',isHospital=use==='health';
+      const owned=driveEdges.get(drive.r.id), bindings=[];
+      for(const e of owned) {
+        // When the driveway itself is a graph edge, place the throat along that lane and respect its direction.
+        // No jumping across another road at its mouth, even when a road split lands exactly on a graph node.
+        if(e.isToll||e.bus||e.r.y||e.r.underpass||e.pl.L<6) continue;
+        const pts=e.pl.p, first=pts[0], last=pts[pts.length-1];
+        const near=k=>Math.hypot(drive.door[0]-k[0],drive.door[1]-k[1])<=.75;
+        const exit=near(first),enter=near(last);if(exit===enter) continue;
+        const sources=exit?e.out:incoming.get(e); if(!sources?.some(n=>n.r && n.r.id!==drive.r.id))continue;
+        const pad=Math.min(8,e.pl.L-.5),s=exit?pad:e.pl.L-pad,[x,z,tx,tz]=e.lanes[0].at(s);
+        bindings.push({edge:e,s,curbX:x,curbZ:z,tx,tz,exitOnly:exit,enterOnly:enter,sources});
+      }
+      if(!owned.length) {
+        const h=_findCurbEdge(drive.door[0],drive.door[1],8,station,drive);
+        if(h) {if(drive.r.o) {h.exitOnly=drive.r.o<0?!drive.doorFirst:drive.doorFirst;h.enterOnly=!h.exitOnly;}bindings.push(h);}
+      }
+      for(const hit of bindings){
+        const dx=hit.curbX-drive.door[0],dz=hit.curbZ-drive.door[1],l=Math.hypot(dx,dz);
+        if(l<3 || l>34) continue;
+        const kind=station?VPORTAL_TERMINAL:garage?VPORTAL_PARKING:isHouse?VPORTAL_HOUSE:VPORTAL_BUILDING;
+        let allowedMask=station?MASK_TERMINAL:garage?MASK_PARKING:isHouse?MASK_HOUSE:
+          use==='logistics'?MASK_LOGISTIC:MASK_BUILDING;
+        for(const [mode,bit] of Object.entries(VTYPE_BIT)) if(roadAccessFor(drive.r,mode)!=='open'||!legal(mode,hit.edge)||
+          (drive.r.w!=null&&!canVehicleUseRoad(mode,drive.r.w))||
+          (hit.sources&&!hit.sources.some(n=>n.r?.id!==drive.r.id && legal(mode,n,hit.exitOnly?hit.edge:null) && (!hit.enterOnly||legal(mode,hit.edge,n))))) allowedMask&=~bit;
+        if(!allowedMask) continue;
+        const y=hit.edge.yat?.(hit.s)??.24;
+        const portal={kind,edge:hit.edge,edgeS:hit.s,curbX:hit.curbX,curbZ:hit.curbZ,edgeTx:hit.tx,edgeTz:hit.tz,
+          throatX:drive.door[0],throatZ:drive.door[1],outX:dx/l,outZ:dz/l,yCurb:y,yThroat:y,arcLen:l*1.25,allowedMask,
+          sourceOsmId:b.id,drivewayOsmId:drive.r.id,enterOnly:!!hit.enterOnly,exitOnly:!!hit.exitOnly,concealed:true,isHospital};
+        if(_addPortal(portal)) buildingByOsmId.set(b.id,portal);
       }
     }
 
@@ -517,50 +532,15 @@ export function createVehiclePortalRegistry() {
     return api;
   }
 
-  /** Lazy enrichment once `CITY_INTEL` is populated (adds bespoke landmarks, malls, hospitals, offices, houses). */
+  /** Late city semantics can identify an existing vehicle door, never create one from a pedestrian affordance. */
   function ingestCityIntel(cityIntel) {
-    if (_intelBound || !cityIntel?.items?.length || !edgeGrid.size) return 0;
-    _intelBound = true;
-    let added = 0;
-    const items = cityIntel.items;
-    const stride = items.length > 35000 ? 2 : 1;
-    for (let i = 0; i < items.length; i += stride) {
-      const aff = items[i];
-      if (!aff || aff.destroyed) continue;
-      if (aff.kind === 'park' || aff.kind === 'pkl' || aff.kind === 'halte') continue;
-      const isStation = aff.kind === 'station';
-      const isHosp = aff.kind === 'hospital';
-      const isHouse = aff.kind === 'home';
-      const hit = _findCurbEdge(aff.x, aff.z, isStation ? 34 : 20, isStation);
-      if (!hit) continue;
-      let ox = hit.curbX - aff.x, oz = hit.curbZ - aff.z;
-      const ol = Math.hypot(ox, oz) || 1;
-      ox /= ol; oz /= ol;
-      const yC = hit.edge.yat ? hit.edge.yat(hit.s) : 0.24;
-      const inset = Math.min(8.2, Math.max(4.8, ol + 1.5));
-      if (_addPortal({
-        kind: isStation ? VPORTAL_TERMINAL : isHouse ? VPORTAL_HOUSE : VPORTAL_BUILDING,
-        edge: hit.edge,
-        edgeS: hit.s,
-        curbX: hit.curbX,
-        curbZ: hit.curbZ,
-        edgeTx: hit.tx,
-        edgeTz: hit.tz,
-        throatX: hit.curbX - ox * inset,
-        throatZ: hit.curbZ - oz * inset,
-        outX: ox,
-        outZ: oz,
-        yCurb: yC,
-        yThroat: yC,
-        arcLen: Math.max(7.2, inset * 1.28),
-        allowedMask: isStation ? MASK_TERMINAL : isHouse ? MASK_HOUSE : MASK_BUILDING,
-        concealed: true,
-        isHospital: isHosp,
-      })) {
-        added++;
-      }
+    if (_intelBound || !cityIntel?.items?.length) return 0;
+    _intelBound=true;
+    for(const a of cityIntel.items) {
+      const p=buildingByOsmId.get(a?.osmId);
+      if(p && !a.destroyed) p.affordanceId=a.id;
     }
-    return added;
+    return 0; // no new motor access from semantic enrichment alone
   }
 
   /**
@@ -572,8 +552,9 @@ export function createVehiclePortalRegistry() {
     if (preferHospital && hospitalPortals.length) {
       let best = null, bestD2 = maxR * maxR;
       for (let i = 0; i < hospitalPortals.length; i++) {
-        const p = hospitalPortals[i];
+        const p = hospitalPortals[i]; if(p.enterOnly || !(p.allowedMask & bit)) continue;
         if (simT < p.cooldownUntil || p.edge._cut || (cfdOn && p.edge.cfdClosed)) continue;
+        if (!_isPortalLegallyClear(p)) continue;
         const d2 = (p.curbX - cx) * (p.curbX - cx) + (p.curbZ - cz) * (p.curbZ - cz);
         if (d2 >= minR * minR && d2 < bestD2) { bestD2 = d2; best = p; }
       }
@@ -582,9 +563,10 @@ export function createVehiclePortalRegistry() {
     if ((type === 'bus' || type === 'coach') && terminalPortals.length) {
       const start = Math.floor(rng() * terminalPortals.length);
       for (let i = 0; i < terminalPortals.length; i++) {
-        const p = terminalPortals[(start + i) % terminalPortals.length];
+        const p = terminalPortals[(start + i) % terminalPortals.length]; if(p.enterOnly) continue;
         if (simT < p.cooldownUntil || p.edge._cut) continue;
         if ((p.allowedMask & bit) === 0) continue;
+        if (!_isPortalLegallyClear(p)) continue;
         const d2 = (p.curbX - cx) * (p.curbX - cx) + (p.curbZ - cz) * (p.curbZ - cz);
         if (d2 >= minR * minR && d2 <= maxR * maxR) return p;
       }
@@ -605,8 +587,9 @@ export function createVehiclePortalRegistry() {
       for (let k = 0; k < Math.min(6, bucket.length); k++) {
         const p = bucket[(start + k) % bucket.length];
         if ((p.allowedMask & bit) === 0) continue;
-        if (p.kind === VPORTAL_DEADEND) continue;
+        if (p.enterOnly || p.kind === VPORTAL_DEADEND) continue;
         if (simT < p.cooldownUntil || p.edge._cut || (cfdOn && p.edge.cfdClosed)) continue;
+        if (!_isPortalLegallyClear(p)) continue;
         const d2 = (p.curbX - cx) * (p.curbX - cx) + (p.curbZ - cz) * (p.curbZ - cz);
         if (d2 >= minR2 && d2 <= maxR2) return p;
       }
@@ -622,8 +605,9 @@ export function createVehiclePortalRegistry() {
     let best = null, bestDs = maxAheadM;
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
-      if ((p.allowedMask & bit) === 0) continue;
+      if (p.exitOnly || (p.allowedMask & bit) === 0) continue;
       if (simT < p.cooldownUntil) continue;
+      if (!_isPortalLegallyClear(p)) continue;
       const ds = p.edgeS - sNow;
       if (ds >= minDs && ds < bestDs) { bestDs = ds; best = p; }
     }

@@ -9,6 +9,7 @@
     "w201183557"
   ],
   "boundsXZ": [260, -870, 440, -680],
+  "fencedBoundsXZ": [264, -978, 448, -546],
   "physical": {
     "vehicleGates": [
       { "id": "gambir_gate_north_in",  "compound": "stasiun_gambir", "name": "Pintu Masuk Utara Stasiun Gambir",   "wayId": "w760144824",  "x": 338.0, "z": -977.5, "role": "entry" },
@@ -26,7 +27,10 @@
       { "id": "gambir_kfc_plaza",   "name": "KFC & Halte Stasiun Gambir",     "x": 312.0, "z": -726.0, "surface": "plaza" }
     ],
     "barriers": [
-      { "id": "gambir_east_waterfall_wall", "kind": "wall", "ax": 382.0, "az": -769.2, "bx": 387.5, "bz": -751.0 }
+      { "id": "gambir_east_waterfall_wall", "kind": "wall", "ax": 382.0, "az": -769.2, "bx": 387.5, "bz": -751.0 },
+      { "id": "gambir_east_ped_bollards", "kind": "bollard_row", "ax": 381.0, "az": -781.5, "bx": 384.5, "bz": -769.2 },
+      { "id": "gambir_east_frontage_north", "kind": "fence", "ax": 362.0, "az": -845.0, "bx": 381.0, "bz": -781.5 },
+      { "id": "gambir_east_frontage_south", "kind": "fence", "ax": 387.5, "az": -751.0, "bx": 401.5, "bz": -716.0 }
     ]
   },
   "semantic": {

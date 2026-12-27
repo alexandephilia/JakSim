@@ -10,6 +10,9 @@
 
 import { FRONT_CONFIDENCE_MIN_STREET, isInstitutionalCivic } from '../buildings/civic-taxonomy.js';
 import { ensureWorldSimRegistry } from './world-sim-registry.js';
+import { gambirFrontageAccess } from './gambir-frontage-access.js';
+import { getGambirWard } from '../gambir-admin-scope.js';
+import { isUsableParcelFace, resolveMappedMainEntrance } from './mapped-main-entrances.js';
 
 export const PORTAL_KIND = Object.freeze({
   DOOR: 0,
@@ -25,6 +28,9 @@ export const PORTAL_SOURCE = Object.freeze({
   CANONICAL_FRONT_EDGE: 1,
   FALLBACK_LONGEST_EDGE: 2,
   SECONDARY_CORNER: 3,
+  ROAD_ALIGNED_GANG: 4,
+  OSM_MAPPED_MAIN: 5,
+  SIMULATED_PARCEL_FACE: 6,
 });
 
 function signedArea2(ring) {
@@ -98,10 +104,37 @@ export function computeBuildingFrontPortal(ring, parcelRec = null, opts = {}) {
   let source = PORTAL_SOURCE.FALLBACK_LONGEST_EDGE;
   const fk = parcelRec?.frontEdge ?? 255;
   const conf = parcelRec?.frontConfidence ?? 0;
-  if (fk >= 0 && fk < n && conf >= FRONT_CONFIDENCE_MIN_STREET) {
+  if (fk >= 0 && fk < n && (conf >= FRONT_CONFIDENCE_MIN_STREET || opts.shareParcelFace)) {
     edgeIdx = fk;
-    source = PORTAL_SOURCE.CANONICAL_FRONT_EDGE;
-  } else {
+    if (conf >= FRONT_CONFIDENCE_MIN_STREET) source = PORTAL_SOURCE.CANONICAL_FRONT_EDGE;
+  } else if (opts.roadTarget && Number.isFinite(opts.roadTarget.x) && Number.isFinite(opts.roadTarget.z)) {
+    // Orient interior / non-canonical buildings directly toward their nearest ground road so doors & gang paths
+    // never point blindly into a rear fence or empty green lawn!
+    const rtx = opts.roadTarget.x, rtz = opts.roadTarget.z;
+    const s = areaSign >= 0 ? 1 : -1;
+    let maxLen = 1e-3;
+    for (let i = 0; i < n; i++) {
+      const p0 = ring[i], p1 = ring[(i + 1) % n];
+      const l = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+      if (l > maxLen) maxLen = l;
+    }
+    let bestScore = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const p0 = ring[i], p1 = ring[(i + 1) % n];
+      const ddx = p1[0] - p0[0], ddz = p1[1] - p0[1];
+      const len = Math.hypot(ddx, ddz);
+      if (len < 1.2) continue;
+      const nx = (s * ddz) / len, nz = (-s * ddx) / len;
+      const mx = (p0[0] + p1[0]) * 0.5, mz = (p0[1] + p1[1]) * 0.5;
+      const toX = rtx - mx, toZ = rtz - mz;
+      const toD = Math.hypot(toX, toZ) || 1;
+      const align = (nx * toX + nz * toZ) / toD;
+      const score = align * 0.78 + (len / maxLen) * 0.22;
+      if (score > bestScore) { bestScore = score; edgeIdx = i; }
+    }
+    source = edgeIdx >= 0 ? PORTAL_SOURCE.ROAD_ALIGNED_GANG : PORTAL_SOURCE.FALLBACK_LONGEST_EDGE;
+  }
+  if (edgeIdx < 0) {
     let bestLen2 = -1;
     for (let i = 0; i < n; i++) {
       const p0 = ring[i];
@@ -142,6 +175,7 @@ export function hydrateCitywideBuildingPortals(ctx, list, parcelStore = null) {
   if (!reg?.setBuildingPortals) return { count: 0, canonical: 0, fallback: 0, secondary: 0 };
 
   const bid = ctx.BID;
+  const roadIntel = ctx.roadIntel || null;
   const getGroundY = typeof ctx.getGroundY === 'function' ? ctx.getGroundY : null;
   const tmpPr = {};
   const maxEst = list.length + Math.ceil(list.length * 0.25) + 16;
@@ -155,7 +189,7 @@ export function hydrateCitywideBuildingPortals(ctx, list, parcelStore = null) {
   const kind = new Uint8Array(maxEst);
   const source = new Uint8Array(maxEst);
 
-  let count = 0, canonical = 0, fallback = 0, secondaryCount = 0;
+  let count = 0, canonical = 0, roadAligned = 0, fallback = 0, secondaryCount = 0, gambirUnresolved = 0, gambirConfirmed = 0;
   let cap = maxEst;
   const grow = () => {
     const nextCap = cap * 2;
@@ -174,6 +208,7 @@ export function hydrateCitywideBuildingPortals(ctx, list, parcelStore = null) {
     cap = nextCap;
   };
   const packedRef = { ownerFid, x: px, y: py, z: pz, outX, outZ, widthM, kind, source };
+  const gambirWards = {};
 
   const push = (fid, pt) => {
     if (count >= cap) grow();
@@ -197,11 +232,48 @@ export function hydrateCitywideBuildingPortals(ctx, list, parcelStore = null) {
     const id = B.r?.id;
     const fid = (id != null && bid?.get) ? (bid.get(id) ?? -1) : -1;
     const pr = (parcelStore && id != null) ? parcelStore.readInto(id, tmpPr) : null;
+    const access = gambirFrontageAccess(ctx,B,pr);
+    if(access!==undefined){
+      const ward=getGambirWard(...(B.c||ring[0]));
+      const bucket=gambirWards[ward] ||= {confirmed:0,unresolved:0,sample:null};
+      if(access) {bucket.confirmed++; bucket.sample ||= {building:id,road:access.roadId,door:access.door,curb:access.curb};}
+      else bucket.unresolved++;
+    }
+    if (access === null) { gambirUnresolved++; continue; }
     const y0 = Number.isFinite(B.mh) ? B.mh : (getGroundY ? getGroundY(ring[0][0], ring[0][1]) : 0.24);
-    const res = computeBuildingFrontPortal(ring, pr, { typ: B.typ, heightM: B.r?.h || 0, baseY: y0 });
+    let roadTarget = null;
+    const mapped = access === undefined ? resolveMappedMainEntrance(B,pr) : null;
+    const simulated = !pr && B.r?._reconstructedParcel && isUsableParcelFace(ring,B.r._parcelFrame)
+      ? B.r._parcelFrame : null;
+    const face = pr || simulated;
+    const sharedFace = isUsableParcelFace(ring,face);
+    if (roadIntel && !mapped && !sharedFace) {
+      const cx = B.c ? B.c[0] : ring[0][0];
+      const cz = B.c ? B.c[1] : ring[0][1];
+      const hit = roadIntel.queryGroundRoad(cx, cz, { driveOnly: false, maxDist: 48 });
+      if (hit && Number.isFinite(hit.projX) && Number.isFinite(hit.projZ)) {
+        roadTarget = { x: hit.projX, z: hit.projZ };
+      }
+    }
+    const res = computeBuildingFrontPortal(ring, mapped ? {frontEdge:mapped.edge} : face,
+      { typ: B.typ, heightM: B.r?.h || 0, baseY: y0, roadTarget, shareParcelFace:sharedFace||!!mapped });
     if (!res) continue;
+    if(mapped){
+      [res.primary.x,res.primary.z]=mapped.door;
+      res.primary.outX=res.primary.x+mapped.nx*.85;res.primary.outZ=res.primary.z+mapped.nz*.85;
+      res.primary.source=PORTAL_SOURCE.OSM_MAPPED_MAIN;
+      res.secondary=null;
+    } else if (simulated) {
+      res.primary.source=PORTAL_SOURCE.SIMULATED_PARCEL_FACE;
+      res.secondary=null;
+    } else if(sharedFace && pr.frontConfidence<FRONT_CONFIDENCE_MIN_STREET) res.secondary=null;
+    if (access) {
+      res.primary.outX=access.curb[0]; res.primary.outZ=access.curb[1];
+      res.secondary=null; gambirConfirmed++;
+    }
     push(fid, res.primary);
     if (res.primary.source === PORTAL_SOURCE.CANONICAL_FRONT_EDGE) canonical++;
+    else if (res.primary.source === PORTAL_SOURCE.ROAD_ALIGNED_GANG) roadAligned++;
     else fallback++;
     if (res.secondary) {
       push(fid, res.secondary);
@@ -232,7 +304,9 @@ export function hydrateCitywideBuildingPortals(ctx, list, parcelStore = null) {
   if (typeof window !== 'undefined') {
     window.__portalAudit = () => ({
       totalBuildingPortals: count,
+      gambirConfirmed, gambirUnresolved, gambirWards,
       canonical,
+      roadAligned,
       fallback,
       secondary: secondaryCount,
       registryStats: reg.getStats(),
@@ -245,5 +319,5 @@ export function hydrateCitywideBuildingPortals(ctx, list, parcelStore = null) {
     });
   }
 
-  return { count, canonical, fallback, secondary: secondaryCount };
+  return { count, canonical, roadAligned, fallback, secondary: secondaryCount, gambirConfirmed, gambirUnresolved };
 }

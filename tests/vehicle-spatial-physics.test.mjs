@@ -163,6 +163,38 @@ test('5. Proactive 3D OBB spatial awareness + iterative contact solver resolves 
   assert.ok(Math.abs(motoV._physLat) > Math.abs(busV._physLat) * 8, 'light 0.25t moto must deflect far more than 16t bus');
 });
 
+test('container contacts use live hitches, not old render positions, and move both parts together', () => {
+  const world = createVehicleSpatialWorld();
+  const edges = [0, 2.3].map((z, i) => {
+    const e = { i, _roadIdx: i, _hasVeh: true, lw: 3.6, pl: { L: 100 }, lanes: [z], yat: () => 0.14, veh: [[]] };
+    e.veh[0].push({ e, lane: 0, uid: i + 1, type: 'container', v: 5, s: 45, ry: 0, _trYaw: 0,
+      _hasSnap: true, _sX: 44, _sZ: z, _hasRearSnap: true, _sRX: -98, _sRZ: 5, _sRYaw: 0 });
+    return e;
+  });
+  const at = (z, s, out) => { out[0] = s; out[1] = z; out[2] = 1; out[3] = 0; };
+  const sample = (v, back, out) => { at(v.e.lanes[0], v.s - back, out); return 0.14; };
+  const solve = () => world.solveContacts(edges, [], [], at, sample, VEH_OBB_DIM);
+  solve();
+  for (const e of edges) {
+    const v = e.veh[0][0], cab = v._spId, rear = cab + 1;
+    assert.equal(world.vehRef[rear], v);
+    assert.ok(Math.abs(world.cx[rear] - (v.s - 8.35)) < 1e-4);
+    assert.ok(Math.abs(world.cz[rear] - world.cz[cab]) < 1e-4);
+    assert.equal(v._sRX, -98, 'contact prediction must not write interpolation history');
+  }
+  assert.equal(world.auditOverlaps(0.02).satOverlaps, 0);
+
+  // Converging trailers touch while both cabs remain in separate lanes.
+  for (const e of edges) {
+    const v = e.veh[0][0];
+    e.lanes[0] = v._sZ = 3.6 * e.i;
+    v._physLat = 0;
+    v._trYaw = e.i ? -0.06 : 0.06;
+  }
+  assert.ok(solve() > 0);
+  assert.equal(world.auditOverlaps(0.02).satOverlaps, 0);
+});
+
 test('6. Full-city real world.json.gz 5,000+ vehicle rush-hour stress test achieves 0 3D OBB penetrations & healthy flow', async (t) => {
   const saved = { window: globalThis.window, document: globalThis.document, innerWidth: globalThis.innerWidth, innerHeight: globalThis.innerHeight };
   t.after(() => {
@@ -247,6 +279,19 @@ test('6. Full-city real world.json.gz 5,000+ vehicle rush-hour stress test achie
     assert.ok(audit.meanV >= 9.0, `cam ${ci}: expected healthy meanV >= 9.0 m/s, got ${audit.meanV}`);
     assert.ok(avgSolveMs < 3.5, `cam ${ci}: expected fast avgSolveMs < 3.5ms, got ${avgSolveMs.toFixed(3)}ms`);
   }
+
+  const stalled = ctx.VEH.find(v => v.type === 'car' && !v.portal && v.s > 10 && v.e.pl.L - v.s > 20 &&
+    !v.lcState?.active && !v._turnArc && Math.hypot(v.e.midX + 3350, v.e.midZ + 520) > 3000);
+  assert.ok(stalled);
+  const position = stalled.s;
+  stalled._worldEvent = { kind: 'mogok_push', eventId: 1 };
+  stalled.v = 0;
+  for (let i = 0; i < 20; i++) {
+    ctx.state.simT += 0.05;
+    ctx.stepTraffic(0.05);
+  }
+  assert.equal(stalled.s, position, 'off-camera traffic must not drive a vehicle controlled by the incident');
+  assert.equal(stalled.v, 0);
 
   /* Verify static hygiene of vehicle-spatial-physics.js: zero Math.random(), zero Three.js import */
   const src = readFileSync('src/sim/vehicle-spatial-physics.js', 'utf8');

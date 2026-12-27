@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { tubeBetween } from '../arch/tectonic-kernel.js';
 import { parkVehicle } from '../../sim/parked-cars.js';
 import { getFloralMats, makeFlowerBedGeo } from '../vegetation/floral-props.js';
+import { isCleanSlateRoadside } from './street-lots.js';
+import { pushDynamicObstacleCircle, pushDynamicObstacleCapsule, OBS_WALL, OBS_PROP } from '../../sim/local-crowd-nav.js';
 
 /**
  * Reusable Jakarta Urban Environmental Props & Precinct Streetscape Kit.
@@ -87,10 +89,13 @@ export function createJakartaUrbanProps(ctx, extraMats = {}) {
       LMK.put(matWhiteClean, cyl(...fl.P(sd, 0), y0 + 4.24, 0.32, 0.14, 0.16, 10), fid);
       LMK.put(matDarkCharc,  cyl(...fl.P(sd, 0), y0 + 4.55, 0.10, 0.17, 0.04, 8), fid);
     }
+    pushDynamicObstacleCircle(ctx, x, z, 0.22, y0 - 0.15, y0 + 2.8, OBS_PROP);
   };
 
   /* Helper: Landscaped granite planter bed + bench/bin combo */
+  const cleanRoadside = isCleanSlateRoadside(ctx);
   const putPlanterBox = (cx, cz, yaw, L, W, y0 = 0.0, fid = -1) => {
+    if (cleanRoadside && y0 < 1.25) return;
     const fp = frame(cx, cz, yaw);
     LMK.put(stoneLM,   box(fp, 0, 0, y0 - 0.15, L + 0.36, 0.54, W + 0.36), fid);
     LMK.put(matLawn,   box(fp, 0, 0, y0 + 0.36, L, 0.12, W), fid);
@@ -99,6 +104,7 @@ export function createJakartaUrbanProps(ctx, extraMats = {}) {
   };
 
   const putBenchAndBins = (cx, cz, yaw, y0 = 0.20, fid = -1) => {
+    if (cleanRoadside && y0 < 1.25) return;
     const fb = frame(cx, cz, yaw);
     LMK.put(matDarkCharc, box(fb, -0.66, 0, y0, 0.12, 0.42, 0.48), fid);
     LMK.put(matDarkCharc, box(fb,  0.66, 0, y0, 0.12, 0.42, 0.48), fid);
@@ -123,6 +129,9 @@ export function createJakartaUrbanProps(ctx, extraMats = {}) {
     if (withRail) {
       LMK.put(matDkiGreen, box(fe, 0, 0.14 * side, 1.08, L, 0.08, 0.08), fid);
       LMK.put(spbuYel,     box(fe, 0, 0.14 * side, 0.68, L, 0.06, 0.06), fid);
+      const [raX, raZ] = fe.P(-L * 0.5, 0.14 * side);
+      const [rbX, rbZ] = fe.P( L * 0.5, 0.14 * side);
+      pushDynamicObstacleCapsule(ctx, raX, raZ, rbX, rbZ, 0.18, -0.15, 1.25, OBS_WALL);
       const nPost = Math.max(2, Math.floor(L / 2.6));
       for (let i = 0; i <= nPost; i++) {
         const u = -L * 0.5 + (i / nPost) * L;
@@ -303,15 +312,17 @@ export function createJakartaUrbanProps(ctx, extraMats = {}) {
     const rPlz = Math.min(L, W) * 0.24;
     LMK.put(stoneLM,    cyl(cx, cz, 0.21, 0.10, rPlz, rPlz - 0.15, 20), fid);
     /* Central Pendopo Gazebo with terracotta limasan roof */
-    const gS = Math.min(5.4, rPlz * 1.15);
-    for (const su of [-gS * 0.42, gS * 0.42]) {
-      for (const sv of [-gS * 0.42, gS * 0.42]) LMK.put(woodLM, cyl(...ft.P(su, sv), 0.26, 2.95, 0.11, 0.10, 6), fid);
+    if (opts.withGazebo !== false) {
+      const gS = Math.min(5.4, rPlz * 1.15);
+      for (const su of [-gS * 0.42, gS * 0.42]) {
+        for (const sv of [-gS * 0.42, gS * 0.42]) LMK.put(woodLM, cyl(...ft.P(su, sv), 0.26, 2.95, 0.11, 0.10, 6), fid);
+      }
+      LMK.put(woodLM, box(ft, 0, 0, 3.12, gS + 0.5, 0.18, gS + 0.5), fid);
+      LMK.put(tileM, hip(ft, -gS * 0.62, gS * 0.62, -gS * 0.62, gS * 0.62, 3.24, 4.75), fid);
     }
-    LMK.put(woodLM, box(ft, 0, 0, 3.12, gS + 0.5, 0.18, gS + 0.5), fid);
-    LMK.put(tileM,  hip(ft, -gS * 0.62, gS * 0.62, -gS * 0.62, gS * 0.62, 3.24, 4.75), fid);
     /* Kids Playground Quadrant (slide tower + twin swing frame on rubber mat) */
     if (withPlayground && L >= 18 && W >= 14) {
-      const [px, pz] = ft.P(-L * 0.28, -W * 0.26);
+      const [px, pz] = opts.playgroundAnchor ?? ft.P(-L * 0.28, -W * 0.26);
       const fk = frame(px, pz, yaw);
       LMK.put(matOrangeAcc, box(fk, 0, 0, 0.23, 5.8, 0.06, 4.4), fid);
       /* Swing A-frame */
@@ -800,6 +811,20 @@ export function createJakartaUrbanProps(ctx, extraMats = {}) {
     const nBays = Math.max(1, Math.round(L / pierSpacing));
     const bayL = L / nBays;
     const inGate = u => gateGapCenter !== null && Math.abs(u - gateGapCenter) < gateGapW * 0.5;
+    if (gateGapCenter === null) {
+      pushDynamicObstacleCapsule(ctx, ax, az, bx, bz, 0.26, -0.15, fenceH, OBS_WALL);
+    } else {
+      const g0 = Math.max(-L * 0.5, gateGapCenter - gateGapW * 0.5);
+      const g1 = Math.min( L * 0.5, gateGapCenter + gateGapW * 0.5);
+      if (g0 > -L * 0.5 + 0.5) {
+        const [p0x, p0z] = ff.P(-L * 0.5, 0), [p1x, p1z] = ff.P(g0, 0);
+        pushDynamicObstacleCapsule(ctx, p0x, p0z, p1x, p1z, 0.26, -0.15, fenceH, OBS_WALL);
+      }
+      if (g1 < L * 0.5 - 0.5) {
+        const [p0x, p0z] = ff.P(g1, 0), [p1x, p1z] = ff.P(L * 0.5, 0);
+        pushDynamicObstacleCapsule(ctx, p0x, p0z, p1x, p1z, 0.26, -0.15, fenceH, OBS_WALL);
+      }
+    }
     for (let i = 0; i <= nBays; i++) {
       const u = -L * 0.5 + i * bayL;
       const isGatePost = gateGapCenter !== null && Math.abs(Math.abs(u - gateGapCenter) - gateGapW * 0.5) < bayL * 0.6;
@@ -887,6 +912,7 @@ export function createJakartaUrbanProps(ctx, extraMats = {}) {
     LMK.put(matDarkCharc, box(fa, 0.22, 0.22, 3.65, 0.42, 1.32, 0.34), fid);
     LMK.put(matDarkCharc, box(fa, -0.22, 0, 2.35, 0.32, 0.58, 0.26), fid);
     LMK.put(matDkiGreen,  box(fa, armLen * 0.34, 0.14, poleH + 0.12, 2.15, 0.42, 0.08), fid);
+    pushDynamicObstacleCircle(ctx, x, z, 0.24, -0.15, 3.0, OBS_PROP);
   };
 
   /* 26) Indonesian CBD/Highway Overhead Tubular Truss Wayfinding Gantry (RPPJ green/blue signboards + optional clearance bar) */
@@ -930,6 +956,7 @@ export function createJakartaUrbanProps(ctx, extraMats = {}) {
       const [px, pz] = fg.P(sd * half, 0);
       LMK.put(matAndesite, box(fg, sd * half, 0, -0.15, 0.95, 0.72, 0.95), fid); LMK.put(matAluGalv, cyl(px, pz, 0.52, clearH + 1.9, 0.22, 0.17, 10), fid);
       for (let k = 0; k < 4; k++) LMK.put(k % 2 ? matDarkCharc : spbuYel, cyl(px, pz, 0.55 + k * 0.4, 0.4, 0.245, 0.245, 10), fid);
+      pushDynamicObstacleCircle(ctx, px, pz, 0.46, -0.15, 3.5, OBS_WALL);
     }
     for (const y of [0.3, 1.5]) for (const v of [-0.3, 0.3]) LMK.put(matAluGalv, box(fg, 0, v, clearH + y, span + 0.5, 0.12, 0.12), fid);
     const n = Math.max(4, Math.round(span / 1.5));
@@ -1014,6 +1041,7 @@ export function createJakartaUrbanProps(ctx, extraMats = {}) {
     LMK.put(matDarkCharc, box(fl, 0, 0, height - 0.75, 0.62, 0.09, 0.12), fid);
     LMK.put(matDarkCharc, box(fl, 0, +0.62, height + 0.02, 0.24, 0.10, 1.35), fid);
     LMK.put(matWhiteClean,box(fl, 0, +0.86, height - 0.04, 0.18, 0.06, 0.78), fid);
+    pushDynamicObstacleCircle(ctx, x, z, 0.34, -0.15, 3.0, OBS_PROP);
   };
 
   return {

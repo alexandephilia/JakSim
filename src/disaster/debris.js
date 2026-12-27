@@ -1,3 +1,9 @@
+import {storeyFrame,failedBond,splitGlazing} from './storey-frame.js';
+import {createCitizenArticulations} from './citizen-articulation.js';
+import {primaryMeteor, arrival, impactEnergy, peakPressure} from './energy.js';
+import {pieceProperties, releaseVelocity} from './physical-piece.js';
+import { createFragmentVehicleContact } from './fragment-vehicle.js';
+import { createCitizenContacts } from './citizen-contact.js';
 import { surgeRadius, surgeTime, innerSurge } from './sweep.js';
 import {
   Color, DynamicDrawUsage, InstancedMesh, Matrix4, MeshDepthMaterial, MeshStandardMaterial, Quaternion,
@@ -8,13 +14,15 @@ import { advanceLastWave } from './meteor-dust.js';
 import { craterUniforms, VOID_SINK_VERT_GLSL, VOID_SINK_FRAG_GLSL } from './crater-shader.js';
 import { evalAnomalySDF } from './alien-vortex.js';
 import { ALIEN_TUNING, evalGravityKinematics } from './alien-tuning.js';
+import { bindCapture } from './rift-capture.js';
+import { syncCaster, releaseCaster, shadowReceiver } from './destruction-shadow.js';
 import { sweptHitAnomaly } from './ffd-mesh.js';
 import { rng } from './random.js';
 
 const UP = new Vector3(0, 1, 0);
 const turnAxisX = new Vector3(1, 0, 0), turnAxisZ = new Vector3(0, 0, 1);
 const GRAVITY = 9.81;
-const DYNAMIC = 0x10003, SUPPORT = 0x20001;
+const DYNAMIC = 0x10007, SUPPORT = 0x20005;
 const TILE = 32, CELLS = 8;
 let engine;
 
@@ -68,6 +76,7 @@ function createBatches(ctx, scope, capacity) {
         }
         vDebrisW = _dw.xyz;
       `);
+      sh.vertexShader = shadowReceiver(sh.vertexShader,'vDebrisW');
       sh.fragmentShader = VOID_SINK_FRAG_GLSL + 'varying vec3 vDebrisW;\n' + sh.fragmentShader.replace(/void\s+main\s*\(\s*\)\s*\{/, `$&
         if (inVoidDome(vDebrisW) || outOfSlab(vDebrisW)) discard;
       `);
@@ -90,12 +99,12 @@ function createBatches(ctx, scope, capacity) {
     mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     mesh.setColorAt(0, color);
     ctx.scene.add(mesh);
-    ctx.shadowRegistry?.trackDynamic(mesh, scope);
     scope.trackCleanup(() => {
+      releaseCaster(ctx,mesh);
       mesh.removeFromParent();
       mesh.dispose();
     });
-    const b = { mesh, first: capacity, tinted: false, range: { start: 0, count: 0 } };
+    const b = { mesh, moving:0, free:[], first: capacity, tinted: false, range: { start: 0, count: 0 } };
     batches.push(b);
     return b;
   }
@@ -105,7 +114,8 @@ function createBatches(ctx, scope, capacity) {
   function attach(p) {
     const b = /metal|steel/i.test(p.material) ? steel : /glass/i.test(p.material) ? glass : rubble[p.seed & 1];
     p.batch = b;
-    p.index = b.mesh.count++;
+    p.index = b.free.length ? b.free.pop() : b.mesh.count++;
+    if (++b.moving===1) syncCaster(ctx,b.mesh,true);
     b.mesh.setColorAt(p.index, color.setHex(p.color));
     b.tinted = true;
     write(p, 1);
@@ -118,6 +128,7 @@ function createBatches(ctx, scope, capacity) {
     p.batch.first = Math.min(p.batch.first, p.index);
   }
   function moveY(slot, y) {
+    if (ctx.SH) ctx.SH.localCutDirty=ctx.SH.damageDirty=true;
     if (slot.pose) return slot.pose.moveY(y);
     slot.batch.mesh.getMatrixAt(slot.index, matrix);
     matrix.elements[13] = y;
@@ -127,7 +138,9 @@ function createBatches(ctx, scope, capacity) {
   function flush() {
     for (const b of batches) {
       if (b.first === capacity) continue;
-      b.mesh.visible = true;
+      b.mesh.visible = b.mesh.count>b.free.length;
+      if (!b.mesh.visible) releaseCaster(ctx,b.mesh);
+      else if (!b.moving) syncCaster(ctx,b.mesh,false);
       // Reuse one upload range. If no frame was submitted, retain the preceding dirty span.
       const attr = b.mesh.instanceMatrix;
       b.range.start = attr.updateRanges.length ? Math.min(b.range.start, b.first * 16) : b.first * 16;
@@ -141,6 +154,9 @@ function createBatches(ctx, scope, capacity) {
   }
   function hide(p) {
     if (p.pose) { p.pose.hide?.(); return; }
+    if (!p.settled) p.batch.moving--;
+    p.batch.free.push(p.index);
+    if (ctx.SH && !p.batch.moving) ctx.SH.localCutDirty=ctx.SH.damageDirty=true;
     matrix.makeScale(0, 0, 0);
     p.batch.mesh.setMatrixAt(p.index, matrix);
     p.batch.first = Math.min(p.batch.first, p.index);
@@ -148,6 +164,8 @@ function createBatches(ctx, scope, capacity) {
   function clear() {
     for (const b of batches) {
       b.mesh.count = 0;
+      b.free.length=b.moving=0;
+      releaseCaster(ctx,b.mesh);
       b.mesh.instanceMatrix.clearUpdateRanges();
       b.first = capacity;
       b.mesh.visible = b.tinted = false;
@@ -157,7 +175,7 @@ function createBatches(ctx, scope, capacity) {
 }
 
 // Only keep tiles under live rigid bodies. Rapier heightfields are column-major (z varies first).
-function terrainTiles(ctx, R, world) {
+function terrainTiles(ctx, R, world, floorAt) {
   const tiles = new Map(), heights = new Float32Array((CELLS + 1) ** 2);
   function cover(p) {
     const pad = p.radius + 3;
@@ -170,7 +188,7 @@ function terrainTiles(ctx, R, world) {
           let k = 0;
           for (let a = 0; a <= CELLS; a++) {
             for (let b = 0; b <= CELLS; b++) {
-              heights[k++] = ctx.getGroundY((i + a / CELLS) * TILE, (j + b / CELLS) * TILE);
+              heights[k++] = floorAt((i + a / CELLS) * TILE, (j + b / CELLS) * TILE);
             }
           }
           const desc = R.ColliderDesc.heightfield(CELLS, CELLS, heights, { x: TILE, y: 1, z: TILE },
@@ -227,7 +245,7 @@ function ballistic(p, dt, ground, turn) {
   pos.y -= .5 * GRAVITY * dt * dt;
   speed.y -= GRAVITY * dt;
   if (!p.sliding) {
-    rot.multiply(turn.setFromAxisAngle(spin, p.omega * dt));
+    rot.premultiply(turn.setFromAxisAngle(spin, p.omega * dt));
   }
   const floor = ground(pos.x, pos.z);
   if (pos.y > floor + p.radius) return false;
@@ -255,16 +273,29 @@ export async function createDebris(ctx, sim, opts = {}) {
   const rigidLimit = lite ? 32 : 96, activeLimit = lite ? 192 : 640, capacity = lite ? 1024 : 3072;
   const poseReserve = lite ? 40 : 128, rigidPoseReserve = lite ? 6 : 16;
   const sweeps = [];
+  const releases = [];
+  let returnUntil = -Infinity;
+  const contacts = createCitizenContacts();
+  const vehicleContact = createFragmentVehicleContact(ctx,sim);
+  function sweepContacts(p,dt){
+    contacts.sweep(p,dt);
+    vehicleContact(p,dt);
+  }
   const active = [], supports = [], slots = [], joints = [], settled = sim.ledger.debris;
   const draw = createBatches(ctx, scope, capacity);
   const turn = new Quaternion(), bounds = new Matrix4();
   let world = null, terrain = null, rigid = 0, dropped = 0, slept = 0, demoted = 0, retired = 0;
-  let physicsLoading = null;
+  let physicsLoading = null, citizens = null;
+  function driveCitizen(h,slot,spec){
+    if(!citizens){ensurePhysics();return;}
+    citizens.drive(h,slot,spec);
+  }
 
   function createWorld() {
     if (!R || scope.disposed) return;
     world = new R.World({ x: 0, y: -GRAVITY, z: 0 });
-    terrain = terrainTiles(ctx, R, world);
+    terrain = terrainTiles(ctx, R, world,slabGroundY);
+    citizens=createCitizenArticulations(R,world,lite?2:6);
   }
   function ensurePhysics() {
     if (R && world) return Promise.resolve(R);
@@ -282,21 +313,28 @@ export async function createDebris(ctx, sim, opts = {}) {
     }
     return physicsLoading;
   }
-  if (R) createWorld();
-
   const inSlab = (x, z) => (sim.inside ? sim.inside(x, z) : true);
-  const slabGroundY = (x, z) => (inSlab(x, z) ? ctx.getGroundY(x, z) : -120);
+  // Only aggregate joins the terrain. Loose pieces have their own colliders.
+  const slabGroundY = (x,z) => inSlab(x,z)?
+    Math.max(ctx.getGroundY(x,z),sim.structures?.rubbleHeight?.(x,z)??-Infinity):-120;
+  let groundRevision=0;
+  if (R) createWorld();
 
   function spawn(src) {
     if (scope.disposed) return false;
-    const { x, y, z, sx, sy, sz, vx, vy, vz, color, material, seed, angle = 0, entityId } = src;
+    if(src.capturedBy!=null && sim.clearedRifts?.some(d=>d.id===src.capturedBy)){
+      src.pose?.hide?.();
+      consumed++;
+      return false;
+    }
+    const { x, y, z, sx, sy, sz, vx, vy, vz, color, material, seed, angle = 0, entityId, visualUntil } = src;
     if (!inSlab(x, z)) { dropped++; return false; }
     // A full solver retires its least visible piece (a sliding or small loose
     // fragment) to the ground before it refuses a larger one: a thrown kiosk
     // or roof sheet outranks the fortieth pebble of the same shower.
     // Dedicated additive slice for streamed props & promoted vehicles so saturated rubble showers cannot starve them.
     const slotCap = src.pose ? (activeLimit + poseReserve) : activeLimit;
-    if (active.length >= slotCap && Number.isFinite(sx + sy + sz)) retire(Math.hypot(sx, sy, sz) * .5, !!src.pose);
+    if (visualUntil == null && active.length >= slotCap && Number.isFinite(sx + sy + sz)) retire(Math.hypot(sx, sy, sz) * .5, !!src.pose);
     if (active.length >= slotCap || active.length + settled.length >= capacity ||
         ![x, y, z, sx, sy, sz, vx, vy, vz, color, seed, angle].every(Number.isFinite) ||
         Math.min(sx, sy, sz) <= 0 || Math.max(sx, sy, sz) > 100 ||
@@ -308,6 +346,7 @@ export async function createDebris(ctx, sim, opts = {}) {
     const random = rng(seed);
     const pos = new Vector3(x, Math.max(y, ctx.getGroundY(x, z) + sy * .5), z);
     const rot = new Quaternion().setFromAxisAngle(UP, angle);
+    if (src.rotation) rot.copy(src.rotation);
     const thickness = Math.min(sx, sy, sz), rest = rot.clone();
     if (sy > thickness) {
       // Glazing is emitted upright; after sliding its thin axis faces up.
@@ -315,27 +354,33 @@ export async function createDebris(ctx, sim, opts = {}) {
         : turn.setFromAxisAngle(turnAxisX, Math.PI / 2));
     }
     const spin = new Vector3(random() - .5, random() - .5, random() - .5).normalize();
+    const angular=src.angularVelocity;
+    if(angular)spin.copy(angular).normalize();
     const metal = /metal|steel/i.test(material);
     const p = {
+      ...pieceProperties(src),
       pos, prev: pos.clone(), rot, prevRot: rot.clone(), rest,
-      speed: new Vector3(vx, vy, vz), spin, omega: .8 + random() * 3,
+      speed: new Vector3(vx, vy, vz), spin, omega: angular?Math.hypot(angular.x,angular.y,angular.z):.8 + random() * 3,
       scale: new Vector3(sx, sy, sz), radius: Math.hypot(sx, sy, sz) * .5,
-      color, material, seed, entityId, sheet: src.sheet, hostFid: src.hostFid, chainDepth: src.chainDepth ?? 0, born: sim.time, sliding: false,
+      color, material, seed, entityId, capturedBy:src.capturedBy, visualUntil, sheet: src.sheet, hostFid: src.hostFid, chainDepth: src.chainDepth ?? 0, born: sim.time, sliding: false,
       friction: metal ? .48 : .8, restitution: metal ? .23 : .12, body: null,
     };
+    if(src.role){p.role=src.role;p.level=src.level;}
+    if(sim.gravityWells?.length) bindCapture(p,sim.gravityWells,x,z);
     // Dedicated additive rigid headroom for streamed props & near-rift vehicles (keeps rigidLimit exact for rubble tests).
     const gravel = material === 'rock' || material === 'asphalt';
     const isHero = !!(src.pose || src.preferRigid);
     const inWell = nearGravityWell(sim.gravityWells, x, z);
     const solid = sx*sy*sz >= .22 && thickness >= .12 && (nearImpact(sim.ledger.impacts,x,z) || inWell);
     const effRigidCap = isHero ? (rigidLimit + rigidPoseReserve) : (rigidLimit - (gravel ? 5 : 0));
-    if (R && world && rigid < effRigidCap && p.radius < 12 && (solid || isHero || src.panel)) {
+    if (visualUntil == null && R && world && rigid < effRigidCap && p.radius < 12 && (solid || isHero || src.panel)) {
       const desc = R.RigidBodyDesc.dynamic().setTranslation(x, pos.y, z).setRotation(rot)
         .setLinvel(vx, vy, vz).setAngvel(spin.clone().multiplyScalar(p.omega))
         .setLinearDamping(.09).setAngularDamping(.38).setCanSleep(true).setCcdEnabled(true);
       p.body = world.createRigidBody(desc);
-      world.createCollider(R.ColliderDesc.cuboid(sx * .5, sy * .5, sz * .5)
-        .setDensity(metal ? 7800 : /wood|timber/i.test(material) ? 640 : 2350)
+      const shape = src.hull ? R.ColliderDesc.convexHull(src.hull) : null;
+      world.createCollider((shape ?? R.ColliderDesc.cuboid(sx * .5, sy * .5, sz * .5))
+        .setMass(p.massKg)
         .setFriction(p.friction).setRestitution(p.restitution)
         .setCollisionGroups(DYNAMIC), p.body);
       rigid++;
@@ -343,6 +388,59 @@ export async function createDebris(ctx, sim, opts = {}) {
     if (src.pose) p.pose = src.pose;
     else draw.attach(p);
     active.push(p);
+    return true;
+  }
+
+  // Reserve all parts before handing the intact render owner to the solver.
+  // No extra world, clock or per-building draw call. Decline atomically when
+  // the whole span cannot fit, retaining the ordinary polygon fracture path.
+  function releaseFrame(record,hit,event,top,allowance){
+    if(!world || !R || scope.disposed || record.state!==4 || record.frame ||
+       sim.clearedAt?.(hit.x,hit.z))return false;
+    const room=Math.min(allowance,rigidLimit-rigid,activeLimit-active.length,capacity-active.length-settled.length);
+    if(!(room>=7))return false;
+    const frame=storeyFrame(record,hit,event,top,room);
+    if(!frame)return false;
+    for(const p of frame.parts){
+      if(!inSlab(p.x,p.z) || ![p.x,p.y,p.z,p.vx,p.vy,p.vz,p.angle,p.massKg,p.sx,p.sy,p.sz].every(Number.isFinite) ||
+         Math.max(Math.abs(p.x),Math.abs(p.y),Math.abs(p.z))>1e5 || Math.hypot(p.sx,p.sy,p.sz)>=24 ||
+         Math.max(Math.abs(p.vx),Math.abs(p.vy),Math.abs(p.vz))>500)return false;
+    }
+    const start=active.length;
+    const state={entityId:record.id,floors:frame.floors,parts:frame.parts.length,bonds:frame.bonds.length,broken:0,
+      massKg:frame.mass,impacts:0,firstFailure:null};
+    for(const part of frame.parts){
+      part.preferRigid=true;
+      spawn(part);
+      active[active.length-1].frame=state;
+    }
+    for(const bond of frame.bonds){
+      const a=active[start+bond.a],b=active[start+bond.b];
+      const local=p=>new Vector3().copy(bond.anchor).sub(p.pos).applyQuaternion(p.rot.clone().invert());
+      const joint=world.createImpulseJoint(R.JointData.spherical(local(a),local(b)),a.body,b.body,true);
+      joint.setContactsEnabled(false);
+      joints.push({joint,a,b,bond,drive:frame.drive,fatigue:0});
+    }
+    record.frame=state;
+    return true;
+  }
+
+  function shatter(p,index){
+    const velocity=p.body.linvel();
+    const delta=p.speed.distanceTo(velocity);
+    p.speed.copy(velocity);
+    if(delta<2.4 || p.capturedBy!=null)return false;
+    const pieces=splitGlazing(p,velocity,p.body.angvel(),delta);
+    const extra=pieces.length-1;
+    if(extra>Math.min(rigidLimit-rigid,activeLimit-active.length,capacity-settled.length-active.length) ||
+      pieces.some(q=>!inSlab(q.x,q.z) || !(Math.hypot(q.vx,q.vy,q.vz)<500)))return false;
+    const frame=p.frame;
+    frame.shattered=(frame.shattered||0)+1;
+    frame.shards=(frame.shards||0)+pieces.length;
+    world.removeRigidBody(p.body);rigid--;
+    draw.hide(p);
+    active[index]=active[active.length-1];active.pop();
+    for(const piece of pieces)spawn(piece);
     return true;
   }
 
@@ -387,6 +485,7 @@ export async function createDebris(ctx, sim, opts = {}) {
     retired++;
   }
   function settle(p) {
+    if (p.visualUntil != null) { draw.hide(p); return; }
     const { x, y, z } = p.pos;
     if (!inSlab(x, z)) {
       if (p.body && world) {
@@ -403,8 +502,11 @@ export async function createDebris(ctx, sim, opts = {}) {
     const sy = Math.abs(m[1]) + Math.abs(m[5]) + Math.abs(m[9]);
     const sz = Math.abs(m[2]) + Math.abs(m[6]) + Math.abs(m[10]);
     settled.push({ x, y, z, sx, sy, sz, seed: p.seed, entityId: p.entityId, material: p.material,
-      color: p.color, time: sim.time, cosmetic: !!p.sheet });
-    const slot = { pose: p.pose, batch: p.batch, index: p.index, ground: ctx.getGroundY(x, z), body: p.body };
+      massKg:p.massKg, inertia:p.inertia, role:p.role,level:p.level,
+      color: p.color, capturedBy:p.capturedBy, time: sim.time, cosmetic: !!p.sheet });
+    const slot = { piece:p, pose: p.pose, batch: p.batch, index: p.index, settled:true, ground: ctx.getGroundY(x, z), body: p.body };
+    if(p.batch) p.batch.moving--;
+    slot.at=slots.length;
     slots.push(slot);
     draw.write(p, 1);
     p.pose?.onSettle?.();
@@ -422,9 +524,98 @@ export async function createDebris(ctx, sim, opts = {}) {
     }
   }
 
+  function loadResting(e, sampleQuake) {
+    if (!settled.length || (!sampleQuake && !(e.crush || e.implode || e.nuclear || primaryMeteor(e)))) return;
+    const start=releases.length;
+    for(let i=0;i<settled.length;i++){
+      const s=settled[i],slot=slots[i],p=slot.piece;
+      // Vehicles keep their own wake and passenger logic.
+      if(s.capturedBy!=null || (p.pose && !p.pose.onWake)) continue;
+      const x=s.x-(e.captureX??e.x),z=s.z-(e.captureZ??e.z),d=Math.hypot(x,z);
+      if(!sampleQuake && d>(e.outer??e.reach)) continue;
+      let dx=d?x/d:1,dz=d?z/d:0,vy,speed,due=sim.time;
+      if(sampleQuake){
+        const m=sampleQuake(s.x,s.z);
+        if(!(m?.pga>p.friction*.65)) continue;
+        const sign=(s.seed&1)?1:-1;
+        [dx,dz]=[-sign*dz,sign*dx];
+        speed=Math.min(12,(m.pga-p.friction*.65)*9.81);
+        vy=speed*.32;
+        due=m.tS;
+      }else if(e.implode){
+        if(e.emergenceOnly || !(e.captureR>0) || d>e.captureR) continue;
+        dx=-dx; dz=-dz;
+        speed=5; vy=3;
+      }else if(e.crush){
+        if(d>e.radius+p.radius || Math.abs(e.y-s.y)>e.radius+p.radius) continue;
+        speed=4+Math.min(9,Math.hypot(e.vx||0,e.vz||0));
+        vy=2;
+      }else{
+        speed=releaseVelocity(p,dx,dz,peakPressure(e,s.x,s.z));
+        vy=speed*(e.nuclear ? .22 : .46);
+        due=(e.time??sim.time)+arrival(e,d);
+      }
+      if(speed>.6 && Number.isFinite(due+speed+vy)) releases.push({slot,due,vx:dx*speed,vy,vz:dz*speed});
+    }
+    if(releases.length!==start) releases.sort((a,b)=>b.due-a.due);
+  }
+
+  function wakeResting(){
+    let changed=false;
+    while(releases.length && releases.at(-1).due<=sim.time){
+      const {slot,vx,vy,vz}=releases.pop();
+      const i=slot.at;
+      if(slots[i]!==slot || active.length>=activeLimit) continue;
+      const p=slot.piece,s=settled[i];
+      p.pos.set(s.x,s.y,s.z);
+      p.prev.copy(p.pos);
+      p.prevRot.copy(p.rot);
+      p.speed.set(vx,vy,vz);
+      p.born=sim.time;
+      p.sliding=false;
+      p.contacts=0;
+      p.capturedBy=s.capturedBy;
+      p.omega=Math.min(14,Math.hypot(vx,vz)*.35/Math.max(.2,p.radius));
+      p.spin.set(vz,0,-vx).normalize();
+      p.body=slot.body;
+      if(p.body){
+        const j=supports.indexOf(slot);
+        if(j>=0) supports.splice(j,1);
+        if(rigid<rigidLimit){
+          p.body.setBodyType(R.RigidBodyType.Dynamic,true);
+          p.body.collider(0).setCollisionGroups(DYNAMIC);
+          p.body.setLinvel(p.speed,true);
+          p.body.setAngvel(turnAxis.copy(p.spin).multiplyScalar(p.omega),true);
+          rigid++;
+        }else{
+          world.removeRigidBody(p.body);
+          p.body=null;
+        }
+      }
+      if(p.batch && ++p.batch.moving===1) syncCaster(ctx,p.batch.mesh,true);
+      p.pose?.onWake?.();
+      active.push(p);
+      removeResting(i);
+      changed=true;
+    }
+    if(changed) sim.rebuildObstacles?.();
+  }
+  function removeResting(i){
+    const last=slots.length-1;
+    if(i!==last){
+      slots[i]=slots[last]; slots[i].at=i;
+      settled[i]=settled[last];
+    }
+    slots.pop();
+    settled.pop();
+  }
   function impact(e) {
     if (scope.disposed) return;
+    loadResting(e);
     if (!R) ensurePhysics();
+    if (primaryMeteor(e)) {
+      returnUntil = Math.max(returnUntil, e.time + arrival(e,e.reach) + 3*(e.energy ?? impactEnergy(e)).duration);
+    }
     if (e.nuclear && !e.secondary) sweeps.push({ e, outer: new WeakSet(), inner: new WeakSet() });
     terrain?.prune(true);
     // Excavate loose blocks even on empty parcels. They share the existing
@@ -475,6 +666,10 @@ export async function createDebris(ctx, sim, opts = {}) {
     for (let i = 0; i < settled.length; i++) {
       const obstacle = settled[i], slot = slots[i];
       const { x, z } = obstacle;
+      if(e.implode){
+        const owner=bindCapture(obstacle,sim.gravityWells,x,z);
+        if(owner!=null && slot.pose?.physicalOwner) slot.pose.physicalOwner.capturedBy=owner;
+      }
       if ((x - e.x) ** 2 + (z - e.z) ** 2 > e.reach ** 2) continue;
       const ground = ctx.getGroundY(x, z);
       if (ground === slot.ground) continue;
@@ -495,8 +690,7 @@ export async function createDebris(ctx, sim, opts = {}) {
     const speed = -(nx*v.x+ny*v.y+nz*v.z);
     if (!(speed > 0)) return;
     p.contacts = (p.contacts || 0)+1;
-    const volume = p.scale.x*p.scale.y*p.scale.z;
-    const power = Math.min(.86, Math.sqrt(volume)*speed*.025);
+    const power = Math.min(.86, Math.sqrt(p.massKg/2400)*speed*.025);
     if (!p.sheet && p.contacts === 1 && power > .12) sim.fragmentContact?.(p, hit, power);
     p.pos.set(hit.x+.025*nx,hit.y+.025*ny,hit.z+.025*nz);
     v.multiplyScalar(.64);
@@ -516,7 +710,7 @@ export async function createDebris(ctx, sim, opts = {}) {
   function supported(p) {
     const { x, y, z } = p.pos;
     const bottom = y-halfHeight(p);
-    if (bottom <= ctx.getGroundY(x,z)+.15) return true;
+    if (bottom <= slabGroundY(x,z)+.15) return true;
     return settled.some(b => Math.abs(b.x-x) <= b.sx*.5+p.radius &&
       Math.abs(b.z-z) <= b.sz*.5+p.radius && Math.abs(b.y+b.sy*.5-bottom) < .25);
   }
@@ -530,7 +724,7 @@ export async function createDebris(ctx, sim, opts = {}) {
     if (b <= a) return;
     const seen = inner ? w.inner : w.outer;
     for (const p of active) {
-      if (seen.has(p)) continue;
+      if (p.visualUntil != null || seen.has(p)) continue;
       const x = p.pos.x-e.x, z = p.pos.z-e.z, d = Math.hypot(x,z);
       if (d > b || (a > 0 && Math.hypot(p.prev.x-e.x,p.prev.z-e.z) < a)) continue;
       seen.add(p);
@@ -580,11 +774,14 @@ export async function createDebris(ctx, sim, opts = {}) {
     const clipOn = ALIEN_TUNING.dbgClip > 0.5;
     for (let i = active.length - 1; i >= 0; i--) {
       const p = active[i];
+      if(clipOn) bindCapture(p,wells,p.pos.x,p.pos.z);
+      if (p.visualUntil != null) continue;
       let swallow = false;
       let swallowWell = null;
       let pulled = false;
       for (let wi = 0; wi < wells.length; wi++) {
         const w = wells[wi];
+        if(p.capturedBy!=null && p.capturedBy!==w.riftId && w.id!==`rift:${p.capturedBy}`) continue;
         if (!w.active || !(w.strength > 0.01)) continue;
         const dH = Math.hypot(w.x - p.pos.x, w.z - p.pos.z);
         if (dH > w.pullRadius) continue;
@@ -645,7 +842,23 @@ export async function createDebris(ctx, sim, opts = {}) {
     }
   }
 
+  const gust = {};
+  function returnFlow(dt) {
+    for (const p of active) {
+      if (p.visualUntil != null || p.body?.isSleeping()) continue;
+      const {x,y,z} = p.pos;
+      sim.field(x,z,gust,y);
+      const e=gust.windSource;
+      if (!e || gust.implode || gust.wx*(x-e.x)+gust.wz*(z-e.z)>=0) continue;
+      const drag=Math.min(24,12/Math.max(.1,p.radius))*dt;
+      if (p.body) p.body.linvel(p.speed);
+      p.speed.x += gust.wx*drag;
+      p.speed.z += gust.wz*drag;
+      p.body?.setLinvel(p.speed,true);
+    }
+  }
   function step(dt) {
+    if(releases.length && dt>0) wakeResting();
     for (let i=sweeps.length-1; i>=0; i--) {
       const w = sweeps[i];
       kick(w,false,dt);
@@ -653,32 +866,70 @@ export async function createDebris(ctx, sim, opts = {}) {
       if (sim.time-w.e.time >= surgeTime(w.e)+1.25) sweeps.splice(i,1);
     }
     const mpStats = sim.multiphysics?.stats?.();
-    const hasExternalBodies = (mpStats?.heroSlabs || 0) > 0 || (mpStats?.legProxyUnits || 0) > 0 || !!sim.lattice?.hasDynamicBodies?.();
+    const hasExternalBodies = citizens?.count>0 || (mpStats?.heroSlabs || 0) > 0 || (mpStats?.legProxyUnits || 0) > 0 || !!sim.lattice?.hasDynamicBodies?.();
     if ((!active.length && !hasExternalBodies) || !(dt > 0)) return;
+    if (active.length && sim.field && sim.time < returnUntil) returnFlow(dt);
     if (active.length) applyGravityWells(dt);
     if (!active.length && !hasExternalBodies) return;
+    // Evaluate every bond against the same load snapshot before redistributing.
+    for(const link of joints)if(link.bond)link.failed=failedBond(link,dt);
     for (let i=joints.length-1; i>=0; i--) {
       const {joint,a,b,until} = joints[i];
-      if (sim.time < until && !a.contacts && !b.contacts) continue;
+      const link=joints[i];
+      if(link.bond){
+        if(!link.failed)continue;
+        const {share,seam,level}=link.bond;
+        if(!seam && !link.bond.foot){share.remaining--;share.failed++;}
+        if(!a.frame.broken && sim.multiphysics?.ENTITY_STAGE)
+          sim.multiphysics.transition(a.frame.entityId,sim.multiphysics.ENTITY_STAGE.DETACHED);
+        a.frame.broken++;
+        a.frame.firstFailure??={level,time:sim.time};
+      }else if (sim.time < until && !a.contacts && !b.contacts) continue;
       if (joint.isValid()) world.removeImpulseJoint(joint,true);
       joints.splice(i,1);
     }
     if ((rigid || hasExternalBodies) && world && terrain) {
+      const revision=sim.structures?.rubbleRevision?.()??0;
+      if(revision!==groundRevision){terrain.prune(true);groundRevision=revision;}
       for (const p of active) if (p.body) terrain.cover(p);
+      citizens?.prepare(terrain,dt);
       terrain.prune();
       world.timestep = dt;
       world.step();
     }
     if (!active.length) return;
+    contacts.begin(ctx.state?.PEDS || ctx.PEDS);
     for (let i = active.length - 1; i >= 0; i--) {
       const p = active[i];
       p.prev.copy(p.pos);
       p.prevRot.copy(p.rot);
+      if (p.visualUntil != null) {
+        if (sim.time < p.visualUntil && inSlab(p.pos.x, p.pos.z) && !ballistic(p, dt, slabGroundY, turn)) continue;
+        draw.hide(p);
+        active[i] = active[active.length - 1];
+        active.pop();
+        continue;
+      }
       if (p.sheet) liftSheet(p, dt);
       if (p.body) {
         p.body.translation(p.pos);
         p.body.rotation(p.rot);
+        if(p.frame && !p.struckFloor){
+          const down=(p.prev.y-p.pos.y)/dt;
+          if(p.down>2.5 && down<p.down*.45){
+            p.struckFloor=true;
+            p.frame.impacts++;
+            const power=Math.min(1,Math.sqrt(p.massKg/2000)*(p.down-down)*.06);
+            if(power>.15){
+              sim.effects?.billow?.(p.pos.x,p.pos.y-p.scale.y*.5,p.pos.z,Math.min(6,p.radius),p.spin.x,p.spin.z,power);
+              sim.acoustics?.collision?.({...p.pos,material:p.material,id:p.seed,sx:p.scale.x,sz:p.scale.z,time:sim.time,power});
+            }
+          }
+          p.down=down;
+        }
         deflect(p);
+        sweepContacts(p,dt);
+        if(p.frame && p.role==='glass' && shatter(p,i))continue;
         if (!p.body.isSleeping() || !supported(p)) {
           if (p.body.isSleeping()) p.body.wakeUp();
           if (!inSlab(p.pos.x, p.pos.z)) {
@@ -715,8 +966,10 @@ export async function createDebris(ctx, sim, opts = {}) {
           continue;
         }
         deflect(p);
+        sweepContacts(p,dt);
         continue;
       }
+      if (!p.body) sweepContacts(p,dt);
       settle(p);
       active[i] = active[active.length - 1];
       active.pop();
@@ -724,14 +977,38 @@ export async function createDebris(ctx, sim, opts = {}) {
     if (!rigid && terrain?.tiles.size) terrain.prune(true);
   }
 
+  // Bind once to a specific deck. The same piece moves between active
+  // and sleeping pools and can wake on the next impact.
+  function followFire(f){
+    let selected,best=Infinity;
+    function consider(p){
+      if(p.entityId!==f.entityId || p.role!=='deck' || p.capturedBy!=null)return;
+      if(f.deckSeed!=null && p.seed!==f.deckSeed)return;
+      const d=(p.pos.x-f.x)**2+(p.pos.z-f.z)**2+(p.pos.y-f.y)**2;
+      if(d<best){best=d;selected=p;}
+    }
+    for(const p of active)consider(p);
+    for(const s of slots)consider(s.piece);
+    if(!selected)return false;
+    f.deckSeed=selected.seed;
+    const {pos,rot,scale}=selected;
+    // Ray from the centre along world up, intersected with the rotated box.
+    const dy=.5/Math.max(Math.abs(2*(rot.x*rot.y+rot.w*rot.z))/scale.x,
+      Math.abs(1-2*(rot.x*rot.x+rot.z*rot.z))/scale.y,
+      Math.abs(2*(rot.y*rot.z-rot.w*rot.x))/scale.z);
+    f.x=pos.x;f.y=pos.y+dy;f.z=pos.z;
+    return true;
+  }
   function render(alpha) {
     for (const p of active) draw.write(p, alpha);
     draw.flush();
   }
   function clear() {
-    sweeps.length = active.length = supports.length = slots.length = joints.length = settled.length = 0;
+    returnUntil = -Infinity;
+    releases.length = sweeps.length = active.length = supports.length = slots.length = joints.length = settled.length = 0;
     rigid = dropped = slept = demoted = retired = consumed = 0;
     draw.clear();
+    citizens?.clear(); citizens=null;
     if (world) { world.free(); world = null; }
     terrain?.tiles.clear();
     terrain = null;
@@ -746,19 +1023,48 @@ export async function createDebris(ctx, sim, opts = {}) {
     return {
       active: active.length, joints: joints.length, rigid, analytic: active.length - rigid, settled: settled.length,
       slept, dropped, demoted, retired, consumed, supports: supports.length, tiles: terrain?.tiles.size || 0, rigidLimit, activeLimit, poseReserve, capacity,
-      physicsReady: !!(R && world),
+      articulatedCitizens:citizens?.count||0, physicsReady: !!(R && world),
     };
   }
   function onRiftPinchOff(info) {
     if (!info || !(info.clearR > 0)) return;
     const { x: cx, z: cz, clearR: r } = info;
     const r2 = r * r, airR2 = (r * 1.6) * (r * 1.6);
-    let hid = false;
+    let hid = false, released = 0;
+    const releaseR = info.pressureRelease ? r + Math.min(.6*r,(info.Rx || 44)*.75) : 0;
     for (let i = active.length - 1; i >= 0; i--) {
       const p = active[i];
+      if(p.visualUntil!=null && p.capturedBy==null) continue;
       const d2 = (p.pos.x - cx) ** 2 + (p.pos.z - cz) ** 2;
       const airborne = p.pos.y > (ctx.getGroundY?.(p.pos.x, p.pos.z) ?? 0) + 2.0;
-      if (d2 > r2 && !(airborne && d2 <= airR2)) continue;
+      const bound = p.capturedBy != null;
+      if (bound && p.capturedBy !== info.id) continue;
+      const rebound = !bound && releaseR>0 && d2>r2 && d2<=releaseR*releaseR;
+      if (!bound && d2>r2 && !rebound && !(airborne && d2<=airR2)) continue;
+      // Loose pieces already outside the swallowed core can ride the low
+      // pressure front. No pool allocation, rigid-body recreation or wake on
+      // a different Rift's turf. Fully swallowed pieces stay gone.
+      if (rebound && released<48 && !p.pose && p.radius<3.5) {
+        const ground = ctx.getGroundY?.(p.pos.x,p.pos.z) ?? 0;
+        if (p.pos.y >= ground-.1 && p.pos.y <= ground+12) {
+          let ownedElsewhere = false;
+          for (const well of sim.gravityWells || []) {
+            if (!well.active) continue;
+            const dx = p.pos.x-well.x, dz = p.pos.z-well.z;
+            if (dx*dx+dz*dz<d2) { ownedElsewhere = true; break; }
+          }
+          if (ownedElsewhere) continue;
+          const d = Math.sqrt(d2), dx = (p.pos.x-cx)/d, dz = (p.pos.z-cz)/d;
+          const roll = 34 + 17*(releaseR-d)/(releaseR-r);
+          const slide = Math.max(-7,Math.min(7,p.speed.x*dz-p.speed.z*dx));
+          p.speed.set(dx*roll+dz*slide,3+Math.min(4,p.radius*1.6),dz*roll-dx*slide);
+          p.sliding = false;
+          if (p.body) p.body.setLinvel(p.speed,true);
+          released++;
+          continue;
+        }
+      }
+      if (rebound) continue;
       if (p.body && world) {
         world.removeRigidBody(p.body);
         p.body = null;
@@ -772,22 +1078,25 @@ export async function createDebris(ctx, sim, opts = {}) {
     }
     for (let i = settled.length - 1; i >= 0; i--) {
       const s = settled[i], sl = slots[i];
-      if (!s || (s.x - cx) ** 2 + (s.z - cz) ** 2 > r2) continue;
+      if (!s || (s.capturedBy != null ? s.capturedBy !== info.id :
+        (s.x - cx) ** 2 + (s.z - cz) ** 2 > r2)) continue;
       if (sl?.body && world) {
         try { world.removeRigidBody(sl.body); } catch {}
         sl.body = null;
       }
       if (sl?.pose?.hide) sl.pose.hide(); else if (sl?.batch) draw.hide(sl);
-      settled[i] = settled[settled.length - 1]; settled.pop();
-      slots[i] = slots[slots.length - 1]; slots.pop();
+      removeResting(i);
       consumed++;
       hid = true;
     }
     for (let i = supports.length - 1; i >= 0; i--) {
       if (!supports[i]?.body) supports.splice(i, 1);
     }
+    for(let i=joints.length-1;i>=0;i--){
+      if(!joints[i].joint.isValid()) joints.splice(i,1);
+    }
     if (hid) draw.flush();
   }
 
-  return { spawn, panels, step, render, impact, onRiftPinchOff, reset, ensurePhysics, getPhysicsWorld: () => ({ R, world }), dispose: scope.dispose, stats };
+  return { spawn, panels, releaseFrame, followFire, driveCitizen, step, render, impact, shake:loadResting, onRiftPinchOff, reset, ensurePhysics, getPhysicsWorld: () => ({ R, world }), dispose: scope.dispose, stats };
 }

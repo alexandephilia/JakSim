@@ -224,18 +224,20 @@ function buildStaticAssetPlan(rootDir) {
     for (const [logical, deps] of coreFiles) {
       addAsset(logical, path.join(publicDir, logical), 'compiled', deps);
     }
-    // Include mobile ds2/ds4 derivatives referenced by manifest.json
-    if (worldManifest?.mobileBakes) {
-      for (const [packName, pack] of Object.entries(worldManifest.mobileBakes)) {
+    // The loader requests each atlas's own mobile derivatives; never alias one atlas to the other.
+    const addMobileBakes = (meta, suffix) => {
+      for (const [packName, pack] of Object.entries(meta?.mobileBakes || {})) {
         for (const ds of [2, 4]) {
           const entry = pack?.[ds];
           if (entry?.file && fs.existsSync(path.join(compiledDir, entry.file))) {
-            addAsset(`compiled/${packName}-ds${ds}.bin.gz`, path.join(compiledDir, entry.file), 'compiled', ['compiled/world.json.gz']);
+            addAsset(`compiled/${packName}${suffix}-ds${ds}.bin.gz`, path.join(compiledDir, entry.file), 'compiled', [`compiled/world${suffix}.json.gz`]);
           }
         }
       }
-    }
+    };
+    addMobileBakes(worldManifest, '');
     if (includeCanonical) {
+      addMobileBakes(JSON.parse(fs.readFileSync(path.join(compiledDir, 'manifest-canonical.json'), 'utf8')), '-canonical');
       for (const f of ['world-canonical.json.gz', 'parcels-canonical.bin.gz', 'parcels-evidence-canonical.bin.gz', 'core-bakes-canonical.bin.gz', 'wind-8dir-canonical.bin.gz']) {
         addAsset(`compiled/${f}`, path.join(compiledDir, f), 'compiled');
       }
@@ -399,8 +401,14 @@ const jaksimContentAddressedAssetsPlugin = {
     // removing huge duplicate unhashed binaries & dead site-audit/coverage/canonical dumps!
     const distCompiled = path.join(outDir, 'compiled');
     if (fs.existsSync(distCompiled)) {
+      // Both loaders fetch un-hashed pointer JSONs before resolving the immutable binary URLs.
+      const pointers = new Set(['manifest.json', 'parcels-meta.json']);
+      if (process.env.JAKSIM_INCLUDE_CANONICAL === '1') {
+        pointers.add('manifest-canonical.json');
+        pointers.add('parcels-meta-canonical.json');
+      }
       for (const f of fs.readdirSync(distCompiled)) {
-        if (f === 'manifest.json' || f === 'parcels-meta.json') continue;
+        if (pointers.has(f)) continue;
         rmForce(path.join('compiled', f));
       }
     }
@@ -442,6 +450,16 @@ export default defineConfig({
           if (id.includes('/src/world-b/')) return 'world-b';
           if (id.includes('/src/ui/arch-debug-tools.js')) return 'arch-debug';
           if (id.includes('/src/ui/asset-diagnostics.js')) return 'asset-diagnostics';
+          // Shared leaf contracts are read at module initialization by both
+          // city-sim and city-world. Never let either circular manual chunk
+          // adopt their constants as implicit dependencies.
+          if (id.endsWith('/sites/gambir-complex-pilot.json') ||
+              id.endsWith('/src/world/gambir-admin-scope.js') ||
+              id.endsWith('/src/world/data/gambir-admin-wards.json') ||
+              id.endsWith('/src/world/streetscape/gambir-gate-barrier.js') ||
+              id.endsWith('/src/world/streetscape/street-grammar-pilot.js') ||
+              id.endsWith('/src/world/arch/facade-grammar-pilot.js') ||
+              id.endsWith('/src/world/arch/miniature-material-pilot.js')) return 'world-leaf-contracts';
           if (id.startsWith(CURATION_PREFIX)) return 'city-world';
           if (
             id.includes('/src/world/arch/') ||

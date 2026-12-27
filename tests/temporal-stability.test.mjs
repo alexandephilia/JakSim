@@ -90,9 +90,14 @@ test('Zoom-out overview proxy and near building shell share identical albedo, ma
   assert.match(matSrc, /bldMacroBands\(/);
   assert.match(matSrc, /bldMacroArtic\(/);
 
-  // Dielectric glass metalness must stay strictly < 0.25 so renderer.js maquette calibration matches near shell!
-  assert.match(skySrc, /_winM\s*\*\s*\(0\.04\s*\+\s*_bWin\.w\s*\*\s*0\.06\)/);
-  assert.doesNotMatch(skySrc, /_winM\s*\*\s*\(0\.12\s*\+/);
+  // Glass, brick, coating and every other wall finish are true dielectrics.
+  // Both LODs use the same pair, and only resolved bare roof metal contributes.
+  for (const src of [skySrc, matSrc]) {
+    assert.match(src, /vec2 _surfaceFinish = bldDryFinish\(/);
+    assert.match(src, /metalnessFactor = _surfaceFinish\.y;/);
+  }
+  assert.match(BLD_ALBEDO_GLSL, /surf > 0\.5 \? 0\.94 \* roof\.y : 0\.0/);
+  assert.doesNotMatch(skySrc, /_winM\s*\*\s*\(0\.(?:04|12)\s*\+/);
 
   // Per-tier roof & style tracking in osm-buildings.js
   assert.match(osmSrc, /skyTierByTop/);

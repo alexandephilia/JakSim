@@ -1,5 +1,7 @@
 import { displaceCloud } from '../atmosphere/plume-response.js';
 import { stepCameraMotion } from '../core/camera-motion.js';
+import { createArchitectureUpload } from '../engine/architecture-upload.js';
+import { compileBatch, createShaderWarmup, shaderVariant } from '../engine/shader-warmup.js';
 import * as THREE from 'three';
 import { createFrameCadence } from './frame-cadence.js';
 import { historyCut, overviewVisible, updateDetailVisibility } from './frame-visibility.js';
@@ -23,13 +25,6 @@ const _wCtxUpdateParams = {
   hazardField: null, outageAt: null,
 };
 const BENCH = window.__bench = { freeze: false, t: 0, cap: null };
-/* [WATER ENGINE 3.0] Single-pass zero-re-render optical water + time-of-day puddles:
-   planar reflection render target disabled completely (cuts scene traversal & GPU draw calls in HALF!) */
-U.uWaterReflOn.value = 0;
-ctx.resizeWaterRefl = () => {};
-function renderWaterReflection() {
-  U.uWaterReflOn.value = 0;
-}
 const cadence = createFrameCadence();
 const _fpsEl = $('#fps'), _svEl = $('#sv');
 let _lastFpsTxt = -1, _lastSvN = -1, _cloudSkipDt = 0;
@@ -42,49 +37,7 @@ const _sim = {
 };
 const _focusHitV = new THREE.Vector3(), _focusCamC = new THREE.Vector3(), _focusRelGoal = new THREE.Vector3(), _focusRelCur = new THREE.Vector3();
 let _focusRelReady = false, _focusBandCur = NaN, _sscsSmooth = 0;
-let _skyPreupRT = null, _skyPreupScene = null, _skyPreupMesh = null;
-ctx.resources.createScope('architecture-upload').trackCleanup(() => _skyPreupRT?.dispose());
-function uploadArchitecture(sm) {
-  if (ctx.state.contextLost || sm.material.visible === false) return false;
-  // Use the real instanced mesh for signs: its instanceMatrix and shader
-  // variant cannot be warmed by a plain Mesh.
-  const priorMask = sm.layers.mask;
-  const visible = sm.visible;
-  const cull = sm.frustumCulled;
-  if (!_skyPreupRT) {
-    _skyPreupRT = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, stencilBuffer: false });
-    _skyPreupScene = new THREE.Scene();
-    _skyPreupMesh = new THREE.Mesh(sm.geometry, sm.material);
-    _skyPreupMesh.frustumCulled = false;
-    _skyPreupScene.add(_skyPreupMesh);
-  } else {
-    _skyPreupMesh.geometry = sm.geometry;
-    _skyPreupMesh.material = sm.material;
-  }
-  const drStart = sm.geometry.drawRange.start, drCount = sm.geometry.drawRange.count;
-  const prevRT = renderer.getRenderTarget(), prevAU = renderer.shadowMap.autoUpdate, prevNU = renderer.shadowMap.needsUpdate;
-  sm.geometry.setDrawRange(0, 3);
-  renderer.shadowMap.autoUpdate = false;
-  renderer.shadowMap.needsUpdate = false;
-  try {
-    renderer.setRenderTarget(_skyPreupRT);
-    if (sm.isInstancedMesh) {
-      sm.visible = true;
-      sm.frustumCulled = false;
-      sm.layers.mask = ortho.layers.mask;
-      renderer.render(sm,ortho);
-    } else renderer.render(_skyPreupScene, ortho);
-    return !renderer.getContext().isContextLost();
-  } finally {
-    sm.layers.mask = priorMask;
-    sm.visible = visible;
-    sm.frustumCulled = cull;
-    sm.geometry.setDrawRange(drStart, drCount);
-    renderer.setRenderTarget(prevRT);
-    renderer.shadowMap.autoUpdate = prevAU;
-    renderer.shadowMap.needsUpdate = prevNU;
-  }
-}
+const uploadArchitecture = createArchitectureUpload(ctx, renderer, ortho);
 ctx.uploadArchitecture = uploadArchitecture;
 const _workSamples = [];
 const lodCache = { x: NaN, z: NaN, ppm: 0, cel: false, proj: 0, w: 0, h: 0, mods: 0, details: 0 };
@@ -178,7 +131,7 @@ const _origUpdateMatrixWorld = THREE.Object3D.prototype.updateMatrixWorld;
 function _frozenUpdateMatrixWorld(force) {
   if (force) _origUpdateMatrixWorld.call(this, true);
 }
-function freezeStaticMatrices() {
+function freezeStaticMatrices(roots = null) {
   /* Three.js scene.matrixAutoUpdate defaults to true -> every renderer.render() sets force=true
      and cascades multiplyMatrices() across 6,000+ static meshes twice per frame! Freeze static subtrees
      while propagating dynamic flags TOP-DOWN AND BOTTOM-UP so celestial orrery, skybox sun/moon,
@@ -269,7 +222,11 @@ function freezeStaticMatrices() {
     }
     return isDyn;
   };
-  for (let i = 0; i < scene.children.length; i++) walk(scene.children[i], false);
+  if (roots) {
+    for (const root of roots) if (root.parent === scene) walk(root, false);
+  } else {
+    for (let i = 0; i < scene.children.length; i++) walk(scene.children[i], false);
+  }
 }
 ctx.freezeStaticMatrices = freezeStaticMatrices;
 
@@ -603,6 +560,14 @@ function tickBody(rafNow) {
             CU.uRimCol.value.copy(sun.color).multiplyScalar(0.052 * (1 + 1.65 * lowK)); } } } } }
   const z = CAM.cur.zoom, pProj = CAM.cur.proj, ppmNow = vpH / Math.max(1, viewH(z));
   U.uZoom.value = z; U.uPpm.value = ppmNow;
+  if (ctx.lotTileProxy?.update(ppmNow, pProj > 0)) {
+    ctx.state._staticVisDirty = true;
+    if (taa) taa._lodBoostFrames = 3;
+  }
+  if (ctx.lotLOD?.update(ppmNow * renderer.getPixelRatio(), pProj > 0)) {
+    ctx.state._staticVisDirty = true;
+    if (taa) taa._lodBoostFrames = 3;
+  }
   // LOD berbasis ukuran piksel nyata (ppm = px/m) & culling jarak kontinu saat transisi perspektif
   const inCelPre = CEL.cur > 0.35;
   pm('vol'); if (!inCelPre) updateTreeLOD(); pm('treeLOD');
@@ -693,8 +658,8 @@ function tickBody(rafNow) {
         if ((prevVis && prevCast) !== (m.visible && m.castShadow)) anyShadowVisChanged = true;
       }
       if (anyShadowVisChanged) ctx.state._staticVisDirty = true; } }
-  for (const ST of ctx.state.ELEVST) if (ST.roof) { const o = 1 - 0.9 * THREE.MathUtils.smoothstep(z, 4.5, 6.5), m = ST.roof.material; if (!m.transparent) m.transparent = true; m.opacity = o; m.depthWrite = o > 0.97; }
-  grassU.uGH.value = THREE.MathUtils.smoothstep(z, 2.6, 5.8); grass.visible = !inCelPre && z > 2.6; falling.visible = !inCelPre && z > 2.2; dustMat.uniforms.uDA.value = 0; dust.visible = false; moteMat.uniforms.uMA.value = THREE.MathUtils.smoothstep(z, 1.6, 2.6); motes.visible = !inCelPre && z > 1.6 && U.uNight.value < 0.9; moteMat.uniforms.uPxM.value = viewH(z) / vpH; fallMat.uniforms.uGH.value = THREE.MathUtils.smoothstep(z, 2.2, 3.2);
+  ctx.updateTurfVisibility?.(CAM.cur.x,CAM.cur.z,z,inCelPre);
+  grassU.uGH.value = THREE.MathUtils.smoothstep(z, 1.6, 4.4); grass.visible = !inCelPre && z > 1.6; falling.visible = !inCelPre && z > 2.2; dustMat.uniforms.uDA.value = 0; dust.visible = false; moteMat.uniforms.uMA.value = THREE.MathUtils.smoothstep(z, 1.6, 2.6); motes.visible = !inCelPre && z > 1.6 && U.uNight.value < 0.9; moteMat.uniforms.uPxM.value = viewH(z) / vpH; fallMat.uniforms.uGH.value = THREE.MathUtils.smoothstep(z, 2.2, 3.2);
   { /* rumpun menutup jejak layar di tanah (persegi sempit hasil proyeksi iso 35°), bukan cakram uGS 140 m yang kehilangan tepi saat zoom dekat.
          Lebar helai dikompensasi dengan kerapatan rumpun/m² supaya bentang tipis tidak terbaca renggang */
     const vh = viewH(z), asp = vpW / vpH, sp = Math.sin(PITCH), yaw = CAM.cur.yaw;
@@ -736,15 +701,15 @@ function tickBody(rafNow) {
   else if (pedTier === 1) { if (z < 0.55) pedTier = 0; else if (z > 0.92) pedTier = 2; }
   else if (z <= 0.80) pedTier = z < 0.55 ? 0 : 1;
   _sim.pedTier = pedTier;
-  const pedStep = pedTier === 0 ? (1 / 1.5) : pedTier === 1 ? (1 / 5) : (AQ.cpuLvl >= 2 ? (1 / 12) : (AQ.cpuLvl >= 1 || MOBILE) ? (1 / 15) : (1 / 20));
+  // The human integrator accepts at most 100 ms. Zoom only affects presentation.
+  const pedStep = AQ.cpuLvl >= 2 ? (1 / 12) : (AQ.cpuLvl >= 1 || MOBILE) ? (1 / 15) : (1 / 20);
   const prevPedStep = _sim.pedStep || pedStep;
   if (Math.abs(pedStep - prevPedStep) > 1e-6) {
     _sim.pedAcc = Math.min(pedStep, Math.max(0, _sim.pedAcc) * (pedStep / prevPedStep));
   }
   _sim.pedStep = pedStep;
   if (ctx.stepPeds && !_loaderOccludedSim) _sim.pedAcc = Math.min(_sim.pedAcc + dt, pedStep * 2);
-  const _pedCamJump = ctx.stepPeds && !_loaderOccludedSim && Math.hypot((CAM.cur.x || 0) - (_sim.lastPedCamX ?? 1e9), (CAM.cur.z || 0) - (_sim.lastPedCamZ ?? 1e9)) > 65;
-  const _pedStarved = ctx.stepPeds && (_sim.pedAcc >= pedStep * 1.35 || _pedCamJump);
+  const _pedStarved = ctx.stepPeds && _sim.pedAcc >= pedStep * 1.35;
   if (ctx.stepTraffic && (!_loaderOccludedSim || !_sim.trInit)) {
     /* Hysteresis around overview 5 Hz boundary prevents cadence thrashing during continuous zoom across ppm=0.9! */
     _sim.trOverview = _sim.trOverview ? (ppmNow < 1.02) : (ppmNow < 0.85);
@@ -773,7 +738,7 @@ function tickBody(rafNow) {
   /* Step station commuters + pedestrians BEFORE stepTrain so passengersCrossing door-interlock is authoritative before doors close! */
   updateDetailVisibility(detailVisibility, ctx.pedMesh, ctx.placeStreamer?.brandCfg?.mat, z, ppmNow, inCelPre);
   if (ctx.stepPeds && (!_loaderOccludedSim || !_sim.pedInit)) {
-    /* Mutual-exclusion sim arbiter with starvation guard + camera-jump wake: keep visible near-zoom desktop pedAlpha monotonic without 1.0 stall-lurch, and cap low-end/mobile/overview deferral to 1 frame! */
+    // Never advance a trip just because the camera jumped.
     const pedDue = !_sim.pedInit || dt === 0 || _sim.pedAcc >= pedStep - 0.001;
     const pedAtEnd = (_sim.pedAlpha || 0) >= 0.999;
     const pedAllowDefer = AQ.cpuLvl >= 1 || MOBILE || !ctx.pedMesh?.visible || pedTier < 2;
@@ -785,8 +750,6 @@ function tickBody(rafNow) {
       else _sim.pedAcc = 0;
       _sim.pedInit = true;
       _sim.pedAlpha = 0;
-      _sim.lastPedCamX = CAM.cur.x || 0;
-      _sim.lastPedCamZ = CAM.cur.z || 0;
       ctx.stepPeds(sDt);
     }
     if (ctx.pedMesh?.visible && ctx.interpolatePeds) {
@@ -1315,7 +1278,6 @@ function tickBody(rafNow) {
     }
   }
   if (!ctx.state.hydrationDone) ctx.giantSplitter?.run(2.5);
-  else if (ctx.giantSplitter?.pendingCount > 0 && !_camMovingNow && (performance.now() - _tWork0) < 7) ctx.giantSplitter.run(2.0);
   ctx.coldStore?.update(ctx.state.frame);
   const _loaderOccluded = ctx.state.presentationReady === false && !ctx.state.__warming;
   const _dragBusy = Boolean(ctx.ptrs && ctx.ptrs.size > 0);
@@ -1428,7 +1390,7 @@ function tickBody(rafNow) {
     focus.goal = 0.5;
   }
   /* Soft asymptotic radial bound (tanh) prevents abrupt perspective horizon circle cliffs while keeping focus inside the viewport! */
-  if (ctx.state.pinnedF < 0) {
+  if (!hasWorldPin) {
     const dxL = fxW - _focusCamC.x, dzL = fzW - _focusCamC.z;
     const dLock = Math.hypot(dxL, dzL);
     const maxLockD = spanFocus * 0.90;
@@ -1473,34 +1435,31 @@ function tickBody(rafNow) {
   if (fnLen > 1e-4) { fnx /= fnLen; fnz /= fnLen; } else { fnx = 0; fnz = -1; }
   const fny = THREE.MathUtils.lerp(0.04, 0.16, pProj);
   const fnNorm = 1 / Math.hypot(fnx, fny, fnz);
-  /* Diorama zooms: smooth ramp to 0 across z=0.56..0.84 -> ZERO 1-frame Bokeh pop! */
+  /* Diorama macro optics: zero blur at city overview (z < 0.56), smooth refined shallow DOF on close-up & perspective views! */
   const farEase = THREE.MathUtils.smoothstep(z, 0.56, 0.84);
-  const str = THREE.MathUtils.clamp(THREE.MathUtils.mapLinear(z, 0.75, 3.6, 1.0, 0.22), 0.22, 1.0) * farEase * THREE.MathUtils.lerp(1.0, 0.78, pProj) * (1.0 - U.uCel.value * 0.85);
-  const bandGoal = Math.max(0.13, CFG.tilt.band + (hasLock || focusF >= 0 || (MOUSE.in && MOUSE.type !== 'touch') ? 0 : 0.045) + (1.0 - farEase) * 0.12 - focus.clickPulse * 0.025);
+  const macroZoomGain = 0.80 + 0.14 * THREE.MathUtils.smoothstep(z, 0.85, 3.2);
+  const str = focus.tiltEnabled ? Math.min(1.0, macroZoomGain * farEase * THREE.MathUtils.lerp(1.0, 0.94, pProj)) * (1.0 - U.uCel.value * 0.85) : 0;
+  const bandGoal = Math.max(0.105, CFG.tilt.band + (hasLock || focusF >= 0 || (MOUSE.in && MOUSE.type !== 'touch') ? 0 : 0.032) + (1.0 - farEase) * 0.11 - focus.clickPulse * 0.02);
   const bandAlpha = REDUCED ? 1 : 1 - Math.exp(-8.5 * dt);
   if (!Number.isFinite(_focusBandCur)) _focusBandCur = bandGoal;
   else _focusBandCur += (bandGoal - _focusBandCur) * bandAlpha;
   const bandCur = _focusBandCur;
-  const scrimVal = (1.0 - U.uCel.value * 0.5) * THREE.MathUtils.smoothstep(z, 0.56, 0.74);
+  const scrimVal = focus.tiltEnabled ? (1.0 - U.uCel.value * 0.5) * THREE.MathUtils.smoothstep(z, 0.56, 0.74) : 0;
   if (GRADE.uniforms.uFocus) GRADE.uniforms.uFocus.value = focus.cur;
   if (GRADE.uniforms.uFocusPos) GRADE.uniforms.uFocusPos.value.copy(focus.worldCur);
   if (GRADE.uniforms.uFocusNorm) GRADE.uniforms.uFocusNorm.value.set(fnx * fnNorm, fny * fnNorm, fnz * fnNorm);
   if (GRADE.uniforms.uFocusSpan) GRADE.uniforms.uFocusSpan.value = spanFocus;
   if (GRADE.uniforms.uBand) GRADE.uniforms.uBand.value = bandCur;
   if (GRADE.uniforms.uPersp) GRADE.uniforms.uPersp.value = pProj;
-  if (GRADE.uniforms.uStr) GRADE.uniforms.uStr.value = str;
+  const _qcNoDof = /[?&]dof=0\b/.test(location.search);
+  if (GRADE.uniforms.uStr) GRADE.uniforms.uStr.value = _qcNoDof ? 0 : str;
   if (GRADE.uniforms.uScrim) GRADE.uniforms.uScrim.value = scrimVal;
   for (let ti = 0; ti < TILTS.length; ti++) {
     const p = TILTS[ti];
-    if (!p?.uniforms) continue;
-    if (p.uniforms.uFocus) p.uniforms.uFocus.value = focus.cur;
-    if (p.uniforms.uStr) p.uniforms.uStr.value = str;
-    if (p.uniforms.uScrim) p.uniforms.uScrim.value = scrimVal;
-    if (p.uniforms.uBand) p.uniforms.uBand.value = bandCur;
-    if ('enabled' in p && p.uBokehOn) {
+    if (p?.uBokehOn) {
       const bokehOn = !CFG.fastMobile && (str >= 0.01 || scrimVal >= 0.01);
       const bokehLiteOn = CFG.bokehMode === 'lite' && !CFG.mobileUltra && (str >= 0.01 || scrimVal >= 0.01);
-      const bokehActive = (bokehOn || bokehLiteOn) && !ctx.state._archBypassVol;
+      const bokehActive = !_qcNoDof && (bokehOn || bokehLiteOn) && !ctx.state._archBypassVol;
       p.enabled = bokehActive;
       if (!bokehActive) p.uBokehOn.value = 0;
     }
@@ -1690,82 +1649,10 @@ try {
      space and would be thrown away), in small batches. With KHR_parallel_shader_compile the wait is off the main
      thread; without it each batch still blocks, but the loader repaints between batches. Small batches also bound the
      shader-compiler memory spike that made the old whole-scene burst unsafe on phones. */
-  const _shaderRepKey = (o, m) => {
-    const ga = o.geometry?.attributes;
-    if (!ga) return '';
-    return [m.type, typeof m.customProgramCacheKey === 'function' ? m.customProgramCacheKey() : '', m.side, +!!m.transparent, +!!m.vertexColors, +!!ga.color, +!!ga.uv, +!!ga.tangent,
-      +!!m.map, +!!m.normalMap, +!!m.emissiveMap, +!!m.roughnessMap, +!!m.metalnessMap, +!!m.alphaMap, +!!m.aoMap, +!!m.envMap, +(m.alphaTest > 0), +!!m.flatShading, +!!m.fog, +!!m.wireframe,
-      +!!o.isInstancedMesh, +!!(o.isInstancedMesh && o.instanceColor), +!!o.receiveShadow, m.clippingPlanes ? m.clippingPlanes.length : 0, m.defines ? JSON.stringify(m.defines) : ''].join('|');
-  };
   const _compiledReps = new Set();
-  const _shaderWarmQueue = []; // { key, obj }
-  const _shaderWarmQueued = new Set();
-  let _shaderWarmInFlight = 0;
-
-  /* Universal Non-Blocking Shader Warm-Up Queue:
-     Scans ALL newly mounted scene meshes (including hidden LOD2 OVERVIEW_SKYLINE, treeFarRoot,
-     bespoke archSolidPBR/archGlassPBR/chan3d/logo mats, & mobile shaders — ZERO 7-key whitelist!)
-     and precompiles 1-2 unseen WebGL programs per frame via KHR_parallel_shader_compile (`compileAsync`)
-     BEFORE regions or zoom LODs enter the frustum! */
-  ctx.enqueueShaderWarmup = () => {
-    if (!renderer.compileAsync) return 0;
-    let added = 0;
-    const walk = o => {
-      if (!o || o.name === 'ArchGeoAuditOverlay' || o.name === 'celWorldRoot' || o.name === 'worldBRoot') return;
-      // Disaster meshes are transient: a body or debris pool can dispose its
-      // material before compileAsync polls it, and three's poll then throws
-      // from a timer (outside the promise) as a page error.
-      if (o.userData?.dyn || o.name.startsWith('disaster')) return;
-      if ((o.isMesh || o.isPoints || o.isLine) && o.material && o.geometry && !(o.isInstancedMesh && o.count === 0)) {
-        const ms = Array.isArray(o.material) ? o.material : [o.material];
-        for (const m of ms) {
-          if (!m) continue;
-          const k = _shaderRepKey(o, m);
-          if (k && !_compiledReps.has(k) && !_shaderWarmQueued.has(k)) {
-            _shaderWarmQueued.add(k);
-            _shaderWarmQueue.push({ key: k, obj: o });
-            added++;
-          }
-        }
-      }
-      const ch = o.children;
-      for (let i = 0; i < ch.length; i++) walk(ch[i]);
-    };
-    walk(scene);
-    return added;
-  };
-
-  ctx.pumpShaderWarmup = (workSoFarMs = 0) => {
-    if (!renderer.compileAsync || !_shaderWarmQueue.length || _shaderWarmInFlight >= 2) return;
-    const moving = (JIT.stillF || 0) < 4;
-    if (moving && (workSoFarMs > 6.5 || (ctx.state.frame & 1) === 1)) return;
-    const cam = ctx.state.cam;
-    const target = ctx.renderPass?.rt || null;
-    const maxDispatch = (CFG.mobileLite || moving) ? 1 : 2;
-    const prevRT = renderer.getRenderTarget();
-    renderer.setRenderTarget(target);
-    try {
-      let dispatched = 0;
-      while (_shaderWarmQueue.length > 0 && dispatched < maxDispatch && _shaderWarmInFlight < 2) {
-        const item = _shaderWarmQueue.shift();
-        if (!item || _compiledReps.has(item.key)) continue;
-        const o = item.obj;
-        if (!o || !o.geometry || !o.material) continue;
-        _compiledReps.add(item.key);
-        _shaderWarmInFlight++;
-        dispatched++;
-        const prevVis = o.visible;
-        // Temporarily ensure compileAsync compiles hidden LOD2/treeFar/LMK_DETAIL objects cleanly!
-        o.visible = true;
-        Promise.resolve(renderer.compileAsync(o, cam, scene))
-          .catch(() => {})
-          .finally(() => { _shaderWarmInFlight = Math.max(0, _shaderWarmInFlight - 1); });
-        o.visible = prevVis;
-      }
-    } finally {
-      renderer.setRenderTarget(prevRT);
-    }
-  };
+  const warmup = createShaderWarmup(ctx, _compiledReps);
+  ctx.enqueueShaderWarmup = warmup.enqueue;
+  ctx.pumpShaderWarmup = warmup.pump;
 
   ctx.precompileStage1Shaders = async () => {
     if (!renderer.compileAsync) return 0;
@@ -1778,23 +1665,18 @@ try {
     if (psPack) {
       const cam = ctx.state.cam;
       const target = ctx.renderPass?.rt || null;
-      const prevRT = renderer.getRenderTarget();
-      const jobs = [];
-      renderer.setRenderTarget(target);
+      const reps = new Map();
       try {
         for (const o of psPack.list) {
-          const k = _shaderRepKey(o, o.material);
-          if (k && !_compiledReps.has(k)) {
-            _compiledReps.add(k);
-            jobs.push(renderer.compileAsync(o, cam, scene));
-          }
+          const k = shaderVariant(o, o.material);
+          if (k && !_compiledReps.has(k)) reps.set(k, o);
         }
+        if (reps.size) await compileBatch(renderer, [...reps.values()], cam, scene, target);
+        for (const key of reps.keys()) _compiledReps.add(key);
       } finally {
-        renderer.setRenderTarget(prevRT);
+        psPack.dispose();
+        ctx._placeStreamerPrecompileFactory = null;
       }
-      try { await Promise.all(jobs); } catch (_) {}
-      psPack.dispose();
-      ctx._placeStreamerPrecompileFactory = null;
     }
     return added;
   };
@@ -1808,10 +1690,61 @@ try {
   window.__dio.disaster = ctx.disaster;
   window.__dio.backendAudit = ctx.renderBackend.audit;
   window.__dio.setNativeSplit = ctx.renderBackend.setSplit;
+  if (/[?&]qc=1\b/.test(location.search)) {
+    const _qcCat = (o) => {
+      let c = o, s = '';
+      while (c) { s += ` ${c.name || ''} ${c.userData?.category || ''} ${c.userData?.unit || ''} ${c.userData?.region || ''}`; c = c.parent; }
+      s += ` ${o.material?.name || ''}`;
+      s = s.toLowerCase();
+      const attrs = o.geometry?.attributes;
+      if (/road|street|asphalt|curb|crosswalk|median|toll|jpo|bridge/.test(s)) return 'roads';
+      if (attrs?.aRoad && !/ground|terrain|park|lawn|water/.test(s)) return 'roads';
+      if (/ground|terrain|lattice|water|river|canal|skirt|lawn|park/.test(s) || attrs?.aUvW) return 'terrain';
+      if (/tree|shrub|bush|foliage|palm|grass|flower|veg|canopy/.test(s)) return 'veg';
+      if (/landmark|lmk|monas|gambir|istiqlal|katedral|palace|kemlu|site|bespoke/.test(s) || o.userData?.lmk) return 'landmarks';
+      if (/bldg|build|arch|roof|facade|ruko|skyline|tower|house|mall|apt|place|cell|trim/.test(s) || attrs?.aMeta || attrs?.aBldg || o.userData?.placeKey || o.userData?.isBuilding || o.userData?.cellKey) return 'buildings';
+      return 'other';
+    };
+    const _qcBadge = document.createElement('div');
+    _qcBadge.id = 'jaksim-qc-badge';
+    _qcBadge.style.cssText = 'position:fixed;top:10px;right:10px;z-index:9999;background:rgba(12,14,18,0.88);color:#e6f4ea;font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;padding:8px 10px;border-radius:6px;pointer-events:none;white-space:pre;border:1px solid rgba(255,255,255,0.16);';
+    document.body.appendChild(_qcBadge);
+    window.__gambirQc = () => {
+      const cats = { terrain: 0, buildings: 0, roads: 0, veg: 0, landmarks: 0, other: 0 };
+      let totalTris = 0;
+      scene.traverse(o => {
+        if (!o.visible || !o.isMesh || !o.geometry) return;
+        let p = o.parent; while (p) { if (!p.visible) return; p = p.parent; }
+        const g = o.geometry, raw = g.index ? g.index.count : (g.attributes?.position?.count || 0);
+        const cnt = (g.drawRange && g.drawRange.count < raw && g.drawRange.count !== Infinity) ? g.drawRange.count : raw;
+        const tris = Math.round((cnt / 3) * (o.isInstancedMesh ? (o.count || 0) : 1));
+        if (tris > 0) { cats[_qcCat(o)] += tris; totalTris += tris; }
+      });
+      const pedA = window.__npcAudit?.() || {};
+      const out = {
+        totalTris, cats, geometries: renderer.info?.memory?.geometries ?? 0,
+        peds: pedA.activeHumans ?? (ctx.PEDS?.length || 0), seated: pedA.byState?.seated ?? 0,
+        propsDropped: pedA.propsDropped ?? 0, trapEscapes: pedA.trapEscapes ?? 0,
+        seats: ctx.WORLD_ANCHORS?.seats?.length || 0, portals: ctx.worldSimRegistry?.portals?.length || 0,
+      };
+      const archA = window.__archetypeStats?.() || {};
+      const spA = window.__spatialAudit?.() || {};
+      const rdA = window.__roadIntelAudit?.() || {};
+      const envA = ctx._openEnvStats || {};
+      const pA = window.__portalAudit?.() || {};
+      _qcBadge.textContent = `QC tris=${(totalTris / 1e6).toFixed(2)}M geo=${out.geometries}\n` +
+        `T=${(cats.terrain / 1e3).toFixed(0)}k B=${(cats.buildings / 1e3).toFixed(0)}k R=${(cats.roads / 1e3).toFixed(0)}k\n` +
+        `V=${(cats.veg / 1e3).toFixed(0)}k L=${(cats.landmarks / 1e3).toFixed(0)}k O=${(cats.other / 1e3).toFixed(0)}k\n` +
+        `peds=${out.peds} seated=${out.seated} seats=${out.seats} portals=${out.portals}\n` +
+        `drop=${out.propsDropped} esc=${out.trapEscapes}\n` +
+        `sb arch=${archA.eligible || 0} rt=${archA.rumahTumbuh || 0} so=${spA.smartObjects || 0} gang=${rdA.gangEdges || 0} ra=${pA.roadAligned || 0} env=${envA.tpuMounted || 0}/${envA.schoolCourtsMounted || 0}/${envA.openPocketsMounted || 0}/${envA.aptYardsMounted || 0}`;
+      return out;
+    };
+    setInterval(() => { try { window.__gambirQc(); } catch {} }, 1500);
+  }
 
   // Resumable foreground GPU staging state (pauses cleanly between compile batches if user switches tab mid-compile!)
   let _compileObjs = null;
-  let _compileKeys = null;
   let _compileCursor = 0;
   let _compilePsPack = null;
   let _compileAccumMs = 0;
@@ -1830,8 +1763,18 @@ try {
     ctx.tryPresent = null;
     window.__bootGuardDone?.();
     const ld = $('#loader');
-    if (LMAP.redraw && ctx.state.cam.isOrthographicCamera && !document.hidden) { try { LMAP.redraw(ctx.state.cam); } catch (e) {} }
-    if (ld) { ld.classList.add('reveal'); setTimeout(() => { try { LMAP.dispose?.(); } catch (e) {} ld.remove(); }, REDUCED ? 0 : 900); }
+    if (ld) {
+      const gl = $('#gl');
+      const focus = !REDUCED && !CFG.mobileLite;
+      LMAP.finish?.();
+      if (focus) gl?.classList.add('opening-focus');
+      ld.classList.add('reveal');
+      setTimeout(() => {
+        LMAP.dispose?.();
+        ld.remove();
+      }, REDUCED ? 0 : 900);
+      if (focus) setTimeout(() => gl?.classList.remove('opening-focus'), 1300);
+    }
     document.body.classList.add('hud-ready');
     ctx.revealHud?.();
     try { placeScrim(); } catch (e) {}
@@ -1864,19 +1807,18 @@ try {
           if ((o.isInstancedMesh && o.count === 0) || !o.layers.test(cam.layers)) return;
           if (o.frustumCulled && !o.isInstancedMesh && o.geometry.boundingSphere && !fr.intersectsObject(o)) return;
           for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-            const key = _shaderRepKey(o, m);
+            const key = shaderVariant(o, m);
             if (key && !reps.has(key)) reps.set(key, o);
           }
         });
         _compilePsPack = (!CFG.mobileLite && ctx._placeStreamerPrecompileFactory) ? ctx._placeStreamerPrecompileFactory() : null;
         if (_compilePsPack) {
           for (const o of _compilePsPack.list) {
-            const key = _shaderRepKey(o, o.material);
+            const key = shaderVariant(o, o.material);
             if (key && !reps.has(key)) reps.set(key, o);
           }
         }
         _compileObjs = [...new Set(reps.values())];
-        _compileKeys = [...reps.keys()];
         _compileCursor = 0;
       }
 
@@ -1892,14 +1834,11 @@ try {
         }
         const tB0 = performance.now();
         const end = Math.min(objs.length, _compileCursor + batch);
-        const prevRT = renderer.getRenderTarget(), pending = [];
-        renderer.setRenderTarget(target);
-        try {
-          for (let k = _compileCursor; k < end; k++) pending.push(renderer.compileAsync(objs[k], cam, scene));
-        } finally {
-          renderer.setRenderTarget(prevRT);
+        const group = objs.slice(_compileCursor, end);
+        await compileBatch(renderer, group, cam, scene, target);
+        for (const o of group) {
+          for (const m of Array.isArray(o.material) ? o.material : [o.material]) _compiledReps.add(shaderVariant(o, m));
         }
-        await Promise.all(pending);
         _compileAccumMs += (performance.now() - tB0);
         _compileCursor = end;
         __preCompiled = _compileCursor;
@@ -1909,7 +1848,7 @@ try {
       }
 
       if (_compilePsPack) { _compilePsPack.dispose(); _compilePsPack = null; ctx._placeStreamerPrecompileFactory = null; }
-      if (_compileKeys) { for (const k of _compileKeys) _compiledReps.add(k); }
+      _compileObjs = [];
     }
 
     if (document.hidden || lp?.frozen || ctx.state.contextLost) {
@@ -2032,6 +1971,9 @@ try {
         }
         if (/[?&](bench|prof=dom)/.test(location.search)) {
           import('../core/bench-harness.js').then(m => m.initBenchHarness(ctx)).catch(e => console.error('[BenchHarness]', e));
+        }
+        if (/[?&](envBench|envCond|envSlice)/.test(location.search)) {
+          import('../core/env-benchmark.js').then(m => m.initEnvBenchmark(ctx)).catch(e => console.error('[EnvBenchmark]', e));
         }
         if (/[?&]perf=1/.test(location.search) && !window.__perfBadge) {
           const el = document.createElement('div');

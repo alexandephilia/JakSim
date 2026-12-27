@@ -3,7 +3,8 @@ import { civicKit } from './civic-kit.js';
 import { createJakartaUrbanProps } from './jakarta-urban-props.js';
 import { noTree } from './banteng-precinct.js';
 import { roofGear } from './roof-gear.js';
-import { flowerKit } from './street-lots.js';
+import { flowerKit, isCleanSlateRoadside } from './street-lots.js';
+import { pushDynamicObstacleCapsule, OBS_WALL } from '../../sim/local-crowd-nav.js';
 import { shopRow } from './shop-row.js';
 import * as MP from './mabesad-plan.js';
 import { veteranCanal } from './veteran-i-canal.js';
@@ -117,7 +118,8 @@ export function initMabesadVeteran(ctx) {
       site(gold, new THREE.OctahedronGeometry(0.42, 0).scale(1, 0.8, 1).translate(p.x, h + 0.42, p.z)); site(lampLM, new THREE.SphereGeometry(0.17, 8, 6).translate(p.x, h + 0.85, p.z));
       if (edge) { const other = run[i - 1] && !run[i - 1].ok ? -1 : 1; site(dark, box(f, other * 2.4, sg * -0.5, 0.3, 3.4, 0.7, 0.1)); for (const y of [1.6, 2.5]) site(iron, box(f, other * 2.4, sg * -0.5, y, 3.4, 0.09, 0.1)); site(gold, cyl(...f.P(other * 2.4, sg * -0.5), 1.75, 0.6, 0.02, 0.02, 4)); for (let u = 0.9; u < 4; u += 0.35) site(iron, box(f, other * u, sg * -0.5, 0.3, 0.05, 2.3, 0.05)); }
       if (!q || !q.ok) return;
-      const L = Math.hypot(q.x - p.x, q.z - p.z), g = frame((p.x + q.x) / 2, (p.z + q.z) / 2, Math.atan2(q.z - p.z, q.x - p.x)); site(granite, box(g, 0, 0, -0.15, L, 0.85, 0.45)); for (const y of [0.85, 2.05]) site(iron, box(g, 0, 0, y, L, 0.08, 0.07)); for (let u = -L / 2 + 0.75; u < L / 2 - 0.6; u += 0.24) site(iron, box(g, u, 0, 0.7, 0.04, 1.75, 0.04)); site(gold, box(g, 0, 0, 2.45, L - 1.2, 0.04, 0.05));
+      const L = Math.hypot(q.x - p.x, q.z - p.z), g = frame((p.x + q.x) / 2, (p.z + q.z) / 2, Math.atan2(q.z - p.z, q.x - p.x)); site(granite, box(g, 0, 0, -0.15, L, 0.85, 0.45));
+      pushDynamicObstacleCapsule(ctx, p.x, p.z, q.x, q.z, 0.28, -0.15, 2.5, OBS_WALL); for (const y of [0.85, 2.05]) site(iron, box(g, 0, 0, y, L, 0.08, 0.07)); for (let u = -L / 2 + 0.75; u < L / 2 - 0.6; u += 0.24) site(iron, box(g, u, 0, 0.7, 0.04, 1.75, 0.04)); site(gold, box(g, 0, 0, 2.45, L - 1.2, 0.04, 0.05));
       for (const [y, m, hh] of [[1.55, red, 0.35], [1.2, white, 0.35]]) site(m, box(g, 0, sg * 0.3, y, L - 1.5, hh, 0.04));
       for (let s = 0; s < 2; s++) { const u = -L / 4 + s * L / 2, [x, z] = g.P(u, sg * 2.6); if (P.K.road(x, z) > 2.2) site(brick, box(g, u, sg * 2.6, -0.15, L / 2 + 0.1, 0.4, 4.2)); }
       if (i % 4 === 2) { const [x, z] = g.P(0, sg * 3); if (P.K.road(x, z) > 1) pot(x, z, 0.25, i); }
@@ -128,8 +130,10 @@ export function initMabesadVeteran(ctx) {
   for (const [u, v] of [[-26, 0], [-12, 0], [12, 0], [26, 0]]) { const f = frame(160 + u, -1396.5 + u * -0.02, 0); if (P.K.road(160 + u, -1396.5) > 3) { site(stoneLM, box(f, 0, v, -0.15, 9, 0.5, 4)); site(turf, box(f, 0, v, 0.2, 8.5, 0.25, 3.5)); bed(f, 0, 1.2, 0.35, 7.6, 0.8, u & 7, false); P.trees.push([160 + u, -1396.5, 'palem', 0.8]); } }
 
   /* Streets and lawns */
-  for (const [x, z, a] of P.streets.hedges) { const f = frame(x, z, a); site(stoneLM, box(f, 0, 0, -0.15, 4.8, 0.42, 1.2)); for (let k = 0; k < 3; k++) site(hedge, box(f, (k - 1) * 1.5, 0, 0.25, 1.48, 0.55 + (k & 1) * 0.12, 0.95)); }
-  for (const [x, z, a, i] of P.streets.beds) bed(frame(x, z, a), 0, 0, 0.2, 4.2, 1.1, i);
-  for (const [x, z, a, i] of P.streets.parterres) { const f = frame(x, z, a); bed(f, 0, 0, 0.15, 3.4, 1.4, i); site(hedge, box(f, 0, 1.2, 0.1, 3.6, 0.6, 0.5)); if (i % 4 === 1) props.putBenchAndBins(...f.P(0, -2), a, 0.1); }
+  if (!isCleanSlateRoadside(ctx)) {
+    for (const [x, z, a] of P.streets.hedges) { const f = frame(x, z, a); site(stoneLM, box(f, 0, 0, -0.15, 4.8, 0.42, 1.2)); for (let k = 0; k < 3; k++) site(hedge, box(f, (k - 1) * 1.5, 0, 0.25, 1.48, 0.55 + (k & 1) * 0.12, 0.95)); }
+    for (const [x, z, a, i] of P.streets.beds) bed(frame(x, z, a), 0, 0, 0.2, 4.2, 1.1, i);
+    for (const [x, z, a, i] of P.streets.parterres) { const f = frame(x, z, a); bed(f, 0, 0, 0.15, 3.4, 1.4, i); site(hedge, box(f, 0, 1.2, 0.1, 3.6, 0.6, 0.5)); if (i % 4 === 1) props.putBenchAndBins(...f.P(0, -2), a, 0.1); }
+  }
   (ctx.state.EXTRA_TREES ||= []).push(...[...P.streets.trees, ...P.trees].map(([x, z, sp, sc]) => [x, z, sp, sc, 0.9, 2]));
 }

@@ -1,3 +1,5 @@
+import { stepArticulatedTrailer, VEH_KINEMATICS } from './unified-agent-kernel.js';
+
 /**
  * JakSim Vehicle Spatial Awareness & Real-Physics 3D OBB Collision Mitigation Framework.
  *
@@ -40,6 +42,17 @@ export const REAR_OBB_DIM = Object.freeze({
   bus:       Object.freeze({ hL: 4.80, hw: 1.30, mass: 16.0 }),
   container: Object.freeze({ hL: 6.10, hw: 1.30, mass: 20.0 }),
 });
+
+// Predict from the cab, never from the previous render position. Only the
+// snapshot writer commits yaw, so solver retries cannot integrate time twice.
+export function rearPoseInto(v, x, z, yaw, dt, sampleArticulated, at, out,
+    jumped = !v._hasSnap || Math.hypot(x - v._sX, z - v._sZ) > 12) {
+  const length = VEH_KINEMATICS[v.type].hitchL;
+  out.y = sampleArticulated(v, length, at);
+  const previous = jumped ? Math.atan2(-at[3], at[2]) : v._trYaw;
+  return stepArticulatedTrailer(previous, x, z, yaw, dt > 0 ? v.v || 0 : 0, dt,
+    length, out, v.type === 'bus' ? 4.62 : 1.58);
+}
 
 /* Spatial body bitflags */
 export const VSP_FLAG_BUS           = 1 << 0;
@@ -213,6 +226,13 @@ export function clearParallelOverlappingLanes(edges, PL) {
 
           const deficit = (minSep - d) * (isBusPass ? 1.08 : 0.58);
           let signN = vx * lnx + vz * lnz;
+          // A mapped outer lane can drift across the reserved corridor.
+          // Choose its side from the carriageway axis. Flipping the normal
+          // at consecutive vertices would steer drivers through the bus.
+          if (isBusPass && Math.abs(dot) > 0.94 && e.lanes.length > 1) {
+            const axis = signN - (e.laneOffs?.[li] ?? 0);
+            if (Math.abs(axis) > 0.5) signN = axis;
+          }
           if (Math.abs(signN) < 0.08) signN = 1.0;
           const candPush = (signN >= 0 ? 1 : -1) * deficit;
           if (Math.abs(candPush) > Math.abs(totalPushN)) totalPushN = candPush;
@@ -474,6 +494,7 @@ export class VehicleSpatialWorld {
     this._ttc = { willHit: false, tHit: Infinity, overlapNow: false };
     this._ttcStatic = { willHit: false, tHit: Infinity, overlapNow: false };
     this._poseBuf = new Float32Array(4);
+    this._rearPose = {};
     this._latBounds = new Float32Array(2);
 
     /* Lifetime & per-tick telemetry */
@@ -550,6 +571,11 @@ export class VehicleSpatialWorld {
       this.origS[id] = Number.isFinite(vehRef.s) ? vehRef.s : 0;
     }
 
+    this._linkCells(id, cx, cz, tx, tz, hL, hW);
+    return id;
+  }
+
+  _linkCells(id, cx, cz, tx, tz, hL, hW) {
     const extX = Math.abs(tx) * hL + Math.abs(tz) * hW;
     const extZ = Math.abs(tz) * hL + Math.abs(tx) * hW;
     const gx0 = Math.floor((cx - extX) * INV_CELL);
@@ -568,13 +594,12 @@ export class VehicleSpatialWorld {
         this.head[h] = lk;
       }
     }
-    return id;
   }
 
   /**
    * Refresh body `id`'s center & tangent in-place after a solver adjustment (O(1), zero rebuild!).
    */
-  _refreshBodyPose(id, plAtExtInto, sampleLaneInto = null, evalTurnArcInto = null) {
+  _refreshBodyPose(id, plAtExtInto, sampleLaneInto, evalTurnArcInto, sampleArticulated, dt) {
     const v = this.vehRef[id];
     if (!v || !v.e || (this.flags[id] & (VSP_FLAG_STATIC | VSP_FLAG_REAR)) !== 0) return;
     const dim = VEH_OBB_DIM[v.type] || VEH_OBB_DIM.car;
@@ -605,13 +630,21 @@ export class VehicleSpatialWorld {
     this.vx[id] = tx * spd;
     this.vz[id] = tz * spd;
     this.speed[id] = spd;
+    const rear = id + 1;
+    if (sampleArticulated && rear < this.bodyCount && this.vehRef[rear] === v && (this.flags[rear] & VSP_FLAG_REAR)) {
+      const pose = rearPoseInto(v, px, pz, useRy ? v.ry : Math.atan2(-tz, tx), dt, sampleArticulated, at, this._rearPose);
+      this.cx[rear] = pose.x; this.cy[rear] = pose.y; this.cz[rear] = pose.z;
+      this.tx[rear] = Math.cos(pose.yaw); this.tz[rear] = -Math.sin(pose.yaw);
+      this.vx[rear] = this.tx[rear] * spd; this.vz[rear] = this.tz[rear] * spd;
+      this.speed[rear] = spd;
+    }
   }
 
   /**
    * Update a vehicle's spatial body immediately after a Step-3 edge transition so subsequent
    * siblings transitioning in the same tick see its real new pose on `v.e` (O(1), zero rebuild).
    */
-  notifyEdgeTransition(v, plAtExtInto, sampleLaneInto = null, evalTurnArcInto = null) {
+  notifyEdgeTransition(v, plAtExtInto, sampleLaneInto = null, evalTurnArcInto = null, sampleArticulated = null) {
     if (!v || !v.e || v._spStamp !== this._frameStamp) return;
     const id = v._spId;
     if (id === undefined || id < 0 || id >= this.bodyCount || this.vehRef[id] !== v) return;
@@ -625,27 +658,9 @@ export class VehicleSpatialWorld {
     this.roadW[id] = e.r?.w > 0 ? e.r.w : 7.0;
     this.flags[id] = e.bus ? (this.flags[id] | VSP_FLAG_BUS) : (this.flags[id] & ~VSP_FLAG_BUS);
     if (e.yat) this.cy[id] = e.yat(v.s);
-    this._refreshBodyPose(id, plAtExtInto, sampleLaneInto, evalTurnArcInto);
-
-    const hL = this.hL[id], hW = this.hW[id];
-    const tx = this.tx[id], tz = this.tz[id];
-    const cx = this.cx[id], cz = this.cz[id];
-    const extX = Math.abs(tx) * hL + Math.abs(tz) * hW;
-    const extZ = Math.abs(tz) * hL + Math.abs(tx) * hW;
-    const gx0 = Math.floor((cx - extX) * INV_CELL);
-    const gx1 = Math.floor((cx + extX) * INV_CELL);
-    const gz0 = Math.floor((cz - extZ) * INV_CELL);
-    const gz1 = Math.floor((cz + extZ) * INV_CELL);
-    for (let gx = gx0; gx <= gx1; gx++) {
-      for (let gz = gz0; gz <= gz1; gz++) {
-        const lk = this.linkCount;
-        if (lk >= MAX_LINKS) return;
-        this.linkCount = lk + 1;
-        const h = this._hash(gx, gz);
-        this.linkBody[lk] = id;
-        this.linkNext[lk] = this.head[h];
-        this.head[h] = lk;
-      }
+    this._refreshBodyPose(id, plAtExtInto, sampleLaneInto, evalTurnArcInto, sampleArticulated, 0);
+    for (let i = id; i <= id + 1 && i < this.bodyCount && this.vehRef[i] === v; i++) {
+      this._linkCells(i, this.cx[i], this.cz[i], this.tx[i], this.tz[i], this.hL[i], this.hW[i]);
     }
   }
 
@@ -963,7 +978,7 @@ export class VehicleSpatialWorld {
    * Passes 1..k: Refreshes ONLY the touched bodies in O(activeCount) and iterates strictly over
    * active pairs + dirty same-lane queues — 10x faster than rebuilding all bodies every pass!
    */
-  solveContacts(visEdges, spbuVehs, wreckVehs, plAtExtInto, sampleArticulated, VT, iterations = 4, evalSpbuPathInto = null, portalVehs = null, evalPortalPathInto = null, sampleLaneInto = null, evalTurnArcInto = null) {
+  solveContacts(visEdges, spbuVehs, wreckVehs, plAtExtInto, sampleArticulated, VT, iterations = 4, evalSpbuPathInto = null, portalVehs = null, evalPortalPathInto = null, sampleLaneInto = null, evalTurnArcInto = null, dt = 0) {
     const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
     this.clear();
     const at = this._poseBuf;
@@ -1018,17 +1033,10 @@ export class VehicleSpatialWorld {
           );
           if (v.type === 'bus' || v.type === 'container') {
             const rDim = REAR_OBB_DIM[v.type];
-            let rx, ry, rz, rtx, rtz;
-            if (v._hasRearSnap && Number.isFinite(v._sRX) && Number.isFinite(v._sRZ)) {
-              rx = v._sRX; ry = v._sRY ?? py; rz = v._sRZ;
-              rtx = Math.cos(v._sRYaw || 0); rtz = -Math.sin(v._sRYaw || 0);
-            } else {
-              const hitchL = v.type === 'bus' ? 9.8 : 8.35;
-              ry = sampleArticulated(v, hitchL, at);
-              rx = at[0]; rz = at[1]; rtx = at[2]; rtz = at[3];
-            }
+            const pose = rearPoseInto(v, px, pz, useRy ? v.ry : Math.atan2(-tz, tx), dt, sampleArticulated, at, this._rearPose);
+            const rtx = Math.cos(pose.yaw), rtz = -Math.sin(pose.yaw);
             this.insertBody(
-              rx, ry, rz,
+              pose.x, pose.y, pose.z,
               rtx, rtz, rDim.hL, rDim.hw,
               rtx * spd, rtz * spd, spd, rDim.mass,
               v.uid, e.i, li, e._roadIdx, priBase, fl | VSP_FLAG_REAR, v,
@@ -1169,14 +1177,18 @@ export class VehicleSpatialWorld {
 
           const vA = this.vehRef[a], vB = this.vehRef[b];
           const aFlags = this.flags[a], bFlags = this.flags[b];
-          const aImmov = !vA || (aFlags & (VSP_FLAG_STATIC | VSP_FLAG_REAR)) !== 0;
-          const bImmov = !vB || (bFlags & (VSP_FLAG_STATIC | VSP_FLAG_REAR)) !== 0;
+          const aImmov = !vA || (aFlags & VSP_FLAG_STATIC) !== 0;
+          const bImmov = !vB || (bFlags & VSP_FLAG_STATIC) !== 0;
           if (aImmov && bImmov) continue;
 
+          // The trailer supplies the contact normal; only its tractor has
+          // independent longitudinal/lateral degrees of freedom.
+          const cabA = aFlags & VSP_FLAG_REAR ? a - 1 : a;
+          const cabB = bFlags & VSP_FLAG_REAR ? b - 1 : b;
           const nx = sat.nx, nz = sat.nz;
           const pushTotal = sat.depth + 0.04;
-          const atx = this.tx[a], atz = this.tz[a];
-          const btx = this.tx[b], btz = this.tz[b];
+          const atx = this.tx[cabA], atz = this.tz[cabA];
+          const btx = this.tx[cabB], btz = this.tz[cabB];
 
           const aFwdProj = -(nx * atx + nz * atz);
           const aLatProj = -(nx * atz - nz * atx);
@@ -1239,7 +1251,7 @@ export class VehicleSpatialWorld {
             const pM = pushTotal * w;
             const vehHw = (VEH_OBB_DIM[v.type] || VEH_OBB_DIM.car).hw;
             const latAnchored = (v.v || 0) < 0.20 && !(v.lcState && v.lcState.active);
-            const maxLat = latAnchored
+            const maxLat = latAnchored && Math.abs(latProj) < 0.85
               ? clamp(((v.e.lw || 3.2) - vehHw * 2.0) * 0.5 + 0.12, 0.18, 0.65)
               : clamp((v.e.lw || 3.0) * 0.48, 0.65, 1.50);
             let rem = pM;
@@ -1251,7 +1263,9 @@ export class VehicleSpatialWorld {
               computeAsphaltLatBoundsInto(v.e, v.lane, vehHw, this._latBounds);
               const loLat = Math.max(-maxLat, this._latBounds[0] - 0.24);
               const hiLat = Math.min(maxLat, this._latBounds[1] + 0.24);
-              const nextLat = clamp(prevLat + dLat, loLat, hiLat);
+              // A lower speed can shrink the limit during contact. Never pull
+              // the body back into the other collider to satisfy a new cap.
+              const nextLat = clamp(prevLat + dLat, Math.min(prevLat, loLat), Math.max(prevLat, hiLat));
               v._physLat = nextLat;
               v._physLatHold = 0.65;
               const latCleared = Math.abs(nextLat - prevLat) * Math.max(0.50, Math.abs(latProj));
@@ -1266,7 +1280,7 @@ export class VehicleSpatialWorld {
             if (rem > 0.015 && fwdProj <= -0.32 && v.s > -1.4) {
               const stepCapB = latAnchored ? 0.55 : 1.6;
               const backNeed = Math.min(rem / Math.max(0.55, -fwdProj), stepCapB);
-              const minS = Math.max((v.prevE || v.s < 0) ? -1.5 : 0, baseS - 2.2);
+              const minS = Math.max((v.prevE || v.s < 0) ? -1.5 : 0, baseS - 1.5);
               const backAct = Math.min(Math.max(0, v.s - minS), backNeed);
               if (backAct > 0) {
                 v.s -= backAct;
@@ -1289,7 +1303,17 @@ export class VehicleSpatialWorld {
                   v.v = Math.min(v.v, oSpdAlong * 0.85);
                   v.brake = Math.max(v.brake || 0, 0.95);
                 }
-              } else if (!latAnchored && fwdProj >= 0.45 && v.e.pl && v.s < v.e.pl.L - 0.5) {
+              } else if (fwdProj >= 0.45 && v.e.pl && v.s < v.e.pl.L - 0.5) {
+                // At a merge the trailing vehicle can reach its entry limit.
+                // Allow a small contact displacement in the receiving lane,
+                // away from the stop line, even at zero throttle.
+                const other = v === vA ? vB : vA;
+                if (latAnchored && bothStopped && other.e === v.e && other.s <= -1.4 &&
+                    v.s >= 0 && v.s < v.e.pl.L - 6 && fwdProj > 0.9) {
+                  v.s += Math.max(0, Math.min(rem, 0.12, baseS + 0.24 - v.s));
+                }
+              }
+              if (!latAnchored && fwdProj >= 0.45 && v.e.pl && v.s < v.e.pl.L - 0.5) {
                 const maxFwdS = Math.min(v.e.pl.L - 0.5, baseS + 0.55);
                 const fwdAct = Math.min(Math.max(0, maxFwdS - v.s), Math.min(rem / Math.max(0.55, fwdProj), 0.45));
                 if (fwdAct > 0) {
@@ -1302,12 +1326,12 @@ export class VehicleSpatialWorld {
               pushLat(0.26);
             }
             v.ox = 0; v.oz = 0;
-            this._refreshBodyPose(bodyId, plAtExtInto, sampleLaneInto, evalTurnArcInto);
+            this._refreshBodyPose(bodyId, plAtExtInto, sampleLaneInto, evalTurnArcInto, sampleArticulated, dt);
             markEdge(v.e);
           };
 
-          applySep(vA, a, wA, aFwdProj, aLatProj, this.vx[b], this.vz[b], atx, atz, bImmov);
-          applySep(vB, b, wB, bFwdProj, bLatProj, this.vx[a], this.vz[a], btx, btz, aImmov);
+          applySep(vA, cabA, wA, aFwdProj, aLatProj, this.vx[b], this.vz[b], atx, atz, bImmov);
+          applySep(vB, cabB, wB, bFwdProj, bLatProj, this.vx[a], this.vz[a], btx, btz, aImmov);
           iterHits++;
           totalResolved++;
         }
@@ -1333,7 +1357,7 @@ export class VehicleSpatialWorld {
                 aV.s = Math.max(0, maxS);
                 aV.v = Math.min(aV.v, bV.v * 0.95);
                 if (aV._spStamp === this._frameStamp && aV._spId >= 0) {
-                  this._refreshBodyPose(aV._spId, plAtExtInto, sampleLaneInto, evalTurnArcInto);
+                  this._refreshBodyPose(aV._spId, plAtExtInto, sampleLaneInto, evalTurnArcInto, sampleArticulated, dt);
                 }
               }
             }

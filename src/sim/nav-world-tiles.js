@@ -28,9 +28,12 @@ import {
   inWestArmPlaza,
   inTamanPandang,
 } from '../world/landmarks/monas-park-plan.js';
+import { CANONICAL_RAIL_PORTALS } from './citywide-world-intelligence.js';
 import { gambirFrame, GAMBIR_COACH } from '../world/streetscape/gambir-station.js';
-import { gambirTransfers } from '../world/streetscape/gambir-station-cuts.js';
-import { gambirPejambonLanding, GAMBIR_PJ_ID } from '../world/streetscape/gambir-public-plan.js';
+import { simulationCrosswalks } from './spatial/crosswalk-interaction.js';
+import { gambirStationRoadAccess } from './spatial/gambir-station-access.js';
+import { roadAccessFor } from './spatial/road-access-policy.js';
+import { isGambirEastGateBarrier } from '../world/streetscape/gambir-gate-barrier.js';
 
 import {
   TILE_SIZE_M,
@@ -245,7 +248,7 @@ const _scanXs = new Float64Array(256);
 /**
  * Scanline polygon rasterizer (zero heap alloc per scanline), optional `padM` border inflation.
  */
-function _stampPolygon(surf, hCm, tx0, tz0, ring, bbox, surfVal, yCm, padM = 0, onlyIf = null) {
+function _stampPolygon(surf, hCm, tx0, tz0, ring, bbox, surfVal, yCm, padM = 0, onlyIf = null, centerOnly = false) {
   if (!ring || ring.length < 3) return;
   const n = ring.length;
   const r0 = Math.max(0, Math.floor((bbox.z0 - tz0) * INV_CELL_M));
@@ -270,8 +273,9 @@ function _stampPolygon(surf, hCm, tx0, tz0, ring, bbox, surfVal, yCm, padM = 0, 
     }
     const row = r * TILE_DIM;
     for (let i = 0; i + 1 < cnt; i += 2) {
-      const c0 = Math.max(0, Math.floor((_scanXs[i] - tx0) * INV_CELL_M));
-      const c1 = Math.min(TILE_DIM - 1, Math.floor((_scanXs[i + 1] - tx0) * INV_CELL_M));
+      const start = (_scanXs[i] - tx0) * INV_CELL_M, end = (_scanXs[i+1] - tx0) * INV_CELL_M;
+      const c0 = Math.max(0, centerOnly ? Math.ceil(start-0.5) : Math.floor(start));
+      const c1 = Math.min(TILE_DIM - 1, Math.floor(centerOnly ? end-0.5 : end));
       for (let c = c0; c <= c1; c++) {
         const idx = row + c;
         if (onlyIf && !onlyIf(surf[idx])) continue;
@@ -386,6 +390,8 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
 
   const _bucket = (tx, tz) => {
     const k = _tileKey(tx, tz);
+    // A late primitive only invalidates the tiles it actually touches.
+    if (tileCache.size) tileCache.delete(k);
     let b = primByTile.get(k);
     if (!b) {
       b = {
@@ -396,6 +402,7 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
         buswaySegs: [],
         gangSegs: [],
         footSegs: [],
+        restrictedFootSegs: [],
         buildings: [],
         fences: [],
         waters: [],
@@ -426,13 +433,14 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
 
   /* ---- 1) Index Roads, Busways, Alleys, Footways & Bespoke Gambir Transfers ---- */
   const roads = ctx.ROADS || [];
-  const gambirTransferCrossings = [];
   for (let i = 0; i < roads.length; i++) {
     const rd = roads[i], r = rd?.r;
     const pts = rd?.pl?.p || rd?.pts;
     if (!r || !pts || pts.length < 2) continue;
+    const publicFoot = gambirStationRoadAccess(r,'foot') ?? (roadAccessFor(r,'foot') === 'open');
     const isJpo = r.bk === 'jpo' || ((r.c === 'footway' || r.c === 'pedestrian') && (r.y || 0) > 2.5);
     if (isJpo) {
+      if(!publicFoot) continue;
       const y0 = rd.yfn ? rd.yfn(0) : (r.y || 5.4);
       const y1 = rd.yfn ? rd.yfn(rd.pl?.L || 1) : y0;
       const hw = Math.max(1.2, (r.w || 2.8) * 0.5);
@@ -448,29 +456,9 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
     const w = Number.isFinite(r.w) && r.w > 0 ? r.w : 6.0;
     const hw = w * 0.5;
     const isBusway = cls === 'busway';
-    const isGang = cls === 'living_street' || (cls === 'residential' && w <= 4.2);
+    const isGang = cls === 'living_street' || (cls === 'residential' && w <= 4.2) || gambirStationRoadAccess(r, 'foot') === true;
     const isFoot = FOOT_RE.test(cls);
     const isDrive = DRIVE_RE.test(cls) && !isBusway && !isGang;
-
-    // Curated Gambir service-lane transfers (Monas <-> Stasiun Gambir)
-    if (rd.pl && cls === 'service' && w <= 4.0) {
-      const xfers = gambirTransfers(rd);
-      for (let xi = 0; xi < xfers.length; xi++) {
-        const xf = xfers[xi];
-        const [x, z, tx, tz] = rd.pl.at(xf.at);
-        const sign = Math.sign((xf.end[1] - z) * tx - (xf.end[0] - x) * tz) || 1;
-        const pA = [x - tz * sign * (hw + 1.4), z + tx * sign * (hw + 1.4)];
-        const pB = [xf.end[0], xf.end[1]];
-        gambirTransferCrossings.push({ p0: pA, p1: pB, hw: 1.7, kind: 'gambir_transfer', y: (rd.y0 || 0.24) + 0.04 });
-      }
-    }
-    // Curated Pejambon signalized crossing
-    if (r.id === GAMBIR_PJ_ID && rd.pl && ctx.roadIntel) {
-      const pj = gambirPejambonLanding(rd, ctx.roadIntel);
-      if (pj && pj.start && pj.end) {
-        gambirTransferCrossings.push({ p0: pj.start, p1: pj.end, hw: 1.9, kind: 'gambir_pejambon', y: 0.26 });
-      }
-    }
 
     for (let k = 0; k < pts.length - 1; k++) {
       const a = pts[k], b = pts[k + 1];
@@ -478,6 +466,7 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
       const pad = isDrive ? hw + 5.2 : hw + 1.5;
       _forTilesBbox(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1]), pad, bk => {
         if (isBusway) bk.buswaySegs.push(seg);
+        else if(!publicFoot && (isGang || isFoot || isDrive)) bk.restrictedFootSegs.push({...seg,isDrive});
         else if (isGang) bk.gangSegs.push(seg);
         else if (isFoot) bk.footSegs.push(seg);
         else if (isDrive) bk.driveSegs.push(seg);
@@ -551,13 +540,13 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
 
   /* ---- 3) Index Building Footprints (Solid Hard Exclusion) ---- */
   const _seenBld = new Set();
-  const _addBuildingRing = (ring, osmId = '') => {
+  const _addBuildingRing = (ring, osmId = '', centerOnly = false) => {
     if (!ring || ring.length < 3) return;
     if (osmId === GAMBIR_COACH) return; // Open-sided DAMRI shelter concourse is walkable under roof
     if (osmId && _seenBld.has(osmId)) return;
     if (osmId) _seenBld.add(osmId);
     const bbox = _ringBbox(ring);
-    const rec = { ring, bbox };
+    const rec = { ring, bbox, centerOnly };
     _forTilesBbox(bbox.x0, bbox.z0, bbox.x1, bbox.z1, 1.0, bk => bk.buildings.push(rec));
   };
   const modb = ctx.MODB || [];
@@ -570,11 +559,51 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
     const b = extraB[i];
     if (b?.ring) _addBuildingRing(b.ring, b.r?.id || '');
   }
+  const zonedLots = ctx._zonedLots || [];
+  for (let i = 0; i < zonedLots.length; i++) {
+    const lot = zonedLots[i];
+    if (!lot || !lot.ring || lot.zone === 'Park') continue;
+    // The service gate is closed to public routing. Poultry use the private run.
+    if (lot.garden) _addBuildingRing(lot.garden.ring,lot.garden.id,true);
+    const hw = lot.lotW / 2, hd = lot.lotD / 2;
+    const stop = lot.thresholdZ;
+    if (!(hw > 1 && stop > -hd && stop < hd && Number.isFinite(lot.yaw))) {
+      _addBuildingRing(lot.ring, lot.id || '');
+      continue;
+    }
+    const c = Math.cos(lot.yaw), s = Math.sin(lot.yaw);
+    const point = (x,z) => [lot.cx + x*c + z*s, lot.cz - x*s + z*c];
+    const join = lot.blockId ? lot.walkBack : hd;
+    const x = lot.blockId ? lot.entryX : 0;
+    if (!(join > stop && join <= hd && Math.abs(x)+0.8 < hw)) {
+      _addBuildingRing(lot.ring, lot.id);
+      continue;
+    }
+    const left = point(x-0.8,join), right = point(x+0.8,join);
+    const lDoor = point(x-0.8,stop), rDoor = point(x+0.8,stop);
+    const lEdge = point(-hw,join), rEdge = point(hw,join);
+    // Keep parked bodies and the building solid. Later road and obstacle masks still win.
+    // The capsule already accounts for clearance. Expanding both scanline ends
+    // to full cells as well can seal a diagonal 1.6 m approach.
+    _addBuildingRing([point(-hw,-hd),point(hw,-hd),rEdge,right,rDoor,lDoor,left,lEdge], lot.id, !!lot.blockId);
+    const ring = lot.blockId
+      ? [point(-hw,hd),lEdge,left,lDoor,rDoor,right,rEdge,point(hw,hd)]
+      : [left,lDoor,rDoor,right];
+    const bbox = _ringBbox(ring);
+    const approach = { ring, bbox, surf: SURF_PLAZA, yCm: 14 };
+    _forTilesBbox(bbox.x0,bbox.z0,bbox.x1,bbox.z1,1,bk => bk.plazas.push(approach));
+    if (lot.blockId && lot.porchZ > stop && lot.porchZ < join) {
+      const landing = [lDoor,rDoor,point(x+0.8,lot.porchZ),point(x-0.8,lot.porchZ)];
+      const bounds = _ringBbox(landing);
+      const porch = { ring: landing, bbox: bounds, surf: SURF_PLAZA, yCm: 32 };
+      _forTilesBbox(bounds.x0,bounds.z0,bounds.x1,bounds.z1,1,bk => bk.plazas.push(porch));
+    }
+  }
   const rawB = ctx.REC?.b || [];
   if (pts2) {
     for (let i = 0; i < rawB.length; i++) {
       const b = rawB[i];
-      if (!b || !b.r?.[0] || b.hp) continue;
+      if (!b || !b.r?.[0] || b.hp || b._reconstructedOut || b._skipOverlap || b._zoneQuarantined) continue;
       if (b.id && _seenBld.has(b.id)) continue;
       const ring = pts2(b.r[0]);
       _addBuildingRing(ring, b.id || '');
@@ -596,7 +625,7 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
         const b = ctx.DX.bar.d[i];
         if (!b || !b.p || (b.k !== 'fence' && b.k !== 'wall' && b.k !== 'retaining_wall')) continue;
         const pts = pts2(b.p);
-        if (pts && pts.length >= 2) fencePolys.push(pts);
+        if (pts && pts.length >= 2 && !isGambirEastGateBarrier(b, pts)) fencePolys.push(pts);
       }
     } else if (Array.isArray(ctx.REC?.f)) {
       for (let i = 0; i < ctx.REC.f.length; i++) {
@@ -664,11 +693,13 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
     }
   }
 
-  /* ---- 6) Index Verified Rendered Crosswalks (ONLY Official Crossings Punch Roads/Busways) ---- */
+  /* ---- 6) Index Verified Rendered Crosswalks + Topology-Derived Intersection Crossings ---- */
   const crosswalkList = [];
-  const rawXws = ctx.WORLD_ANCHORS?.crosswalks || [];
-  for (let i = 0; i < rawXws.length; i++) {
-    const xw = rawXws[i];
+  const rawXws = simulationCrosswalks(ctx);
+  const topoXws = ctx.roadAwareness?.synthesizedCrosswalks || [];
+  const allXws = topoXws.length ? rawXws.concat(topoXws) : rawXws;
+  for (let i = 0; i < allXws.length; i++) {
+    const xw = allXws[i];
     if (!xw) continue;
     const pts = xw.pl?.p || (xw.p0 && xw.p1 ? [xw.p0, xw.p1] : null);
     if (!pts || pts.length < 2) continue;
@@ -687,18 +718,10 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
       _forTilesBbox(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1]), rec.hw + 2.5, bk => bk.crosswalks.push({ ax: a[0], az: a[1], bx: b[0], bz: b[1], hw: rec.hw, yCm: 25, ref: rec }));
     }
   }
-  for (let i = 0; i < gambirTransferCrossings.length; i++) {
-    const g = gambirTransferCrossings[i];
-    const rec = { id: crosswalkList.length, p0: g.p0, p1: g.p1, pts: [g.p0, g.p1], hw: g.hw, y: g.y, raw: g };
-    crosswalkList.push(rec);
-    _forTilesBbox(Math.min(g.p0[0], g.p1[0]), Math.min(g.p0[1], g.p1[1]), Math.max(g.p0[0], g.p1[0]), Math.max(g.p0[1], g.p1[1]), g.hw + 2.5, bk => bk.crosswalks.push({ ax: g.p0[0], az: g.p0[1], bx: g.p1[0], bz: g.p1[1], hw: g.hw, yCm: Math.round(g.y * 100), ref: rec }));
-  }
-
   /* ---- 7) Index Verified Halte Decks, JPO Stairs, Walk Surfaces & Static Solid Props ---- */
   const halteDecks = ctx.WORLD_ANCHORS?.halteDecks || [];
-  for (let i = 0; i < halteDecks.length; i++) {
-    const hd = halteDecks[i];
-    if (!hd) continue;
+  function indexDeck(hd, i) {
+    if (!hd) return;
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     if (hd.kind === 'poly' && hd.ring?.length >= 3) {
       const bb = _ringBbox(hd.ring);
@@ -709,15 +732,15 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
       x0 = hd.cx - ex; x1 = hd.cx + ex; z0 = hd.cz - ez; z1 = hd.cz + ez;
     } else if (hd.kind === 'disc') {
       x0 = hd.cx - hd.r; x1 = hd.cx + hd.r; z0 = hd.cz - hd.r; z1 = hd.cz + hd.r;
-    } else continue;
+    } else return;
     const rec = { ...hd, deckId: i, x0, z0, x1, z1 };
     _forTilesBbox(x0, z0, x1, z1, 2, bk => bk.halteDecks.push(rec));
   }
+  halteDecks.forEach(indexDeck);
 
   const jpoStairs = ctx.WORLD_ANCHORS?.jpoStairs || [];
-  for (let i = 0; i < jpoStairs.length; i++) {
-    const js = jpoStairs[i];
-    if (!js || !Number.isFinite(js.gx) || !Number.isFinite(js.tx)) continue;
+  function indexStairs(js) {
+    if (!js || !Number.isFinite(js.gx) || !Number.isFinite(js.tx)) return;
     const hw = Math.max(1.0, (js.w || js.width || 2.1) * 0.5);
     const rec = {
       ax: js.gx, az: js.gz, bx: js.tx, bz: js.tz,
@@ -725,6 +748,7 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
     };
     _forTilesBbox(Math.min(js.gx, js.tx), Math.min(js.gz, js.tz), Math.max(js.gx, js.tx), Math.max(js.gz, js.tz), hw + 1.5, bk => bk.stairLinks.push(rec));
   }
+  jpoStairs.forEach(indexStairs);
 
   const walkSurfs = ctx.WORLD_ANCHORS?.walkSurfaces || [];
   const _ingestWalkSurface = (sf) => {
@@ -737,13 +761,16 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
   };
   for (let i = 0; i < walkSurfs.length; i++) _ingestWalkSurface(walkSurfs[i]);
 
-  // Solid streetscape obstacles + tree trunks (only ground-level blocking ones)
+  // Solid streetscape obstacles + dynamic landmark fences/piers (thin poles/trees <= 0.42 m stay in continuous ObstacleWorldIndex so 1.5 m sidewalks never turn into raster dead-ends!)
+  const THIN_POLE_MAX_R = 0.42;
   const stObs = ctx.WORLD_ANCHORS?.streetObstacles;
   if (stObs?.circles && stObs.circleCount > 0) {
     const c = stObs.circles;
     for (let i = 0; i < stObs.circleCount; i++) {
       const o = i * 6;
-      const x = c[o], z = c[o + 1], r = Math.min(1.6, Math.max(0.22, c[o + 2]));
+      const rawR = c[o + 2];
+      if (rawR <= THIN_POLE_MAX_R) continue;
+      const x = c[o], z = c[o + 1], r = Math.min(1.6, rawR);
       const yMin = c[o + 3], yMax = c[o + 4];
       if (yMin > 1.8 || yMax < 0.35) continue;
       _forTilesBbox(x - r, z - r, x + r, z + r, 0.5, bk => bk.solidCircles.push({ x, z, r }));
@@ -759,15 +786,83 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
       _forTilesBbox(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), r + 0.5, bk => bk.solidCaps.push({ ax, az, bx, bz, r }));
     }
   }
-  const treeData = ctx.TREEDATA;
-  if (Array.isArray(treeData)) {
-    for (let i = 0; i < treeData.length; i++) {
-      const t = treeData[i];
-      if (!t || !Number.isFinite(t[0])) continue;
-      const x = t[0], z = t[1], r = 0.36;
-      _forTilesBbox(x - r, z - r, x + r, z + r, 0.5, bk => bk.solidCircles.push({ x, z, r }));
+  let _navDynCapIdx = 0;
+  let _navDynCircIdx = 0;
+  function syncDynamicObstacles(invalidate = false) {
+    const wa = ctx.WORLD_ANCHORS;
+    if (!wa) return 0;
+    let added = 0;
+    const dCaps = wa._dynObsCaps;
+    if (Array.isArray(dCaps) && dCaps.length > _navDynCapIdx) {
+      for (let i = _navDynCapIdx; i + 7 < dCaps.length; i += 8) {
+        const ax = dCaps[i], az = dCaps[i + 1], bx = dCaps[i + 2], bz = dCaps[i + 3];
+        const r = Math.min(1.6, Math.max(0.18, dCaps[i + 4]));
+        const yMin = dCaps[i + 5], yMax = dCaps[i + 6];
+        if (yMin > 1.8 || yMax < 0.35) continue;
+        _forTilesBbox(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), r + 0.5, bk => bk.solidCaps.push({ ax, az, bx, bz, r }));
+        if (invalidate) invalidateBounds(Math.min(ax, bx) - r - 1, Math.min(az, bz) - r - 1, Math.max(ax, bx) + r + 1, Math.max(az, bz) + r + 1);
+        added++;
+      }
+      _navDynCapIdx = dCaps.length;
+    }
+    const dCirc = wa._dynObsCircles;
+    if (Array.isArray(dCirc) && dCirc.length > _navDynCircIdx) {
+      for (let i = _navDynCircIdx; i + 5 < dCirc.length; i += 6) {
+        const rawR = dCirc[i + 2];
+        if (rawR <= THIN_POLE_MAX_R) continue;
+        const x = dCirc[i], z = dCirc[i + 1], r = Math.min(1.6, rawR);
+        const yMin = dCirc[i + 3], yMax = dCirc[i + 4];
+        if (yMin > 1.8 || yMax < 0.35) continue;
+        _forTilesBbox(x - r, z - r, x + r, z + r, 0.5, bk => bk.solidCircles.push({ x, z, r }));
+        if (invalidate) invalidateBounds(x - r - 1, z - r - 1, x + r + 1, z + r + 1);
+        added++;
+      }
+      _navDynCircIdx = dCirc.length;
+    }
+    return added;
+  }
+  syncDynamicObstacles(false);
+
+  // Auto-carve gate openings where mapped walkable footways/alleys or building portals meet perimeter fences
+  {
+    const roadsForGates = ctx.ROADS || [];
+    for (let i = 0; i < roadsForGates.length; i++) {
+      const rd = roadsForGates[i];
+      if (!rd?.r || !rd.pl?.p || (rd.r.y || 0) > 1.5 || rd.r.underpass) continue;
+      if (rd.r.c !== 'footway' && rd.r.c !== 'pedestrian' && rd.r.c !== 'living_street') continue;
+      if (roadAccessFor(rd.r, 'foot') !== 'open') continue;
+      const pts = rd.pl.p;
+      for (const ep of [pts[0], pts[pts.length - 1]]) {
+        const tx = Math.floor(ep[0] * INV_TILE_SIZE), tz = Math.floor(ep[1] * INV_TILE_SIZE);
+        const bk = primByTile.get(_tileKey(tx, tz));
+        if (!bk || (!bk.fences.length && !bk.solidCaps.length)) continue;
+        const hitsFence = (arr) => {
+          for (let k = 0; k < arr.length; k++) {
+            const f = arr[k], ex = f.bx - f.ax, ez = f.bz - f.az, l2 = ex * ex + ez * ez || 1;
+            const u = Math.max(0, Math.min(1, ((ep[0] - f.ax) * ex + (ep[1] - f.az) * ez) / l2));
+            if ((ep[0] - f.ax - ex * u) ** 2 + (ep[1] - f.az - ez * u) ** 2 <= 4.84) return true;
+          }
+          return false;
+        };
+        if (hitsFence(bk.fences) || hitsFence(bk.solidCaps)) {
+          _forTilesBbox(ep[0] - 1.8, ep[1] - 1.8, ep[0] + 1.8, ep[1] + 1.8, 0.5, b => b.gateOpenings.push({ name: 'auto_gate', x: ep[0], z: ep[1], r: 1.65 }));
+        }
+      }
     }
   }
+
+  function indexTrees(list, start, removed) {
+    // Tree trunks (r = 0.38 m <= THIN_POLE_MAX_R) are enforced continuously via ObstacleWorldIndex
+    // (0% clipping + 0% narrow-sidewalk raster blockage), keeping dynamic invalidation light.
+    if (removed && removed.length) {
+      for (const id of removed) {
+        const tree = list[id];
+        if (!tree || tree[6] > 1) continue;
+        invalidateBounds(tree[0] - 1, tree[1] - 1, tree[0] + 1, tree[1] + 1);
+      }
+    }
+  }
+  indexTrees(ctx.TREES || ctx.TREEDATA || [], 0, []);
 
   /* ---- Tile Baking (Strict Precedence Rasterizer + Exact Chamfer SDF) ---- */
   const _onlyIfNotRoadOrBusway = (cur) => cur !== SURF_FORBIDDEN_BUSWAY && cur !== SURF_CARRIAGEWAY;
@@ -844,11 +939,19 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
         // Full busway width + 0.55 m MCB separator buffer: ZERO pedestrians allowed on busway lanes!
         _stampCapsule(surf, hCm, tx0, tz0, s.ax, s.az, s.bx, s.bz, s.hw + 0.55, SURF_FORBIDDEN_BUSWAY, null);
       }
+      // A modeled driveway/footway can physically exist but not be public.
+      // Leave explicitly mapped crossings on motor roads and independent
+      // surfaced sidewalks outside the denied carriageway intact.
+      for(const s of bk.restrictedFootSegs){
+        _stampCapsule(surf,hCm,tx0,tz0,s.ax,s.az,s.bx,s.bz,
+          s.isDrive ? s.hw+.25 : Math.max(1.4,s.hw),s.isDrive ? SURF_CARRIAGEWAY : SURF_SOLID,null,
+          cur=>cur!==SURF_FORBIDDEN_BUSWAY && cur!==SURF_SOLID);
+      }
 
       // PASS 3: HARD EXCLUSION — Buildings, Monas Cawan/Pools, Perimeter Fences, Water, Rail Tracks, Street Obstacles
       for (let i = 0; i < bk.buildings.length; i++) {
         const b = bk.buildings[i];
-        _stampPolygon(surf, hCm, tx0, tz0, b.ring, b.bbox, SURF_SOLID, null, 0.32);
+        _stampPolygon(surf, hCm, tx0, tz0, b.ring, b.bbox, SURF_SOLID, null, 0.32, null, b.centerOnly);
       }
       // Monas central cawan + 4 reflecting pools
       if (tx0 <= MONAS_CENTRE[0] + 80 && tx0 + TILE_SIZE_M >= MONAS_CENTRE[0] - 80 &&
@@ -881,8 +984,14 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
         const cp = bk.solidCaps[i];
         _stampCapsule(surf, hCm, tx0, tz0, cp.ax, cp.az, cp.bx, cp.bz, cp.r, SURF_SOLID, null, _onlyIfNotBusway);
       }
+      // Re-apply verified & auto-carved gate openings after dynamic fence capsules too (NEVER punching roads/busways!)
+      for (let i = 0; i < bk.gateOpenings.length; i++) {
+        const g = bk.gateOpenings[i];
+        _stampCircle(surf, hCm, tx0, tz0, g.x, g.z, g.r, SURF_PLAZA, 25, _onlyIfNotRoadOrBusway);
+      }
       for (let i = 0; i < bk.solidCircles.length; i++) {
         const sc = bk.solidCircles[i];
+        if (sc.tree && ctx.treeWind?.culled.has(sc.tree)) continue;
         _stampCircle(surf, hCm, tx0, tz0, sc.x, sc.z, sc.r, SURF_SOLID, null, _onlyIfNotBusway);
       }
 
@@ -927,33 +1036,36 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
       }
 
       // Stamp JPO decks & stair flights into sparse multi-level span map
-      const _stampElevSeg = (seg) => {
-        const minX = Math.min(seg.ax, seg.bx) - seg.hw;
-        const maxX = Math.max(seg.ax, seg.bx) + seg.hw;
-        const minZ = Math.min(seg.az, seg.bz) - seg.hw;
-        const maxZ = Math.max(seg.az, seg.bz) + seg.hw;
-        const c0 = Math.max(0, Math.floor((minX - tx0) * INV_CELL_M));
-        const c1 = Math.min(TILE_DIM - 1, Math.ceil((maxX - tx0) * INV_CELL_M));
-        const r0 = Math.max(0, Math.floor((minZ - tz0) * INV_CELL_M));
-        const r1 = Math.min(TILE_DIM - 1, Math.ceil((maxZ - tz0) * INV_CELL_M));
-        const dx = seg.bx - seg.ax, dz = seg.bz - seg.az;
-        const l2 = dx * dx + dz * dz || 1;
-        const hw2 = seg.hw * seg.hw;
-        for (let r = r0; r <= r1; r++) {
-          const wz = tz0 + (r + 0.5) * TILE_CELL_M;
-          for (let c = c0; c <= c1; c++) {
-            const wx = tx0 + (c + 0.5) * TILE_CELL_M;
-            const u = Math.max(0, Math.min(1, ((wx - seg.ax) * dx + (wz - seg.az) * dz) / l2));
-            const rx = seg.ax + dx * u - wx, rz = seg.az + dz * u - wz;
-            if (rx * rx + rz * rz <= hw2) {
-              const idx = r * TILE_DIM + c;
-              let arr = elevSpans.get(idx);
-              if (!arr) { arr = []; elevSpans.set(idx, arr); }
-              arr.push({ y: seg.y0 + (seg.y1 - seg.y0) * u, surf: seg.surf, ownerId: -1 });
-            }
+    }
+
+    const _stampElevSeg = (seg) => {
+      const minX = Math.min(seg.ax, seg.bx) - seg.hw;
+      const maxX = Math.max(seg.ax, seg.bx) + seg.hw;
+      const minZ = Math.min(seg.az, seg.bz) - seg.hw;
+      const maxZ = Math.max(seg.az, seg.bz) + seg.hw;
+      const c0 = Math.max(0, Math.floor((minX - tx0) * INV_CELL_M));
+      const c1 = Math.min(TILE_DIM - 1, Math.ceil((maxX - tx0) * INV_CELL_M));
+      const r0 = Math.max(0, Math.floor((minZ - tz0) * INV_CELL_M));
+      const r1 = Math.min(TILE_DIM - 1, Math.ceil((maxZ - tz0) * INV_CELL_M));
+      const dx = seg.bx - seg.ax, dz = seg.bz - seg.az;
+      const l2 = dx * dx + dz * dz || 1;
+      const hw2 = seg.hw * seg.hw;
+      for (let r = r0; r <= r1; r++) {
+        const wz = tz0 + (r + 0.5) * TILE_CELL_M;
+        for (let c = c0; c <= c1; c++) {
+          const wx = tx0 + (c + 0.5) * TILE_CELL_M;
+          const u = Math.max(0, Math.min(1, ((wx - seg.ax) * dx + (wz - seg.az) * dz) / l2));
+          const rx = seg.ax + dx * u - wx, rz = seg.az + dz * u - wz;
+          if (rx * rx + rz * rz <= hw2) {
+            const idx = r * TILE_DIM + c;
+            let arr = elevSpans.get(idx);
+            if (!arr) { arr = []; elevSpans.set(idx, arr); }
+            arr.push({ y: seg.y0 + (seg.y1 - seg.y0) * u, surf: seg.surf, ownerId: -1 });
           }
         }
-      };
+      }
+    };
+    if (bk) {
       for (let i = 0; i < bk.elevSurfs.length; i++) {
         const es = bk.elevSurfs[i];
         if (Number.isFinite(es.ax)) _stampElevSeg(es);
@@ -961,7 +1073,7 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
       for (let i = 0; i < bk.stairLinks.length; i++) _stampElevSeg(bk.stairLinks[i]);
     }
 
-    // PASS 5B: Layer 0 WorldSimRegistry late-streamed surfaces/obstacles + Layer 1 dynamic disaster block zones
+    // PASS 5B: Layer 0 WorldSimRegistry late-streamed surfaces/obstacles/stairs/portals + Layer 1 dynamic disaster block zones
     const reg = ctx.worldSimRegistry;
     if (reg) {
       const tx1 = tx0 + TILE_SIZE_M, tz1 = tz0 + TILE_SIZE_M;
@@ -969,6 +1081,26 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
         const ws = reg.walkSurfaces[i];
         if (ws.x1 < tx0 || ws.x0 > tx1 || ws.z1 < tz0 || ws.z0 > tz1) continue;
         _stampRect(surf, hCm, tx0, tz0, ws.x0, ws.z0, ws.x1, ws.z1, SURF_PLAZA, Math.round(ws.y * 100), _onlyIfNotRoadOrBusway);
+      }
+      if (reg.stairLinks && reg.stairLinks.length) {
+        for (let i = 0; i < reg.stairLinks.length; i++) {
+          const sl = reg.stairLinks[i];
+          const hw = Math.max(0.9, (sl.widthM || 2.0) * 0.5);
+          const sMinX = Math.min(sl.x0, sl.x1) - hw, sMaxX = Math.max(sl.x0, sl.x1) + hw;
+          const sMinZ = Math.min(sl.z0, sl.z1) - hw, sMaxZ = Math.max(sl.z0, sl.z1) + hw;
+          if (sMaxX < tx0 || sMinX > tx1 || sMaxZ < tz0 || sMinZ > tz1) continue;
+          _stampElevSeg({ ax: sl.x0, az: sl.z0, bx: sl.x1, bz: sl.z1, y0: sl.y0, y1: sl.y1, hw, surf: SURF_STAIR_FLIGHT });
+        }
+      }
+      if (reg.portals && reg.portals.length) {
+        for (let i = 0; i < reg.portals.length; i++) {
+          const pt = reg.portals[i];
+          const px = Number.isFinite(pt.outX) ? pt.outX : pt.x;
+          const pz = Number.isFinite(pt.outZ) ? pt.outZ : pt.z;
+          const pr = Math.min(1.6, Math.max(0.75, (pt.widthM || 2.0) * 0.35));
+          if (px + pr < tx0 || px - pr > tx1 || pz + pr < tz0 || pz - pr > tz1) continue;
+          _stampRect(surf, hCm, tx0, tz0, px - pr, pz - pr, px + pr, pz + pr, SURF_PLAZA, Math.round((pt.y ?? 0.24) * 100), _onlyIfNotRoadOrBusway);
+        }
       }
       for (let i = 0; i < reg.solidObstacles.length; i++) {
         const ob = reg.solidObstacles[i];
@@ -1115,12 +1247,15 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
     const dist = Math.hypot(dx, dz);
     const steps = Math.max(1, Math.ceil(dist * 2.0));
     const minDm = Math.round(minClearM * 10);
+    // Consecutive samples in a tile have identical LRU ordering. Keep this
+    // reference local so a later hazard or regional rebuild cannot leave it stale.
+    let tile = getTile(Math.floor(x0 * INV_TILE_SIZE), Math.floor(z0 * INV_TILE_SIZE));
     for (let i = 0; i <= steps; i++) {
       const u = i / steps;
       const wx = x0 + dx * u, wz = z0 + dz * u;
-      const tx = Math.floor(wx * INV_TILE_SIZE);
-      const tz = Math.floor(wz * INV_TILE_SIZE);
-      const tile = getTile(tx, tz);
+      if (wx < tile.tx0 || wx >= tile.tx0 + TILE_SIZE_M || wz < tile.tz0 || wz >= tile.tz0 + TILE_SIZE_M) {
+        tile = getTile(Math.floor(wx * INV_TILE_SIZE), Math.floor(wz * INV_TILE_SIZE));
+      }
       const c = Math.max(0, Math.min(TILE_DIM - 1, Math.floor((wx - tile.tx0) * INV_CELL_M)));
       const r = Math.max(0, Math.min(TILE_DIM - 1, Math.floor((wz - tile.tz0) * INV_CELL_M)));
       const idx = r * TILE_DIM + c;
@@ -1273,6 +1408,12 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
       const gCur = _nodeG[cur];
       for (let d = 0; d < 8; d++) {
         const nx = cx + _DIRS8[d][0], nz = cz + _DIRS8[d][1];
+        const nk = _gKey(nx, nz);
+        const ex = _nodeMap.get(nk);
+        const baseCost = _DIRS8[d][2] * stride;
+        // Clearance and crossing costs cannot reduce this bound. Custom
+        // penalties can, and must still see every feasible edge.
+        if (ex !== undefined && !opts?.penaltyFn && gCur + baseCost + 0.05 >= _nodeG[ex]) continue;
         const nwx = nx * stride, nwz = nz * stride;
         const ns = sampleSurf(nwx, nwz);
         if (ns < SURF_SIDEWALK) continue;
@@ -1282,10 +1423,8 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
         const clearPen = clr < 0.7 ? (0.7 - clr) * 2.2 : 0;
         const xwPen = ns === SURF_CROSSWALK ? 0.45 : 0;
         const memPen = opts?.penaltyFn ? opts.penaltyFn(nwx, nwz) : 0;
-        const stepCost = _DIRS8[d][2] * stride + clearPen + xwPen + memPen;
+        const stepCost = baseCost + clearPen + xwPen + memPen;
         const ng = gCur + stepCost;
-        const nk = _gKey(nx, nz);
-        const ex = _nodeMap.get(nk);
         if (ex === undefined) {
           const id = nodeCnt++;
           _nodeGX[id] = nx; _nodeGZ[id] = nz; _nodeG[id] = ng; _nodePar[id] = cur;
@@ -1379,18 +1518,17 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
 
   // Verified Gambir TransJakarta halte portals (from rendered halteDecks + halteEvents.gates)
   const haltePortals = [];
-  const halteGates = ctx.WORLD_ANCHORS?.halteEvents?.gates || [];
-  const halteDoors = ctx.WORLD_ANCHORS?.halteEvents?.doors || [];
-  for (let i = 0; i < halteDecks.length; i++) {
-    const hd = halteDecks[i];
-    if (!hd) continue;
+  function indexPortal(hd, i) {
+    if (!hd) return;
+    const halteGates = ctx.WORLD_ANCHORS?.halteEvents?.gates || [];
+    const halteDoors = ctx.WORLD_ANCHORS?.halteEvents?.doors || [];
     let cx = hd.cx, cz = hd.cz;
     if (!Number.isFinite(cx) && hd.kind === 'poly' && hd.ring?.length) {
       let sx = 0, sz = 0;
       for (let k = 0; k < hd.ring.length; k++) { sx += hd.ring[k][0]; sz += hd.ring[k][1]; }
       cx = sx / hd.ring.length; cz = sz / hd.ring.length;
     }
-    if (!Number.isFinite(cx) || !isInCertifiedRegion(cx, cz)) continue;
+    if (!Number.isFinite(cx) || !isInCertifiedRegion(cx, cz)) return;
     let gate = null, bestG = 32;
     for (let g = 0; g < halteGates.length; g++) {
       const hg = halteGates[g];
@@ -1404,7 +1542,7 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
       if (hdDoor && Math.hypot(hdDoor.x - cx, hdDoor.z - cz) < 32) doors.push(hdDoor);
     }
     const entrySnap = findNearestWalkable(gate ? gate.x : cx, gate ? gate.z : cz, 16, 0.45, _bpSnap);
-    if (!entrySnap.found || !isInCertifiedRegion(entrySnap.x, entrySnap.z)) continue;
+    if (!entrySnap.found || !isInCertifiedRegion(entrySnap.x, entrySnap.z)) return;
     haltePortals.push({
       id: `halte_${i}`,
       deckId: i,
@@ -1418,33 +1556,35 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
       deck: hd,
     });
   }
+  halteDecks.forEach(indexPortal);
 
   // Verified Gambir rail station portals (Stasiun Gambir KAI & Stasiun Juanda KRL)
   const railPortals = [];
   const rawRailStations = [
-    { id: 'gambir_west', name: 'Stasiun Gambir (Pintu Barat Monas)', x: 312.5, z: -772.0, platX: 342.0, platZ: -778.0, yPlat: 7.4, svc: 'kai' },
-    { id: 'gambir_east', name: 'Stasiun Gambir (Pintu Timur Merdeka Timur)', x: 394.5, z: -721.5, platX: 342.0, platZ: -778.0, yPlat: 7.4, svc: 'kai' },
-    { id: 'juanda_krl',  name: 'Stasiun KRL Juanda', x: 332.0, z: -1856.0, platX: 330.0, platZ: -1859.0, yPlat: 6.4, svc: 'krl' },
+    { id: 'gambir_west', name: 'Stasiun Gambir (Pintu Barat Monas)', x: 312.5, z: -772.0, stationId: 'gambir' },
+    { id: 'gambir_east', name: 'Stasiun Gambir (Pintu Timur Merdeka Timur)', x: 394.5, z: -721.5, stationId: 'gambir' },
+    { id: 'juanda_krl',  name: 'Stasiun KRL Juanda', x: 332.0, z: -1856.0, stationId: 'juanda' },
   ];
   for (let i = 0; i < rawRailStations.length; i++) {
     const rs = rawRailStations[i];
-    if (!isInCertifiedRegion(rs.x, rs.z)) continue;
+    const station = CANONICAL_RAIL_PORTALS.find(st => st.id === rs.stationId);
+    if (!station || !isInCertifiedRegion(rs.x, rs.z)) continue;
     const snap = findNearestWalkable(rs.x, rs.z, 18, 0.5, _bpSnap);
     if (snap.found) {
-      railPortals.push({ ...rs, x: snap.x, z: snap.z, y: snap.y, verified: true });
+      railPortals.push({ ...rs, x: snap.x, z: snap.z, y: snap.y, verified: true,
+        svc: station.mode, platX: station.platX, platZ: station.platZ, yPlat: station.yPlat });
     }
   }
 
   // Verified Gambir walkable seats (strictly inside certified region & reachable without busway/wall clip)
   const verifiedSeats = [];
   const rawSeats = ctx.WORLD_ANCHORS?.seats || [];
-  for (let i = 0; i < rawSeats.length; i++) {
-    const st = rawSeats[i];
-    if (!st || !Number.isFinite(st.x) || !Number.isFinite(st.z)) continue;
-    if (!isInCertifiedRegion(st.x, st.z)) continue;
-    if ((st.y ?? 0.24) > 1.35) continue;
+  function indexSeat(st, i) {
+    if (!st || !Number.isFinite(st.x) || !Number.isFinite(st.z)) return;
+    if (!isInCertifiedRegion(st.x, st.z)) return;
+    if ((st.y ?? 0.24) > 1.35) return;
     const approach = findNearestWalkable(st.x, st.z, 2.5, 0.3, _bpSnap);
-    if (!approach.found) continue;
+    if (!approach.found) return;
     verifiedSeats.push({
       seatIdx: i,
       x: st.x,
@@ -1456,6 +1596,20 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
       kind: st.kind || 'bench',
       occ: -1,
     });
+  }
+  rawSeats.forEach(indexSeat);
+
+  function appendRegion(delta, buildings, trees) {
+    const deckBase = (ctx.WORLD_ANCHORS.halteDecks?.length || 0) - delta.halteDecks.length;
+    const seatBase = (ctx.WORLD_ANCHORS.seats?.length || 0) - delta.seats.length;
+    for (const b of buildings) if (b?.ring) _addBuildingRing(b.ring, b.r?.id || '');
+    indexTrees(trees.list, trees.start, trees.removed);
+    delta.walkSurfaces.forEach(_ingestWalkSurface);
+    delta.jpoStairs.forEach(indexStairs);
+    delta.halteDecks.forEach((hd, i) => indexDeck(hd, deckBase + i));
+    // Snap only after every new walkable surface and obstruction is indexed.
+    delta.halteDecks.forEach((hd, i) => indexPortal(hd, deckBase + i));
+    delta.seats.forEach((st, i) => indexSeat(st, seatBase + i));
   }
 
   function findNearestBorderPortal(x, z) {
@@ -1472,6 +1626,22 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
   function findBorderPortalToward(targetX, targetZ) {
     // Choose the Gambir border portal closest to the outer-Jakarta destination
     return findNearestBorderPortal(targetX, targetZ);
+  }
+
+  function crosswalkAtFoot(x,z,y) {
+    if (!Number.isFinite(y)) return null;
+    const segs=primByTile.get(_tileKey(Math.floor(x*INV_TILE_SIZE),Math.floor(z*INV_TILE_SIZE)))?.crosswalks;
+    let best=null, score=Infinity;
+    if (segs) for (const b of segs) {
+      if (Math.abs(y-b.yCm/100)>0.85) continue;
+      const dx=b.bx-b.ax,dz=b.bz-b.az, ll=dx*dx+dz*dz;
+      if (ll<1e-6) continue;
+      const t=((x-b.ax)*dx+(z-b.az)*dz)/ll;
+      if (t<0 || t>1) continue; // no occupant on either approach pavement
+      const d=(x-b.ax-t*dx)**2+(z-b.az-t*dz)**2;
+      if (d<=b.hw*b.hw && d<score) {best=b.ref;score=d;}
+    }
+    return best;
   }
 
   function findCrosswalkAt(x, z, maxR = 4.5) {
@@ -1564,12 +1734,14 @@ export function createNavWorldTiles(ctx = {}, opts = {}) {
     haltePortals,
     railPortals,
     verifiedSeats,
+    appendRegion,
+    syncDynamicObstacles,
     verifiedGates,
     crosswalkList,
     halteDecks,
     findNearestBorderPortal,
     findBorderPortalToward,
-    findCrosswalkAt,
+    findCrosswalkAt, crosswalkAtFoot,
     invalidateAll,
     invalidateBounds,
     addDynamicBlockZone,

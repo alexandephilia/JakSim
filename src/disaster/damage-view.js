@@ -121,7 +121,8 @@ export function createDamageView(ctx, sim) {
   };
   function paint(record, cutY) {
     const { fid, entity, state } = record;
-    if (record.arch?.ensemble) { if (state > 0) ensemble(record); return; }
+    if (record.capturedBy != null) cutY = Math.min(cutY,entity.y0)-6; // clear residual fracture lift, including shadows
+    else if (record.arch?.ensemble) { if (state > 0) ensemble(record); return; }
     if (!(state > 0) || !Number.isFinite(cutY)) return;
     const seed = packSeed(record.seed, envelopeClass(record));
     const cut = roundY(cutY);

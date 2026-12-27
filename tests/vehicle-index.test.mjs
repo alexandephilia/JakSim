@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { BufferAttribute } from 'three';
 import { initMath } from '../src/core/math.js';
 import { buildVehicleGeometries } from '../src/sim/traffic-models.js';
-import { indexStaticTriangles } from '../src/world/index-static-triangles.js';
+import { indexStaticTriangles, indexTriangleSteps } from '../src/world/index-static-triangles.js';
 
 test('vehicle indexing preserves every triangle and shader attribute bit for bit across all LODs', t => {
   const ctx = {};
@@ -64,7 +64,16 @@ test('large architectural batches preserve quantized normals, color and per-face
   g.setAttribute('normal',new BufferAttribute(normal,3,true));
   g.setAttribute('color',new BufferAttribute(color,3,true));
   g.setAttribute('aArchM',new BufferAttribute(mat,4));
+  const interrupted = indexTriangleSteps(g);
+  for (let i = 0; i < 8; i++) assert.equal(interrupted.next().done, false);
+  interrupted.return();
+  assert.equal(g.index, null);
+  for (const a of Object.values(g.attributes)) assert.equal(a.count, n);
+  const streamed = g.clone();
+  for (const _ of indexTriangleSteps(streamed)) assert.equal(streamed.index, null);
   indexStaticTriangles(g);
+  assert.deepEqual(streamed.index.array, g.index.array);
+  for (const [k, a] of Object.entries(g.attributes)) assert.deepEqual(streamed.attributes[k].array, a.array);
   assert.equal(g.index.count, n);
   assert.equal(g.attributes.position.count, 48003);
   const result = g.toNonIndexed().attributes;

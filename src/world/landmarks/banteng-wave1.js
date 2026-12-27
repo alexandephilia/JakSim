@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MATERIAL_METRIC_GLSL, MATERIAL_METRIC_PILOT } from '../arch/material-metric.js';
 
 export function initBantengWave1(ctx) {
   const { frame, offR } = ctx.LK;
@@ -398,7 +399,7 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
           #endif
           vec3 _asN0 = mat3(modelMatrix) * _asObjN;
           vAsWN = dot(_asN0, _asN0) > 1e-8 ? normalize(_asN0) : vec3(0.0, 1.0, 0.0);`);
-        sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec3 vAsWN;\nuniform vec4 uArchP;');
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', `#include <common>\nvarying vec3 vAsWN;\nuniform vec4 uArchP;${MATERIAL_METRIC_GLSL}`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
           vec3 _asWN = dot(vAsWN, vAsWN) > 1e-8 ? normalize(vAsWN) : vec3(0.0, 1.0, 0.0);
           float _asRoof = smoothstep(0.65, 0.88, abs(_asWN.y));
@@ -406,12 +407,14 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
           float _asFw = max(fwidth(vWPos.x), max(fwidth(vWPos.y), fwidth(vWPos.z)));
           float _asDet = 1.0 - smoothstep(0.12, 0.42, _asFw);
           vec4 _asP = vec4(0.5, 0.5, 0.84, 0.5);
-          float _asDrip = 0.0, _asSplash = 0.0;
+          float _asDrip = 0.0, _asSplash = 0.0;${MATERIAL_METRIC_PILOT ? `
+          vec3 _asMetricN = mmSurfaceNormal(dFdx(vWPos), dFdy(vWPos), _asWN);
+          vec2 _asWallM = mmWallMeters(vWPos, _asMetricN);` : ''}
           if (_asDet > 0.01) {
-            vec2 _asUv = _asRoof > 0.5 ? vWPos.xz * uArchP.x : vec2(vWPos.x + vWPos.z, vWPos.y) * uArchP.x;
+            vec2 _asUv = ${MATERIAL_METRIC_PILOT ? '(_asRoof > 0.5 ? mmRoofMeters(vWPos, _asMetricN) : _asWallM) * uArchP.x' : '_asRoof > 0.5 ? vWPos.xz * uArchP.x : vec2(vWPos.x + vWPos.z, vWPos.y) * uArchP.x'};
             _asP = sampleWallPBR(_asUv, 0.0);
             if (_asRoof < 0.90) {
-              float _asDn = vnoise(vec2((vWPos.x + vWPos.z) * 0.42, vWPos.y * 0.08)) * 0.65 + vnoise(vec2((vWPos.x + vWPos.z) * 0.85, vWPos.y * 0.17)) * 0.35;
+              float _asDn = vnoise(vec2(${MATERIAL_METRIC_PILOT ? '_asWallM.x' : '(vWPos.x + vWPos.z)'} * 0.42, vWPos.y * 0.08)) * 0.65 + vnoise(vec2(${MATERIAL_METRIC_PILOT ? '_asWallM.x' : '(vWPos.x + vWPos.z)'} * 0.85, vWPos.y * 0.17)) * 0.35;
               _asDrip = smoothstep(0.50, 0.86, _asDn) * (1.0 - _asRoof) * _asDet;
               _asSplash = (1.0 - smoothstep(0.15, 1.75, max(vWPos.y, 0.0))) * (1.0 - _asRoof) * _asDet;
             }
@@ -476,7 +479,7 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
           radiance *= clamp(1.0 + _fP * 1.15, 1.0, 2.05); }
         #endif`);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.14, 0.76, 0.94) * (0.04 + uNight * 1.35);'); });
-    const w1GoldGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0xc2933f, roughness: 0.10, metalness: 0.14, ...w1PO }), 'w1GoldGlass', { floorH: 3.8, bayW: 2.4, envBoost: 1.45, nightLit: 1.05, warmTint: true });
+    const w1GoldGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x9b7738, roughness: 0.24, metalness: 0.12, ...w1PO }), 'w1GoldGlass', { floorH: 3.8, bayW: 2.4, envBoost: 0.90, nightLit: 1.02, warmTint: true });
     const w1SkyGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x1f364d, roughness: 0.08, metalness: 0.10, ...w1PO }), 'w1SkyGlass', { floorH: 3.6, bayW: 2.3, envBoost: 1.55, nightLit: 1.02 });
     const getB = id => {
       /* O(1) lookup: every landmark detail used to scan all ~96k building records. First record wins, as with find();
@@ -621,8 +624,8 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
         /* Mahkota Blok Kaca Emas Muliaglass presisi mengikuti bentuk atap menara + lis emas + sky pool atap */
         const gCrown = scaleR(ring, 0.90), gCap = scaleR(ring, 0.94), gPool = scaleR(ring, 0.52);
         LMK.put(w1GoldGlass, ext([gCrown], H, H + 14.5), fid);
-        for (const p of gCrown) LMK.put(w1Champ, cyl(p[0], p[1], H, 15.2, 0.45, 0.45, 6), fid);
-        LMK.put(goldM, ext([gCap], H + 14.5, H + 15.3), fid);
+        for (const p of gCrown) LMK.put(w1Bronze, cyl(p[0], p[1], H, 15.2, 0.45, 0.45, 6), fid);
+        LMK.put(w1Bronze, ext([gCap], H + 14.5, H + 15.3), fid);
         LMK.put(w1Pool, ext([gPool], H + 15.33, H + 15.78), fid);
       }
     }

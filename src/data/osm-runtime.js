@@ -1,10 +1,12 @@
+import { admitGambirTreeData } from '../world/gambir-ground-admission.js';
 /**
  * Browser runtime OSM world loader (ZERO build-time polygon-clipping dependencies!).
  * Separated from `osm-loader.js`'s build-time `fuseRecords` / `martinez-polygon-clipping`
  * helpers so Rollup never leaks the 1.56 MB `landmarks-south` chunk into Frame-1 boot.
  */
 
-import * as THREE from 'three';
+import { gambirScene } from '../ui/gambir-scene.js';
+import { createGambirDrawing } from '../ui/gambir-drawing.js';
 import { fetchCachedArrayBuffer, pruneAssetCache } from '../core/asset-cache.js';
 import { assetManager } from '../core/asset-manager.js';
 
@@ -124,155 +126,79 @@ export async function initOsmData(ctx) {
     else if (r.k === 'hi') ctx.state.HIREC = r;
     else DX[r.k] = r;
   }
+  // Before navigation, rendering and parcel registration consume the same source positions.
+  ctx.state.TREEDATA=admitGambirTreeData({REC,Qd},ctx.state.TREEDATA);
   RAW = null; // Release parsed root array reference immediately for GC
 
-  // Loader road-network canvas projection
-  {
-    const cv = $('#lmap'), g2d = cv && cv.getContext('2d');
-    if (g2d) {
-      const dpr = Math.min(2, devicePixelRatio || 1), [mx, mz] = toXZ(...CFG.start), V = new THREE.Vector3(), oc = new THREE.OrthographicCamera();
-      const RK = c => /^(motorway|trunk)/.test(c) ? 0 : /^primary/.test(c) ? 1 : /^secondary/.test(c) ? 2 : /^tertiary/.test(c) ? 3 : 4;
-      const STY = [[2.0, 0.92], [1.5, 0.78], [1.1, 0.6], [0.8, 0.44], [0.55, 0.3]], L = [];
-      for (const r of REC.r) {
-        if (!r.p || r.p.length < 4 || r.y) continue;
-        const p = pts2(r.p);
-        let len = 0, cx = 0, cz = 0;
-        for (let i = 0; i < p.length; i++) {
-          cx += p[i][0]; cz += p[i][1];
-          if (i) len += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
-        }
-        const rk = RK(r.c || '');
-        L.push({ p, rk, len, k: rk * 1e6 + Math.hypot(cx / p.length - mx, cz / p.length - mz) });
+  // Show only a compact, read-only model of the opening camera. The live world
+  // remains the sole owner of navigation, rendering, and presentation readiness.
+  const loader = $('#loader');
+  let cv = $('#lmap');
+  if (loader && cv) {
+    const reduced = ctx.REDUCED, lite = CFG.mobileLite;
+    let scene = gambirScene(REC, Qd, toXZ(...CFG.start), CFG);
+    const viewport = () => {
+      const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
+      return [w, h, Math.min(devicePixelRatio || 1, 1.6, Math.sqrt((lite ? 550000 : 1600000) / (w * h)))];
+    };
+    let worker, paint, disposed = false, last = -1;
+    const init = () => ({ t: 'init', scene, reduced, lite, paused: document.hidden, size: viewport(), progress: LMAP.p });
+    const painted = () => {
+      loader.classList.add('mapped');
+      if (worker) scene = null; // Worker has taken ownership of the compact copy.
+    };
+    function fallback() {
+      if (disposed || paint) return;
+      worker?.terminate();
+      worker = null;
+      if (!scene) return; // Preserve the last composited frame if the worker stops.
+      const replacement = cv.cloneNode(false);
+      cv.replaceWith(replacement);
+      cv = replacement;
+      try {
+        paint = createGambirDrawing({ ...init(), canvas: cv }, painted);
+      } catch {
+        // A missing canvas API must never hold the city behind the loader.
+        loader.classList.remove('mapped');
       }
-      L.sort((a, b) => a.k - b.k);
-      let tot = 0;
-      for (const o of L) { o.c0 = tot; tot += o.len; }
-      let W = 0, H = 0, done = 0, cam0 = null;
-      const setup = cam => {
-        W = innerWidth; H = innerHeight;
-        cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); done = 0;
-        if (!cam) {
-          const asp = W / H, FH = CFG.frustumH, P = CFG.pitch, yaw = Math.PI / 4, Dd = 6000;
-          Object.assign(oc, { left: -FH * asp / 2, right: FH * asp / 2, top: FH / 2, bottom: -FH / 2, zoom: CFG.zoom.start, near: 1, far: 20000 });
-          oc.position.set(mx + Math.cos(P) * Math.sin(yaw) * Dd, Math.sin(P) * Dd, mz + Math.cos(P) * Math.cos(yaw) * Dd);
-          oc.lookAt(mx, 0, mz); oc.updateProjectionMatrix(); oc.updateMatrixWorld();
-          cam = oc;
-        }
-        cam0 = cam; cam.updateMatrixWorld();
-        for (const o of L) {
-          const s = new Float32Array(o.p.length * 2);
-          let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-          for (let i = 0; i < o.p.length; i++) {
-            V.set(o.p[i][0], 0, o.p[i][1]).project(cam);
-            const x = (V.x + 1) * 0.5 * W, y = (1 - V.y) * 0.5 * H;
-            s[i * 2] = x; s[i * 2 + 1] = y;
-            if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-          }
-          o.s = s; o.vis = x1 > -20 && x0 < W + 20 && y1 > -20 && y0 < H + 20;
-        }
-        g2d.setTransform(dpr, 0, 0, dpr, 0, 0);
-        g2d.clearRect(0, 0, W, H);
-        g2d.lineCap = 'round'; g2d.lineJoin = 'round';
-      };
-      const draw = () => {
-        if (!W) setup(null);
-        const f = LMAP.d * tot; let rk = -1;
-        while (done < L.length && L[done].c0 + L[done].len <= f) {
-          const o = L[done++]; if (!o.vis) continue;
-          if (o.rk !== rk) {
-            if (rk >= 0) g2d.stroke();
-            rk = o.rk; g2d.beginPath(); g2d.lineWidth = STY[rk][0]; g2d.strokeStyle = `rgba(201,242,59,${STY[rk][1]})`;
-          }
-          const s = o.s; g2d.moveTo(s[0], s[1]);
-          for (let i = 2; i < s.length; i += 2) g2d.lineTo(s[i], s[i + 1]);
-        }
-        if (rk >= 0) g2d.stroke();
-      };
-      const WSRC = `
-let cv,g,dpr=1,W=0,H=0,C=[],on=1,paused=0;
-const LW=[2.4,2,1.6,1.3,1.1],AL=[1,.92,.85,.78,.7],NB=6,SIG=16,TAIL=70,AMP=3.2,SPD=230;
-onmessage=e=>{const m=e.data;
- if(m.t==='init'){cv=m.c;g=cv.getContext('2d');if(m.paused)paused=1;else loop();}
- else if(m.t==='size'){dpr=m.dpr;W=m.w;H=m.h;cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);C=[];}
- else if(m.t==='roads'){let n=0;for(const o of m.a)n+=o.s.length/2-1;const P=new Float32Array(n*4),K=new Uint8Array(n);let q=0;
-  for(const o of m.a){const s=o.s;for(let i=2;i<s.length;i+=2){P[q*4]=s[i-2];P[q*4+1]=s[i-1];P[q*4+2]=s[i];P[q*4+3]=s[i+1];K[q]=o.k;q++;}}C.push({P,K,n});}
- else if(m.t==='pause'){paused=1;}
- else if(m.t==='resume'){if(paused&&on){paused=0;loop();}}
- else if(m.t==='stop'){on=0;paused=1;self.close();}
-};
-function loop(){if(!on||paused)return;const t=performance.now()/1000;
- if(W){g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);g.lineCap='round';
-  const cx=W/2,cy=H/2,mr=Math.hypot(cx,cy)+120,per=mr+TAIL*2,F=[0,1,2].map(j=>(t*SPD+j*per/3)%per);
-  const Q=[];for(let k=0;k<5;k++){const r=[];for(let l=0;l<NB;l++)r.push(new Path2D());Q.push(r);}
-  const prof=(d)=>{let m=0;for(let j=0;j<3;j++){const x=F[j]-d;const v=x<0?Math.exp(-(x*x)/(SIG*SIG)):Math.exp(-x/TAIL)*(x<SIG*2?1:Math.exp(-(x-SIG*2)/TAIL*.5));if(v>m)m=v;}return m;};
-  for(const c of C){const P=c.P,K=c.K;for(let i=0;i<c.n;i++){const a=i*4;let x0=P[a],y0=P[a+1],x1=P[a+2],y1=P[a+3];
-   const dx0=x0-cx,dy0=y0-cy,dx1=x1-cx,dy1=y1-cy,d0=Math.hypot(dx0,dy0)||1,d1=Math.hypot(dx1,dy1)||1;
-   const I0=prof(d0),I1=prof(d1),I=(I0+I1)*.5;if(I<.06)continue;
-   const o0=AMP*I0/d0,o1=AMP*I1/d1;x0+=dx0*o0;y0+=dy0*o0;x1+=dx1*o1;y1+=dy1*o1;
-   const l=Math.min(NB-1,(I*NB)|0),q=Q[K[i]][l];q.moveTo(x0,y0);q.lineTo(x1,y1);}}
-  for(let k=0;k<5;k++)for(let l=0;l<NB;l++){g.lineWidth=LW[k]*(.6+.4*l/(NB-1));g.strokeStyle='rgba(236,252,170,'+(AL[k]*(l+1)/NB*.9).toFixed(3)+')';g.stroke(Q[k][l]);}}
- (self.requestAnimationFrame||(f=>setTimeout(f,16)))(loop);}
-`;
-      let sw = null, wk = null, swDone = 0, swKey = '', swAt = 0;
-      if (!CFG.mobileLite && !matchMedia('(prefers-reduced-motion:reduce)').matches && HTMLCanvasElement.prototype.transferControlToOffscreen) {
-        try {
-          sw = document.createElement('canvas'); sw.id = 'lsweep'; sw.setAttribute('aria-hidden', 'true'); cv.after(sw);
-          const blobUrl = URL.createObjectURL(new Blob([WSRC], { type: 'text/javascript' }));
-          try {
-            wk = new Worker(blobUrl);
-          } finally {
-            URL.revokeObjectURL(blobUrl);
-          }
-          const oc2 = sw.transferControlToOffscreen();
-          wk.postMessage({ t: 'init', c: oc2, paused: !!document.hidden }, [oc2]);
-        } catch (e) { sw?.remove(); sw = wk = null; }
-      }
-      const sweep = now => {
-        if (!wk || document.hidden || now - swAt < 100) return; swAt = now;
-        const n = Math.min(done, L.length), key = W + 'x' + H;
-        if (key !== swKey || n < swDone) { swKey = key; swDone = 0; wk.postMessage({ t: 'size', w: W, h: H, dpr }); }
-        if (n > swDone) {
-          const a = [];
-          for (let i = swDone; i < n; i++) { const o = L[i]; if (o.vis) a.push({ k: o.rk, s: o.s.slice(), i }); }
-          swDone = n; if (a.length) wk.postMessage({ t: 'roads', a });
-        }
-      };
-      let _lmapRaf = 0;
-      const loop = () => {
-        _lmapRaf = 0;
-        if (document.hidden || !document.getElementById('lmap')) return;
-        const tgt = LMAP.p;
-        if (LMAP.d < tgt) { LMAP.d = Math.min(tgt, LMAP.d + Math.max(0.004, (tgt - LMAP.d) * 0.14)); draw(); }
-        if (W) sweep(performance.now());
-        _lmapRaf = requestAnimationFrame(loop);
-      };
-      const onLmapVis = () => {
-        if (document.hidden) {
-          if (_lmapRaf) { cancelAnimationFrame(_lmapRaf); _lmapRaf = 0; }
-          if (wk) wk.postMessage({ t: 'pause' });
-        } else if (document.getElementById('lmap')) {
-          if (wk) wk.postMessage({ t: 'resume' });
-          if (W) draw();
-          if (!_lmapRaf) _lmapRaf = requestAnimationFrame(loop);
-        }
-      };
-      const onLmapResize = () => {
-        if (!document.hidden && document.getElementById('lmap') && W) { setup(cam0 === oc ? null : cam0); draw(); }
-      };
-      LMAP.draw = () => { if (!document.hidden) draw(); };
-      LMAP.redraw = cam => { setup(cam); LMAP.d = 1; draw(); };
-      LMAP.dispose = () => {
-        if (_lmapRaf) { cancelAnimationFrame(_lmapRaf); _lmapRaf = 0; }
-        document.removeEventListener('visibilitychange', onLmapVis);
-        window.removeEventListener('resize', onLmapResize);
-        L.length = 0;
-        cv.width = 0; cv.height = 0; if (wk) { wk.postMessage({ t: 'stop' }); wk = null; } sw?.remove();
-        LMAP.draw = null; LMAP.redraw = null; LMAP.dispose = null;
-      };
-      document.addEventListener('visibilitychange', onLmapVis);
-      window.addEventListener('resize', onLmapResize);
-      if (!document.hidden) _lmapRaf = requestAnimationFrame(loop);
     }
+    if (!lite && !reduced && cv.transferControlToOffscreen && typeof Worker !== 'undefined') {
+      try {
+        worker = new Worker(new URL('../workers/gambir-opening.worker.js', import.meta.url), { type: 'module' });
+        worker.onmessage = painted;
+        worker.onerror = e => { e.preventDefault(); fallback(); };
+        const canvas = cv.transferControlToOffscreen();
+        worker.postMessage({ ...init(), canvas }, [canvas]);
+      } catch { fallback(); }
+    } else fallback();
+    const send = msg => {
+      try {
+        if (worker) worker.postMessage(msg);
+        else paint?.(msg);
+      } catch {
+        // A lost drawing surface must not block the live frame or the HUD.
+        LMAP.dispose?.();
+      }
+    };
+    const visibility = () => send(document.hidden ? { t: 'pause' } : { t: 'resume', progress: LMAP.p, size: viewport() });
+    const resize = () => { if (!document.hidden) send({ t: 'resize', size: viewport() }); };
+    LMAP.draw = () => {
+      if (LMAP.p === last || LMAP.p === 1) return;
+      last = LMAP.p;
+      send({ t: 'progress', progress: last });
+    };
+    LMAP.finish = () => send({ t: 'finish' });
+    LMAP.dispose = () => {
+      disposed = true;
+      window.removeEventListener('resize', resize);
+      document.removeEventListener('visibilitychange', visibility);
+      if (worker) worker.terminate();
+      else paint?.({ t: 'stop' });
+      worker = paint = scene = LMAP.draw = LMAP.finish = LMAP.dispose = null;
+    };
+    ctx.resources?.createScope('gambir-opening').trackCleanup(() => LMAP.dispose?.());
+    window.addEventListener('resize', resize);
+    document.addEventListener('visibilitychange', visibility);
   }
 
   window.__overtureGapfill = META.gapfill;

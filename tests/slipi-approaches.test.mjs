@@ -127,3 +127,20 @@ for(const file of ['world','world-canonical'])for(const lite of [false,true]){
     for(const [x,,z] of shrubs)assert.ok(clear(x,z)>=1.22&&!ctx.inBld(x,z,1.22));
   });
 }
+
+test('Slipi crossing sparse sidecar preserves unique directed geometry only when no source evidence contradicts it',async()=>{
+  const {exactSlipiCrossing:pick}=await import('../src/world/streetscape/slipi-walks.js');
+  const line=[-8,2,-10,4], other=[-12,4,-14,2], raw=line.map(v=>v*.5), map=[line,other];
+  assert.equal(pick(map,[{i:1,id:'other'}],.5,'a',raw),line);
+  assert.equal(pick(map,[{i:0,id:'different'}],.5,'a',raw),undefined);
+  assert.equal(pick(map,[{i:1,id:'a'}],.5,'a',raw),undefined);
+  assert.equal(pick([line,line.slice()],[],.5,'a',raw),undefined);
+  assert.equal(pick(map,[],.5,'a',[-5,2,-4,1]),undefined);
+  assert.equal(pick([line,line.slice()],[{i:0,id:'a'}],.5,'a',raw),line);
+});
+
+test('sparse signal metadata enriches a surveyed point without erasing other mapped lights or granting a crossing to them',async()=>{
+  const {mappedSignalNodes}=await import('../src/sim/spatial/crosswalk-interaction.js');
+  const list=mappedSignalNodes({sig:{d:[-2,4,6,-8,6,-8]},sigMeta:{d:[{id:'n1',qx:-2,qz:4,dir:'backward',cross:1}]}},.5);
+  assert.deepEqual(list,[{id:'n1',x:-1,z:2,dir:'backward',crossing:true},{id:'osm_sig_1',x:3,z:-4,dir:null,crossing:false}]);
+});

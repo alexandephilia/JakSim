@@ -22,6 +22,12 @@
  *      and crosswalks with live `blockedMask` & dynamic update/invalidate API.
  */
 
+import { parcelExclusion } from './spatial/parcel-use.js';
+import { INFERRED_TYP, explicitNonResidentialType, isResidentialShellTag } from '../world/buildings/civic-taxonomy.js';
+import { gambirFrontageAccess } from '../world/arch/gambir-frontage-access.js';
+import { resolveMappedMainEntrance } from '../world/arch/mapped-main-entrances.js';
+import { roadAccessFor } from './spatial/road-access-policy.js';
+import { gambirStationRoadAccess } from './spatial/gambir-station-access.js';
 import {
   clamp,
   LAYER_UNDERPASS,
@@ -348,9 +354,14 @@ function _isScheduleOpen(kind, openH, closeH, hour, wCtx = null) {
   return h >= o && h <= c;
 }
 
+export function canAccessAffordance(item, assignedAccess = false) {
+  return !!item && !item.streetAccessUnresolved && !item.destroyed && !item.burning && !item.contaminated && !item.blackout &&
+    (!item.isClosed || (assignedAccess && !!item._schedClosed));
+}
+
 export function isAffordanceOpen(kindOrItem, hour, wCtx = null) {
   if (kindOrItem && typeof kindOrItem === 'object') {
-    if (kindOrItem.destroyed || kindOrItem.burning || kindOrItem.contaminated || kindOrItem.isClosed) return false;
+    if (!canAccessAffordance(kindOrItem)) return false;
     return _isScheduleOpen(kindOrItem.kind, kindOrItem.openH, kindOrItem.closeH, hour, wCtx);
   }
   return _isScheduleOpen(kindOrItem, -1, -1, hour, wCtx);
@@ -418,18 +429,19 @@ export function classifyCampusBrand(name = '') {
 export function classifyBuildingAffordance(rec, parcel = null) {
   const ck = parcel ? (parcel.civicKind || 0) : 0;
   const typ = parcel ? (parcel.inferredTyp || 0) : 0;
-  const name = (parcel?.placeName || rec?.n || rec?.name || '').trim();
+  const osmName = String(rec?.n || rec?.name || '').trim();
+  const name = (parcel?.placeName || osmName).trim();
   const primaryName = name.replace(/\s*\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
   const matchName = primaryName || name;
   const osmT = (rec?.t || '').toLowerCase();
   const h = rec?.h || parcel?.enrichedHeightM || 7;
 
-  /* 1) Explicit non-school JKP7 civicKind */
-  if (ck === 10) return AFF_MOSQUE;
-  if (ck === 5 || ck === 3 || ck === 4) return AFF_HOSPITAL;
-  if (ck === 13) return AFF_MARKET;
-  if (ck === 16) return AFF_MINIMARKET;
-  if (ck === 14) return AFF_SPBU;
+  if (parcelExclusion(rec,parcel)) return AFF_CIVIC;
+  if (osmT === 'school' || osmT === 'kindergarten') return AFF_SCHOOL;
+  if (osmT === 'university' || osmT === 'college') return AFF_UNIVERSITY;
+  if (osmT === 'convenience') return AFF_MINIMARKET;
+  if (osmT === 'church' || osmT === 'village_office' || osmT === 'community_group_office' ||
+    osmT === 'post_office' || osmT === 'diplomatic' || explicitNonResidentialType(osmT)) return AFF_CIVIC;
 
   /* 1.5) Hard exclusions for non-passenger utility/pump/depot structures before name heuristics */
   if (osmT === 'pumping_station' || osmT === 'power_substation' || osmT === 'substation'
@@ -446,33 +458,42 @@ export function classifyBuildingAffordance(rec, parcel = null) {
           "One Pacific Place & The Ritz-Carlton Jakarta", "DBS Bank Tower (Ciputra World 1)",
           "Raffles Hotel", and "Taman Anggrek Residences" keep their true tower typology!). */
   if (osmT === 'transportation') {
-    return /\b(?:Stasiun|MRT|LRT|Terminal)\b/i.test(matchName) ? AFF_STATION : AFF_HALTE;
+    const transportName = osmName || matchName;
+    return /\b(?:Stasiun|MRT|LRT|Terminal)\b/i.test(transportName) ? AFF_STATION : AFF_HALTE;
   }
   if (osmT === 'train_station') return AFF_STATION;
   if (osmT === 'apartments' || osmT === 'residential_tower') return AFF_APARTMENT;
-  if (osmT === 'house' || osmT === 'residential' || osmT === 'detached'
-    || osmT === 'semidetached_house' || osmT === 'terrace') {
+  if (isResidentialShellTag(osmT)) {
     return h >= 28 ? AFF_APARTMENT : AFF_HOME;
   }
   if (osmT === 'hotel') return AFF_HOTEL;
   if (osmT === 'office' || osmT === 'bank') {
-    if (h < 20 && matchName) {
-      if (/\b(?:Masjid|Musholla|Mushola)\b/i.test(matchName)) return AFF_MOSQUE;
-      if (/\b(?:RS\s|RSUD|RSAB|Hospital|Klinik|Puskesmas)\b/i.test(matchName)) return AFF_HOSPITAL;
-      if (/\b(?:Kopi|Coffee|Cafe|Kafe|Starbucks|McDonald|KFC|Warung|Warteg|Bakery)\b/i.test(matchName)) return AFF_CAFE;
+    // The mapped shell's own name decides shell typology; a tenant cafe or
+    // bakery on the parcel is a ground-floor venue, not the building use.
+    if (h < 20 && osmName) {
+      if (/\b(?:Masjid|Musholla|Mushola)\b/i.test(osmName)) return AFF_MOSQUE;
+      if (/\b(?:RS\s|RSUD|RSAB|Hospital|Klinik|Puskesmas)\b/i.test(osmName)) return AFF_HOSPITAL;
+      if (/\b(?:Kopi|Coffee|Cafe|Kafe|Starbucks|McDonald|KFC|Warung|Warteg|Bakery)\b/i.test(osmName)) return AFF_CAFE;
     }
     return AFF_OFFICE;
   }
   if (osmT === 'restaurant' || osmT === 'cafe' || osmT === 'fast_food') return AFF_CAFE;
-  if (osmT === 'mosque' || osmT === 'place_of_worship') return AFF_MOSQUE;
+  if (osmT === 'mosque') return AFF_MOSQUE;
+  if (osmT === 'place_of_worship') return ck===10 || /\b(?:Masjid|Musholla|Mushola|Surau)\b/i.test(name) ? AFF_MOSQUE : AFF_CIVIC;
   if (osmT === 'hospital' || osmT === 'clinic') return AFF_HOSPITAL;
   if (osmT === 'government_office' || osmT === 'government' || osmT === 'civic'
-    || osmT === 'public' || osmT === 'embassy' || osmT === 'police') {
+    || osmT === 'public' || osmT === 'embassy' || osmT === 'police'
+    || osmT === 'townhall' || osmT === 'governor_office' || osmT === 'public_building'
+    || osmT === 'courthouse' || osmT === 'prison' || osmT === 'customs' || osmT === 'immigration') {
     return AFF_CIVIC;
   }
   if (osmT === 'mall') return AFF_MALL;
   if (osmT === 'marketplace') return AFF_MARKET;
-  if (osmT === 'industrial' || osmT === 'warehouse') return AFF_CIVIC;
+  if (ck === 10) return AFF_MOSQUE;
+  if (ck === 5 || ck === 3 || ck === 4) return AFF_HOSPITAL;
+  if (ck === 13) return AFF_MARKET;
+  if (ck === 16) return AFF_MINIMARKET;
+  if (ck === 14) return AFF_SPBU;
 
   /* 2) Place / OSM name semantics checked BEFORE ck === 8 || ck === 9 so Overture civicKind=9
         NEVER misclassifies major Jakarta malls (Thamrin City, Central Park, Neo Soho, Hublife,
@@ -502,6 +523,10 @@ export function classifyBuildingAffordance(rec, parcel = null) {
     }
     if (/Grand Hyatt|Kempinski|Mandarin Oriental|Pullman|Ritz-Carlton|Fairmont|\bHotel\s+Mulia\b|\bMulia\s+Senayan\b|\bThe\s+Mulia\b|Shangri-La|St\. Regis|Four Seasons|Langham|Alila|Keraton|Sari Pacific|Aryaduta|Borobudur|Merlynn|Grand Tropic|Swiss-Bel|Mercure|Novotel|Ibis|Harris|Aston|Artotel|Morrissey|Hermitage/i.test(matchName)) return AFF_HOTEL;
     if (/\bRS\s|\bRSUD\b|\bRSAB\b|\bHospital\b|\bKlinik\b|\bPuskesmas\b/i.test(matchName)) return AFF_HOSPITAL;
+    // Kampus/sekolah parcels outrank a tenant or sub-unit name ("SMAK ..." inside
+    // a university parcel); named malls and explicit hotels already returned above.
+    if (ck === 9) return AFF_UNIVERSITY;
+    if (ck === 8) return AFF_SCHOOL;
     const subSch = classifySchoolSubKind(matchName, osmT);
     if (subSch === 'uni') return AFF_UNIVERSITY;
     if (subSch || /\b(?:SDN|SMPN|SMAN|SMK|Sekolah)\b/i.test(matchName)) return AFF_SCHOOL;
@@ -516,15 +541,15 @@ export function classifyBuildingAffordance(rec, parcel = null) {
   if (ck === 1 || ck === 2 || ck === 6 || ck === 7 || ck === 11 || ck === 12 || ck === 15) return AFF_CIVIC;
 
   /* 3) OSM building type hint (helps bespoke landmarks without JKP7 overrides) */
-  if (osmT === 'university' || osmT === 'college') return AFF_UNIVERSITY;
-  if (osmT === 'school') return AFF_SCHOOL;
   if (osmT === 'retail') return h >= 18 ? AFF_MALL : AFF_RUKO;
   if (osmT === 'commercial') return h >= 48 ? AFF_OFFICE : (h >= 18 ? AFF_MALL : AFF_RUKO);
 
   /* 4) JKP7 inferred typology (covers all 107,397 Jakarta buildings systematically!) */
   if (typ === 10) return AFF_STATION;
   if (typ === 7) return AFF_APARTMENT;
-  if (typ === 6 || typ === 8) return AFF_OFFICE;
+  if (typ === INFERRED_TYP.HOTEL) return AFF_HOTEL;
+  if (typ === INFERRED_TYP.KANTOR) return AFF_OFFICE;
+  if (typ === INFERRED_TYP.INDUSTRI) return AFF_CIVIC;
   if (typ === 4) return AFF_RUKO;
   if (typ === 5) return h >= 48 ? AFF_OFFICE : (h >= 18 ? AFF_MALL : AFF_RUKO);
   if (typ === 9) return AFF_CIVIC;
@@ -689,7 +714,7 @@ export function computeBuildingAccessPoints(ring, primaryEnt, baseY = 0.24, isWa
 }
 
 export function getAccessPoints(aff) {
-  if (!aff) return [];
+  if (!aff || aff.streetAccessUnresolved) return [];
   return (aff._accessPoints && aff._accessPoints.length) ? aff._accessPoints : [aff];
 }
 
@@ -971,7 +996,8 @@ export class AffordanceRecord {
  * dense-cell stride-subsampling skips.
  */
 export class CitywideAffordanceRegistry {
-  constructor(cellSize = 256) {
+  constructor(cellSize = 256, world = null) {
+    this._frontageWorld = world;
     this.cellSize = cellSize;
     this.invCell = 1 / cellSize;
     this.items = [];                // AffordanceRecord[]
@@ -980,6 +1006,7 @@ export class CitywideAffordanceRegistry {
     this.sheltersByCell = new Map();// cellKey -> number[] (only shelter-bearing affordances)
     this.byKind = new Map();        // kind -> number[] (item indices)
     this.byOsmId = new Map();       // osmId -> item index
+    this.excludedParcels=new Map();
     /* Authoritative Indoor Occupancy Ledger (TypedArray 4-zone SoA + Set compat) */
     this.occupants = new Map();     // affordanceId -> Set<agentId> (legacy compat)
     this.agentInside = new Map();   // agentId -> affordanceId (legacy compat)
@@ -1137,7 +1164,7 @@ export class CitywideAffordanceRegistry {
     for (let i = 0; i < modbList.length; i++) {
       const m = modbList[i];
       if (!m) continue;
-      const r = m.r || m;
+      const r = Array.isArray(m.r) ? m : (m.r || m);
       const ring = m.ring || (r.r && Array.isArray(r.r[0]) ? r.r[0] : null);
       const hasCoord = Number.isFinite(m.x) && Number.isFinite(m.z);
       const hasCentroid = Array.isArray(m.c) && Number.isFinite(m.c[0]) && Number.isFinite(m.c[1]);
@@ -1148,8 +1175,23 @@ export class CitywideAffordanceRegistry {
       if (rawId && this.byOsmId.has(rawId)) continue;
 
       const p = (parcelStore && rawId) ? parcelStore.readInto(rawId, pBuf) : null;
+      // Keep raw geometry in MODB for collision/destruction. Do not invent
+      // household members or public doors from an unresolved shell.
+      const exclusion=parcelExclusion(r,p);
+      if(exclusion && !(m.kind && (forceBespoke || m.isBespoke || bespokeSet?.has(rawId)))){
+        if(rawId)this.excludedParcels.set(rawId,exclusion);
+        continue;
+      }
+      const access = forceBespoke || m.isBespoke || bespokeSet?.has(rawId) ? undefined : gambirFrontageAccess(this._frontageWorld,m,p);
+      const mapped = access === undefined && !forceBespoke && !bespokeSet?.has(rawId) ? resolveMappedMainEntrance(m,p) : null;
       const kind = m.kind || classifyBuildingAffordance(r, p);
-      const ent = (ring && ring.length >= 3)
+      const knownDoor=access?.door ?? mapped?.door;
+      const ent = knownDoor ? {
+        x:knownDoor[0],z:knownDoor[1],
+        outX:mapped?.nx ?? access.curb[0]-knownDoor[0],
+        outZ:mapped?.nz ?? access.curb[1]-knownDoor[1],
+        yaw:mapped ? Math.atan2(-mapped.nz,mapped.nx) : Math.atan2(knownDoor[1]-access.curb[1],access.curb[0]-knownDoor[0]),
+      } : (ring && ring.length >= 3)
         ? computeBuildingEntrance(ring, p ? p.frontEdge : 0, m.c || null)
         : {
             x: hasCoord ? m.x : m.c[0],
@@ -1197,7 +1239,20 @@ export class CitywideAffordanceRegistry {
       });
       if (id >= 0) {
         const item = this.items[id];
-        if (ring && ring.length >= 3) {
+        if (access === null) {
+          // Keep the occupancy/identity ledger, not a phony public entrance.
+          item.streetAccessUnresolved=true;
+          item._accessPoints=[];
+        } else if (access) {
+          const [x,z]=access.door, dx=access.curb[0]-x, dz=access.curb[1]-z, d=Math.hypot(dx,dz)||1;
+          item.x=x; item.z=z; item.outX=dx/d; item.outZ=dz/d; item.yaw=Math.atan2(-dz,dx);
+          item.verifiedStreetApproach={x:access.curb[0],z:access.curb[1],roadId:access.roadId};
+          item._accessPoints=[{x,z,y:item.y,outX:item.outX,outZ:item.outZ,yaw:item.yaw}];
+        } else if (mapped) {
+          const [x,z]=mapped.door,{nx,nz,nodeId}=mapped;
+          item.x=x;item.z=z;item.outX=nx;item.outZ=nz;item.yaw=Math.atan2(-nz,nx);
+          item._accessPoints=[{x,z,y:item.y,nx,nz,outX:nx,outZ:nz,yaw:item.yaw,nodeId}];
+        } else if (ring && ring.length >= 3 && (isBespoke || r._accessPoints?.length)) {
           const isWaterFn = typeof opts?.isWaterPoint === 'function'
             ? opts.isWaterPoint
             : (typeof opts?.isBlockedPoint === 'function' ? opts.isBlockedPoint : this._waterSampler);
@@ -1949,7 +2004,7 @@ export class CitywideAffordanceRegistry {
       ownerId: it.parentOsmId || it.osmId,
       worldTransform: { x: it.x, y: it.y, z: it.z, yaw: it.yaw, outX: it.outX, outZ: it.outZ, area: it.area, floors: it.floors },
       accessPoints: it._accessPoints || [{ x: it.x, y: it.y, z: it.z, outX: it.outX, outZ: it.outZ, yaw: it.yaw }],
-      approachAnchors: [{ x: it.x + it.outX * 1.4, y: it.y, z: it.z + it.outZ * 1.4, yaw: it.yaw }],
+      approachAnchors: it.streetAccessUnresolved ? [] : it.verifiedStreetApproach ? [{...it.verifiedStreetApproach,y:it.y,yaw:it.yaw}] : [{ x: it.x + it.outX * 1.4, y: it.y, z: it.z + it.outZ * 1.4, yaw: it.yaw }],
       interactionAnchors: Number.isFinite(it.patioX) ? [{ x: it.patioX, y: it.y, z: it.patioZ }] : [{ x: it.x, y: it.y, z: it.z }],
       supportedActions: it.supportedActions,
       capacity: it.capacity,
@@ -2142,7 +2197,7 @@ export class CitywideAffordanceRegistry {
   }
 
   isAffordanceUsable(item, openHour = -1, wCtx = null) {
-    if (!item || item.destroyed || item.burning || item.contaminated || item.isClosed) return false;
+    if (!canAccessAffordance(item)) return false;
     if (wCtx && typeof wCtx.isOutageAt === 'function' && item.kind !== AFF_PARK && item.kind !== AFF_HOME && wCtx.isOutageAt(item.x, item.z)) {
       if (item.kind === AFF_MALL || item.kind === AFF_OFFICE || item.kind === AFF_STATION) return false;
     }
@@ -2217,7 +2272,7 @@ export class CitywideAffordanceRegistry {
         if (!list) continue;
         for (let i = 0; i < list.length; i++) {
           const it = this.items[list[i]];
-          if (!it.hasShelter || it.shelterRadius <= 0 || it.destroyed || it.burning || it.contaminated) continue;
+          if (it.streetAccessUnresolved || !it.hasShelter || it.shelterRadius <= 0 || it.destroyed || it.burning || it.contaminated) continue;
           const d2 = (it.x - x) * (it.x - x) + (it.z - z) * (it.z - z);
           if (d2 < bestD2) { bestD2 = d2; best = it; }
         }
@@ -2318,9 +2373,9 @@ export class CitywideAffordanceRegistry {
     return null;
   }
 
-  enterBuilding(agentId, affordanceId) {
+  enterBuilding(agentId, affordanceId, assignedAccess = false) {
     const it = this._resolveAffordance(affordanceId);
-    if (!it || it.destroyed || it.burning || it.contaminated || it.isClosed) return false;
+    if (!canAccessAffordance(it, assignedAccess)) return false;
     const affId = it.id;
     const prev = this.agentInside.get(agentId);
     if (prev !== undefined && prev === affId) return true;
@@ -3041,13 +3096,14 @@ function _ingestGraphElements(nav, stats, {
     const rd = roads[i], r = rd?.r || rd;
     const pts = rd?.pl?.p || r?.pts;
     const L = rd?.pl?.L ?? (pts && pts.length >= 2 ? Math.hypot(pts[pts.length - 1][0] - pts[0][0], pts[pts.length - 1][1] - pts[0][1]) : 0);
-    if (!pts || pts.length < 2 || L < 1.5) continue;
+    if (!pts || pts.length < 2 || L < 1.5 ||
+        !(gambirStationRoadAccess(r,'foot') ?? roadAccessFor(r,'foot')==='open')) continue;
 
     const isJpo = r.bk === 'jpo' || ((r.c === 'footway' || r.c === 'pedestrian') && (r.y || 0) > 2.5);
     const isKali = r.bk === 'kali' && (r.c === 'footway' || r.c === 'pedestrian' || r.c === 'path' || r.c === 'steps');
     const isUnder = !!r.underpass && (r.c === 'footway' || r.c === 'pedestrian' || r.c === 'steps' || r.c === 'path');
     const isService = r.c === 'service' && !r.y && !r.underpass;
-    const isKampung = (r.c === 'living_street' || (r.c === 'residential' && (r.w || 5) <= 4.5)) && !r.y && !r.underpass;
+    const isKampung = (r.c === 'living_street' || (r.c === 'residential' && (r.w || 5) <= 4.2)) && !r.y && !r.underpass;
     const isFootway = !isJpo && !isKali && !isUnder && (r.c === 'footway' || r.c === 'pedestrian' || r.c === 'path' || r.c === 'steps') && !r.y;
     if (!isJpo && !isKali && !isUnder && !isService && !isKampung && !isFootway) continue;
 

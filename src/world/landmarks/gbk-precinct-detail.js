@@ -1,4 +1,5 @@
 import { groundShells } from '../arch/compound-access.js';
+import { runRegionalSlices } from './regional-slices.js';
 import { createGbkWalkClearance } from './gbk-walk-clearance.js';
 import { mkOfficialLogoMat, mountLogoOnFrame } from './official-logos.js';
 import { emitPlazaTimur } from './gbk-plaza-timur.js';
@@ -131,6 +132,10 @@ function pointInPoly(x, z, ring) {
 }
 
 export function initGbkPrecinctDetail(ctx) {
+  return runRegionalSlices(ctx, emitGbkPrecinct(ctx));
+}
+
+function* emitGbkPrecinct(ctx) {
   const { frame, hip, safeInset, hollowParapet } = ctx.LK;
   const {
     LMK, REC, addDet, addFeat, archGlassPBR, archSolidPBR, box, cyl, edges, ext, orient, pts2,
@@ -206,9 +211,9 @@ export function initGbkPrecinctDetail(ctx) {
   const matPolyCarb   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd7dfe6, roughness: 0.26, metalness: 0.18 }), 'gbkPol',  { scale: 0.32, wetK: 0.14 });
   const matCourtBlue  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1d5b96, roughness: 0.72, metalness: 0.02 }), 'gbkCtB',  { scale: 0.42, wetK: 0.24 });
   const matCourtGrn   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x266c49, roughness: 0.74, metalness: 0.02 }), 'gbkCtG',  { scale: 0.42, wetK: 0.24 });
-  const matTurfA      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3b7a38, roughness: 0.86, metalness: 0.01 }), 'gbkTfA',  { scale: 0.38, wetK: 0.24 });
-  const matTurfB      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2f682f, roughness: 0.86, metalness: 0.01 }), 'gbkTfB',  { scale: 0.38, wetK: 0.24 });
-  const matHedge      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x225827, roughness: 0.84, metalness: 0.01 }), 'gbkHdg',  { scale: 0.48, wetK: 0.24 });
+  const matTurfA      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x345e2b, roughness: 0.92, metalness: 0.01 }), 'gbkTfA',  { scale: 0.38, wetK: 0.26 });
+  const matTurfB      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2b5025, roughness: 0.92, metalness: 0.01 }), 'gbkTfB',  { scale: 0.38, wetK: 0.26 });
+  const matHedge      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x254822, roughness: 0.90, metalness: 0.01 }), 'gbkHdg',  { scale: 0.48, wetK: 0.26 });
   const matWater      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x218aa8, roughness: 0.12, metalness: 0.14 }), 'gbkWat',  { scale: 0.28, wetK: 0.10 });
   const matInteriorWm = archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0xf7e6c4, emissive: new THREE.Color(0xf6b963), emissiveIntensity: 0.52, roughness: 0.55, metalness: 0.02,
@@ -313,7 +318,7 @@ export function initGbkPrecinctDetail(ctx) {
   const stops = runnerParcels(ctx, {
     dark: matCharcoal, light: matOffWhite, white: matPureWhite, led: matWarmLed,
     glass: matCafeGlass, timber: matTeak, steel: matSteelSilv, clay: matTerraStone,
-    paving: matGraniteLt, stone: matGraniteDk, soil: matTurfA, cream: matCream,
+    paving: matGraniteLt, stone: matGraniteDk, soil: matGraniteDk, cream: matCream,
     red: matGbkRed, blue: matCourtBlue, yellow: matSafetyYel, blueRoof: matCafeGlass,
   }, { putSafeTree, putShrub, putBench });
   addDet('w755282387', ({ fid, ring }) => {
@@ -384,6 +389,7 @@ export function initGbkPrecinctDetail(ctx) {
      ============================================================================ */
 
   /* 3) Paviliun Plaza Timur & Kridaloka Selatan (w403720931) */
+  yield;
   addDet('w403720931', ({ fid, ring }) => {
     const { fr, L, W, hL, hW } = rectFromRing(ring, frame);
     LMK.put(matGraniteLt, box(fr, 0, 0, PLINTH_EMBED_Y, L + 1.4, 0.38 - PLINTH_EMBED_Y, W + 1.4), fid);
@@ -481,6 +487,7 @@ export function initGbkPrecinctDetail(ctx) {
      ============================================================================ */
 
   /* 7) Tribun & Galeri Selatan Lapangan Panahan / Plaza Utara GBK (w754516399 — 64.7 m!) */
+  yield;
   addDet('w754516399', ({ fid, ring }) => {
     const { fr, L, W, hL, hW } = rectFromRing(ring, frame);
     LMK.put(matGraniteLt, box(fr, 0, 0, PLINTH_EMBED_Y, L + 1.6, 0.46 - PLINTH_EMBED_Y, W + 2.4), fid);
@@ -603,6 +610,7 @@ export function initGbkPrecinctDetail(ctx) {
   });
 
   /* 12) Kanopi & Gerbang Utama Pintu 10 GBK (w1475004334 — Curved Red Monument Wall + Canopy!) */
+  yield;
   addDet('w1475004334', ({ fid, ring }) => {
     const { fr, L, W, hL, hW } = rectFromRing(ring, frame);
     // Granite gate plaza apron
@@ -699,6 +707,7 @@ export function initGbkPrecinctDetail(ctx) {
   });
 
   /* 15) Pergola Makan Outdoor Plaza Barat GBK (w754512459 — Dark Charcoal Louvered Pergola!) */
+  yield;
   addDet('w754512459', ({ fid, ring }) => {
     const { fr, L, W, hL, hW } = rectFromRing(ring, frame);
     stops.pergola({ fr, hW }, fid);
@@ -799,6 +808,7 @@ export function initGbkPrecinctDetail(ctx) {
 
   /* 19 & 20) Langit Senayan Twin Steel-and-Glass Pavilions (w754513775 East & w493628799 West) */
   for (const [lsId, showSign] of [['w754513775', true], ['w493628799', false]]) {
+    yield;
     addDet(lsId, ({ fid, ring }) => {
       const { fr, L, W, hL, hW } = rectFromRing(ring, frame);
       // Elevated dark-teak & andesite viewing deck overlooking Hutan Kota lawn
@@ -903,6 +913,7 @@ export function initGbkPrecinctDetail(ctx) {
   }
 
   /* B) PLAZA TIMUR — real striped approach and the twelve East Corridor athletes. */
+  yield;
   emitPlazaTimur({
     ctx, fid: fidEnv, putParkLamp, hitsPublicRoad,
     kits: {
@@ -924,6 +935,7 @@ export function initGbkPrecinctDetail(ctx) {
       (x > -2160 && x < -2085 && z > 3530 && z < 3640)
     );
     for (const pa of parkAreas) {
+      yield;
       const rec = findArea(pa.id);
       if (!rec || !rec.r) continue;
       const rg = orient([pts2(rec.r[0])])[0];
@@ -1037,6 +1049,7 @@ export function initGbkPrecinctDetail(ctx) {
 
   // D3) 4 Real OSM Outdoor Basketball Courts (Lapangan Basket A, B, C, D: w403720900..w755282361)
   for (const bId of ['w403720900', 'w403720901', 'w403720902', 'w755282361']) {
+    yield;
     const rec = findArea(bId);
     if (!rec || !rec.r) continue;
     const rg = orient([pts2(rec.r[0])])[0];
@@ -1135,6 +1148,7 @@ export function initGbkPrecinctDetail(ctx) {
   // D7) Baseball West & Akuatik East only (the native parking pass owns both south lots) + BATTING CENTER (w403720888) + SOUTH HELIPAD (w496025715)
   {
     for (const lotId of ['w754512458', 'w403720836']) {
+      yield;
       const rec = findArea(lotId);
       if (!rec || !rec.r) continue;
       const rg = orient([pts2(rec.r[0])])[0];
@@ -1310,6 +1324,7 @@ export function initGbkPrecinctDetail(ctx) {
   };
 
   for (const g of GBK_GATES) {
+    yield;
     if (g.num === 5) {
       addGbkSouthWalks({ctx,findArea,pointInPoly,paint:matOffWhite,trim:matTerraStone,
         frame, emit:(mat,geo)=>LMK.put(mat,geo,fidEnv), box,cyl,ext,orient,
@@ -1383,6 +1398,7 @@ export function initGbkPrecinctDetail(ctx) {
 
   /* G) Legacy wayfinding holders (unverified faces left blank). */
   for (const t of GBK_WAYFINDING_TOTEMS) {
+    yield;
     if (!safePoint(t.x, t.z, 3.0) || hitsPublicRoad(t.x, t.z, 1.2)) continue;
     const ft = frame(t.x, t.z, t.yaw);
     DET.put(matGraniteDk, box(ft, 0, 0, PLINTH_EMBED_Y, 0.62, 0.26 - PLINTH_EMBED_Y, 1.12), fidEnv);
@@ -1495,7 +1511,7 @@ export function initGbkPrecinctDetail(ctx) {
         addGbkSouthPlaza({
           place:(mat,geo,fid)=>LMK.put(mat,geo,fid), fid:fidMonument,
           materials:{ gray:matCourtStone, rim:matGraniteLt, clay:matPlazaBrick, basalt:matCharcoal,
-            bronze:matPatina, soil:matHedge, joint:matGraniteDk, gold:matWarmTan, slate:matDarkSlate },
+            bronze:matPatina, soil:matGraniteDk, joint:matGraniteDk, gold:matWarmTan, slate:matDarkSlate },
           putShrub:plazaPlants.put, baseY:PLINTH_EMBED_Y,
         });
       }
@@ -1592,6 +1608,7 @@ export function initGbkPrecinctDetail(ctx) {
     };
     let tkIdx = 0;
     for (let gx = -2736; gx <= -2488; gx += 13.5) {
+      yield;
       for (let gz = 4062; gz <= 4392; gz += 13.5) {
         const jx = (hashDet(gx, gz) - 0.5) * 6.8;
         const jz = (hashDet(gz, gx) - 0.5) * 6.8;

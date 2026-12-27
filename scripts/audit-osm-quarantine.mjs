@@ -18,10 +18,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { intersection } from 'polyclip-ts';
+import { buildOwnershipIndex } from './lib/ownership-index.mjs';
+import { inGambirAdmin } from '../src/world/gambir-admin-scope.js';
+import { resolveSourceRoofStack } from '../src/world/buildings/source-roof-stacks.js';
 
 const REGIONS = Object.freeze({
   all: null,
-  gambir: [-960, -1920, 720, -180],
+  gambir: null, // district membership uses its six official polygons, not a display preset
   sarinah: [-960, -180, 600, 1550],
 });
 
@@ -72,6 +76,30 @@ function _distSegSq(px, pz, ax, az, bx, bz) {
   return dx * dx + dz * dz;
 }
 
+// Candidate AABBs overestimate an L-shaped parcel and cannot represent its holes.
+// Confirm area against the actual rings. Ambiguous/invalid booleans are not a
+// reason to hide a site. This code runs offline, never in the frame loop.
+function clippedRatio(a,b) {
+  function polygon(item) {
+    return item.clipPolygon ??= [item.flat,...item.holes].map(flat => {
+      const points=[];
+      for (let i=0;i<flat.length;i+=2) points.push([flat[i],flat[i+1]]);
+      return points;
+    });
+  }
+  function ringArea(ring) {
+    let s=0;
+    for(let i=0,j=ring.length-1;i<ring.length;j=i++) s+=ring[j][0]*ring[i][1]-ring[i][0]*ring[j][1];
+    return Math.abs(s)/2;
+  }
+  const area = p => p.reduce((s,r,i)=>s+(i?-1:1)*ringArea(r),0);
+  try {
+    const p=polygon(a), base=area(p);
+    return base>0 ? intersection(p,polygon(b)).reduce((s,r)=>s+area(r),0)/base : 0;
+  } catch { return 0; }
+}
+
+const tallerVolume = (it,ot) => (it.h > ot.h * 1.35 && it.h - ot.h >= 4) || it.h - ot.h >= 8 || it.lv - ot.lv >= 3;
 const CELL = 32;
 const _ck = (gx, gz) => (gx + 4096) * 8192 + (gz + 4096);
 
@@ -82,11 +110,16 @@ export function classifyOsmBuildings({
   curatedCleanupIds = new Set(),
   corroboratedIds = new Set(),
   regionBox = null,
+  regionContains = null,
   coordScale = 1,
   skipHeld = false,
   extraSuppressIds = null,
   maxStrictSuppress = 1200,
+  onDecision,
 }) {
+  const explicit = new Set(extraSuppressIds || []);
+  const sourceRoof = resolveSourceRoofStack(buildings);
+  const typedOrLevelled = b => (b.t && b.t !== 'yes') || b.mh > 0 || b.rf === 2 || b.k === 'p' || b.pid || b.siteRole === 'ancillary';
   const scaleArr = (arr) => {
     if (!Array.isArray(arr) || coordScale === 1) return arr;
     const out = new Array(arr.length);
@@ -99,10 +132,10 @@ export function classifyOsmBuildings({
   for (let ri = 0; ri < roads.length; ri++) {
     const r = roads[ri];
     if (!r || !Array.isArray(r.p) || r.p.length < 4) continue;
-    if (r.br || r.tu || (r.ly && r.ly > 0) || (r.y && r.y > 1.5)) continue;
-    if (r.c === 'footway' || r.c === 'path' || r.c === 'cycleway' || r.c === 'steps' || r.c === 'pedestrian') continue;
+    if (r.br || r.tu || r.tn || r.psg || r.underpass || r.rp || Number(r.ly || r.layer || 0) !== 0 || Math.abs(r.y || 0) > 1.5 || r.covered || r.tunnel) continue;
+    if (r.c === 'footway' || r.c === 'path' || r.c === 'cycleway' || r.c === 'steps' || r.c === 'pedestrian' || r.c === 'construction') continue;
     const rp = scaleArr(r.p);
-    const hw = Math.max(1.6, (r.w || 5) * 0.5);
+    const hw = (Number(r.w) > 0 ? Number(r.w) : 5) * 0.5;
     const pad = hw;
     for (let k = 0; k + 3 < rp.length; k += 2) {
       const ax = rp[k], az = rp[k + 1], bx = rp[k + 2], bz = rp[k + 3];
@@ -139,16 +172,13 @@ export function classifyOsmBuildings({
     roadCentroid: [],
   };
 
-  if (extraSuppressIds) {
-    for (const id of extraSuppressIds) {
-      if (id && !verifiedIds.has(id)) suppressBuckets.explicit.push(String(id));
-    }
-  }
-
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
     if (!b) continue;
-    if (skipHeld && (b.siteRole === 'held' || b.siteRole === 'roof-child')) continue;
+    if (skipHeld && (b.siteRole === 'held' || b.siteRole === 'roof-child')) {
+      onDecision?.(b,'Delegated',b.siteRole);
+      continue;
+    }
     const flat = scaleArr(b.r?.[0]);
     const st = _polyStats(flat);
     if (regionBox) {
@@ -156,10 +186,16 @@ export function classifyOsmBuildings({
         continue;
       }
     }
+    if (regionContains && (!st.valid || !regionContains(st.cx, st.cz))) continue;
     const id = b.id || `b_${i}`;
+    // An explicit list is a candidate, not permission to suppress an owner, a named
+    // building, a held piece or a record outside the selected administrative district.
+    const protectedRecord = verifiedIds.has(id) || Boolean(b.lm || b.mon);
+    if (explicit.has(id) && !protectedRecord && !b.n) suppressBuckets.explicit.push(id);
     if (!st.valid || st.area < 10) {
       counts.Invalid++;
-      if (!verifiedIds.has(id) && !(b.n && String(b.n).trim())) suppressBuckets.invalid.push(id);
+      onDecision?.(b,'Invalid',st.valid?'small-footprint':'invalid-ring');
+      if (!protectedRecord && !typedOrLevelled(b) && !(b.n && String(b.n).trim())) suppressBuckets.invalid.push(id);
       if (topInvalid.length < 10) topInvalid.push({ id, area: +st.area.toFixed(1), verts: st.n, name: b.n || '' });
       continue;
     }
@@ -167,11 +203,13 @@ export function classifyOsmBuildings({
     const h = Number.isFinite(b.h) ? b.h : (lv > 0 ? lv * 3.5 : 0);
     const rawT = String(b.t || '').toLowerCase();
     const item = {
-      idx: items.length, id, flat, st, name: b.n || '', h, lv,
+      idx: items.length, source:b, id, flat, st, name: b.n || '', h, lv,
       rawT,
       untyped: !rawT || rawT === 'yes',
-      groundLevel: !b.mh && b.rf !== 2,
-      verified: verifiedIds.has(id),
+      groundLevel: !(b.mh > 0 || b.rf === 2 || b.pid || rawT === 'roof' || rawT === 'canopy' || b === sourceRoof?.roof),
+      preserveGroundUse: !!typedOrLevelled(b),
+      holes: b.r.slice(1).map(scaleArr),
+      verified: protectedRecord,
       cleanup: curatedCleanupIds.has(id),
       corroborated: corroboratedIds.has(id) || Boolean(b.n && String(b.n).trim().length > 0),
     };
@@ -196,7 +234,7 @@ export function classifyOsmBuildings({
     if (!arr) return null;
     for (let i = 0; i < arr.length; i++) {
       const s = arr[i];
-      const tol = Math.max(0.4, s.hw - 0.35);
+      const tol = Math.max(0.05, s.hw - 0.35);
       if (_distSegSq(px, pz, s.ax, s.az, s.bx, s.bz) <= tol * tol) return s;
     }
     return null;
@@ -206,6 +244,7 @@ export function classifyOsmBuildings({
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
     if (it.verified) {
+      onDecision?.(it.source,'Verified','owned-site');
       counts.Verified++;
       continue;
     }
@@ -215,9 +254,10 @@ export function classifyOsmBuildings({
     let conflictRef = '';
     if (it.cleanup) {
       conflictReason = 'curated_cleanup_clash';
-    } else {
+    } else if (it.groundLevel) {
       const rd = hitRoadAt(it.st.cx, it.st.cz);
-      if (rd) {
+      if (rd && _pointInPoly(it.st.cx,it.st.cz,it.flat) &&
+          !it.holes.some(h=>_pointInPoly(it.st.cx,it.st.cz,h))) {
         conflictReason = 'road_centroid_overlap';
         conflictRef = rd.id;
       } else {
@@ -242,10 +282,10 @@ export function classifyOsmBuildings({
         const selfAabb = Math.max(1, (it.st.x1 - it.st.x0) * (it.st.z1 - it.st.z0));
         for (let j = 0; j < near.length; j++) {
           const ot = near[j];
-          if (ot.idx === it.idx || !ot.verified) continue;
+          if (ot.idx === it.idx || ot.id === it.id || !ot.verified || !it.groundLevel || !ot.groundLevel || tallerVolume(it,ot)) continue;
           const ox = Math.max(0, Math.min(it.st.x1, ot.st.x1) - Math.max(it.st.x0, ot.st.x0));
           const oz = Math.max(0, Math.min(it.st.z1, ot.st.z1) - Math.max(it.st.z0, ot.st.z0));
-          if ((ox * oz) / selfAabb >= 0.20 && _pointInPoly(it.st.cx, it.st.cz, ot.flat)) {
+          if ((ox * oz) / selfAabb >= 0.20 && _pointInPoly(it.st.cx, it.st.cz, ot.flat) && !ot.holes.some(h => _pointInPoly(it.st.cx,it.st.cz,h)) && clippedRatio(it,ot)>=0.20) {
             conflictReason = 'verified_landmark_overlap';
             conflictRef = ot.id;
             break;
@@ -255,9 +295,10 @@ export function classifyOsmBuildings({
     }
 
     if (conflictReason) {
+      onDecision?.(it.source,'Conflicting',conflictReason,conflictRef);
       counts.Conflicting++;
       if (!it.name) {
-        if (conflictReason === 'verified_landmark_overlap') {
+        if (conflictReason === 'verified_landmark_overlap' && !it.preserveGroundUse) {
           suppressBuckets.verifiedOverlap.push(it.id);
         } else if (conflictReason === 'curated_cleanup_clash') {
           suppressBuckets.cleanupClash.push(it.id);
@@ -279,18 +320,20 @@ export function classifyOsmBuildings({
       const selfAabb = Math.max(1, (it.st.x1 - it.st.x0) * (it.st.z1 - it.st.z0));
       for (let j = 0; j < nearB.length; j++) {
         const ot = nearB[j];
-        if (ot.idx === it.idx || ot.id === it.id) continue;
+        if (ot.idx === it.idx || ot.id === it.id || !it.groundLevel || !ot.groundLevel) continue;
         if (ot.st.area < it.st.area * 1.02 && (ot.st.area !== it.st.area || ot.idx > it.idx)) continue;
         const ox = Math.max(0, Math.min(it.st.x1, ot.st.x1) - Math.max(it.st.x0, ot.st.x0));
         const oz = Math.max(0, Math.min(it.st.z1, ot.st.z1) - Math.max(it.st.z0, ot.st.z0));
         const ovRatio = (ox * oz) / selfAabb;
-        if (ovRatio >= 0.60 && _pointInPoly(it.st.cx, it.st.cz, ot.flat)) {
-          const tallerPart = (it.h > ot.h * 1.35 && (it.h - ot.h) >= 4) || (it.h - ot.h) >= 8 || (it.lv - ot.lv) >= 3;
+        if (ovRatio >= 0.60 && _pointInPoly(it.st.cx, it.st.cz, ot.flat) && !ot.holes.some(h => _pointInPoly(it.st.cx,it.st.cz,h))) {
+          const measured = clippedRatio(it,ot);
+          if (measured < 0.60) continue;
+          const tallerPart = tallerVolume(it,ot);
           if (tallerPart) {
             isPodiumTower = true;
             break;
           }
-          dupOf = { id: ot.id, ratio: +ovRatio.toFixed(2) };
+          dupOf = { id: ot.id, ratio: +measured.toFixed(2) };
           break;
         }
       }
@@ -298,14 +341,16 @@ export function classifyOsmBuildings({
     if (isPodiumTower) {
       counts.podiumTowerParts++;
     } else if (dupOf) {
+      onDecision?.(it.source,'Duplicate','overlapping-footprint',dupOf.id);
       counts.Duplicate++;
-      if (!it.name) suppressBuckets.duplicate.push(it.id);
+      if (!it.name && !it.preserveGroundUse) suppressBuckets.duplicate.push(it.id);
       if (topDuplicates.length < 15) {
         topDuplicates.push({ id: it.id, dupOf: dupOf.id, ratio: dupOf.ratio, area: +it.st.area.toFixed(1), h: it.h, name: it.name });
       }
       continue;
     }
 
+    onDecision?.(it.source,isPodiumTower?'Uncertain':it.corroborated?'Corroborated':'Inferred',isPodiumTower?'podium-tower':it.corroborated?'name-or-source':'geometry');
     if (it.corroborated) counts.Corroborated++;
     else counts.Inferred++;
   }
@@ -335,11 +380,10 @@ export function classifyOsmBuildings({
   };
 }
 
-function _scanLandmarkOwnershipAndRuntimeCost() {
-  const verifiedIds = new Set();
+export function scanLandmarkOwnershipAndRuntimeCost(acceptedRecords) {
+  const verifiedIds = new Set(buildOwnershipIndex(process.cwd(), {acceptedRecords}).own.keys());
   const curatedCleanupIds = new Set();
   const idRe = /\b(w\d{5,12}|r\d{5,12})\b/g;
-  const ownRe = /['"]((?:w|r)\d{5,12})['"]\s*:\s*\{[\s\S]{0,400}?\bown\s*:\s*true/g;
   const cleanupBlockRe = /CLEANUP_IDS\s*=\s*(?:new\s+Set\s*\()?\s*\[([\s\S]*?)\]/g;
 
   let putCalls = 0, lmkFiles = 0, lmkLines = 0;
@@ -359,8 +403,6 @@ function _scanLandmarkOwnershipAndRuntimeCost() {
         if (puts >= 250) hotspots.push({ file: fn, lines, puts });
       }
       let m;
-      ownRe.lastIndex = 0;
-      while ((m = ownRe.exec(txt)) !== null) verifiedIds.add(m[1]);
       cleanupBlockRe.lastIndex = 0;
       while ((m = cleanupBlockRe.exec(txt)) !== null) {
         let im;
@@ -373,9 +415,14 @@ function _scanLandmarkOwnershipAndRuntimeCost() {
   if (fs.existsSync(siteDir)) {
     for (const fn of fs.readdirSync(siteDir)) {
       if (!fn.endsWith('.json')) continue;
-      const txt = fs.readFileSync(path.join(siteDir, fn), 'utf8');
-      let m;
-      while ((m = idRe.exec(txt)) !== null) verifiedIds.add(m[1]);
+      const pack = JSON.parse(fs.readFileSync(path.join(siteDir, fn), 'utf8'));
+      if (pack.schema === 'jaksim.complex.v1') {
+        for (const id of pack.verifiedIds || []) verifiedIds.add(id);
+      } else if (pack.$schema === './site.schema.json') {
+        for (const e of Object.values(pack.entities || {})) {
+          if (e.type === 'structure' && /^(?:[wr]\d+|ov_[a-f0-9]+)$/.test(e.geometry || '')) verifiedIds.add(e.geometry);
+        }
+      }
     }
   }
   hotspots.sort((a, b) => b.puts - a.puts);
@@ -395,7 +442,12 @@ function main() {
   const outPath = outIdx >= 0 ? args[outIdx + 1] : null;
   if (!(region in REGIONS)) throw new Error(`Unknown --region "${region}" (expected all|gambir|sarinah)`);
 
-  const world = JSON.parse(zlib.gunzipSync(fs.readFileSync('public/compiled/world.json.gz')).toString('utf8'));
+  const ai = args.indexOf('--atlas'), atlas = ai < 0 ? 'expanded' : args[ai+1];
+  if (!['expanded','canonical'].includes(atlas)) throw new Error('Expected --atlas expanded|canonical');
+  if (args.includes('--emit-quarantine') && (region !== 'all' || atlas !== 'expanded'))
+    throw new Error('A partial atlas or region must not overwrite the world quarantine manifest.');
+  const source = 'public/compiled/world' + (atlas === 'canonical' ? '-canonical' : '') + '.json.gz';
+  const world = JSON.parse(zlib.gunzipSync(fs.readFileSync(source)));
   const coordScale = Number(world[0]?.q) > 0 ? Number(world[0].q) : 1;
   const buildings = [];
   const roads = [];
@@ -415,11 +467,11 @@ function main() {
     const regDoc = JSON.parse(fs.readFileSync(regPath, 'utf8'));
     for (const id of regDoc.suppressIds || []) extraSuppressIds.add(String(id));
   }
-  const { verifiedIds, curatedCleanupIds, landmarkRuntime } = _scanLandmarkOwnershipAndRuntimeCost();
+  const { verifiedIds, curatedCleanupIds, landmarkRuntime } = scanLandmarkOwnershipAndRuntimeCost(world);
   const report = {
     region,
     coordScale,
-    generatedFrom: 'public/compiled/world.json.gz',
+    generatedFrom: source,
     verifiedIdCount: verifiedIds.size,
     cleanupIdCount: curatedCleanupIds.size,
     corroboratedIdCount: corroboratedIds.size,
@@ -431,6 +483,7 @@ function main() {
       curatedCleanupIds,
       corroboratedIds,
       regionBox: REGIONS[region],
+      regionContains: region === 'gambir' ? inGambirAdmin : null,
       coordScale,
       skipHeld: true,
       extraSuppressIds,

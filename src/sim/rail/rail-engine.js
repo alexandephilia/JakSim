@@ -942,7 +942,7 @@ function stepTrain(dt) {
     } else if (T.dwell > 0) {
       T.dwell -= dt; T.v = 0;
       /* Authoritative Door-Interlock & Anti-Chatter Holds: ALWAYS pin T.dwell >= 1.30 BEFORE close ramp (0.35..1.20) so 3D sliding doors never chatter! */
-      if (T.dwell < 1.30 && ((T.passengersCrossing || 0) > 0 || txMgr.shouldHoldTrainDwell(T.id))) {
+      if (T.dwell < 1.30 && txMgr.shouldHoldTrainDwell(T.id)) {
         T.dwell = 1.30;
       }
       /* Tahan LRT-NB DI PERON Stasiun Dukuh Atas BSI (bukan di tengah viaduk!) jika wesel gunting/badug masih dipakai LRT-SB */
@@ -1042,7 +1042,7 @@ function stepTrain(dt) {
         vt = 0;
       }
       if (T.dwell <= 0 && T.turnPause <= 0) {
-        stepRailKinematics(T, vt, dt, T.doorOpen, T.passengersCrossing || 0);
+        stepRailKinematics(T, vt, dt, T.doorOpen, txMgr.shouldHoldTrainDwell(T.id) ? 1 : 0);
         const adv = Math.min(T.v * dt, stopCapRun);
         T.h += adv * dir;
         if (pendingStop && (pendingStop.sTarget - T.h) * dir <= 0.08) {
@@ -1079,7 +1079,9 @@ function stepTrain(dt) {
       const tunnelHidden = T.isMRT && (cz0 < 5518 || sc < -4 || sc > L + 18);
       const doorActive = !tunnelHidden && T.doorOpen > 0.35 && !(T.isKAI && i === 0);
       if (!tunnelHidden && cx0 > SX0 - 16 && cx0 < SX1 + 16 && cz0 > SZ0 - 16 && cz0 < SZ1 + 16) anyInSlab = true;
-      const carVis = !tunnelHidden && inView(cx0, cz0, 95);
+      const physicalCar=T._wreck?.cars?.[i];
+      const carVis = !tunnelHidden && !physicalCar?.absorbed && (physicalCar?.pulled
+        ? inView(physicalCar.x,physicalCar.z,95) : inView(cx0, cz0, 95));
       if (i !== 0 && ((!carVis || (!writeReal && !krlFxOn)) && !doorActive)) { hasPrevRear = false; continue; }
       const drawCar = carVis && writeReal;
       const drawFx = carVis && krlFxOn;
@@ -1102,12 +1104,6 @@ function stepTrain(dt) {
       /* Smooth ramp deck clearance transition across elevated viaduct approaches (kills +18cm step pop at yBase=4m!) */
       let ry0 = yBase + 0.22 + 0.18 * THREE.MathUtils.smoothstep(yBase, 2.4, 5.4);
       if (T._wreck) {
-        if (!T._evacEmitted && !T.isMRT && ctx.tripBridge?.pushDisasterEgress) {
-          T._evacEmitted = true;
-          for (let ei = 0; ei < 3; ei++) {
-            ctx.tripBridge.pushDisasterEgress({ x: cx0 + (ei - 1) * 3.0, z: cz0, doorX: cx0 + (ei - 1) * 3.0, doorZ: cz0, isDisasterEgress: true });
-          }
-        }
         // Keep eased wreck motion on simulation time so an offscreen train
         // is already at the correct pose when the camera comes back.
         const W = T._wreck, cars = W.cars ||= [];
@@ -1115,10 +1111,10 @@ function stepTrain(dt) {
         if (k?.absorbed) { hasPrevRear = false; continue; }
         if (k?.pulled) {
           cx0 = k.x; ry0 = k.y; cz0 = k.z;
-          _tq.setFromAxisAngle(_tY, k.yaw || 0);
+          _tq.setFromAxisAngle(_tY, (k.yaw || 0)+(isTailFlipped?Math.PI:0));
           _tqP.setFromAxisAngle(_tZ, k.pitch || 0); _tq.multiply(_tqP);
           _tqG.setFromAxisAngle(_tX, k.roll || 0); _tq.multiply(_tqG);
-          hasPrevRear = false;
+          hasPrevRear = hasPrevRear && !!k.coupler && !k.coupler.broken;
         } else {
         const nx = fwdUz, nz = -fwdUx;
         if (!k) {
@@ -1210,7 +1206,7 @@ function stepTrain(dt) {
                 const dSt = Math.hypot(toStX, toStZ);
                 if (dSt > 2.0 && (nx * toStX + nz * toStZ) < 0) platOk = false;
               }
-              if (platOk) T.doorSpots.push([dWx, yBase + 1.15, dWz, nx, nz]);
+              if (platOk) T.doorSpots.push([dWx, yBase + 1.15, dWz, nx, nz, i]);
             }
           }
         }

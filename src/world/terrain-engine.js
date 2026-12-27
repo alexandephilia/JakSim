@@ -1,3 +1,4 @@
+import {gardenProfile} from './garden-profile.js';
 /**
  * JakSim Unified Architectural Diorama Terrain & Carved Hydrology Engine (`src/world/terrain-engine.js`).
  *
@@ -33,6 +34,23 @@ export const TERRAIN_CONSTANTS = Object.freeze({
 });
 
 export const RELIEF_FADE_M = 22;
+
+// Even-odd rings leave courtyards open. Measure in source coordinates so
+// the index can reference existing rings without cloning the whole city.
+export function footprintDistance(x,z,rings,q) {
+  x/=q;z/=q;
+  let inside=false, best=Infinity;
+  for(const ring of rings) {
+    for(let i=0,j=ring.length-2;i<ring.length;j=i,i+=2) {
+      const ax=ring[j],az=ring[j+1],bx=ring[i],bz=ring[i+1];
+      const dx=bx-ax,dz=bz-az,px=x-ax,pz=z-az;
+      if((az>z)!==(bz>z) && px<dx*pz/dz) inside=!inside;
+      const t=Math.max(0,Math.min(1,(px*dx+pz*dz)/(dx*dx+dz*dz || 1)));
+      best=Math.min(best,(px-t*dx)**2+(pz-t*dz)**2);
+    }
+  }
+  return inside?0:Math.sqrt(best)*q;
+}
 // Authored Habitat Park hardscape ends inside the Lot 6 service ring. A
 // level datum keeps the recessed viewing apron and pond above macro relief.
 export const HABITAT_LOT6_DATUM = Object.freeze([-2027, 4683, -1892, 4739]);
@@ -119,7 +137,7 @@ export function createTerrainEngine(opts = {}) {
       for (let i = 0; i < list.length; i++) {
         const b = list[i], dx = Math.max(b[0] - x, 0, x - b[2]), dz = Math.max(b[1] - z, 0, z - b[3]);
         if (dx >= d || dz >= d) continue;
-        d = Math.min(d, Math.hypot(dx, dz));
+        d = Math.min(d,b.rings?footprintDistance(x,z,b.rings,b.q)-b.margin:Math.hypot(dx,dz));
         if (d <= 0) return 0;
       }
     }
@@ -232,26 +250,71 @@ export function createTerrainEngine(opts = {}) {
     if (u < 0 || u > envSdf.w - 1 || v < 0 || v > envSdf.h - 1) return 0;
 
     const dRoad = sampleRgbaChan(envSdf.data, envSdf.w, envSdf.h, u, v, 0) * 32.0;
-    if (dRoad <= 6.0) return 0;
+    if (dRoad <= 3.0) return 0;
     const sGreen = (sampleRgbaChan(envSdf.data, envSdf.w, envSdf.h, u, v, 1) - 0.5) * 48.0;
-    if (sGreen >= -4.5) return 0;
+    if (sGreen >= -1.6) return 0;
     const dWater = sampleRgbaChan(envSdf.data, envSdf.w, envSdf.h, u, v, 2) * 32.0;
-    if (dWater <= 5.0) return 0;
+    if (dWater <= 2.8) return 0;
 
-    const env = s01(-4.5, -18.0, sGreen) * s01(6.0, 14.0, dRoad) * s01(5.0, 11.0, dWater);
+    const env = s01(-1.6, -11.5, sGreen) * s01(3.0, 9.5, dRoad) * s01(2.8, 8.5, dWater);
     if (env <= 0.001) return 0;
     const fade = reliefFade(x, z);
     if (fade <= 0) return 0;
 
-    // Derive relief amplitude & bias from actual Copernicus DEM elevation & regional slope (elevated parks roll more than flat coastal parks)
+    // Gentle miniature park landform relief (0.45..1.15 m) fading smoothly to 0 well clear of roads, paths & plazas!
     const asl = getDemASL(x, z);
     const regionalLift = s01(4.0, 26.0, asl);
-    // High-pass real DEM local convexity + subtle architectural landform undulation
     const avgDem = 0.25 * (getDemASL(x + 180, z) + getDemASL(x - 180, z) + getDemASL(x, z + 180) + getDemASL(x, z - 180));
-    const localDemDelta = Math.max(-0.6, Math.min(0.9, (asl - avgDem) * 0.45));
-    const mound = 0.22 + 0.42 * regionalLift + Math.max(0, localDemDelta) * 0.55 +
-      0.34 * (0.5 + 0.5 * Math.sin(x * 0.037 + z * 0.025) * Math.cos(x * 0.021 - z * 0.043));
+    const localDemDelta = Math.max(-0.4, Math.min(0.8, (asl - avgDem) * 0.45));
+    const undul = 0.5 + 0.5 * Math.sin(x * 0.037 + z * 0.025) * Math.cos(x * 0.021 - z * 0.043);
+    const mound = 0.46 + 0.34 * regionalLift + Math.max(0, localDemDelta) * 0.42 + 0.28 * undul;
     return env * fade * mound;
+  }
+
+  const beds = new Map();
+  const bedKey = (x,z)=>Math.floor(x/32)*65536+Math.floor(z/32);
+  function registerGarden(bed) {
+    const court=bed.kind==='terrace' && bed.depth>=13 && bed.modules?.length;
+    const raised=mode==='diorama' && (court || bed.kind!=='terrace') && bed.kind!=='coop' &&
+      bed.width>=6 && bed.depth>=8 && reliefFade(bed.cx,bed.cz)>=.95 &&
+      Math.abs(getBaseY(bed.cx,bed.cz))<=.001 &&
+      bed.ring.every(([x,z])=>Math.abs(getBaseY(x,z))<=.001);
+    if (!raised && bed.kind==='meadow') return false;
+    bed.shoulder=.51+.10*Math.sin(bed.cx*.37+bed.cz*.28);
+    // Keep a level pad beneath both end buildings and the complete side rack.
+    bed.reliefDepth=bed.border?bed.depth-7.8:court?bed.depth-6.8:bed.depth;
+    bed.reliefWidth=bed.border?bed.width*.45:bed.modules?.some(m=>m.x!=null)?bed.width-3:bed.width;
+    bed.rise=raised?Math.min(.32,Math.min(bed.width,bed.depth)*(.026+.009*Math.sin(bed.cx*.1+bed.cz*.08))):0;
+    bed.cos=Math.cos(bed.yaw); bed.sin=Math.sin(bed.yaw);
+    const radius=Math.hypot(bed.width,bed.depth)/2+.6;
+    for(let i=Math.floor((bed.cx-radius)/32);i<=Math.floor((bed.cx+radius)/32);i++)
+      for(let j=Math.floor((bed.cz-radius)/32);j<=Math.floor((bed.cz+radius)/32);j++){
+        const key=i*65536+j;
+        if (!beds.has(key)) beds.set(key,[]);
+        beds.get(key).push(bed);
+      }
+    return raised;
+  }
+  function inPrivateGarden(x,z,pad=0,allowed=null) {
+    const local=beds.get(bedKey(x,z));
+    if (!local) return false;
+    for(const b of local) {
+      if(b.kind==='meadow' || b===allowed) continue;
+      const dx=x-b.cx,dz=z-b.cz;
+      if(Math.abs(dx*b.cos-dz*b.sin)<=b.width/2+pad &&
+         Math.abs(dx*b.sin+dz*b.cos)<=b.depth/2+pad) return true;
+    }
+    return false;
+  }
+  function gardenHeight(x,z) {
+    const local=beds.get(bedKey(x,z));
+    if (!local) return 0;
+    for (const b of local) {
+      if(!b.rise) continue;
+      const height=gardenProfile(b,x,z);
+      if(height>0)return height;
+    }
+    return 0;
   }
 
   function getBaseY(x, z) {
@@ -265,7 +328,7 @@ export function createTerrainEngine(opts = {}) {
       return carve;
     }
     const macro = mode === 'dem' ? (getDemASL(x, z) - monasASL) * demScale : 0;
-    return macro + getParkRelief(x, z);
+    return macro + Math.max(getParkRelief(x,z),beds.size ? gardenHeight(x,z) : 0);
   }
 
   // Existing consumers capture this function before the disaster module loads.
@@ -339,6 +402,29 @@ export function createTerrainEngine(opts = {}) {
     getHydroCarve,
     hasRiverInBox,
     getParkRelief,
+    registerGarden,
+    inPrivateGarden,
+    permitsTurf(x,z,radius=.5,bed=null){
+      if(bed){
+        if(bed.kind!=='orchard' || !beds.get(bedKey(x,z))?.includes(bed))return false;
+        const dx=x-bed.cx,dz=z-bed.cz;
+        if(Math.abs(dx*bed.cos-dz*bed.sin)+radius+.2>=bed.width/2 ||
+           Math.abs(dx*bed.sin+dz*bed.cos)+radius+.2>=bed.depth/2)return false;
+      }
+      if(inPrivateGarden(x,z,radius,bed))return false;
+      if(!bGrid)return true;
+      for(let i=Math.floor((x-radius)/bCell);i<=Math.floor((x+radius)/bCell);i++){
+        for(let j=Math.floor((z-radius)/bCell);j<=Math.floor((z+radius)/bCell);j++){
+          const near=bGrid.get(i+','+j);
+          if(!near)continue;
+          for(const b of near){
+            if(x<b[0]-radius||x>b[2]+radius||z<b[1]-radius||z>b[3]+radius)continue;
+            if(!b.rings || footprintDistance(x,z,b.rings,b.q)<=radius)return false;
+          }
+        }
+      }
+      return true;
+    },
     getBaseY,
     inRiver: (x, z) => getExactRiverCarve(x, z, true) < 0,
     setDeformation(field) { deformation = field; },
@@ -348,3 +434,18 @@ export function createTerrainEngine(opts = {}) {
     raycastHeight,
   };
 }
+
+// Values below the blade threshold represent compacted earth at the margins.
+export function openLandCover(roadM,waterM,biome) {
+  if (!(biome<.63 && roadM>3 && waterM>1.5)) return 0;
+  const setback=3+Math.max(0,biome-.46)*38;
+  const cover=Math.min(1,(roadM-setback)/6);
+  return cover>0 ? Math.round(112+143*cover) : 0;
+}
+
+// Share the same warped coordinates between soil colour and blade placement.
+export const turfWearGLSL = (point,zoneA,zoneB) => `
+  vec2 wearWarp=vec2(${zoneA},${zoneB})-.5;
+  vec2 wearP=mat2(.8,-.6,.6,.8)*(${point}+wearWarp*4.1);
+  float turfWear=.42*vnoise(wearP*.19)+.27*vnoise(${point}*.49+wearWarp)
+                +.19*${zoneB}+.12*vnoise(wearP*1.18);`;

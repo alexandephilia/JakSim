@@ -157,7 +157,7 @@ test('Resize locks baseline DPR cap, bloom threshold adapts diurnally, and redun
 
   const sky = read('src/atmosphere/sky-weather.js');
   const fl = read('src/loop/frame-loop.js');
-  assert.match(sky, /bThrReal\s*=\s*THREE\.MathUtils\.lerp\(THREE\.MathUtils\.lerp\(1\.36,\s*1\.10,\s*warmGrade\),\s*0\.94 - rn \* 0\.12,\s*night\)/);
+  assert.match(sky, /bThrReal\s*=\s*THREE\.MathUtils\.lerp\(THREE\.MathUtils\.lerp\(1\.52,\s*1\.08,\s*warmGrade\),\s*0\.86 - rn \* 0\.10,\s*Math\.max\(night,\s*tw \* 0\.55\)\)/);
   assert.match(aq, /aoZoomK\s*=\s*THREE\.MathUtils\.smoothstep\(zNow,\s*0\.72,\s*1\.35\)/);
   assert.match(aq, /aoTodK\s*=\s*THREE\.MathUtils\.lerp\(/, 'stepFX must modulate GTAO by Time-of-Day/sun elevation');
   assert.doesNotMatch(fl, /uGtaoInt\.value\s*=/, 'frame-loop must not duplicate stepFX uGtaoInt writer');

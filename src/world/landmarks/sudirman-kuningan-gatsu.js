@@ -5,7 +5,8 @@ import { createJakartaUrbanProps } from './jakarta-urban-props.js';
 import { resolveTreeSpeciesIndex } from '../vegetation/tree-clearance.js';
 import { buildLouveredMepYard, buildBmuAndRoofSafety } from './tectonic-grammar.js';
 import { safeRoofBox } from '../arch/tectonic-kernel.js';
-import { initMegaKuningan } from './mega-kuningan.js';
+import { emitMegaKuningan } from './mega-kuningan.js';
+import { runRegionalSlices } from './regional-slices.js';
 
 /**
  * Jakarta Selatan Landmark Module D (`own: true` Photo-Verified Skyscraper Belt):
@@ -86,6 +87,10 @@ export const SUDIRMAN_KUNINGAN_CURATION = {
 };
 
 export function initSudirmanKuninganGatsu(ctx) {
+  return runRegionalSlices(ctx, emitSudirmanKuninganGatsu(ctx));
+}
+
+function* emitSudirmanKuninganGatsu(ctx) {
   const { frame, safeInset, hollowParapet, edges } = ctx.LK;
   const {
     LMK, LMSKIP, REC, addDet, archGlassPBR, archSolidPBR, box, cyl, ext, orient, pts2,
@@ -473,6 +478,7 @@ export function initSudirmanKuninganGatsu(ctx) {
     const matSampGlass   = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x2c3c4c, roughness: 0.05, metalness: 0.28, ...w1PO }), 'smpGls', { floorH: 3.9, bayW: 1.9, envBoost: 2.08, nightLit: 1.38 });
 
     for (const [id, isNorth] of [['w116712467', true], ['w116712470', false]]) {
+      yield;
       addDet(id, ({ fid, cx, cz, ring }) => {
         const H = 158.0;
         const rf = rectFrameOf(ring, [-1, -1]);
@@ -568,6 +574,7 @@ export function initSudirmanKuninganGatsu(ctx) {
         ([-681, 2591], 46x54m) above the terraced podium garden, Lexus showroom, Starbucks Reserve,
         BCA/Mandiri/BNI retail arcade, porte-cochere & Sudirman roadside LED screen!
      ========================================================================= */
+  yield;
   addDet('w455441406', ({ fid, cx, cz, ring }) => {
     const H = 261.5;
     const pShaftRec = REC?.p?.find(p => p.id === 'w1068757725');
@@ -693,6 +700,7 @@ export function initSudirmanKuninganGatsu(ctx) {
         - Glowing KPF Lantern Crown (y = 248..266 m) + screened rooftop MEP/BMU
         - Grand warm-bronze/stone porte-cochere facing Jl. Sudirman with 3D JAKARTA MORI TOWER channel letters!
      ========================================================================= */
+  yield;
   addDet('w1098419496', ({ fid, cx, cz, ring }) => {
     const H = 266.0;
     const rf = rectFrameOf(ring, [1, -1]); // +u = NE along Jl. Sudirman (74m edge), +v = SE facing Jl. Sudirman
@@ -781,6 +789,7 @@ export function initSudirmanKuninganGatsu(ctx) {
      5) SAHID SUDIRMAN (258 m), MILLENNIUM (254 m), SINARMAS MSIG (245 m), IFC 2 (213 m),
         WTC 1-6, BRI I/II, INDOFOOD, WISMA GKBI, AIA CENTRAL & MANGKULUHUR CITY
      ========================================================================= */
+  yield;
   addDet('w469597080', ({ fid, cx, cz, ring }) => {
     /* SAHID SUDIRMAN CENTRE (258 m, 1:1 SV May 2025!):
        Undulating 6-story curved glass podium + dark steel-blue curtain wall (#2A4054) + silver horizontal
@@ -834,6 +843,7 @@ export function initSudirmanKuninganGatsu(ctx) {
     addCleanCrown(ring, H - 6.0, w1Champ, matRimWarm, fid, 6.8, 0.85, 0.77);
   });
 
+  yield;
   addDet('w494146333', ({ fid, cx, cz, ring }) => {
     /* SINARMAS MSIG TOWER (245 m, 1:1 SV Aug 2024 & May 2025!):
        Silver-ribbed blue-grey curtain wall (#6C8496/#C4CCD1) + deep vertical silver fins + open rectangular sky-frame crown! */
@@ -913,6 +923,7 @@ export function initSudirmanKuninganGatsu(ctx) {
     for (let y = 20.0; y <= H - 8.0; y += 8.2) LMK.put(matSkSilver, ext([scaleR(ring, 0.942)], y, y + 0.48), fid);
     addCleanCrown(ring, H - 5.0, matSkSilver, matRimCool, fid, 6.2, 0.94, 0.86);
   });
+  yield;
   addDet('w456738046', ({ fid, ring }) => {
     /* WTC 3 (209 m — crisp tall glacier glass + stepped crown) */
     const H = 209;
@@ -1224,6 +1235,7 @@ export function initSudirmanKuninganGatsu(ctx) {
      Rises cleanly above Sudirman Plaza terraced terracotta/cream podium (y = 14.0..158.1 m) with
      warm cream-stone & terracotta-brown vertical pilasters, deeply recessed dark-bronze glazing,
      stepped mechanical crown, BMU & MEP yard, official Indofood crown sign, & Marriott/Bank Mega/JNE podium signage! */
+  yield;
   addDet('w120827477', ({ fid, cx, cz, ring }) => {
     const H = 158.1;
     const rf = rectFrameOf(ring, [-1, 0]);
@@ -1326,6 +1338,7 @@ export function initSudirmanKuninganGatsu(ctx) {
      sculpted curtain-wall monolith with asymmetric dark horizontal shadow reveal notches,
      crisp vertical silver fins, sleek dark-silver glass crown, screened MEP + BMU, & bold 3D red AIA!
      ========================================================================= */
+  yield;
   addDet('w491265975', ({ fid, cx, cz, ring }) => {
     const H = 163.0;
     const rf = rectFrameOf(ring, [-1, -1]); // +u = NW facing Jl. Sudirman, +v = SW/NE broad flanks
@@ -1531,6 +1544,7 @@ export function initSudirmanKuninganGatsu(ctx) {
         Persis foto gama_tower_real.jpg: twin-mass blue-silver horizontal striped shaft,
         recessed upper WESTIN + SeaBank sky-frame notch, & cylindrical Henshin glass drum crown!
      ========================================================================= */
+  yield;
   addDet('w227727799', ({ fid, cx, cz, ring, f, o }) => {
     const H = 266.0, L = Math.max(44, o.L * 0.68), W = Math.max(30, o.W * 0.56);
     /* Podium granit mewah & kanopi drop-off The Westin */
@@ -1606,6 +1620,7 @@ export function initSudirmanKuninganGatsu(ctx) {
      9) CIPUTRA WORLD 1 & 2 (verified ciputra_world.jpg!):
         RAFFLES (253.3 m sail crown!), DBS BANK TOWER (194 m wave hood!), LOTTE MALL, TOKOPEDIA, RDTX
      ========================================================================= */
+  yield;
   addDet('w659613480', ({ fid, cx, cz, ring, f, o }) => {
     const H = 240, L = Math.max(38, o.L * 0.80), W = Math.max(30, o.W * 0.72);
     LMK.put(matSkCream,      ext([scaleR(ring, 0.98)], -0.15, 24.0), fid);
@@ -1663,6 +1678,7 @@ export function initSudirmanKuninganGatsu(ctx) {
   /* =========================================================================
      10) KUNINGAN CITY MALL, AXA TOWER (195 m), DENPASAR RESIDENCE (218 m) — verified kuningan_city.jpg!
      ========================================================================= */
+  yield;
   addDet('w660496973', ({ fid, cx, cz, ring, f, o }) => {
     /* AXA TOWER (195 m): elliptical emerald-teal glass tower + open silver crown ring + dark mechanical roof! */
     const H = 195, rx = Math.max(16, o.L * 0.46), rz = Math.max(13, o.W * 0.46);
@@ -1772,6 +1788,7 @@ export function initSudirmanKuninganGatsu(ctx) {
   });
 
   /* MENARA BANK MEGA TENDEAN (w120840850 — 80.5 m warm champagne-gold & dark bronze corporate HQ!) */
+  yield;
   addDet('w120840850', ({ fid, cx, cz, ring }) => {
     const H = 80.5;
     LMK.put(w1Bronze,     ext([scaleR(ring, 0.98)], -0.15, 12.0), fid);
@@ -1958,5 +1975,6 @@ export function initSudirmanKuninganGatsu(ctx) {
     });
   }
   /* Mega Kuningan towers and ring verges ride this task so the south_semanggi_scbd region streams them. */
-  initMegaKuningan(ctx);
+  yield;
+  yield* emitMegaKuningan(ctx);
 }

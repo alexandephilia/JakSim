@@ -1,3 +1,4 @@
+import {buildTwinPlaza,TWIN_COLORS,buildPaninLife,PANIN_LAWN,PANIN_TREES,TWIN_TREES,RSAB_PARKING,SLIPI_BACK_ROOFS_CURATION,buildSlipiBackRoof} from './slipi-tomang-frontage.js';
 import { runRegionalSlices } from './regional-slices.js';
 import { parkVehicle } from '../../sim/parked-cars.js';
 import * as THREE from 'three';
@@ -13,6 +14,7 @@ import { TEXTILE_ID, BATIK_GALLERY_ID, buildTextileMuseum, buildBatikGallery } f
 import { initTanahAbangCore } from './tanah-abang-core.js';
 import { initTanahAbangDistrict } from './tanah-abang-district.js';
 import { buildRusunKSTubun, initRusunKSTubunParcel, buildTubunTaxBlock, buildTubunSchool } from './ks-tubun-neighbors.js';
+import { buildWismaSlipi, buildRbiRoof, slipiAxes } from './wisma-slipi-block.js';
 import { initSlipiHarapanKitaParcels } from './slipi-harapan-kita-parcels.js';
 
 export function initTanahAbangSlipi(ctx) {
@@ -791,46 +793,22 @@ function* emitTanahAbangSlipi(ctx) {
 
     /* RSAB HARAPAN KITA MASSIVE FRONT PARKING PLAZA & TEAL PERIMETER PARCEL (x=-3332..-3294, z=66..178, sv_rsab_harapan_kita_front.png!) */
     {
-      LMK.put(matHospAsph, box(frame(-3313.0, 122.0, 0.03), 0, 0, -0.14, 38.0, 0.28, 110.0), fid);
-      /* 3 East-West wheel-stop planter islands w/ black-white kanstin, red Ixora shrubs & compact shade trees */
-      for (const iz of [84, 118, 152]) {
-        LMK.put(matAndesite, box(frame(-3313.0, iz, 0.03), 0, 0, 0.04, 30.0, 0.22, 1.4), fid);
-        for (let kx = -3327; kx <= -3299; kx += 2.2) {
-          LMK.put(((Math.round(kx / 2.2)) & 1) === 0 ? matWhiteClean : matDarkCharc, box(frame(kx, iz, 0.03), 0, 0, 0.16, 1.05, 0.14, 1.46), fid);
-        }
-        for (const sx of [-3322, -3312, -3302]) {
-          pushSlipiShrub(sx, iz, 0.03, 1.65, 0.82, 1.35, 0.72, 0.26, 0.22);
-        }
-        pushSlipiTree(-3318, iz, 'tabebuya', 0.82);
+      // Follow the mapped north/south access aisles; cars face the long rows.
+      // The compiler's road surface stays the sole carriageway owner.
+      for(const row of RSAB_PARKING)for(let k=0;k<row.count;k++){
+        const x=row.x,z=row.z+2.78*k;
+        const clear=[-2.32,2.32].every(dx=>[-1.27,1.27].every(dz=>
+          !ctx.roadNear?.(x+dx,z+dz,-1,.38)&&!ctx.inBld?.(x+dx,z+dz,.46)));
+        if(!clear)continue;
+        const fBay=frame(x,z,0);
+        LMK.put(matHospAsph,box(fBay,0,0,-.12,4.62,.206,2.72),-1);
+        LMK.put(matWhiteClean,box(fBay,0,1.31,.091,4.49,.017,.089),-1);
+        parkVehicle(ctx,x,z,row.x< -3320?0:Math.PI,.087,'car',null,{occupied:k%4!==2});
       }
-      /* 34 Parked cars/SUVs + 2 medical ambulances in crisp yellow-striped hospital parking bays (placed inside private plaza!) */
-      const carP = [matCarWhtS, matCarBlkS, matCarSlvS, matCarWhtS, matCarRedS, matCarBlkS];
-      let ci = 0;
-      for (const rz of [75, 93, 109, 127, 143, 161]) {
-        for (let px = -3326; px <= -3298; px += 4.2) {
-          LMK.put(spbuYel, box(frame(px - 2.0, rz, 0.03), 0, 0, 0.145, 0.12, 0.02, 4.6), fid);
-          if ((ci % 5) !== 3 && !ctx.inBld?.(px, rz, 1.4)) {
-            parkVehicle(ctx, px, rz, -Math.PI / 2, 0.15, ci === 1 || ci === 14 ? 'ambulance' : 'car');
-          }
-          ci++;
-        }
-      }
-      /* 2 Blue curved-roof automated parking entry/exit toll booths (pos parkir + boom gates, sv_rsab_harapan_kita_front.png left!) */
-      for (const pz of [72, 168]) {
-        const fp = frame(-3330.0, pz, 0);
-        LMK.put(spbuBlu,       box(fp, 0, 0, -0.10, 1.8, 2.35, 2.4), fid);
-        LMK.put(matWhiteClean, box(fp, 0, 0,  2.30, 3.2, 0.24, 4.4), fid);
-        LMK.put(spbuBlu,       box(fp, 0, 0,  2.54, 3.4, 0.22, 4.6), fid);
-        LMK.put(spbuRed,       box(fp, 0, 2.4, 1.05, 0.12, 0.12, 3.6), fid);
-      }
-      /* Iconic TEAL-GREEN RSAB Harapan Kita perimeter wall + green piers + white wave-wire fence & trimmed hedges along S. Parman! */
-      for (let fz = 66; fz <= 176; fz += 5.5) {
-        if (Math.abs(fz - 72) < 4.5 || Math.abs(fz - 168) < 4.5) continue;
-        LMK.put(matRsabWallGn, box(frame(-3333.5, fz, 0), 0, 0, -0.14, 0.52, 1.85, 0.52), fid);
-        LMK.put(matRsabWallGn, box(frame(-3333.5, fz + 2.75, 0), 0, 0, -0.14, 0.28, 0.92, 5.1), fid);
-        LMK.put(matAluSilver,  box(frame(-3333.5, fz + 2.75, 0), 0, 0,  0.80, 0.08, 0.90, 4.9), fid);
-        pushSlipiShrub(-3335.2, fz + 2.75, 0, 1.15, 0.72, 2.4, 0.20, 0.48, 0.18);
-      }
+      // Tree/low planting inside the two edge strips, not in the drop-off
+      // or any hospital/Parman approach. No fabricated boom gate in a lane.
+      for(const [x,z] of [[-3347,111],[-3346.5,125],[-3346.3,143],[-3335,162],[-3331,172]])
+        if(!ctx.roadNear?.(x,z,-1,2.75)&&!ctx.inBld?.(x,z,3.8))pushSlipiTree(x,z,'ketapang_tier',.86);
       /* Merah Putih Flagpole in front of RSAB main drop-off */
       LMK.put(matAluSilver,  cyl(-3292.0, 128.0, -0.12, 11.5, 0.09, 0.05, 8), fid);
       LMK.put(spbuRed,       box(frame(-3292.0, 128.0, 0), 1.2, 0, 10.6, 2.4, 0.78, 0.06), fid);
@@ -881,6 +859,7 @@ function* emitTanahAbangSlipi(ctx) {
       const safeR = safeInset(ring, 2.2) || scaleR(ring, 0.90);
       LMK.put(matCoolGrey,   ext([safeInset(ring, 1.3) || scaleR(ring, 0.93)], H - 0.35, H + 0.14), fid);
       LMK.put(matHarkitTeal, hollowParapet(ring, H - 0.30, H + 1.35, 0.16, 0.95), fid);
+      LMK.put(matAluSilver,  hollowParapet(ring, H + 1.35, H + 1.54, 0.28, 1.14), fid);
       if (boxInsideRing(safeR, o, uM - 10, vM, 11.5, 8.5)) {
         LMK.put(matDarkCharc, box(o, uM - 10, vM, H + 0.14, 11.5, 2.2, 8.5), fid);
         LMK.put(matAluSilver, box(o, uM - 10, vM, H + 2.34, 11.9, 0.22, 8.9), fid);
@@ -1147,33 +1126,20 @@ function* emitTanahAbangSlipi(ctx) {
   /* 8F) PANIN LIFE CENTER (w122159891 — sv_rsab_harapan_kita_front.png left!),
          BANK BRI S. PARMAN (w494099379 — 3 solar PV rows, sat_harapan_dharmais_zoom.png!),
          KIMIA FARMA S. PARMAN (w494099242), & KOMPLEK BI KAV. 15-16 (w120911812)! */
-  addDet('w122159891', ({ fid, ring, o, scaleR, cx, cz }) => {
-    const H = 34.0;
-    const uM = (o.u0 + o.u1) * 0.5, vM = (o.v0 + o.v1) * 0.5;
-    LMK.put(matAndesite,  ext([scaleR(ring, 1.006)], -0.18, 2.2), fid);
-    LMK.put(matW77Turq,   ext([safeInset(ring, 0.55) || scaleR(ring, 0.96)], 2.2, H - 1.2), fid);
-    for (let y = 2.2; y < H - 1.2; y += 3.9) LMK.put(matAluSilver, ext([scaleR(ring, 1.004)], y, y + 1.35), fid);
-    for (const e of edges(ring, 10)) {
-      const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
-      const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
-      for (let s = 2.4; s < e.l - 1.8; s += 4.8) LMK.put(matAluSilver, box(e.fr, s, -0.24 * outS, 2.2, 0.68, H - 3.2, 0.52), fid);
-    }
-    LMK.put(matCoolGrey,  ext([safeInset(ring, 1.2) || scaleR(ring, 0.92)], H - 0.3, H + 0.14), fid);
-    LMK.put(matAluSilver, hollowParapet(ring, H - 0.3, H + 1.25, 0.16, 0.95), fid);
-    const plSafe = safeInset(ring, 2.2) || scaleR(ring, 0.88);
-    if (boxInsideRing(plSafe, o, uM, vM, 11.0, 8.5)) LMK.put(matDarkCharc, box(o, uM, vM, H + 0.14, 11.0, 2.8, 8.5), fid);
-    const eW = pickEdgeDir(ring, cx, cz, -1, 0, 12) || longestEdges(ring, 12)[0];
-    if (eW) {
-      mountOfficialOnEdge(eW, H - 0.2, 11.5, 3.0, logoPanin, matAluSilver, fid, 0.38, 0);
-      mount3DSignOnEdge(eW, H + 1.35, 'PANIN LIFE', matWhiteClean, 1.25, 0.24, fid, 0.42);
-    }
-  });
+  addDet('w122159891', host=>buildPaninLife(ctx,host,{
+    stone:matTaCream,glass:matW77Turq,roof:matCoolGrey,metal:matAluSilver,red:spbuRed,blue:spbuBlu,
+  }));
+
+  // Aerial/ground photos show a lawn here, not a filled building or an entrance loop.
+  LMK.put(matCemLawn,ext([PANIN_LAWN],-.14,.095),-1);
+  for(const [x,z] of [...TWIN_TREES,...PANIN_TREES])
+    if (!ctx.roadNear?.(x,z,-1,2.5)&&!ctx.inBld?.(x,z,2.8))pushSlipiTree(x,z,'ketapang_tier',.92);
 
   /* Branded Commercial Parcel: BANK BRI Kantor Cabang Jakarta S. Parman (w494099379 — official BRI logo + 3D letters + 3 rooftop solar PV rows!) */
   addDet('w494099379', ({ fid, ring, o, scaleR, cx, cz }) => {
     const H = 11.2;
-    const uM = (o.u0 + o.u1) * 0.5, vM = (o.v0 + o.v1) * 0.5;
-    const briSafe = safeInset(ring, 2.0) || scaleR(ring, 0.88);
+    const { f: bankFrame, W: bankW } = slipiAxes(ctx,ring);
+    const briSafe = safeInset(ring, 1.8) || scaleR(ring, 0.87);
     LMK.put(matAndesite,   ext([scaleR(ring, 1.008)], -0.15, 0.8), fid);
     LMK.put(w1SkyGlass,    ext([safeInset(ring, 0.50) || scaleR(ring, 0.94)], 0.8, H - 1.6), fid);
     LMK.put(matWhiteClean, ext([ring], 0.8, 1.6), fid);
@@ -1182,18 +1148,25 @@ function* emitTanahAbangSlipi(ctx) {
     LMK.put(matTaOrange,   ext([scaleR(ring, 1.018)], H - 0.35, H + 0.10), fid);
     LMK.put(matCoolGrey,   ext([safeInset(ring, 1.1) || scaleR(ring, 0.90)], H - 0.2, H + 0.14), fid);
     LMK.put(matWhiteClean, hollowParapet(ring, H - 0.1, H + 0.95, 0.14, 0.80), fid);
-    /* Exact 3 polygon-verified rows of rooftop solar PV panels (sat_harapan_dharmais_zoom.png!) */
-    for (const dv of [-5.2, 0, 5.2]) {
-      if (boxInsideRing(briSafe, o, uM, vM + dv, 15.5, 2.8)) {
-        LMK.put(matPolriNavy, box(o, uM, vM + dv, H + 0.42, 15.5, 0.14, 2.8), fid);
-        LMK.put(matAluSilver, box(o, uM, vM + dv, H + 0.16, 15.2, 0.26, 0.18), fid);
-      }
+    // Three dark east-west rows in the northern roof zone (aerial);
+    // equipment identity and the panel count are not known.
+    for (const v of [-11,-6,-1]) {
+      const width=Math.min(18.4,bankW*1.58);
+      if (!boxInsideRing(briSafe,bankFrame,0,v,width,2.15)) continue;
+      LMK.put(matAluSilver,box(bankFrame,0,v,H+.14,width-1.2,.24,1.20),fid);
+      LMK.put(matPolriNavy,box(bankFrame,0,v,H+.38,width,.13,2.15),fid);
     }
     const eE = pickEdgeDir(ring, cx, cz, 1, 0, 10) || longestEdges(ring, 10)[0];
     if (eE) {
-      const fCan = frame(eE.mx + eE.ox * 3.0, eE.mz + eE.oz * 3.0, Math.atan2(eE.oz, eE.ox));
-      LMK.put(spbuBlu,       box(fCan, 0, 0, 4.15, 5.8, 0.42, 12.0), fid);
-      LMK.put(matTaOrange,   box(fCan, 2.9, 0, 4.22, 0.14, 0.24, 12.0), fid);
+      const fCan = frame(eE.mx + eE.ox * 1.65, eE.mz + eE.oz * 1.65, Math.atan2(eE.oz, eE.ox));
+      // Framed inset upper glazing on the east frontage, not wrap-around
+      // stripes alone. Keep the mapped vehicle loop open underneath.
+      for(const dz of [-12.0,-6.0,0,6.0,12.0]){
+        LMK.put(matWhiteClean,box(fCan,-1.78,dz,1.58,.40,7.44,.48),fid);
+      }
+      LMK.put(matWhiteClean,box(fCan,0,0,4.15,3.8,.42,11.4),fid);
+      LMK.put(spbuBlu,box(fCan,1.91,0,4.15,.15,.42,11.4),fid);
+      LMK.put(matTaOrange,box(fCan,2.00,0,4.15,.10,.09,11.4),fid);
       const [tx, tz] = fCan.P(7.5, -7.2);
       if (!ctx.roadNear?.(tx, tz, -1, 1.0)) {
         LMK.put(spbuBlu,     box(frame(tx, tz, 0), 0, 0, -0.10, 0.55, 6.4, 1.65), fid);
@@ -1215,6 +1188,15 @@ function* emitTanahAbangSlipi(ctx) {
     LMK.put(matTaOrange,   ext([scaleR(ring, 1.018)], H - 0.55, H + 0.08), fid);
     LMK.put(matCoolGrey,   ext([safeInset(ring, 1.0) || scaleR(ring, 0.90)], H - 0.15, H + 0.14), fid);
     LMK.put(matWhiteClean, hollowParapet(ring, H - 0.1, H + 0.85, 0.14, 0.75), fid);
+    // The pharmacy has two levels (UI field report); a ground-floor shop
+    // entrance is distinct from the upper consultation windows.
+    const {f: kf,W: kw,D: kd}=slipiAxes(ctx,ring);
+    LMK.put(matWhiteClean,box(kf,kw-.9,0,3.25,1.05,.48,2*kd-1.4),fid);
+    for(const v of [-.78,-.36,.36,.78].map(t=>t*kd)){
+      LMK.put(matWhiteClean,box(kf,kw-.92,v,.58,.60,5.32,.48),fid);
+    }
+    LMK.put(matCoolGrey,box(kf,kw+.52,0,2.96,2.26,.27,6.6),fid);
+    for(const v of [-1.48,1.48])LMK.put(matAluSilver,box(kf,kw-.33,v,.55,.14,2.4,.16),fid);
     const eE = pickEdgeDir(ring, cx, cz, 1, 0, 10) || longestEdges(ring, 10)[0];
     if (eE) {
       mountOfficialOnEdge(eE, H - 0.95, 8.2, 2.0, logoKimiaF, matWhiteClean, fid, 0.36, 0);
@@ -1227,7 +1209,7 @@ function* emitTanahAbangSlipi(ctx) {
      terracotta hipped roof WITH 6 evenly spaced rooftop skylight/vent openings along ridge,
      cream-pier + pyramid-cap + black spear-iron perimeter fence, NORTH driveway entrance gate w/
      boom barrier, concrete guardhouse w/ orange water tank, curved `KAV 15-16 RBI SLIPI` monument wall,
-     and official Bank Indonesia plaque + north outdoor basketball court!) */
+     and Bank Indonesia plaque. The north access crosses the treed grounds; see the Slipi dossier.) */
   addDet('w120911812', ({ fid, ring, scaleR, cx, cz }) => {
     const H = 8.2;
     LMK.put(matAndesite,  ext([scaleR(ring, 1.008)], -0.15, 0.8), fid);
@@ -1239,18 +1221,8 @@ function* emitTanahAbangSlipi(ctx) {
       for (let s = 2.4; s < e.l - 1.8; s += 5.4) LMK.put(matTaCream, box(e.fr, s, -0.22 * outS, 0.8, 0.56, H - 1.3, 0.46), fid);
     }
     LMK.put(matTaCream,   ext([scaleR(ring, 1.018)], H - 0.6, H + 0.14), fid);
-    LMK.put(matTerra,     polyLimasan(scaleR(ring, 1.045), H + 0.12, 3.8, 0.45, 3.2, 4), fid);
-    // 6 evenly spaced square/rectangular light-grey rooftop skylight/vent openings along the ridge (exact sat view!)
-    const fBi = frame(cx, cz, dominantWallAngle(ring));
-    for (let k = -2.5; k <= 2.5; k += 1.0) {
-      const dv = k * 14.5;
-      LMK.put(matWhiteClean, box(fBi, 0, dv, H + 2.85, 3.6, 0.72, 3.6), fid);
-      LMK.put(w1SkyGlass,    box(fBi, 0, dv, H + 3.55, 2.9, 0.14, 2.9), fid);
-    }
-    // Ridge beam cap
-    LMK.put(matAluSilver, box(fBi, 0, 0, H + 3.75, 0.42, 0.24, 84.0), fid);
-
-    // Perimeter fence along S. Parman west — leaves OPEN north driveway gate gap (z = 428..444)!
+    buildRbiRoof(ctx,{fid,ring},{tile:matDharmClay,dark:matDarkCharc},H);
+    // The two fence runs leave the mapped RBI driveway open.
     for (let fz = 446; fz <= 544; fz += 5.2) {
       if (ctx.roadNear?.(-3414.5, fz, -1, 0.8)) continue;
       LMK.put(matTaCream,   box(frame(-3414.5, fz, 0), 0, 0, -0.12, 0.48, 2.15, 0.48), fid);
@@ -1261,11 +1233,11 @@ function* emitTanahAbangSlipi(ctx) {
     }
     // North entrance driveway gate (Jl. Inspeksi Slipi): open black gates, striped boom barrier,
     // flat-roofed concrete guardhouse w/ orange water tank, & curved `KAV 15-16 RBI SLIPI` monument wall!
-    const fGate = frame(-3416.5, 437.5, 0);
-    LMK.put(matHospAsph,  box(fGate, -8.0, 0, -0.14, 22.0, 0.22, 10.8), fid); // entry driveway apron
+    const fGate = frame(-3418.5, 413.5, -0.041);
+    // The actual east-west driveway is owned by w759553250 / w556968491.
     LMK.put(matDarkCharc, box(fGate,  0.2, -5.0, 0.0, 0.16, 1.85, 3.2), fid); // open black gate leaf S
     LMK.put(matDarkCharc, box(fGate,  0.2,  5.0, 0.0, 0.16, 1.85, 3.2), fid); // open black gate leaf N
-    LMK.put(spbuYel,      box(fGate, -1.6,  0.0, 1.02, 0.12, 0.12, 5.4), fid); // boom barrier
+    LMK.put(spbuYel,      box(fGate, -1.6, -3.3, 0.28, 0.14, 3.8, 0.14), fid); // raised barrier outside the lane
     // Guardhouse (pos satpam) north of gate with orange rooftop water tank
     LMK.put(matCoolGrey,  box(fGate, -3.2, -8.0, -0.14, 3.4, 2.85, 3.2), fid);
     LMK.put(matAluSilver, box(fGate, -3.2, -8.0,  2.70, 4.0, 0.22, 3.8), fid);
@@ -1372,7 +1344,7 @@ function* emitTanahAbangSlipi(ctx) {
       [-3260, 492, 'ketapang_tier', 0.96], [-3240, 492, 'tabebuya', 0.94],      [-3200, 492, 'palem', 0.98],
       [-3180, 520, 'ketapang_tier', 0.96], [-3180, 550, 'tabebuya_yel', 0.94],  [-3255, 552, 'glodokan', 0.96],
       [-3255, 590, 'palem', 0.98],         [-3255, 640, 'ketapang_tier', 0.96], [-3255, 680, 'tabebuya', 0.94],
-      [-3440, 390, 'ketapang_tier', 0.96], [-3440, 420, 'tabebuya', 0.94],      [-3460, 550, 'palem', 0.98],
+      [-3460, 550, 'palem', 0.98],
       [-3460, 580, 'ketapang_tier', 0.96], [-3460, 650, 'tabebuya_yel', 0.94],  [-3460, 680, 'glodokan', 0.96],
     ];
     yield;
@@ -1603,45 +1575,17 @@ function* emitTanahAbangSlipi(ctx) {
     }
   });
 
-  /* Wisma Slipi (w121243102, 58 m — GREEN ROOFTOP HELIPAD 'H' pas di tapak 25.5 m + screened chillers + 3D `WISMA SLIPI` + Smartfolks Coffee patio!) */
-  addDet('w121243102', ({ r, fid, ring, o, scaleR, cx, cz }) => {
-    const H = r.h;
-    const fWs = frame(cx, cz, dominantWallAngle(ring));
-    LMK.put(matAndesite, ext([scaleR(ring, 1.008)], -0.15, 2.4), fid);
-    LMK.put(matW77DarkG, ext([safeInset(ring, 0.48) || scaleR(ring, 0.95)], 2.4, H - 1.4), fid);
-    for (let y = 2.4; y < H - 1.4; y += 3.6) LMK.put(w1Champ, ext([ring], y, y + 1.65), fid);
-    for (const e of edges(ring, 10)) {
-      const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
-      const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
-      for (let s = 2.4; s < e.l - 1.8; s += 5.0) LMK.put(w1Champ, box(e.fr, s, -0.22 * outS, 2.4, 0.58, H - 3.6, 0.46), fid);
-    }
-    LMK.put(matCoolGrey,   ext([safeInset(ring, 1.2) || scaleR(ring, 0.92)], H - 0.35, H + 0.14), fid);
-    LMK.put(w1Champ,       hollowParapet(ring, H - 0.30, H + 1.25, 0.16, 0.95), fid);
-    /* Helipad hijau 'H' berukuran pas (12.5 x 12.5 m) di bagian utara atap + chiller penthouse di selatan */
-    LMK.put(matCemLawn,    box(fWs, -10.0, 0, H + 0.16, 12.8, 0.18, 12.8), fid);
-    const [hx, hz] = fWs.P(-10.0, 0);
-    LMK.put(matWhiteClean, new THREE.RingGeometry(4.0, 4.6, 24).rotateX(-Math.PI / 2).translate(hx, H + 0.38, hz), fid);
-    LMK.put(matWhiteClean, box(fWs, -10.0, -1.3, H + 0.36, 4.2, 0.06, 0.68), fid);
-    LMK.put(matWhiteClean, box(fWs, -10.0,  1.3, H + 0.36, 4.2, 0.06, 0.68), fid);
-    LMK.put(matWhiteClean, box(fWs, -10.0,  0.0, H + 0.36, 0.68, 0.06, 3.0), fid);
-    LMK.put(matCoolGrey,   box(fWs,  12.0,  0.0, H + 0.16, 11.5, 2.65, 9.2), fid);
-    LMK.put(matAluSilver,  box(fWs,  12.0,  0.0, H + 2.80, 11.9, 0.22, 9.6), fid);
-    LMK.put(spireM,        cyl(...fWs.P(12.0, 0), H + 3.0, 9.5, 0.20, 0.06, 6), fid);
-    const eE = pickEdgeDir(ring, cx, cz, 1, 0, 16);
-    if (eE) {
-      const fPat = frame(eE.mx + eE.ox * 4.5, eE.mz + eE.oz * 4.5, Math.atan2(eE.oz, eE.ox));
-      LMK.put(woodLM, box(fPat, 0, 0, 0.12, 6.4, 0.14, 16.0), fid);
-      for (const dv of [-5.2, 0, 5.2]) {
-        const [px, pz] = fPat.P(0, dv);
-        if (!ctx.roadNear?.(px, pz, -1, 1.0)) {
-          LMK.put(matAluSilver,  cyl(px, pz, 0.24, 2.4, 0.05, 0.05, 6), fid);
-          LMK.put(matTaCream,    new THREE.ConeGeometry(1.5, 0.5, 8).translate(px, 2.72, pz), fid);
-          LMK.put(matDarkCharc,  cyl(px, pz, 0.85, 0.08, 0.55, 0.55, 8), fid);
-        }
-      }
-      mount3DSignOnEdge(eE, H + 0.05, 'WISMA SLIPI', matDarkCharc, 1.45, 0.28, fid, 0.48);
-    }
-  });
+  const slipiBronzeGlazing=archGlassPBR(new THREE.MeshStandardMaterial({
+    color:0x535254,roughness:.23,metalness:.16,...w1PO,
+  }),'slipiRibbonGlass',{floorH:3.55,bayW:1.55,envBoost:1.38,nightLit:.80});
+  const slipiRoofSage=archSolidPBR(new THREE.MeshStandardMaterial({
+    color:0xa4ae85,roughness:.84,metalness:.04,
+  }),'slipiRoofSage',{scale:.52,wetK:.18});
+  // Operator frontage and aerial marker: deliberately independent of hospital kit.
+  addDet('w121243102', host => buildWismaSlipi(ctx, host, {
+    glass: slipiBronzeGlazing, pearl: matWhiteClean, silver: matAluSilver, dark: matDarkCharc,
+    sage: slipiRoofSage, stone: matCoolGrey,
+  }));
 
   yield;
   addDet('w122160048', ({ r, fid, ring, scaleR, cx, cz }) => {
@@ -1939,20 +1883,20 @@ function* emitTanahAbangSlipi(ctx) {
     }
   });
 
-  /* G) HOTEL TWIN PLAZA TOMANG (w122160058, 88 m) & JAKARTA INTERNATIONAL TOWER (w1331293709, 84 m) */
-  addDet('w122160058', ({ r, fid, ring, scaleR, cx, cz }) => {
-    const H = r.h;
-    LMK.put(matAndesite,  ext([scaleR(ring, 1.008)], 0, 3.5), fid);
-    LMK.put(w1Champ,      ext([scaleR(ring, 0.992)], 3.5, H - 2.4), fid);
-    for (let y = 7.5; y < H - 3.0; y += 3.6) LMK.put(matW77DarkG, ext([scaleR(ring, 0.999)], y, y + 1.65), fid);
-    LMK.put(matTaCream,   ext([scaleR(ring, 1.032)], H - 2.6, H + 1.0), fid);
-    LMK.put(matTerra,     ext([scaleR(ring, 0.72)], H + 1.0, H + 5.2), fid);
-    const es = longestEdges(ring, 12);
-    if (es[0]) {
-      const tpSign = makeLabelSign('twinPlazaSign', 'TWIN PLAZA HOTEL', 'TOMANG · JAKARTA', '#6e3426', '#f7e5be', '#d8b454');
-      for (const eg of es.slice(0, 2)) placeSignOnEdge(eg, cx, cz, H - 0.8, Math.min(20, eg.l * 0.75), 3.2, tpSign, 1.35);
-    }
-  });
+  /* G) Twin Plaza: joined development, two separate towers at Kav. 93–94. */
+  const twinMats={
+    socle:matCoolGrey,glass:matW77DarkG,white:matWhiteClean,dark:matDarkCharc,
+    ribbon:TWIN_COLORS.map((color,i)=>archSolidPBR(new THREE.MeshStandardMaterial({
+      color,roughness:.52,metalness:.10,
+    }),'twinPlazaRibbon'+i,{scale:.4,wetK:.19})),
+  };
+  addDet('w122159970',site=>buildTwinPlaza(ctx,site,twinMats,false));
+  addDet('w122160058',site=>buildTwinPlaza(ctx,site,twinMats,true));
+  for(const [id,roof] of Object.entries(SLIPI_BACK_ROOFS_CURATION))addDet(id,site=>buildSlipiBackRoof(ctx,site,{
+    base:matAndesite,wall:matTaCream,tile:matDharmClay,ash:matCoolGrey,
+  },roof));
+
+  /* Jakarta International Tower is across the interchange, not one of these two. */
   addDet('w1331293709', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h;
     LMK.put(matAndesite,  ext([scaleR(ring, 1.008)], 0, 3.2), fid);
@@ -2188,6 +2132,7 @@ function* emitTanahAbangSlipi(ctx) {
 
   /* Ultra-detailing parsel, kampus RSAB/RSJPD/Dharmais, menara Slipi, gedung parkir, & 3 kampus sekolah besar! */
   initSlipiHarapanKitaParcels(ctx, {
+    slipiRoofSage, matCemLawn,
     matTaCream, matTaOrange, matAluSilver, matHarkitTeal, matPeninPeach, matW77DarkG, matW77Turq,
     matPolriNavy, matDharmBrick, matDharmClay, matRsabWallGn, matHospAsph,
     matCarWhtS, matCarBlkS, matCarSlvS, matCarRedS,

@@ -1,0 +1,5029 @@
+{
+  "meta": {
+    "schema": "jaksim-public-facilities-v1",
+    "sources": [
+      "osm_world",
+      "overture_places",
+      "dki_gulkarmat_registry",
+      "polri_jakpus_registry",
+      "dinkes_dki_registry"
+    ],
+    "total": 500,
+    "officialSnapped": 6,
+    "counts": {
+      "polisi": 60,
+      "damkar": 10,
+      "puskesmas": 39,
+      "klinik_apotek": 63,
+      "rumah_sakit": 328
+    }
+  },
+  "facilities": [
+    {
+      "id": "ov_4b47953cba",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Polsek Metro Menteng",
+      "x": 1118.5,
+      "z": 1332.8,
+      "source": "polri_jakpus_registry",
+      "provenance": "verified",
+      "snapDistM": 23.7
+    },
+    {
+      "id": "r7389739",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Mess Polisi Wanita Polda Metro Jaya",
+      "x": -1891.1,
+      "z": 2529,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w1214084114",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Halte Polda Metro Jaya",
+      "x": -1909.5,
+      "z": 4144.9,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w1274417608",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Gedung Bhayangkara",
+      "x": -2695.5,
+      "z": 6056.2,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w1514023981",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Polsubsektor Sarinah",
+      "x": -361,
+      "z": 526.1,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w155115829",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Kantor Polisi Sektor Metro Tanah Abang",
+      "x": -1973.5,
+      "z": 1884,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w156909662",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi Grogol",
+      "x": -3988.8,
+      "z": -1908,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w156915162",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Polri Sektor Palmerah Polsubsektor Jati Pulo",
+      "x": -2512.1,
+      "z": -1038.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157344172",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -98,
+      "z": 6298,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w157344788",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -1707.8,
+      "z": 4501.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157349952",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi Senopati",
+      "x": -1629.8,
+      "z": 5503.6,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157350384",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -2674.8,
+      "z": 6111,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w157351766",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -94,
+      "z": 6313.3,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w157356464",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -2872.2,
+      "z": 6047.6,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w202098820",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -2738.3,
+      "z": 6153.5,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w202098822",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -2960.6,
+      "z": 6137.8,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w202098823",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -2879.4,
+      "z": 6158.3,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w202098824",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -2669.8,
+      "z": 6157.5,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w202098825",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -2610.9,
+      "z": 6072.9,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w28715334",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -1854.2,
+      "z": 4282.7,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w481921935",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -23.8,
+      "z": 6105.6,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w481969931",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -1661.1,
+      "z": 4321.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w483581794",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": 1079.5,
+      "z": 930.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w484472376",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Polsubsektor Patrajasa",
+      "x": 824.5,
+      "z": 5341.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w484492768",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Sub Sektor Gema Kuningan",
+      "x": 839,
+      "z": 4361.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w484692107",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Polsubsektor Mega Kuningan",
+      "x": -175.3,
+      "z": 4567.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w486548562",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Kantor Polisi Sub. Sektor Menteng Dalam",
+      "x": 998,
+      "z": 5689.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w487637905",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Polsek Metropolitan Setiabudi",
+      "x": -172.9,
+      "z": 3056.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w491571543",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Kantor Polisi Sektor Kampung Bali",
+      "x": -1018.6,
+      "z": 265,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492512034",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Polsek Metropolitan Gambir",
+      "x": -1725.3,
+      "z": -300.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492945068",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Polsubsektor Pasar Tanah Abang",
+      "x": -1609.4,
+      "z": 712.9,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492962057",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Badan Penasihatan Pembinaan dan Pelestarian Perkawinan",
+      "x": -1456.4,
+      "z": 1745.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492962104",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Kantor Polisi Thamrin City",
+      "x": -1276.4,
+      "z": 1447.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492962220",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polantas Polsek Metro Tanah Abang",
+      "x": -1389.5,
+      "z": 1892.6,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492969263",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "POLSEK Palmerah",
+      "x": -4205.7,
+      "z": 2620.7,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w493653295",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -1710.4,
+      "z": -379.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w494561851",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Polsek Palmerah Polsektor Kemanggisan",
+      "x": -3929.9,
+      "z": 42.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w496025657",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Kantor Polisi Sub. Sektor Gelora",
+      "x": -3403.5,
+      "z": 2868.9,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w497085032",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -2028,
+      "z": 1941.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w497089940",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Kepolisian Negara RI",
+      "x": -2573.6,
+      "z": 1380.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w497089957",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Polres Metropolitan Jakarta Barat",
+      "x": -3257.6,
+      "z": 1255,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w497090175",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Kepolisian Daerah Metro Jaya Direktorat Sabhara Unit Satwa K-9",
+      "x": -2531.8,
+      "z": 1295.1,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w497090440",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Sat Brimob Polda Metro Jaya",
+      "x": -2656.9,
+      "z": 1299.1,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w497090725",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Polsek Palmerah Polsubsektor Petamburan",
+      "x": -2650,
+      "z": 1565.6,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w497536140",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -4221.4,
+      "z": 2606.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w498490201",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -3821.6,
+      "z": 1049.1,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w498498938",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -2711.6,
+      "z": 6189.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w498498939",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -2860.9,
+      "z": 6108.6,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w498498940",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -2835.4,
+      "z": 6116.5,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w498510273",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -2708.3,
+      "z": 6110.3,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w500845396",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Balai RW 01",
+      "x": -1591.3,
+      "z": 3329.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w501869768",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Polsek Metro Tanah Abang",
+      "x": -1487.5,
+      "z": 2755.5,
+      "source": "polri_jakpus_registry",
+      "provenance": "verified",
+      "snapDistM": 24.7
+    },
+    {
+      "id": "w506872167",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -1982.1,
+      "z": 1921.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w512603745",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Polres Metropolitan Jakarta Selatan",
+      "x": -4217.1,
+      "z": 6400,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w515218163",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Polsubsektor Citraland",
+      "x": -4430.5,
+      "z": -1794.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w515415643",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Polsek Tanjung Duren",
+      "x": -4223.3,
+      "z": -1064.6,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w516575493",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Komisi Kepolisisan Nasional",
+      "x": -2292.8,
+      "z": 6620,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w518483333",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Polsub Sektor Tomang",
+      "x": -3210.9,
+      "z": -1884.4,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w750298723",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Pos Polisi",
+      "x": -2603.3,
+      "z": 6143.9,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w750298724",
+      "civicKind": 1,
+      "kind": "polisi",
+      "name": "Gedung Presisi",
+      "x": -2740.5,
+      "z": 6085.6,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "ov_5b7aac465b",
+      "civicKind": 2,
+      "kind": "damkar",
+      "name": "Pos Damkar Sektor Tanah Abang",
+      "x": -807.5,
+      "z": -1038.3,
+      "source": "dki_gulkarmat_registry",
+      "provenance": "verified",
+      "snapDistM": 8.2
+    },
+    {
+      "id": "w155105677",
+      "civicKind": 2,
+      "kind": "damkar",
+      "name": "Pos Pemadam Kebakaran Kebon Melati",
+      "x": -1446,
+      "z": 1823,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w156922063",
+      "civicKind": 2,
+      "kind": "damkar",
+      "name": "Suku Dinas Pemadam Kebakaran Jakarta Barat",
+      "x": -4396,
+      "z": -1131.1,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w485762788",
+      "civicKind": 2,
+      "kind": "damkar",
+      "name": "Pos Damkar",
+      "x": 1108.8,
+      "z": 3910.3,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w487378579",
+      "civicKind": 2,
+      "kind": "damkar",
+      "name": "Pos Damkar",
+      "x": -2437.9,
+      "z": 1151.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w491571747",
+      "civicKind": 2,
+      "kind": "damkar",
+      "name": "Pos Pemadam Kebakaran Tanah Abang",
+      "x": -1546.1,
+      "z": 525.9,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492969152",
+      "civicKind": 2,
+      "kind": "damkar",
+      "name": "Pos Balakar Kelurahan Palmerah",
+      "x": -3877.5,
+      "z": 2119,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w495395080",
+      "civicKind": 2,
+      "kind": "damkar",
+      "name": "Pos Pemadam Kebakaran Kota Bambu Selatan",
+      "x": -1958.6,
+      "z": 373.6,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w497061688",
+      "civicKind": 2,
+      "kind": "damkar",
+      "name": "Pos Pemadan Kebakaran Bendungan Hilir",
+      "x": -2079,
+      "z": 1999.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w501876180",
+      "civicKind": 2,
+      "kind": "damkar",
+      "name": "Sudin Gulkarmat Jakarta Pusat",
+      "x": -1619,
+      "z": -1948.8,
+      "source": "dki_gulkarmat_registry",
+      "provenance": "verified",
+      "snapDistM": 16.6
+    },
+    {
+      "id": "ov_c09e18f14f",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kecamatan Tanah Abang",
+      "x": -1412.4,
+      "z": 3078.6,
+      "source": "dinkes_dki_registry",
+      "provenance": "verified",
+      "snapDistM": 29.5
+    },
+    {
+      "id": "w155111936",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kampung Bali",
+      "x": -1152.5,
+      "z": 221.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w155115831",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kelurahan Bendungan Hilir",
+      "x": -2102.3,
+      "z": 2558.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w156915093",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Jati Pulo",
+      "x": -2617,
+      "z": -739,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w156915145",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kecamatan Palmerah",
+      "x": -2127.3,
+      "z": -419.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w156917697",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kemanggisan",
+      "x": -3474.9,
+      "z": 887.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w156919221",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kota Bambu Selatan",
+      "x": -2222.8,
+      "z": 305.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w156919222",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kota Bambu Utara",
+      "x": -2055.6,
+      "z": -33,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w156926495",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kelurahan Tomang",
+      "x": -2975.9,
+      "z": -967.1,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w156928904",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas 1",
+      "x": -2760.3,
+      "z": 979.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w156928905",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas 2 Kelurahan Slipi",
+      "x": -2759.4,
+      "z": 1505.6,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157344194",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kec. Mampang Prapatan",
+      "x": -67.3,
+      "z": 6317.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157344277",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kelurahan Setia Budi",
+      "x": -388.8,
+      "z": 2743,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157344791",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Senayan",
+      "x": -1627.5,
+      "z": 4872.4,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157347072",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Petogogan",
+      "x": -2022.1,
+      "z": 7069,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157349957",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kel Rawa Barat & Rumah Bersalin Kec Kebayoran Baru",
+      "x": -2219.9,
+      "z": 6043.4,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157354416",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kecamatan Kebayoran Baru",
+      "x": -2430.8,
+      "z": 7044.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157357651",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Karet",
+      "x": -356.9,
+      "z": 3362.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157358535",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas dan Rumah Bersalin Kecamatan Setiabudi",
+      "x": 696.4,
+      "z": 2580.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157361268",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kelurahan Gunung",
+      "x": -4114.3,
+      "z": 6235.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157363123",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas kelurahan Pela Mampang II",
+      "x": -1136,
+      "z": 6750.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w315571742",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kelurahan Petamburan",
+      "x": -2118.9,
+      "z": 1389.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w334969004",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kelurahan Karet Tengsin",
+      "x": -1367.4,
+      "z": 3153.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w482164203",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Karet Kuningan",
+      "x": -151.3,
+      "z": 3735.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w482198038",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kuningan Barat",
+      "x": -967.9,
+      "z": 5911,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w485778809",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Mampang Prapatan",
+      "x": 806.9,
+      "z": 6776,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w487354384",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Gelora",
+      "x": -3429,
+      "z": 3053.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492535914",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kelurahan Cideng",
+      "x": -2238.3,
+      "z": -1201.4,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492969155",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kelurahan Palmerah I",
+      "x": -3996.5,
+      "z": 1943.6,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492969259",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kecamatan Palmerah",
+      "x": -4275.3,
+      "z": 2707,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w494153277",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kelurahan Petojo Selatan",
+      "x": -1449.4,
+      "z": -745.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w496078570",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Petojo Utara",
+      "x": -1620.5,
+      "z": -1744.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w496643323",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kecamatan Gambir",
+      "x": -917.3,
+      "z": -1407.9,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w496643325",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kecamatan Gambir",
+      "x": -742.4,
+      "z": -1080.6,
+      "source": "dinkes_dki_registry",
+      "provenance": "verified",
+      "snapDistM": 5.4
+    },
+    {
+      "id": "w497085047",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Tanah Abang",
+      "x": -1864.3,
+      "z": 2049.1,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w498440391",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Grogol Utara II",
+      "x": -4102.8,
+      "z": 2883.9,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w517607392",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kelurahan Kramat Pela",
+      "x": -4063.5,
+      "z": 6796.6,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w518301888",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Tomang",
+      "x": -3159.3,
+      "z": -1209.6,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w519500174",
+      "civicKind": 3,
+      "kind": "puskesmas",
+      "name": "Puskesmas Kelurahan Selong",
+      "x": -2422.8,
+      "z": 5407.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w121551457",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Kimia Farma",
+      "x": 922.8,
+      "z": -1796.1,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w155097928",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Poliklinik KOMPAS",
+      "x": -3650.9,
+      "z": 3038.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157354401",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Tribrata",
+      "x": -2834.1,
+      "z": 6962.6,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w162657890",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Rumah Bersalin",
+      "x": -1640,
+      "z": 2396.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w246277533",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Bhakti Husada",
+      "x": -1292,
+      "z": 5702.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w314213768",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Apotek",
+      "x": -1919,
+      "z": 6483.4,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w314213773",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Sam Marie",
+      "x": -1833.8,
+      "z": 6714.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w314213774",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik dan Laboratorium Biotest",
+      "x": -1964.6,
+      "z": 6713.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w314213775",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik",
+      "x": -1910.1,
+      "z": 6487.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w315562267",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Selasih",
+      "x": -2100.3,
+      "z": 1598,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w315571707",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Apotek Antasari",
+      "x": -2407.5,
+      "z": 1023,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w315571736",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Poliklinik Yasmin",
+      "x": -2015,
+      "z": 782.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w316898744",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Sakura 24 jam",
+      "x": -2919.8,
+      "z": 1845.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w318796444",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Prodia Women's Health Center",
+      "x": -1675.3,
+      "z": 6085.1,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w391309467",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Apotek Potenza",
+      "x": -1855.8,
+      "z": 5332.9,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w427926265",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Prodia",
+      "x": -2221.8,
+      "z": 6076.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w481718313",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Utama Aestheglow",
+      "x": -22.1,
+      "z": 2101,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w481765425",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Sudirman Medical Centre",
+      "x": -42,
+      "z": 2770.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w482171551",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Pratama Alyfaruqali",
+      "x": -1053,
+      "z": 5609.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w482173146",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Apotik Setia Budhi",
+      "x": -60.1,
+      "z": 2864,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w482368232",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Guntur",
+      "x": 1057,
+      "z": 2709.4,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w485245906",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Pondok Karya",
+      "x": -622.8,
+      "z": 6479.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w487638533",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Utama ESTI",
+      "x": -1284.1,
+      "z": 6784.4,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w491571533",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Posyandu Puspitasari",
+      "x": -960.4,
+      "z": 127.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492512035",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Hati",
+      "x": -1852,
+      "z": -492.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492544437",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Pela 9",
+      "x": -2037.4,
+      "z": -1414,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492945082",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Posyandu Nuri",
+      "x": -1120.5,
+      "z": 617.9,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492962140",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Citra Medika",
+      "x": -1466.2,
+      "z": 1181.4,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492962147",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Daar Shifa",
+      "x": -1403.3,
+      "z": 1309.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492962153",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Mitra II (Al Afiat)",
+      "x": -1489.9,
+      "z": 1297.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492969154",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Pratama Yakrija",
+      "x": -4408.3,
+      "z": 2270.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w493633438",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik",
+      "x": -3622.5,
+      "z": 1986.3,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w493633441",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik",
+      "x": -3624.6,
+      "z": 1967.3,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w493633444",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik",
+      "x": -3647.3,
+      "z": 1986.4,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w494099167",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Yakrija Utama",
+      "x": -4122.4,
+      "z": 1165.9,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w494099242",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Kimia Farma",
+      "x": -3445.5,
+      "z": 270.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w494108449",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Erha Clinic Kemanggisan",
+      "x": -4043.3,
+      "z": 697,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w494561845",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Kemanggisan",
+      "x": -4072,
+      "z": 659.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w496040955",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Setia",
+      "x": -2898.1,
+      "z": -1965.9,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w496829569",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Griya Medika",
+      "x": -2861.8,
+      "z": 1793.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w496829666",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Pratama Bethel",
+      "x": -2298,
+      "z": 1381.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w496829743",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Posyandu",
+      "x": -2770.5,
+      "z": 2118.6,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w497064887",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Indrayana",
+      "x": -1162,
+      "z": -786.1,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w497089938",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Mischa Medika",
+      "x": -2334.5,
+      "z": 705,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w497089941",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Kimia Farma",
+      "x": -2422,
+      "z": 934,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w497108750",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Ibnu Sina Medika",
+      "x": -2056.2,
+      "z": -235.1,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w498495899",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Aditya",
+      "x": -2696.5,
+      "z": 6533.1,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w498695619",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Umum Yasmin",
+      "x": -4114.5,
+      "z": 3694,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w500845593",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Pratama Benhil",
+      "x": -1725,
+      "z": 3072.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w500845640",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Posyandu",
+      "x": -1837,
+      "z": 2251.9,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w507446727",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Rumah Bersalin Bidan Nyonya Nani Sukarna",
+      "x": -4178.6,
+      "z": 2339.7,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w512181349",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik",
+      "x": -3959.5,
+      "z": 5297.9,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w512181477",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik",
+      "x": -3942.9,
+      "z": 5261.4,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w516566469",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Pratama GPIB Effatha",
+      "x": -2730.1,
+      "z": 6852.2,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w516575491",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Balkesmas STIK-PTIK",
+      "x": -2251.1,
+      "z": 6632.9,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w517852078",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Fisioterapi Sasana Husada",
+      "x": -3713.6,
+      "z": 6276.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w519500165",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Utama Tiara",
+      "x": -1678,
+      "z": 5445.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w519500173",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Posyandu",
+      "x": -2436.5,
+      "z": 5415.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w520225647",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Pratama Sarana Sehat Sejahtera",
+      "x": -4123,
+      "z": 5994.4,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w520225649",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Mata Mayestik",
+      "x": -4131.9,
+      "z": 5980.2,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w523564629",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Posyandu Sedap Malam",
+      "x": -2109,
+      "z": 6471.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w523564637",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Klinik Cikajang",
+      "x": -1853.8,
+      "z": 6166.4,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w528332269",
+      "civicKind": 4,
+      "kind": "klinik_apotek",
+      "name": "Salon & Clinic Roger's",
+      "x": -2189,
+      "z": 5909.9,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "r15726125",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 1135,
+      "z": -816.3,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "r19249154",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 1062.4,
+      "z": -812.1,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "r19249155",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 1125.7,
+      "z": -750.2,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "r7190278",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "SMA Tarakanita 1 & SMK Tarakanita",
+      "x": -1679.1,
+      "z": 6889.7,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "r7319357",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 984,
+      "z": -579.4,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w104760622",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Menara Caraka",
+      "x": -238.7,
+      "z": 4717.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w1162704308",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 1101.7,
+      "z": -709.4,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w119772913",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3013.1,
+      "z": 4265.4,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w120840852",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Telkom Indonesia",
+      "x": -992.9,
+      "z": 5133.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w1210306352",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -4057.7,
+      "z": -32,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w121129268",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit MMC",
+      "x": 544.3,
+      "z": 4024.9,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w121158372",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Granadi",
+      "x": 674.8,
+      "z": 5219.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w121158399",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Palma One",
+      "x": 709.8,
+      "z": 4884.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w121158405",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Tempo Pavillion 1",
+      "x": 569.2,
+      "z": 4940.1,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w1213999348",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Halte RSPAD",
+      "x": 1025.3,
+      "z": -898.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w121551481",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Prima Graha Persada",
+      "x": 898.4,
+      "z": -1841.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w121706046",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "PT Felina",
+      "x": 281,
+      "z": -1774.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w121716531",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3300.5,
+      "z": -1666.5,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w122140847",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Primagama Kapten Tendean",
+      "x": -627.1,
+      "z": 6323.1,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w122152129",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 948.5,
+      "z": -662.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w122152269",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "RS Murni Teguh Sudirman Jakarta",
+      "x": -880.4,
+      "z": 2857.1,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w122159938",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Gedung E Kemendikbud",
+      "x": -2836.6,
+      "z": 4603.4,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w122159980",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "IGD RSAB Harapan Kita",
+      "x": -3278.1,
+      "z": 129.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w122160048",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Citicon",
+      "x": -3281.3,
+      "z": 1009.4,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w1225962464",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Halte Tosari",
+      "x": -488.8,
+      "z": 1446.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w123422055",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "SCBD Fairgrounds",
+      "x": -2243.3,
+      "z": 4738.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w1239781894",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Halte Tarakan",
+      "x": -1922.7,
+      "z": -1378.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w124080208",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2092,
+      "z": 5211.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w124163125",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit Jakarta",
+      "x": -1228.2,
+      "z": 3853.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w124164162",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Akademi Kebidanan Yayasan Rumah Sakit Jakarta",
+      "x": -1281.6,
+      "z": 3816,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w124164164",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -922.2,
+      "z": 3557.7,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w124485224",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3290.3,
+      "z": 5151.6,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w124839509",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -4153,
+      "z": 5825.6,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w124839533",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -4091.1,
+      "z": 5795.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w1304984753",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Pusdatin Kementerian PUPR",
+      "x": -3012.4,
+      "z": 5771.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w1331903094",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3728.3,
+      "z": 140.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w1372619986",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Gedung Nusantara",
+      "x": -3033.8,
+      "z": 2966.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w1394939688",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 1078.4,
+      "z": -843.3,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w1394939689",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 1089.1,
+      "z": -810,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w1394939690",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 992.1,
+      "z": -788.3,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w1394939691",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 1147.6,
+      "z": -703.7,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w1394939698",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 889.5,
+      "z": -819.6,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w1476311825",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3148,
+      "z": 61.8,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w1476311826",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3106.9,
+      "z": 80.8,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w1478430448",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 1123.5,
+      "z": -680.9,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w1478430449",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 1140.3,
+      "z": -658,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w153303496",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Balai Sidang Jakarta Convention Center",
+      "x": -2231.1,
+      "z": 3413.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w155097883",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "CityLofts Sudirman",
+      "x": -1011.3,
+      "z": 2817.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w155111918",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Kementerian Koordinator Bidang Kemaritiman dan Investasi",
+      "x": -526.5,
+      "z": 143.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w155112765",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 969.5,
+      "z": 1385.5,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w155115810",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1976,
+      "z": 3035.4,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w156834800",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 64,
+      "z": 6009.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w156919180",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "RS Patria IKKT",
+      "x": -3862.7,
+      "z": 1512.2,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157344203",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "RSUD Mampang Prapatan",
+      "x": -60.2,
+      "z": 6287.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157347110",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Masjid As-Syifa",
+      "x": -1256.1,
+      "z": 3794.1,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157349961",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1353.5,
+      "z": 5763.6,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157358477",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit Khusus Bedah Halimun",
+      "x": 720.5,
+      "z": 2499.9,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157358555",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Gereja Kristen Indonesia",
+      "x": 718.2,
+      "z": 2513.2,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157359657",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Kantor Lurah Kramat Pela",
+      "x": -4087.3,
+      "z": 6782.4,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157360778",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Bersalin Budi Kemuliaan",
+      "x": 843,
+      "z": 2953.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157361274",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "SMK Negeri 30 Jakarta",
+      "x": -4025.3,
+      "z": 5691.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157362873",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "SD Tarakanita 1",
+      "x": -3662.2,
+      "z": 7077.4,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w157363082",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3970.8,
+      "z": 4229.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w162174048",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Sentral Senayan 1",
+      "x": -3107.9,
+      "z": 4486.4,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w176770279",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit Mayapada Kuningan",
+      "x": 481.6,
+      "z": 3858.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w228769843",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1413.1,
+      "z": 4561.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w230068062",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Mu Gung Hwa",
+      "x": -1280.4,
+      "z": 5730.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w232107817",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -4204.2,
+      "z": 5015.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w276204749",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Heartology Cardiovascular Hospital",
+      "x": -1366.6,
+      "z": 5739,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w300411378",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1730.4,
+      "z": 2970.4,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w305821127",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "RM. AYAM GORENG SUHARTI",
+      "x": -929,
+      "z": 6152.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w328302014",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "PT. Pertamina (Persero)",
+      "x": 359.3,
+      "z": -1168.7,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w361367564",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -4159.6,
+      "z": 6011.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w403720892",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Istana Olahraga Gelora Bung Karno",
+      "x": -2412.3,
+      "z": 4060,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w449624401",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 481.5,
+      "z": 1929.3,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w481717517",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -804.3,
+      "z": 84.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w481724251",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -71.5,
+      "z": 928.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w481724260",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -33.8,
+      "z": 936.4,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w481724312",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -11.9,
+      "z": 926.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w481759361",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 503.4,
+      "z": 1871,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w481900174",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 655.9,
+      "z": 6157,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w481929768",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 859.8,
+      "z": 6296.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w482174766",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -734.1,
+      "z": 5662.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w482202572",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 491.2,
+      "z": 1899,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w482346438",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 1119.1,
+      "z": 1764.6,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w482346450",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit Bedah Bina Estetika",
+      "x": 1106.8,
+      "z": 1724.4,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w482346485",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit Mata JEC @Menteng",
+      "x": 1030.8,
+      "z": 1656.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w482346544",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 921.5,
+      "z": 2836.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w482363040",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -18.8,
+      "z": 6278.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w482368227",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 1017.5,
+      "z": 2753.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w482368534",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -244.7,
+      "z": 1466.1,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w482398708",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1227.8,
+      "z": 6645,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w482810119",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 1079.5,
+      "z": 1527.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w483341752",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 982.1,
+      "z": 1366,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w483343146",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -698.8,
+      "z": 3064.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w483365560",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 1084.6,
+      "z": 2965.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w483384714",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 576.5,
+      "z": 5038.7,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w483393246",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 843.9,
+      "z": 1099.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w483393272",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 984.4,
+      "z": 1251.5,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w483393273",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 968.4,
+      "z": 1267.5,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w483401767",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 361.5,
+      "z": 570.1,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w483577376",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 519.8,
+      "z": 376.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w483587209",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 396.8,
+      "z": 5260.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w483595349",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 184.8,
+      "z": -223.7,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w483600321",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 430.9,
+      "z": 5358.1,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w483611796",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 401.5,
+      "z": 5988.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w484480409",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 684.7,
+      "z": 6214,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w484501274",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -651.3,
+      "z": 5141,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w484502550",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -533.9,
+      "z": 5193.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w484502583",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Masjid Husnul Khotimah",
+      "x": 467.4,
+      "z": 4412.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w484649877",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "RDTX Square",
+      "x": -992.1,
+      "z": 3793.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w484857584",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 941,
+      "z": 6639.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w484873745",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1192.8,
+      "z": 3660.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w485074669",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit Siloam",
+      "x": -1142.4,
+      "z": 3924.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w485239050",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Menara Kuningan",
+      "x": 328.1,
+      "z": 3850.1,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w485242115",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 841,
+      "z": 3815.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w485254598",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -512.4,
+      "z": 3646.4,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w485270211",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 34.1,
+      "z": 3637.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w485764311",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 1036,
+      "z": 3980.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w485813562",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 106,
+      "z": 581,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w485813728",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "RSU Bunda Jakarta",
+      "x": 1074.8,
+      "z": 1362.4,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w485813873",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit YPK Mandiri",
+      "x": 36.8,
+      "z": 850.9,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w485813973",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit Abdi Waluyo",
+      "x": 209.9,
+      "z": 685.2,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w486500793",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Graha Anam",
+      "x": 1032.3,
+      "z": 1250.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w487378276",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Ruang Wijaya Kusuma Rumah Sakit Pelni",
+      "x": -2644.4,
+      "z": 985.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w487378282",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2593.2,
+      "z": 1019.6,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w487378284",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Poliklinik RS Pelni",
+      "x": -2552.9,
+      "z": 1062.2,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w487378287",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2471.8,
+      "z": 1076.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w487378299",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Instalasi Gawat Darurat Rumah Sakit Pelni",
+      "x": -2583.6,
+      "z": 1102,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w487378302",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2640,
+      "z": 1086.4,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w487378321",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2521.8,
+      "z": 1181.6,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w487577997",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 79,
+      "z": 7144,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w487624436",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 601.8,
+      "z": 7110.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w489555225",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1734.2,
+      "z": 6516,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w489563624",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1233.8,
+      "z": 6667,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w490032576",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 1032.7,
+      "z": -698.4,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w490032578",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 922.1,
+      "z": -746.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w490032590",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Wisma Bermis RSPAD",
+      "x": 880.5,
+      "z": -637.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w490035262",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 891.6,
+      "z": -924.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w490042566",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 1043.8,
+      "z": -869.8,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w491034885",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1305.6,
+      "z": 188.4,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492061273",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1284.8,
+      "z": 6804.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492061352",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 510.1,
+      "z": 6785,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492076404",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -19,
+      "z": 6652.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492535915",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "RSUD Tarakan",
+      "x": -1895.4,
+      "z": -1326.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492899459",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -442.8,
+      "z": -251.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492902103",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -331.7,
+      "z": -20.6,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492905623",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 544.2,
+      "z": -754.2,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492945012",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit Umum Kecamatan Tanah Abang",
+      "x": -1470.5,
+      "z": 807.2,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w492958660",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2238.1,
+      "z": -1634.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w493600748",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -475.4,
+      "z": -1756.6,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w493603594",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3478,
+      "z": 5074.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w493603605",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3481.5,
+      "z": 5099.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w493626358",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -810.3,
+      "z": -1626.6,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w493630410",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2109.2,
+      "z": 3053.4,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w493630413",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2096.4,
+      "z": 3036.6,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w493630414",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2112.8,
+      "z": 3017.9,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w493630420",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2094,
+      "z": 3067.5,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w493630433",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2092.3,
+      "z": 3023.7,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w493633494",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3989.8,
+      "z": 1987.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w494045797",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1401.5,
+      "z": 1276.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w494045830",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1369.5,
+      "z": 1392.4,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w494066797",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Roxy Square",
+      "x": -3113.6,
+      "z": -1877.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w494153226",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1736.3,
+      "z": -750.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w494153231",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1490.3,
+      "z": -759.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w494153288",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1716.1,
+      "z": -756,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w495395052",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3267.6,
+      "z": 353.3,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w496038028",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3168.1,
+      "z": 70,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w496038029",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3128,
+      "z": 68,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w496038031",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3065.8,
+      "z": 78.3,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w496038036",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3149.5,
+      "z": 26.3,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w496038037",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3221.1,
+      "z": 73.7,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w496038045",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Gedung Adminstrasi dan Pendidikan RSAB Harapan Kita",
+      "x": -3047.8,
+      "z": 49.1,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w496038099",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Gedung Divisi Litbang",
+      "x": -3102.4,
+      "z": 189.1,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w496038103",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Poliklinik Eksekutif Paviliun Sukaman",
+      "x": -3054,
+      "z": 192,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w496038114",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Duka RSAB Harapan Kita",
+      "x": -2978.8,
+      "z": 110.1,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w496038145",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "IGD dan Famasi RSAB Harapan Kita",
+      "x": -3173.8,
+      "z": 209.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w496038155",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Koperasi RSAB Harapan Kita",
+      "x": -3080.8,
+      "z": 48.9,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w496078580",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Sekretariat RW 05",
+      "x": -1626,
+      "z": -1783.6,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w496643326",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit THT Bedah Prof. Nizar",
+      "x": -1338.8,
+      "z": -1368.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w496828069",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1105.2,
+      "z": -837.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w497043681",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2617.5,
+      "z": 2644.4,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w497065059",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1141.4,
+      "z": -796.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w497089977",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2990.3,
+      "z": 1714.9,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w497089978",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2997.6,
+      "z": 1716.3,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w497089979",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3006.6,
+      "z": 1716.8,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w497090009",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2999.8,
+      "z": 1785.9,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w497090053",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2972.8,
+      "z": 1743.1,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w497551733",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1676,
+      "z": 726.4,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w497570470",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1026.4,
+      "z": -329.7,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w497570471",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1069.1,
+      "z": -326,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w497570472",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1060.3,
+      "z": -347.5,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w497570473",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -999.6,
+      "z": -364.4,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w497570558",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1063,
+      "z": -212.6,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w497570565",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -935.2,
+      "z": -210.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w498157698",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -4139,
+      "z": 1165.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w498430058",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2722.5,
+      "z": -183.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w498435406",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3288.6,
+      "z": 6908,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w498444357",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2874.4,
+      "z": 4.4,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w498473056",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3682.3,
+      "z": 933.6,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w498495897",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2702.6,
+      "z": 6503.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w498519003",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3912.8,
+      "z": 6120,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w498710376",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3928.4,
+      "z": 3818.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w498713482",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -4402.4,
+      "z": 4146.1,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w498734419",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2319.3,
+      "z": 7033.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w498736806",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1860.3,
+      "z": 6101.6,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w498736886",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1773.8,
+      "z": 5889,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w498803250",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1869.6,
+      "z": -1554.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w498803267",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1916,
+      "z": -1511.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w498803475",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1785.9,
+      "z": -1505.7,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w498979312",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Wisma Intiland",
+      "x": -1094.3,
+      "z": 3398,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w499205078",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 698.8,
+      "z": -627.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w499229405",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2556.6,
+      "z": -588.1,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w499790663",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3496.8,
+      "z": 887,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w499834606",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3478.9,
+      "z": 1066.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w500017977",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1815.6,
+      "z": 3003.9,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w500017978",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1830.9,
+      "z": 3042.4,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w500017979",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1867.6,
+      "z": 3009.1,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w500017980",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1781.8,
+      "z": 3023.6,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w500017981",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1981.8,
+      "z": 3012.4,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w500017982",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1923.4,
+      "z": 3030.1,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w500017984",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1840.3,
+      "z": 3025.5,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w500017985",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1864.5,
+      "z": 3049.1,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w500017986",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1904.5,
+      "z": 3030.4,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w500017987",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1942.9,
+      "z": 3032.8,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w500017988",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1902.1,
+      "z": 2999,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w500017989",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1750.7,
+      "z": 3052,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w500017990",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1804,
+      "z": 3036.5,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w500017991",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1752.5,
+      "z": 2998.3,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w500017992",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1869.5,
+      "z": 2995.8,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w500017993",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2003.6,
+      "z": 3037.6,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w500021055",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1843,
+      "z": 2971,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w500021066",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1786.3,
+      "z": 2965.9,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w500586550",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3260.7,
+      "z": -319.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w500845650",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2086.3,
+      "z": 3126.4,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w500845689",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1717.3,
+      "z": 3020.6,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w501869694",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1724.3,
+      "z": 2745.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w501876703",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1400.1,
+      "z": -1062.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w501906039",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1743.4,
+      "z": 3083.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w501910602",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1220,
+      "z": -1444,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w501954697",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -845,
+      "z": -1191.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w504662912",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3280.6,
+      "z": -1837.9,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w504662940",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3255.1,
+      "z": -1791.6,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w504662983",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3195.9,
+      "z": -1782.5,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w504663056",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3189.1,
+      "z": -1755.6,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w504663076",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3197.8,
+      "z": -1816,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w505191629",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3275.8,
+      "z": 484.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w505438000",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3213.3,
+      "z": 604.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w505719885",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2889.1,
+      "z": 878,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w505727561",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Gedung CATHLAB dan Radiologi Rumah Sakit Pelni",
+      "x": -2652.3,
+      "z": 1048.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w505727562",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Gedung MCU, ESWL dan MSCT Rumah Sakit Pelni",
+      "x": -2646.7,
+      "z": 1018.7,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w505727563",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2674.8,
+      "z": 1074.5,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w505727564",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2683.8,
+      "z": 1074.9,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w505727566",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Ruang Cempaka, Mawar, Melati, Gedung Accutecare dan HCU Rumah Sakkit Pelni",
+      "x": -2675.6,
+      "z": 1131.9,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w505727567",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Ruang Merak Rumah Sakit Pelni",
+      "x": -2715.1,
+      "z": 1095.1,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w505727568",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Ruang Murai Rumah Sakit Pelni",
+      "x": -2717.9,
+      "z": 1042.1,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w505727570",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Ruang New Bougenville Rumah Sakit Pelni",
+      "x": -2755.3,
+      "z": 1070.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w505727572",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Ruang Kenari Rumah Sakit Pelni",
+      "x": -2771.6,
+      "z": 1042.4,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w505727848",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2748.8,
+      "z": 1104.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w505735381",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -4389.1,
+      "z": 2112.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w506872657",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1930,
+      "z": 3002.5,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w508846773",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3004.8,
+      "z": 1743.8,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w508846774",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3004,
+      "z": 1734.5,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w508847441",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2691.3,
+      "z": 133.1,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w508858515",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2503.3,
+      "z": 232.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w509114392",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2350.5,
+      "z": 386.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w512603827",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Instalasi Gawat Darurat",
+      "x": -4072,
+      "z": 6665,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w512604001",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -4086.4,
+      "z": 6670.3,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w512873523",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Ascott Serviced Apartment",
+      "x": -406.7,
+      "z": 4577.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w515753829",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "RS Khusus THT- Bedah Ciranjang",
+      "x": -1794.5,
+      "z": 5870.8,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w515753856",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit Ibu dan Anak Panti Nugraha",
+      "x": -1290.5,
+      "z": 5845.3,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w516544702",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "RSIA Asih",
+      "x": -2940.7,
+      "z": 7115.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w517607382",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "KB - TK Tarakanita 1",
+      "x": -3601.4,
+      "z": 6953.9,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w517849419",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Unit Kebidanan & Anak",
+      "x": -4056.9,
+      "z": 6659.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w518301848",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Masjid Al-Hikmah",
+      "x": -3357,
+      "z": -796.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w518483265",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Fakultas Kedokteran Universitas Trisakti",
+      "x": -3380.8,
+      "z": -1836.2,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w518483334",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3240.5,
+      "z": -1674.8,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w518483335",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3226.5,
+      "z": -1593.4,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w519523080",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3290.8,
+      "z": -1758.2,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w519523081",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3272.6,
+      "z": -1713.4,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w519523082",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3255.5,
+      "z": -1683.5,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w519523085",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3182.1,
+      "z": -1671.9,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w519523088",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3219.4,
+      "z": -1690.8,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w519523090",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3217.5,
+      "z": -1667.2,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w519523092",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3226.8,
+      "z": -1645.1,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w519523096",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3278.3,
+      "z": -1612.1,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w519523105",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3227,
+      "z": -1624.3,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w519523107",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Gedung R",
+      "x": -4168.2,
+      "z": -1774.6,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w520179937",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -4235.6,
+      "z": 7085.1,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w520225644",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3787.8,
+      "z": 6240.4,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w520234589",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1852,
+      "z": 4422.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w521136894",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -4375.6,
+      "z": -123.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w521151333",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3769.9,
+      "z": -1757.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w521154276",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3994.5,
+      "z": -106.1,
+      "source": "osm",
+      "provenance": "named"
+    },
+    {
+      "id": "w521154284",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -4118.5,
+      "z": -46,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w521466370",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3822.3,
+      "z": -1046,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w521975218",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Garden Shopping Arcade",
+      "x": -4182,
+      "z": -804,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w522005689",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3524.8,
+      "z": -1645.1,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w523564639",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "SMP Tarakanita 1",
+      "x": -1212.4,
+      "z": 6235.2,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w523564640",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "SD Tarakanita 2",
+      "x": -1191.3,
+      "z": 6193,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w523564641",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "TK Tarakanita 2",
+      "x": -1199.8,
+      "z": 6143.5,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w525856292",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2980.4,
+      "z": 5802.7,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w528305601",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2595.8,
+      "z": 5822.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w528309899",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2121.9,
+      "z": 6612.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w528311645",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3624,
+      "z": 5832,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w528351514",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2181.9,
+      "z": 5778,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w528610700",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -4099.5,
+      "z": 6010,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w528623106",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3558,
+      "z": 5281,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w528624448",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1895.8,
+      "z": 6168.8,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w528626881",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3747.3,
+      "z": 5592.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w529304275",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1960.8,
+      "z": 6490,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w529320995",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1581.6,
+      "z": 5744.6,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w529321002",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Sushi Hiro Senopati",
+      "x": -1581.5,
+      "z": 5691.3,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w529321017",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1455.5,
+      "z": 5635,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w529326946",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1645.8,
+      "z": 6080.4,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w529327184",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1512,
+      "z": 5854,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w529341165",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1907.3,
+      "z": 5455.9,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w529349622",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -1261.1,
+      "z": 5846,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w529399214",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -2768.9,
+      "z": 7135.4,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w529405712",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3409.3,
+      "z": 6917.1,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w539176334",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -3109.9,
+      "z": 6548.1,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w573490252",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Kantin Rumah Sakit Pelni Petamburan",
+      "x": -2617.5,
+      "z": 1046.9,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w582182388",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Ruang Teratai Rumah Sakit Pelni",
+      "x": -2686,
+      "z": 1024.6,
+      "source": "osm",
+      "provenance": "verified"
+    },
+    {
+      "id": "w636067321",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Tanah Abang Skybridge",
+      "x": -1802.7,
+      "z": 307.4,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w655780526",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -994.9,
+      "z": 2915.1,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w659012884",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": 500.1,
+      "z": -1224.1,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w661773063",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Stasiun MRT Blok M BCA",
+      "x": -3256.9,
+      "z": 6719.5,
+      "source": "overture_places",
+      "provenance": "verified"
+    },
+    {
+      "id": "w849992572",
+      "civicKind": 5,
+      "kind": "rumah_sakit",
+      "name": "Rumah Sakit",
+      "x": -822.6,
+      "z": 2189.4,
+      "source": "overture_places",
+      "provenance": "verified"
+    }
+  ]
+}

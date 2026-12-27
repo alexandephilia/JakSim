@@ -23,6 +23,7 @@ const REVIEWED_FLAT = new Map([
   ['vFx', 'per-piece effect attribute; every vertex of a debris piece carries the same value'],
   ['vSkyId', 'SkyGB.id(seed, style) is set once per tier before its walls/roof are emitted; no triangle spans two id() calls'],
   ['vBldgOcc', 'texelFetch of uBldgOccTex at aMeta.x (building fid): one owner per merged part, same rule as vDamageId'],
+  ['vBrandOcc', 'aBrandFid is an InstancedBufferAttribute: all vertices of one sign read the same occupancy texel or fallback'],
   ['vSkyPacked', 'aSkyHex is the tier OSM colour, written with the same bytes on every vertex of that tier'],
   ['vPedInstCol', 'per-instance instanceColor on pedMesh/pedMesoMesh: identical across every vertex of a primitive'],
   ['vPedSeed', 'per-instance aMeta.x 24-bit seed on pedMesh/pedMesoMesh: identical across every vertex of a primitive'],

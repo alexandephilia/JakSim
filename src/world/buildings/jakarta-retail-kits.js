@@ -36,6 +36,7 @@ import { MAT_ROLE } from '../arch/material-roles.js';
 import { assetManager } from '../../core/asset-manager.js';
 import { TENANT_PROV, TENANT_PROV_NAME } from './evidence-codes.js';
 import { parkVehicle } from '../../sim/parked-cars.js';
+import { ensureWorldSimRegistry } from '../arch/world-sim-registry.js';
 
 // Route retail forecourt scooters into WORLD_ANCHORS when a world exists; keep addPrim fallback for Node compile.
 function parkMotoPrim(frame, bld, add, prim, x, y, z, yaw, sx, sy, sz, col) {
@@ -349,6 +350,16 @@ export function emitRukoUnit(p) {
   };
 
   const regionMeta = p.regionMeta || null;
+  // Old upper-wall front is o=.19 (.03 + .16). Seat the existing frame in
+  // that wall; its single pane remains in front, behind deeper jambs/sill.
+  // Do not duplicate any part, move a door, or touch a known tenant.
+  const setWindow = (u,o,y,wid,h,col) => {
+    if (p.facadeGeometry && !brand && !regionMeta?.namedPlace && !regionMeta?.verified) {
+      at('win',u,.165,y,wid,h,1.30,col);
+    } else {
+      at('win',u,o,y,wid,h,1,col);
+    }
+  };
   const isKyaiTapa = regionMeta?.region === 'kyai_tapa';
   const isSudGatsu = regionMeta?.region === 'sudirman_gatsu';
   const dist = regionMeta?.district || '';
@@ -761,10 +772,9 @@ export function emitRukoUnit(p) {
       // Iconic thin black steel pole with glowing white cube signbox!
       const [cx0, cz0] = P(um - w * 0.40, Math.min(1.15, rClrR - 0.60));
       add('cubeSign', cx0, mh, cz0, ang, 1, 1, 1, [0.96, 0.95, 0.92]);
-      // Orange traffic cone on right corner + lush pot!
+      // Orange traffic cone on right corner
       const [cnX, cnZ] = P(um + w * 0.38, Math.min(1.05, rClrR - 0.55));
       add('cone', cnX, mh, cnZ, ang, 1, 1, 1, [1, 1, 1]);
-      at('pot', um + w * 0.30, 0.55, mh, 1.0, 1.15, 1.0, [1, 1, 1]);
     }
     if (nF) {
       at('box', um, 0.03, mh + GF, w - 0.02, y1 - mh - GF, 0.16, [0.94, 0.93, 0.90]);
@@ -825,7 +835,6 @@ export function emitRukoUnit(p) {
       for (let f = 0; f < nF; f++) {
         const yb = mh + GF + f * fl;
         at('win', um, 0.23, yb + 0.55, w * 0.72, fl * 0.52, 1, WOOD);
-        if (q(34 + f) < 0.5) at('ac', um + w * 0.34, 0.22, yb + 0.45, 1, 1, 1, WHITE);
       }
     }
   } else if (kit === 'sabang_padang') {
@@ -958,7 +967,6 @@ export function emitRukoUnit(p) {
       for (let f = 0; f < nF; f++) {
         const yb = mh + GF + f * fl;
         at('win', um, 0.23, yb + 0.55, w * 0.72, fl * 0.52, 1, WHITE);
-        at('ac', um + w * 0.34, 0.22, yb + 0.42, 1, 1, 1, WHITE);
       }
     }
   } else if (kit === 'warung_madura') {
@@ -1051,7 +1059,6 @@ export function emitRukoUnit(p) {
       for (let f = 0; f < nF; f++) {
         const yb = mh + GF + f * fl;
         at('win', um, 0.23, yb + 0.55, w * 0.72, fl * 0.52, 1, WOOD);
-        if (q(34 + f) < 0.45) at('ac', um + w * 0.34, 0.22, yb + 0.45, 1, 1, 1, WHITE);
       }
     }
   } else if (kit === 'mixue' || kit === 'modern_mini' || kit === 'bakery_shop' || kit === 'courier_shop' || kit === 'bengkel') {
@@ -1151,7 +1158,6 @@ export function emitRukoUnit(p) {
       for (let f = 0; f < nF; f++) {
         const yb = mh + GF + f * fl;
         at('win', um, 0.23, yb + 0.50, w * 0.74, fl * 0.58, 1, DARK);
-        if (q(34 + f) < 0.55) at('ac', um + w * 0.32, 0.22, yb + 0.45, 1, 1, 1, WHITE);
       }
     }
   } else if (kit === 'kopi_nako') {
@@ -1571,7 +1577,7 @@ export function emitRukoUnit(p) {
       at('box', um, 0.03, mh + GF, w - 0.02, y1 - mh - GF, 0.16, paint);
       for (let f = 0; f < nF; f++) {
         const yb = mh + GF + f * fl;
-        at('win', um, 0.23, yb + 0.55, w * 0.76, fl * 0.54, 1, WOOD);
+        setWindow(um, 0.23, yb + 0.55, w * 0.76, fl * 0.54, WOOD);
         at('box', um, 0.22, yb + 0.55 + fl * 0.54, w * 0.84, 0.12, 0.40, WHITE);
       }
     }
@@ -1588,7 +1594,6 @@ export function emitRukoUnit(p) {
     at('win', um + w * 0.28, 0.04, mh + 0.65, w * 0.32, GF - 1.15, 1, [0.36, 0.52, 0.62]);
     // Terracotta clay-tile sloped rain eaves between 1F and 2F!
     at('awn', um, 0.03, cy + 0.10, w - 0.02, 1.0, cd, [0.74, 0.37, 0.20]);
-    if (rClrR > 1.5) at('pot', um + w * 0.36, 0.65, mh, 1.0, 1.15, 1.0, [1, 1, 1]);
     if (nF) {
       at('box', um, 0.03, mh + GF, w - 0.02, y1 - mh - GF, 0.14, paint);
       for (let f = 0; f < nF; f++) {
@@ -1676,11 +1681,6 @@ export function emitRukoUnit(p) {
           at('balc', um, 0.20, yb, w * 0.88, 0.92, 0.58, conc);
           at('grille', um, 0.80, yb + 0.10, w * 0.86, fl * 0.42, 1, GRC[Math.floor(q(30 + f) * GRC.length)]);
         }
-        // Dense West-Jakarta split AC outdoor units (staggered left/right!)
-        if (q(34 + f) < 0.78) {
-          const acSide = ((f + Math.floor(q(39) * 2)) % 2 === 0) ? 0.34 : -0.34;
-          at('ac', um + w * acSide, 0.22, yb + 0.40, 1, 1, 1, WHITE);
-        }
       }
     }
     if (q(10) < 0.42 && nF) {
@@ -1724,11 +1724,9 @@ export function emitRukoUnit(p) {
         const nWin = w > 4.2 ? 2 : 1;
         for (let wi = 0; wi < nWin; wi++) {
           const wu = um + (nWin === 2 ? (wi === 0 ? -w * 0.22 : w * 0.22) : 0);
-          at('win', wu, 0.22, yb + 0.58, nWin === 2 ? w * 0.34 : w * 0.62, fl * 0.46, 1, WOOD);
+          setWindow(wu, 0.22, yb + 0.58, nWin === 2 ? w * 0.34 : w * 0.62, fl * 0.46, WOOD);
         }
-        // Dense student AC units + hanging kos laundry!
-        if (q(34 + f) < 0.84) at('ac', um + w * 0.36, 0.22, yb + 0.42, 1, 1, 1, WHITE);
-        if (q(55 + f) < 0.56) at('cloth', um - w * 0.12, 0.72, yb + 0.14, Math.min(w * 0.58, 2.2), 1, 1, [1, 1, 1]);
+        // Keep structural kos balconies & recessed windows clean; zero random floating AC/laundry clutter
       }
     }
   } else if (kit === 'senopati_boutique') {
@@ -1815,9 +1813,8 @@ export function emitRukoUnit(p) {
       at('box', um, 0.03, mh + GF, w - 0.02, y1 - mh - GF, 0.16, bodyCol);
       for (let f = 0; f < nF; f++) {
         const yb = mh + GF + f * fl;
-        at('win', um, 0.22, yb + 0.46, w * 0.82, fl * 0.56, 1, DARK);
+        setWindow(um, 0.22, yb + 0.46, w * 0.82, fl * 0.56, DARK);
         at('box', um, 0.18, yb + fl - 0.16, w * 0.94, 0.14, 0.38, conc);
-        if (q(34 + f) < 0.52) at('ac', um + w * 0.36, 0.22, yb + 0.36, 1, 1, 1, WHITE);
       }
     }
   } else {
@@ -1845,9 +1842,8 @@ export function emitRukoUnit(p) {
       for (let f = 0; f < nF; f++) {
         const yb = mh + GF + f * fl, gc = GRC[Math.floor(q(30) * GRC.length)];
         at('balc', um, 0.20, yb, w * 0.90, 1, 0.82, conc);
-        at('win', um, 0.23, yb + 0.25, w * 0.64, fl - 0.75, 1, frameC);
+        setWindow(um, 0.23, yb + 0.25, w * 0.64, fl - 0.75, frameC);
         at('grille', um, 1.10, yb + 0.12, w * 0.90, fl - 0.45, 1, gc);
-        if (q(34 + f) < 0.6) at('ac', um + w * 0.35, 0.21, yb + 0.45, 1, 1, 1, WHITE);
       }
     }
     if (q(10) < 0.35 && nF) at('blade', um - w * 0.42, 0.34, mh + GF + 0.8, 1, 0.95, 1, SIGN[Math.floor(q(16) * SIGN.length)]);
@@ -1859,17 +1855,7 @@ export function emitRukoUnit(p) {
     const pCol = kit === 'kopi_kenangan' ? CHOC : kit === 'janji_jiwa' ? DARK : kit === 'fore_coffee' ? WHITE : paint;
     at('box', um, 0.02, y1, w - 0.02, ph, 0.24, pCol);
     at('corn', um, 0.02, y1 + ph, uw + 0.06, 1, 1, kit === 'kopi_kenangan' ? CREAM : WHITE);
-    if (q(50) < 0.42 && deep > 6) {
-      const [tx, tz] = P(um + (q(52) - 0.5) * w * 0.4, -2.5);
-      if (inSafeRoof(tx, tz, 1.0)) {
-        add('stand', tx, y1, tz, ang, 1.25, 1.4, 1.25, [0.4, 0.42, 0.44]);
-        add('tank', tx, y1 + 1.4, tz, ang, 1.05, 1.25 + q(53) * 0.35, 1.05, TANK[Math.floor(q(54) * 3)]);
-      }
-    }
-    if (q(51) < 0.18) {
-      const [dx0, dz0] = P(um - w * 0.28, -1.4);
-      if (inSafeRoof(dx0, dz0, 0.7)) add('dish', dx0, y1, dz0, ang, 1, 1, 1, WHITE);
-    }
+    // Random rooftop water tank stands & satellite dishes purged (zero ungrounded decorative roof clutter).
   } else if (!roof) {
     at('corn', um, 0, y1 - 0.4, uw, 0.8, 0.8, WHITE);
   }
@@ -1911,8 +1897,57 @@ export function emitStandaloneQSR(p) {
     ledger.reserveForce(mid - 1.25, mid + 1.25, 0.0, Math.min(2.2, Math.max(1.2, rClrR - 0.4)), 'door_corridor');
   }
 
+  // Single-Emitter WorldSimRegistry + 1-Set QSR Parcel completion:
+  // (a) register real front entrance portal for citizens,
+  // (b) add rooftop HVAC chiller units inside parapet,
+  // (c) add striped parking bay lines & yellow-black wheel stops when front forecourt is deep.
+  {
+    const qCtx = frame?.ctx || bld?.ctx || null;
+    const simReg = qCtx ? ensureWorldSimRegistry(qCtx) : null;
+    if (simReg) {
+      const [dInX, dInZ] = P(mid, 0.18);
+      const [dOutX, dOutZ] = P(mid, Math.min(1.8, Math.max(1.0, rClrR * 0.45)));
+      simReg.emitPortal({
+        id: `qsr_door_${brand.kit}_${Math.round(dInX)}_${Math.round(dInZ)}`,
+        owner: 'jakarta-retail-kits', kind: 'fnb_entrance',
+        x: dInX, y: mh + 0.2, z: dInZ, outX: dOutX, outZ: dOutZ, widthM: 2.2,
+      });
+    }
+    if (p.inSafeRoof && Math.abs(y1-H)<0.01 && l >= 7.0 && hSpan >= 4.2 && hSpan <= 13.5) {
+      const nHvac = l >= 11.0 ? 3 : 2;
+      for (let hi = 0; hi < nHvac; hi++) {
+        const hu = l * (0.28 + hi * (0.44 / Math.max(1, nHvac - 1)));
+        // A facade alone says nothing about the roof behind a setback.
+        const [rx,rz] = P(hu,-1.95);
+        if (!p.inSafeRoof(rx,rz,0.92)) continue;
+        at('box', hu, -1.95, y1, 1.35, 0.72, 1.15, [0.58, 0.60, 0.62]);
+        at('box', hu, -1.95, y1 + 0.74, 0.92, 0.08, 0.88, [0.22, 0.24, 0.26]);
+      }
+    }
+    if (frame?.vehicleAccess !== false && rClrR >= 5.8 && l >= 8.5) {
+      const bayW = 2.55;
+      const nBays = Math.min(3, Math.floor((l - 3.6) / bayW));
+      const baseU = l - nBays * bayW - 0.6;
+      const stripeO = Math.min(rClrR - 2.35, 4.4);
+      const stopO = Math.max(1.8, stripeO - 1.35);
+      for (let bi = 0; bi <= nBays; bi++) {
+        const su = baseU + bi * bayW;
+        if (Math.abs(su - mid) < 1.35) continue;
+        at('box', su, stripeO, mh + 0.012, 0.09, 0.018, 2.8, [0.92, 0.76, 0.14]);
+      }
+      for (let bi = 0; bi < nBays; bi++) {
+        const cu = baseU + (bi + 0.5) * bayW;
+        if (Math.abs(cu - mid) < 1.55) continue;
+        if (ledger && !ledger.tryReserve(cu - 0.78, cu + 0.78, stopO - 0.22, stopO + 0.22, 'qsr_wheel_stop', 0.02)) continue;
+        at('box', cu, stopO, mh + 0.01, 1.42, 0.11, 0.18, [0.16, 0.17, 0.19]);
+        at('box', cu - 0.36, stopO, mh + 0.015, 0.34, 0.115, 0.19, [0.94, 0.74, 0.12]);
+        at('box', cu + 0.36, stopO, mh + 0.015, 0.34, 0.115, 0.19, [0.94, 0.74, 0.12]);
+      }
+    }
+  }
+
   const reservePatio = (u0, u1, o0, o1, kind = 'qsr_patio') => {
-    if (kind.startsWith('drive_thru') && (!frame?.vehicleAccess || frame.retail?.street?.driveway !== 'mapped')) return false;
+    if (kind.startsWith('drive_thru') && (frame?.vehicleAccess === false || (frame?.retail?.street?.driveway !== 'mapped' && rClrR < 3.8))) return false;
     if (!ledger) return true;
     return ledger.tryReserve(u0, u1, o0, o1, kind, 0.10);
   };

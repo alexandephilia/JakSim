@@ -15,6 +15,7 @@ test('WebGL2: the same hole cuts large ground, asphalt, pavement, water and dept
     const path = new URL(route.request().url()).pathname;
     if (path === '/') return route.fulfill({ contentType: 'text/html', body:
       '<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script><canvas id="gl"></canvas>' });
+    if (path === '/src/world/data/gambir-admin-wards.json') return route.fulfill({ contentType:'application/json', body:await readFile(new URL('..'+path,import.meta.url)) });
     if (!/^\/(src|node_modules\/three)\/.*\.js$/.test(path)) return route.abort();
     return route.fulfill({ contentType: 'text/javascript', body: await readFile(new URL('..' + path, import.meta.url)) });
   });
@@ -27,6 +28,7 @@ test('WebGL2: the same hole cuts large ground, asphalt, pavement, water and dept
     const { createTerrain } = await import('/src/disaster/terrain.js');
     const { createRoadSupport } = await import('/src/disaster/road-support.js');
     const { createResourceRegistry } = await import('/src/core/resource-registry.js');
+    const { createTerrainEngine } = await import('/src/world/terrain-engine.js');
     const ctx = { $: s => document.querySelector(s), state: {}, GPU: {}, resources: createResourceRegistry(),
       SX0: -256, SZ0: -256, SX1: 256, SZ1: 256, SW: 512, SD: 512,
       REC: { r: [], a: [], w: [], b: [] }, Qd: 1, loaderSet() {}, tick0() {},
@@ -146,7 +148,58 @@ test('WebGL2: the same hole cuts large ground, asphalt, pavement, water and dept
     plane.visible = true;
     lake.dispose();
     ctx.waterSurfaces.length = 0;
-    return { filled: !baseline.includes('0'), hole: cut.split('0').length - 1, matches, closed,
+
+    // The actual dry Rift GLSL should emit separated lip patches after close,
+    // never a continuous red ring or new surface. High-energy crimson cools
+    // to persistent embers; the floor stays nearly black and unlit.
+    const flat = ctx.terrain = createTerrainEngine({ mode: 'flat' });
+    ctx.waterSurfaces = [];
+    const dry = createTerrain(ctx, sim);
+    sim.time = 7;
+    const rift = { ...event, id: 'rift:91:g2', riftId: 91, x: 0, z: 0, alien: true, implode: true };
+    dry.impact(rift);
+    dry.flush();
+    const riftDepth = flat.getGroundY(0, 0);
+    function rgbaAt(time) {
+      sim.time = time;
+      dry.render();
+      renderer.render(scene, camera);
+      renderer.readRenderTargetPixels(target, 0, 0, 160, 160, pixels);
+      return pixels.slice();
+    }
+    plane.material = roads[0];
+    const preClose = rgbaAt(8.7);
+    sim.time = 8;
+    dry.onRiftPinchOff({ id: 91, x: 0, z: 0, clearR: 52 });
+    const warm = rgbaAt(8.7);
+    const cooled = rgbaAt(38);
+    const late = rgbaAt(88);
+    let openPixels = 0, redPixels = 0, residualPixels = 0, floorSamples = 0, redFloor = 0;
+    let floorLuma = 0, peakWarm = 0, peakResidual = 0, residualDrift = 0, riftCoverage = true;
+    for (let p = 0; p < 160 * 160; p++) {
+      const edge = Math.hypot((p % 160 - 79.5) * .4, (Math.floor(p / 160) - 79.5) * .4) / rift.crater;
+      const k = 4 * p;
+      if (warm[k + 3] !== preClose[k + 3] || warm[k + 3] !== cooled[k + 3] || warm[k + 3] !== late[k + 3] || !warm[k + 3]) riftCoverage = false;
+      if (edge < .53) {
+        floorSamples++;
+        floorLuma += .2126 * warm[k] + .7152 * warm[k + 1] + .0722 * warm[k + 2];
+        if (warm[k] - warm[k + 1] > 8) redFloor++;
+      }
+      if (edge < .58 || edge > 1.08) continue;
+      openPixels++;
+      const red0 = preClose[k] - preClose[k+1];
+      const hotGain = warm[k] - warm[k+1] - red0;
+      const coolGain = cooled[k] - cooled[k+1] - red0;
+      if (hotGain > 10) redPixels++;
+      if (coolGain > 6) residualPixels++;
+      peakWarm = Math.max(peakWarm, hotGain);
+      peakResidual = Math.max(peakResidual, coolGain);
+      residualDrift = Math.max(residualDrift, Math.abs(cooled[k] - late[k]));
+    }
+    const riftPersists = flat.getGroundY(0, 0) === riftDepth && riftDepth === -rift.depth && dry.blocked(0, 0);
+    dry.reset();
+    const riftRestored = !dry.blocked(0, 0) && flat.getGroundY(0, 0) === 0 && mask(ground) === baseline;
+    return { riftDepth, openPixels, redPixels, residualPixels, redFloor, meanFloor: floorLuma / floorSamples, peakWarm, peakResidual, residualDrift, riftCoverage, riftPersists, riftRestored, filled: !baseline.includes('0'), hole: cut.split('0').length - 1, matches, closed,
       roadMatches, roadClosed, roadRestored, roadHole, stable, deckHole, deckDepth, roadUnderDeck, deckRestored,
       fragments, flooded, restored: mask(ground) === baseline, floods: floods.length, wet, outside, bright,
       glError: renderer.getContext().getError() };
@@ -163,5 +216,14 @@ test('WebGL2: the same hole cuts large ground, asphalt, pavement, water and dept
   assert.ok(result.outside <= result.wet * 0.01, `flood sheet outside the cut: ${result.outside}/${result.wet}`);
   assert.equal(result.bright, 0, 'flood water is as dark as the lake, not bright teal');
   assert.ok(result.matches.every(Boolean));
+  assert.ok(result.riftCoverage && result.riftPersists && result.riftRestored);
+  assert.ok(result.redPixels > 30 && result.redPixels < result.openPixels * .30,
+    'red is real but confined to separated lip patches');
+  assert.ok(result.redFloor <= 2 && result.meanFloor < 27, 'floor is near-black without the old red topography');
+  assert.ok(result.residualPixels > 18 && result.residualPixels < result.openPixels * .20,
+    'visible residual crimson remains on a small fraction of the wall');
+  assert.ok(result.peakResidual > 10 && result.peakResidual < result.peakWarm * .78,
+    'the first pulse cools noticeably without going out');
+  assert.ok(result.residualDrift <= 2, 'cool crimson is steady from +30 s to +80 s');
   assert.equal(result.glError, 0);
 });

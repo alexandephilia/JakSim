@@ -13,6 +13,17 @@ const xw = DX.xw.d.map(P), sig = P(DX.sig.d), stops = DX.stop.d.map(s => [s[0] *
 const haltes = raw.filter(v => v.k === 'b' && v.t === 'transportation').map(v => P(v.r[0])).filter(r => r.some(([x, z]) => spineDist(x, z) < 30));
 const runs = planBuswayFences({ roads, xw, sig, stops, haltes });
 const pts = runs.flatMap(r => r.pts);
+
+test('a through street cuts the fence even with distant endpoints, as does a wide parallel lane', () => {
+  const bus = { id: 'bus', c: 'busway', w: 6, l: [[-1800, -1400], [-1700, -1417]] };
+  const fence = (...others) => planBuswayFences({ roads: [bus, ...others] }).flatMap(r => r.pts);
+  const baseline = fence();
+  assert.ok(baseline.some(([x]) => Math.abs(x + 1750) < 5));
+  const cut = fence({ c: 'service', w: 4, l: [[-1750, -3000], [-1750, 1000]] });
+  assert.ok(cut.length && cut.every(([x]) => Math.abs(x + 1750) > 7));
+  const wide = fence({ c: 'primary', w: 30, l: [[-1800, -1386], [-1700, -1403]] });
+  assert.ok(wide.length > 0 && wide.length < baseline.length);
+});
 const segD = (x, z, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t); };
 const near = (x, z, cls) => roads.filter(r => cls(r.c)).some(r => r.l.some((p, j) => j > 0 && segD(x, z, r.l[j - 1], p) < r.w / 2 - 0.2));
 

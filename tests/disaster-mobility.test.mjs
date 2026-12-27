@@ -11,6 +11,24 @@ import { createParkedGrid } from '../src/sim/parked-cars.js';
 import { createTransJakartaNpcController } from '../src/sim/transjakarta-npc-events.js';
 import { initStationCommuterSim } from '../src/sim/station-commuter-sim.js';
 import { stepRailKinematics } from '../src/sim/unified-agent-kernel.js';
+import { wallContact, crushVehicle, deformWreck, vehicleMass } from '../src/disaster/vehicle-wreck.js';
+import { Matrix4, Vector3 } from 'three';
+
+test('glancing contact preserves tangent motion, crushes only the struck end and keeps the rear fixed',()=>{
+  const w={heading:0,yaw:0,w:1.8,h:1.5,massKg:vehicleMass('car'),vx:10,vz:7,spin:1,_occupancy:{front:2.4,rear:2.4}};
+  wallContact(w,{nx:-1,nz:0});
+  assert.ok(w.vz>4 && w.vx<0);
+  const m=new Matrix4();
+  deformWreck(m,w.crush);
+  assert.ok(w.crush.front>0 && w.crush.rear===0);
+  assert.ok(Math.abs(new Vector3(-2.4,0,0).applyMatrix4(m).x+2.4)<1e-7);
+  assert.ok(new Vector3(2.4,0,0).applyMatrix4(m).x<2.4);
+  const energy=w.crush.energy;
+  wallContact(w,{nx:-1,nz:0});
+  assert.equal(w.crush.energy,energy);
+  crushVehicle(w,0,0,12,true);
+  assert.ok(w.crush.scaleY<1 && w.crush.scaleZ===1);
+});
 
 function city() {
   const releases = [];
@@ -45,6 +63,22 @@ function city() {
   }
   return { ctx, sim, m, lane, road, launch, releases };
 }
+
+test('a destroyed lead carriage does not consume the rider in the intact rear carriage',()=>{
+  const {m,sim}=city();
+  const train={id:1,_headX:0,_headZ:0,passengers:new Set([1,2]),_wreck:{power:1,cars:[
+    {pulled:true,absorbed:true,x:0,y:-9999,z:0},
+    {pulled:true,x:24,y:6,z:4,power:.05,yaw:0}
+  ]}};
+  const first={id:1,railCarIndex:0},second={id:2,railCarIndex:1};
+  assert.ok(m.resolveTransitHazard(first,train,{}).absorbed);
+  m.resolveTransitHazard(second,train,{});
+  assert.equal(second.x,24);
+  assert.equal(second.y,6);
+  assert.ok(!second._absorbedByVoid && !second._casualty);
+  assert.equal(train.passengers.size,0);
+  sim.dispose();
+});
 
 test('a fixed-clock wave reaches cars, a bus and parked bikes progressively, with one wreck per vehicle and a repeatable reset', () => {
   const { ctx, sim, m, road, launch, releases } = city();
@@ -113,12 +147,14 @@ test('late parking streamed after the wave is affected, even before the rail and
 
 test('a subcritical pulse brakes without wrecking; expired shocks release and trapped pedestrians regain their prior elevation on reset', () => {
   const { ctx, sim, m, road, launch } = city();
-  // 85 m out on a 105 m reach: below the heavy-vehicle sweep, so it stops.
-  const v = { e: road, type: 'bus', uid: 4, s: 285, lane: 0, v: 9 };
+  // 177 m out on a 180 m reach: below the heavy-vehicle sweep, so it stops.
+  const v = { e: road, type: 'bus', uid: 4, s: 377, lane: 0, v: 9 };
   ctx.VEH.push(v);
   const event = launch();
   assert.equal(m.shocked(v), false);
-  sim.advanceFrame(1.6);
+  const pEdge = sim.pressure(event,177,0);
+  assert.ok(pEdge > .02 && pEdge < SWEEP.heavy);
+  sim.advanceFrame(sim.arrival(event,177)+.25);
   assert.ok(m.shocked(v) && !v._wreck);
   const p = { seg: road, x: 0, y: 0.24, z: 0, d: 1, s: 200, v: 1 };
   m.flee(p, 0.2, event, () => 0.24);
@@ -483,4 +519,73 @@ test('a nuclear blast wind carries parked cars and motorbikes tens of metres, th
   assert.ok(car._wreck.ox > 15, `car carried ${car._wreck.ox.toFixed(1)} m`);
   assert.ok(-bike._wreck.ox > car._wreck.ox, `bike ${(-bike._wreck.ox).toFixed(1)} m`);
   sim.reset();
+});
+
+import {createVehicleSnapshot} from '../src/sim/vehicle-snapshot.js';
+import {createLocalCrowdNavigator} from '../src/sim/local-crowd-nav.js';
+import {createFragmentVehicleContact} from '../src/disaster/fragment-vehicle.js';
+test('vehicle snapshot keeps identity, height, heading and dimensions through debris contact and reset',()=>{
+  const {ctx,sim,road,releases}=city();
+  const car={uid:71,e:road,type:'car',v:3,s:205,lane:0};
+  ctx.VEH.push(car);
+  ctx.sampleTrafficBody=(v,out)=>{v.e.pl.atInto(v.s,out);return .24;};
+  const nav=ctx.localCrowdNav=createLocalCrowdNavigator({maxAgents:1,useWorker:false});
+  const snap=ctx.vehicleSnapshot=createVehicleSnapshot(ctx,nav);
+  snap.publish();
+  const hit=nav.queryVehicleBlock(5,0,.24,.16,{});
+  assert.ok(hit.hit); assert.equal(hit.vehId,71); assert.equal(hit.vehSpeed,3);
+  assert.equal(hit.hx,1); assert.equal(hit.hz,0);
+  assert.ok(Math.abs(hit.hw-.96)<.001);
+  assert.ok(!nav.queryVehicleBlock(5,0,6,.16,{}).hit);
+  const strike=createFragmentVehicleContact(ctx,sim);
+  const slab={scale:{x:1,y:.5,z:1},radius:.75,material:'concrete',prev:{x:5,y:9,z:0},pos:{x:5,y:7,z:0},seed:9};
+  strike(slab,.1); assert.ok(!car._wreck);
+  slab.prev.y=3; slab.pos.y=1;
+  strike(slab,.1); strike(slab,.1);
+  assert.ok(car._wreck); assert.equal(car._wreck.vy,0);
+  assert.deepEqual(releases,[71]);
+  snap.publish(); assert.ok(!nav.queryVehicleBlock(5,0,.24,.16,{}).hit);
+  sim.reset(); assert.ok(!car._wreck); nav.dispose();
+});
+
+test('a nearby wall shelters moving vehicles from a marginal meteor pulse at cabin height',()=>{
+  for(const shield of [true,false]){
+    const {ctx,sim,road,launch}=city();
+    const v={e:road,type:'bus',uid:44,s:350,lane:0,v:9};
+    ctx.VEH.push(v);
+    let checks=0;
+    sim.wallBetween=(a,b)=>{
+      assert.ok(Math.hypot(b.x-a.x,b.z-a.z)<=18.001);
+      assert.equal(a.y,.9);
+      assert.ok(b.x<a.x);
+      checks++;
+      return shield;
+    };
+    const event=launch();
+    sim.advanceFrame(sim.arrival(event,150)+.25);
+    assert.ok(checks>0);
+    assert.equal(!!v._wreck,!shield);
+    sim.dispose();
+  }
+});
+
+test('an occupied building captured by rift zero consumes each resident once and releases on reset',()=>{
+  const {ctx,sim,m}=city();
+  const p={id:7,x:2,y:12,z:2};
+  ctx.PEDS=[p];
+  const record={id:'tower',state:4,capturedBy:0,occupants:[p,7],entity:{id:'tower',x:2,z:2}};
+  for(let i=0;i<2;i++) m.damage(record,{implode:true,riftId:0,x:0,z:0});
+  assert.equal(p._absorbedByVoid,true);
+  assert.equal(m.stats().casualties,1);
+  sim.reset();
+  assert.ok(!p._absorbedByVoid);
+  assert.equal(m.stats().casualties,0);
+});
+
+test('a glancing shard crushes the contacted side, even when travelling mostly along the vehicle',()=>{
+  const {m,road}=city();
+  const v={uid:7,type:'car',e:road,lane:0,s:200,ry:0};
+  m.hitByDebris(v,{x:0,y:0,z:0,nx:0,nz:1},.95,{prev:{x:-4,y:1,z:2},pos:{x:0,y:1,z:1}});
+  assert.ok(v._wreck.crush.right>0);
+  assert.equal(v._wreck.crush.front+v._wreck.crush.rear,0);
 });

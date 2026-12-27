@@ -168,6 +168,21 @@ test('2. Zero-window party-wall encoding stays strictly positive (> 100.0) and u
   assert.ok(Math.abs((encoded - 100.0) - testFl) < 1e-6);
 });
 
+test('a ruko sharing its rear wall drops rear projections without shifting the next wall', () => {
+  const B = { r: { id: 'shared', h: 11, fl: 3.2, st: 7 }, ring: UNIT_RING, fac: [[UNIT_RING, 0, 11]], mh: 0, A: 100, seed: 9.1, typ: 'ruko' };
+  function emit(partyWallMask) {
+    const bld = makeMockBld();
+    emitBuildingDetail(B, bld, { parcelStore: makeMockStore({ partyWallMask }), roadNear: () => 20, ctx: { CUSTOM_STERILE_RECTS: [] } });
+    return bld.prims;
+  }
+  const clear = emit(0), shared = emit(1 << 2);
+  const rear = p => p.z < -9.9 && p.x > 0.5 && p.x < 9.5;
+  const next = p => p.x > 9.9 && p.z > -9.5 && p.z < -0.5;
+  assert.ok(clear.some(rear) && clear.some(next));
+  assert.equal(shared.some(rear), false);
+  assert.deepEqual(shared.filter(next), clear.filter(next));
+});
+
 test('3. Road-aware house frontages: tight 1.65m fenced komplek, open-concept cluster, PED_ONLY gang, lot_wall & party-wall silence', () => {
   // 3a) Tight 1.65m private setback middle-class komplek house: MUST emit front fence strictly inside availD (no sidewalk/road intrusion!)
   {
@@ -209,7 +224,13 @@ test('3. Road-aware house frontages: tight 1.65m fenced komplek, open-concept cl
     });
     const gateSliders = bld.prims.filter(p => p.u === 'gateSlider');
     const frontGrilles = bld.prims.filter(p => p.u === 'grille' && p.z > 1.0);
-    const carports = bld.prims.filter(p => p.u === 'carportCanopy');
+    // A built-up steel canopy has a roof sheet and two load-bearing posts.
+    // Check that assembly at the driveway, not just the older single mesh.
+    const carports = bld.prims.filter(p => p.u === 'carportCanopy' ||
+      (p.u === 'box' && p.y >= 2.4 && p.sx >= 2.5 && p.sz >= 4 && p.z <= 0 && p.z + p.sz <= 5.5 &&
+       [-1,1].every(side => bld.prims.some(post => post.u === 'box' && post.sy > 2 &&
+         Math.abs(post.x - (p.x + side * p.sx * .45)) < .2 &&
+         Math.abs(post.z - (p.z + p.sz)) < .4 && Math.abs(post.y + post.sy - p.y) < .1))));
     assert.equal(gateSliders.length, 0, 'OPEN_CLUSTER must emit ZERO sliding front gates');
     assert.equal(frontGrilles.length, 0, 'OPEN_CLUSTER must emit ZERO front fence grilles');
     assert.ok(carports.length >= 1, 'OPEN_CLUSTER must emit flush front carport canopy');
@@ -383,41 +404,62 @@ test('4. Road-aware gate, lamp & cul-de-sac solver against REAL Jakarta OSM geom
   assert.equal(blockedGate, null, 'cross-street intersecting gate pier MUST reject gate placement');
 });
 
-test('5. Residential amenities solver skips curated hero parks and keeps 100% of court/park props inside polygons & clear of roads/buildings', () => {
-  const rawOsm = JSON.parse(zlib.gunzipSync(fs.readFileSync('public/data/jakpus.json.gz')));
-  const Qd = rawOsm[0].q;
+test('5. Residential amenities solver skips curated hero parks and keeps source-grounded court/park props inside polygons and clear of roads', () => {
+  // Use the same bound atlas consumed by city boot. The compact input omits
+  // mapped sport, roof/covered status, and source roles after projection.
+  const world = JSON.parse(zlib.gunzipSync(fs.readFileSync('public/compiled/world.json.gz')));
+  const Qd = world[0].q;
+  const pts2 = flat => Array.from({ length: flat.length / 2 }, (_, i) => [flat[2*i] * Qd, flat[2*i+1] * Qd]);
 
   const roads = [];
   const areas = [];
   const heroIds = new Set();
-  for (let i = 1; i < rawOsm.length; i++) {
-    const r = rawOsm[i];
-    if (r.k === 'r' && r.p && r.p.length >= 4) {
-      const pts = [];
-      for (let k = 0; k + 1 < r.p.length; k += 2) pts.push([r.p[k] * Qd, r.p[k + 1] * Qd]);
-      roads.push({ id: r.id, c: r.c || '', w: r.w || 4.5, y: r.y || 0, pts });
-    } else if (r.k === 'a' && (r.t === 'pi' || r.t === 'pk' || r.t === 'gd') && r.r?.[0]?.length >= 6) {
-      const flat = r.r[0], rg = [];
-      for (let k = 0; k + 1 < flat.length; k += 2) rg.push([flat[k] * Qd, flat[k + 1] * Qd]);
-      const ring = orientCCW(rg);
-      areas.push({ id: r.id, t: r.t, n: r.n || '', ring });
+  const ponds = [];
+  for (let i = 1; i < world.length; i++) {
+    const r = world[i];
+    if (r.siteRole === 'held' || r.siteRole === 'roof-child') continue;
+    if (r.k === 'r' && r.p?.length >= 4) {
+      roads.push({ ...r, pts: pts2(r.p) });
+    } else if (r.k === 'a' && r.r?.[0]?.length >= 6) {
+      const [outer, ...holes] = r.r.map(pts2);
+      if (r.t === 'wa' && Math.abs(polyArea(outer)) < 9000) ponds.push(outer);
+      if (r.t !== 'pi' && r.t !== 'pk' && r.t !== 'gd') continue;
+      areas.push({ id: r.id, t: r.t, n: r.n || '', ring: orientCCW(outer), holes,
+        placementContext: r.placementContext });
       if (r.n && CURATED_HERO_PARK_RE.test(r.n)) heroIds.add(String(r.id));
     }
   }
 
   const areaById = new Map(areas.map(a => [String(a.id), a]));
   const roadIntel = createRoadCorridorIndex(roads);
-  const res = solveResidentialAmenities(areas, roadIntel, {});
+  const res = solveResidentialAmenities(areas, roadIntel, {}, { ponds });
 
   assert.ok(res.nCourts + res.nParks >= 40, `expected >= 40 dressed residential courts/parks, got courts=${res.nCourts}, parks=${res.nParks}`);
   assert.ok(res.nCourts >= 15, `expected >= 15 dressed neighborhood sports courts, got ${res.nCourts}`);
   assert.ok(res.nParks >= 15, `expected >= 15 dressed neighborhood parks, got ${res.nParks}`);
+
+  // Existing Patra tennis vs Kikspot soccer. A rectangle does not establish
+  // equipment; use the exact same real geometry with no sport as a negative control.
+  const tennis = areaById.get('w484692105');
+  const soccer = areaById.get('w123344480');
+  assert.equal(tennis?.placementContext?.sport, 'tennis');
+  assert.equal(soccer?.placementContext?.sport, 'soccer');
+  const properNet = res.props.filter(p => p.areaId === tennis.id);
+  assert.deepEqual(properNet.map(p => p.unit), ['courtNet']);
+  assert.ok(!res.props.some(p => p.areaId === soccer.id), 'soccer footprint is not evidence of a generic hoop or net');
+  assert.deepEqual(solveResidentialAmenities([{ ...tennis, placementContext: { kind: 'pitch' } }], roadIntel, {}, { ponds }).props, []);
+  const [{ x, z }] = properNet;
+  const voidRing = [[x-.5,z-.5],[x+.5,z-.5],[x+.5,z+.5],[x-.5,z+.5]];
+  assert.deepEqual(solveResidentialAmenities([{ ...tennis, holes: [...tennis.holes, voidRing] }], roadIntel, {}, { ponds }).props, []);
 
   for (let i = 0; i < res.props.length; i++) {
     const p = res.props[i];
     assert.equal(heroIds.has(p.areaId), false, `curated hero park ${p.areaId} MUST NOT receive generic neighborhood props!`);
     const area = areaById.get(p.areaId);
     assert.ok(area && pointInRing(p.x, p.z, area.ring), `prop ${p.unit} escaped OSM polygon ${p.areaId}`);
+    assert.ok(!area.holes.some(h => pointInRing(p.x, p.z, h)), `prop ${p.unit} occupied a hole in ${p.areaId}`);
+    assert.ok(!area.placementContext?.offGround && !area.placementContext?.covered, `ground prop on non-ground surface ${p.areaId}`);
+    assert.ok(!ponds.some(h => pointInRing(p.x, p.z, h)), `prop ${p.unit} occupied a pond`);
     assert.equal(roadIntel.isOnGroundCarriageway(p.x, p.z, 0.95), false, `prop ${p.unit} encroached on carriageway!`);
   }
 });

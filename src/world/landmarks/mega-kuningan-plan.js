@@ -51,6 +51,8 @@ export function facadeStations(ring, step, off = 0, minL = 1.2) {
 /* The ring road around the central park (OSM w18570808, unnamed secondary). Satellite z19 (pre-2023) shows its inner
    edge lined with canopy trees over a clipped hedge and the outer edge with a granite sidewalk; species are INFERRED. */
 export const MK_RING_ROAD = 'w18570808';
+export const MK_VERGE_ZONE = { x: [-298, 102], z: [4795, 5195] };
+const inVergeZone = ([x, z]) => x > MK_VERGE_ZONE.x[0] && x < MK_VERGE_ZONE.x[1] && z > MK_VERGE_ZONE.z[0] && z < MK_VERGE_ZONE.z[1];
 
 const segDist = (x, z, a, b) => {
   const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2));
@@ -64,8 +66,8 @@ export function planRingVerges(roads, blds, avoid = [], step = 6.5) {
   const ring = roads.find(r => r.id === MK_RING_ROAD);
   const out = { hedges: [], walks: [], trees: [] };
   if (!ring) return out;
-  const near = roads.filter(r => /primary|secondary|tertiary|residential|unclassified|service/.test(r.c || '') && r.l.some(p => Math.abs(p[0] + 98) < 200 && Math.abs(p[1] - 4995) < 200));
-  const nearB = blds.filter(b => b.some(p => Math.abs(p[0] + 98) < 200 && Math.abs(p[1] - 4995) < 200));
+  const near = roads.filter(r => /primary|secondary|tertiary|residential|unclassified|service/.test(r.c || '') && r.l.some(inVergeZone));
+  const nearB = blds.filter(b => b.some(inVergeZone));
   const roadClear = (x, z) => { let m = Infinity; for (const r of near) for (let i = 1; i < r.l.length; i++) m = Math.min(m, segDist(x, z, r.l[i - 1], r.l[i]) - (r.w || 3) / 2); return m; };
   const bldClear = (x, z) => { let m = Infinity; for (const b of nearB) { if (inPoly(b, x, z)) return -1; for (let i = 0; i < b.length; i++) m = Math.min(m, segDist(x, z, b[i], b[(i + 1) % b.length])); } return m; };
   const half = (ring.w || 6.7) / 2;

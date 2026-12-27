@@ -423,7 +423,7 @@ test('3. buildSemanticWalkGraph: stitches sidewalks/service/JPO midY/poly+OBB ha
   assert.ok(csr.nodeBlockedMask instanceof Uint16Array);
 });
 
-test('4. CitizenPopulationLedger: 24k Desktop / 8k Mobile SoA, zero central hoarding, <0.25ms Macro wheel, tier promote/demote & disaster interrupts', () => {
+test('4. CitizenPopulationLedger: 24k Desktop / 8k Mobile SoA, zero central hoarding, <0.25ms Macro wheel, tier promote/demote & disaster interrupts', t => {
   /* Build real citywide registry from all 96k+ buildings, parks, stops + canonical rail stations */
   const reg = new CitywideAffordanceRegistry(256);
   const modbLike = [];
@@ -490,6 +490,7 @@ test('4. CitizenPopulationLedger: 24k Desktop / 8k Mobile SoA, zero central hoar
     ledger.stepMacro(simT, 1 / 60, wAM);
   }
   const avgFrameMs = (performance.now() - t0) / frames;
+  t.diagnostic(`24k Macro wheel ${avgFrameMs.toFixed(4)} ms/frame`);
   assert.ok(avgFrameMs < 0.25, `24k Macro wheel must run < 0.25 ms/frame, measured ${avgFrameMs.toFixed(4)} ms/frame`);
   assert.ok(ledger.stats.macroEventsProcessed > 100, 'Macro wheel must actively advance citizen trips');
   assert.equal(ledger.getAuditStats().indoorCount, reg.agentInside.size, 'Occupancy conservation must hold after Macro stepping');

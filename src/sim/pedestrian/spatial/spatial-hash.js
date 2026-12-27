@@ -78,7 +78,7 @@ export function createPedestrianSpatialHash() {
         if (!arr || !arr.length) continue;
         for (let k = 0; k < arr.length; k++) {
           const q = arr[k];
-          if (q === self) continue;
+          if (q === self || q.st === ST_INDOOR || q.st === ST_IN_VEHICLE || q._physActive || q._inVoidPull || q._disintegrated) continue;
           if (Math.abs((q.y || 0) - ny) > 1.2) continue;
           const dx = nx - q.x, dz = nz - q.z;
           const d2New = dx * dx + dz * dz;
@@ -86,7 +86,8 @@ export function createPedestrianSpatialHash() {
             // Allow stepping ONLY if it strictly increases separation from an already-close neighbor
             const odx = self.x - q.x, odz = self.z - q.z;
             const d2Old = odx * odx + odz * odz;
-            if (d2New <= d2Old + 1e-4) return q;
+            if (self.st === ST_INDOOR || self.st === ST_IN_VEHICLE || Math.abs((self.y ?? ny) - q.y) > 1.2 ||
+                d2New <= d2Old + 1e-4) return q;
           }
         }
       }

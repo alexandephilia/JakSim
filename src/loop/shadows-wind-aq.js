@@ -2,6 +2,7 @@ import { measureTargets } from '../post/target-inventory.js';
 import * as THREE from 'three';
 import { resolveDpr } from '../core/dpr.js';
 import { createCasterVisibility } from './caster-visibility.js';
+import { shadowSideFor } from '../engine/shader-warmup.js';
 
 export function initShadowsWindAQ(ctx) {
   const {
@@ -10,8 +11,17 @@ export function initShadowsWindAQ(ctx) {
 const SH = { S: 0, A: null, B: null, SA: 0, SB: 0, f: 0, I0: 0, lastT: 0, lastL: new THREE.Vector3(0, -1, 0), bakedL: new THREE.Vector3(0, -1, 0), lastSunBakeMs: 0, lastSunChangeMs: 0, m: new THREE.Matrix4(), _tmpP: new THREE.Matrix4(), _tmpInvP: new THREE.Matrix4(), ax: new THREE.Vector3(), ay: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0), o: new THREE.Vector3(), ctr: new THREE.Vector3(), pl: new THREE.Plane(new THREE.Vector3(0, 1, 0), -110), pool: Array.from({ length: 24 }, () => new THREE.Vector3()) };
 const _shFrust = new THREE.Frustum(), _shVpM4 = new THREE.Matrix4();
 let _shFrustReady = false;
-/* 1:1 WebGLShadowMap shadowSide parity (FrontSide -> BackSide, BackSide -> FrontSide, DoubleSide -> DoubleSide) */
-const _SH_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
+// r180 keys the sun pass on the previous light set for this scene. Keep
+// lightless auxiliary cameras from invalidating the main scene's programs.
+const shadowView = new THREE.Scene();
+shadowView.children.push(scene);
+shadowView.matrixWorldAutoUpdate = false;
+function drawShadowView(camera) {
+  if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
+  shadowView.fog = scene.fog;
+  shadowView.overrideMaterial = scene.overrideMaterial;
+  renderer.render(shadowView, camera);
+}
 function mkDepthTriplet(useRiseHold = false, keyTag = 'std') {
   const mk = (side) => {
     const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side });
@@ -30,7 +40,7 @@ function mkDepthTriplet(useRiseHold = false, keyTag = 'std') {
 const STATIC_DEPTH_MATS = mkDepthTriplet(true, 'static');
 function depthMatFor(o, mats) {
   const m = Array.isArray(o.material) ? o.material[0] : o.material;
-  const s = (m && m.shadowSide !== null && m.shadowSide !== undefined) ? m.shadowSide : (_SH_SIDE[m ? m.side : THREE.FrontSide] ?? THREE.BackSide);
+  const s = shadowSideFor(m);
   if (o.customDepthMaterial && !o.customDepthMaterial.userData?._sharedRiseDepth) {
     o.customDepthMaterial.side = s;
     return o.customDepthMaterial;
@@ -96,7 +106,7 @@ function renderCityShadow(L, shRefreshed = false) {
   const SW8 = CITYSH.sw; SW8.length = 0;
   const bakeId = ++CITYSH.bakeId;
   const inCel = CEL.cur > 0.35;
-  const bg = scene.background, au = renderer.autoClear, sAU = renderer.shadowMap.autoUpdate, rtPrev = renderer.getRenderTarget(), ca = renderer.getClearAlpha(), prevCullR = U.uCullR.value;
+  const au = renderer.autoClear, sAU = renderer.shadowMap.autoUpdate, rtPrev = renderer.getRenderTarget(), ca = renderer.getClearAlpha(), prevCullR = U.uCullR.value;
   renderer.getClearColor(CITYSH.clr);
   const _addCityCaster = (m, forceVis) => {
     if (!m || !m.isMesh || m._cityF === bakeId) return;
@@ -147,7 +157,7 @@ function renderCityShadow(L, shRefreshed = false) {
       }
     }
     U.uCullR.value = 1e6;
-    scene.background = null; renderer.shadowMap.autoUpdate = false; renderer.autoClear = true;
+    renderer.shadowMap.autoUpdate = false; renderer.autoClear = true;
     renderer.setRenderTarget(CITYSH.rt);
     if (REV_Z) renderer.setClearColor(0x000000, 0); else renderer.setClearColor(0xffffff, 1);
     // A cached city shadow must never freeze one random oscillation
@@ -160,7 +170,7 @@ function renderCityShadow(L, shRefreshed = false) {
     if (heaveU) heaveU[3] = heaveU[7] = 0;
     const _cityTimed = !ctx.state.__warming && gpuTimerBegin('cityShadow');
     try {
-      renderer.clear(true, true, false); renderer.render(scene, C);
+      renderer.clear(true, true, false); drawShadowView(C);
     } finally {
       if (transient) transient[3] = live;
       if (heaveU) { heaveU[3] = heave0; heaveU[7] = heave1; }
@@ -182,7 +192,7 @@ function renderCityShadow(L, shRefreshed = false) {
   } finally {
     U.uCullR.value = prevCullR;
     renderer.setRenderTarget(rtPrev); renderer.setClearColor(CITYSH.clr, ca);
-    scene.background = bg; renderer.shadowMap.autoUpdate = sAU; renderer.autoClear = au;
+    renderer.shadowMap.autoUpdate = sAU; renderer.autoClear = au;
     for (let i = 0; i < SW8.length; i += 2) {
       SW8[i].material = SW8[i + 1];
       SW8[i].layers.disable(6);
@@ -204,6 +214,11 @@ function canCastShadow(o) {
   if (o.castShadow || ud._canCast || ud.dyn || ud.isTreeLOD || ud.cast) { ud._canCast = true; return true; }
   return false;
 }
+function staticDepthFor(o) {
+  if (o.customDepthMaterial || o.isSkinnedMesh) return o.customDepthMaterial;
+  const m = Array.isArray(o.material) ? o.material[0] : o.material;
+  if (!m?.alphaMap && !(m?.alphaTest > 0)) return STATIC_DEPTH_MATS[shadowSideFor(m)];
+}
 let _shEpoch = 0, _regRealLen = 0;
 function _registerCaster(o) {
   if (!canCastShadow(o)) return false;
@@ -218,13 +233,7 @@ function _registerCaster(o) {
   }
   if (isDyn) DYN.dynCast.push(o);
   else {
-    if (!o.customDepthMaterial && !o.isSkinnedMesh) {
-      const m = Array.isArray(o.material) ? o.material[0] : o.material;
-      if (!m || (!m.alphaMap && !(m.alphaTest > 0))) {
-        const s = (m && m.shadowSide !== null && m.shadowSide !== undefined) ? m.shadowSide : (_SH_SIDE[m ? m.side : THREE.FrontSide] ?? THREE.BackSide);
-        o.customDepthMaterial = STATIC_DEPTH_MATS[s] || STATIC_DEPTH_MATS[THREE.BackSide];
-      }
-    }
+    o.customDepthMaterial = staticDepthFor(o);
     DYN.staticCast.push(o);
   }
   return true;
@@ -259,6 +268,7 @@ function unregisterCaster(o) {
   if (j >= 0) { const last = DYN.cast.length - 1; if (j !== last) DYN.cast[j] = DYN.cast[last]; DYN.cast.pop(); }
 }
 const shadowRegistry = {
+  staticDepthFor,
   trackStatic(mesh, scope) {
     this.register(mesh);
     CITYSH.macroRev = (CITYSH.macroRev || 0) + 1;
@@ -368,9 +378,13 @@ const _castsNow = o => {
 function shadowFrame() {
   shadowRegistry.ensureSynced();
   let n = 0;
+  DYN.destruction = false;
   for (let i = 0; i < DYN.dynCast.length; i++) {
     const o = DYN.dynCast[i];
-    if (o.castShadow && wVis(o)) n++;
+    if (o.castShadow && wVis(o)) {
+      n++;
+      if (o.userData.destruction) DYN.destruction = true;
+    }
   }
   DYN.n = n;
   const noCache = /noshcache/.test(location.search);
@@ -422,7 +436,7 @@ function renderSunShadow() {
   return false;
 }
 function renderDynShadow(force = false) {
-  const dynFade = THREE.MathUtils.smoothstep(U.uPpm.value, 0.72, 1.35);
+  const dynFade = DYN.destruction ? 1 : THREE.MathUtils.smoothstep(U.uPpm.value, 0.72, 1.35);
   if (CFG.dynShadow <= 0 || !DYN.n || CEL.cur > 0.98 || dynFade <= 0.005) {
     U.uDynOn.value = 0;
     if (AQ.passGpuMs.dynShadow) AQ.passGpuMs.dynShadow = +(AQ.passGpuMs.dynShadow * 0.85).toFixed(2);
@@ -430,6 +444,7 @@ function renderDynShadow(force = false) {
   }
   /* Never pile DYN shadow onto the exact same frame as a 3072^2 sun.shadow or 2048^2 CITYSH bake! */
   const heavyShadowFrame = Boolean(SH.refreshed || CITYSH.bakedFrame === ctx.state.frame);
+  force ||= SH.motionDirty || (DYN.destruction && ctx.state.frame - DYN.lastMotionFrame >= 2);
   if (!force && !ctx.state.__warming && heavyShadowFrame && DYN.rt) {
     if (U.uDynOn.value > 0) U.uDynOn.value = dynFade;
     return false;
@@ -460,7 +475,7 @@ function renderDynShadow(force = false) {
   const SW = DYN.sw; SW.length = 0;
   const HD = DYN.hd || (DYN.hd = []); HD.length = 0;
   const GSW = DYN.gsw || (DYN.gsw = []); GSW.length = 0;
-  const bg = scene.background, au = renderer.autoClear, prev = renderer.getRenderTarget(), ca = renderer.getClearAlpha(), nu = renderer.shadowMap.needsUpdate;
+  const au = renderer.autoClear, prev = renderer.getRenderTarget(), ca = renderer.getClearAlpha(), nu = renderer.shadowMap.needsUpdate;
   renderer.getClearColor(DYN.clr);
   try {
     for (let i = 0; i < DYN.dynCast.length; i++) {
@@ -471,12 +486,14 @@ function renderDynShadow(force = false) {
       if (o.userData?.geoLo && o.geometry !== o.userData.geoLo) { GSW.push(o, o.geometry); o.geometry = o.userData.geoLo; }
     }
     renderer.shadowMap.needsUpdate = false;
-    scene.background = null; renderer.autoClear = true; renderer.setRenderTarget(DYN.rt);
+    renderer.autoClear = true; renderer.setRenderTarget(DYN.rt);
     if (REV_Z) renderer.setClearColor(0x000000, 0); else renderer.setClearColor(0xffffff, 1);
     const _dynTimed = !ctx.state.__warming && gpuTimerBegin('dynShadow');
     try {
       renderer.clear(true, true, false);
-      renderer.render(scene, C);
+      drawShadowView(C);
+      DYN.lastMotionFrame = ctx.state.frame;
+      SH.motionDirty = false;
     } finally {
       if (_dynTimed) gpuTimerEnd();
     }
@@ -485,7 +502,7 @@ function renderDynShadow(force = false) {
     U.uDynBias.value = (texW * 0.20) / Math.max(1, C.far - C.near); U.uDynRad.value = Math.min(1.35, Math.max(0.75, sun.shadow.radius * 0.75));
     return true;
   } finally {
-    renderer.setRenderTarget(prev); renderer.setClearColor(DYN.clr, ca); scene.background = bg; renderer.autoClear = au; renderer.shadowMap.needsUpdate = nu;
+    renderer.setRenderTarget(prev); renderer.setClearColor(DYN.clr, ca); renderer.autoClear = au; renderer.shadowMap.needsUpdate = nu;
     for (let i = 0; i < SW.length; i += 2) SW[i].material = SW[i + 1];
     for (let i = 0; i < GSW.length; i += 2) GSW[i].geometry = GSW[i + 1];
     for (const o of HD) o.visible = true;
@@ -651,7 +668,7 @@ function fitShadow(L) {
     const sinE = Math.max(0.14, Math.min(0.999, L.y));
     const cotE = Math.min(4.2, Math.sqrt(Math.max(0, 1 - sinE * sinE)) / sinE);
     sun.shadow.bias = (REV_Z ? 1 : -1) * Math.min(0.0022, Math.max(0.000022, (tex * (0.24 + 0.34 * cotE)) / depthSpan));
-    sun.shadow.normalBias = Math.min(1.45, Math.max(0.024, tex * 0.30));
+    sun.shadow.normalBias = Math.min(0.42, Math.max(0.018, tex * 0.14));
     U.uShadowBias.value = sun.shadow.bias;
     U.uShadowDepthSpan.value = depthSpan;
     if (U.uShadowTexM) U.uShadowTexM.value = tex;
@@ -664,7 +681,7 @@ function fitShadow(L) {
     SH._lastCamYaw = CAM.cur.yaw;
   }
   /* Crisp contact + silky penumbra filter radius matched to 5-tap center-anchored bilinear PCSS */
-  sun.shadow.radius = THREE.MathUtils.lerp(THREE.MathUtils.clamp(1.15 + (1 - THREE.MathUtils.smoothstep(ppmS, 0.18, 1.25)) * 0.70, 1.15, 1.85), 0.35, CEL.cur);
+  sun.shadow.radius = THREE.MathUtils.lerp(THREE.MathUtils.clamp(1.75 + (1 - THREE.MathUtils.smoothstep(ppmS, 0.18, 1.25)) * 0.90, 1.75, 2.65), 0.35, CEL.cur);
 }
 /* ---------- ALIRAN ANGIN ARSITEKTURAL JAKSIM (Silky Micro-Streamlines, bukan pita tebal kartun!):
    Garis arus udara gossamer halus yang mengalir mengikuti koridor menara CBD, menangkap cahaya matahari/hujan secara subtil,
@@ -950,7 +967,6 @@ function syncResizeUniforms(vpW, vpH) {
     if (p.uniforms.uMaxPx) p.uniforms.uMaxPx.value = CFG.tilt.maxPx * tiltDpr;
   });
   sscsPass.uniforms.uRes.value.copy(_drawSz); GRADE.uniforms.uRes.value.copy(_drawSz); animeWorld.resize(vpW, vpH, CFG.dpr);
-  if (ctx.resizeWaterRefl) ctx.resizeWaterRefl(vpW, vpH);
   OL.forEach(o => { o.front.material.resolution.set(vpW, vpH); o.back.material.resolution.set(vpW, vpH); });
   placeScrim();
 }
@@ -1312,17 +1328,17 @@ function stepFX(dt) { const k = 1 - Math.exp(-dt * 5);
   const ovK = Math.min(1, U.uOvercast?.value ?? 0);
   /* Steep midday sun shortens cast shadows -> boost tight crevice/contact AO; soften at golden hour & night. */
   const noonK = THREE.MathUtils.smoothstep(sunEl, 0.36, 0.78) * (1 - nightK);
-  const aoTodDay = THREE.MathUtils.lerp(0.75, 1.15, noonK);
-  const aoTodK = THREE.MathUtils.lerp(THREE.MathUtils.lerp(aoTodDay, 1.10, ovK), 0.46, nightK);
-  const aoBase = THREE.MathUtils.lerp(0.30, 0.48, THREE.MathUtils.smoothstep(zNow, 0.85, 2.2));
-  gtao.blendIntensity = Math.min(0.58, aoBase * aoZoomK * aoTodK * AQ.aoK * THREE.MathUtils.lerp(1.0, 0.62, _aoMoveK) * (1 - U.uCel.value));
+  const aoTodDay = THREE.MathUtils.lerp(0.76, 1.14, noonK);
+  const aoTodK = THREE.MathUtils.lerp(THREE.MathUtils.lerp(aoTodDay, 1.10, ovK), 0.48, nightK);
+  const aoBase = THREE.MathUtils.lerp(0.34, 0.52, THREE.MathUtils.smoothstep(zNow, 0.85, 2.2));
+  gtao.blendIntensity = Math.min(0.60, aoBase * aoZoomK * aoTodK * AQ.aoK * THREE.MathUtils.lerp(1.0, 0.68, _aoMoveK) * (1 - U.uCel.value));
   gtao.enabled = Boolean(CFG.ao && !CFG.fastMobile && U.uCel.value < 0.99 && gtao.blendIntensity > 0.002);
   if (gtao.enabled && gtao.gtaoMaterial?.uniforms?.radius) {
-    /* Smoothly filter tight architectural crevice radius (2.2..4.6m) so zoom never boils half-res AO! */
-    const aoRadTarget = THREE.MathUtils.clamp(viewH(zNow) * 0.011, 2.2, 4.6);
+    /* Tight architectural crevice radius (2.4..5.0m) hugs eaves & plinth corners cleanly without muddy wide halos! */
+    const aoRadTarget = THREE.MathUtils.clamp(viewH(zNow) * 0.012, 2.4, 5.0);
     _aoRadSmooth += (aoRadTarget - _aoRadSmooth) * (1 - Math.exp(-dt * 4));
     gtao.gtaoMaterial.uniforms.radius.value = _aoRadSmooth;
-    gtao.gtaoMaterial.uniforms.thickness.value = _aoRadSmooth * 0.85;
+    gtao.gtaoMaterial.uniforms.thickness.value = _aoRadSmooth * 0.86;
   }
   if (sscsPass?.uniforms?.uGtaoInt) sscsPass.uniforms.uGtaoInt.value = gtao.enabled ? gtao.blendIntensity : 0; }
 const PROF = /prof/.test(location.search) ? (window.__prof = {}) : null;

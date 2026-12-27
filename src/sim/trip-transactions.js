@@ -449,7 +449,10 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
   }
 
   function _endBoard(vehicle, pedId) {
-    if (vehicle.boardingPeds.delete(pedId)) crossings.delete(pedId);
+    if (vehicle.boardingPeds.delete(pedId)) {
+      crossings.delete(pedId);
+      if (vehicle.train) syncRailCrossings(vehicle);
+    }
   }
 
   function _clearCrossings(vehicle) {
@@ -531,6 +534,8 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
         stationId: null,
         dwellHoldSec: 0,
         maxDwellHoldSec: MAX_TRAIN_DWELL_HOLD_S,
+        train: null,
+        stop: null,
         x: 0,
         y: 1.35,
         z: 0,
@@ -990,6 +995,8 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
     /* First reset doorOpen on tracked buses; live dwell records reopen them */
     for (const b of buses.values()) {
       b.doorOpen = false;
+      b.portal = null;
+      b.vehicle = null;
       b._doorForcedClosed = false;
       b.deckId = -1;
       b.dwell = 0;
@@ -1047,23 +1054,28 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
     if (busDwells && busDwells.length) {
       for (let i = 0; i < busDwells.length; i++) {
         const d = busDwells[i];
+        if (d?.id == null || (d.veh && d.veh.uid !== d.id)) continue;
         const b = _ensureBus(d.id);
+        b.vehicle = d.veh ?? null;
+        if (d.veh) d.veh.passengers = b.passengers;
         b.aliveTick = _busFrameTick;
         b.x = d.x;
         b.y = d.y ?? 0.24;
         b.z = d.z;
         b.tx = d.tx ?? b.tx;
         b.tz = d.tz ?? b.tz;
-        b.dwell = d.dwell || 0;
+        b.dwell = d.veh?.dwell ?? d.dwell ?? 0;
         b.route = d.route || b.route;
         b.wrecked = !!(d.wrecked || b.wrecked);
-        b._doorForcedClosed = d.doorOpen === false;
+        b._doorForcedClosed = d.doorOpen === false || !busIsStopped(b);
         const crossingActive = b.boardingPeds.size > 0 || b.alightingPeds.size > 0;
         b.doorOpen = !b.wrecked && !b._doorForcedClosed && (b.dwell > 0.35 || (crossingActive && b.dwell >= 0.30));
-        if (b.doorOpen && (b.alightingPeds.size > 0 || b.boardingPeds.size > 0)) {
-          b.dwellHoldSec = Math.min(b.maxDwellHoldSec, b.dwellHoldSec + dt);
-        } else if (!b.doorOpen) {
-          b.dwellHoldSec = 0;
+        if (b.doorOpen && crossingActive && b.dwell <= 0.35) {
+          b.dwellHoldSec = Math.min(b.maxDwellHoldSec, b.dwellHoldSec + Math.max(0, dt));
+          if (b.dwellHoldSec >= b.maxDwellHoldSec) {
+            _clearCrossings(b);
+            b.doorOpen = false;
+          }
         }
         /* Publish live occupancy/interlock flags back onto dwell record & traffic.js tripBridge */
         d.passengersCount = b.passengers.size;
@@ -1073,6 +1085,15 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
         _syncBusBridgeInterlock(b);
       }
     }
+    for (const b of buses.values()) {
+      if (b.doorOpen) continue;
+      b.dwellHoldSec = 0;
+      // Absence from the dwell list means travel, not disappearance.
+      if (bridge && b.aliveTick !== _busFrameTick && b.passengers.size) detachMissingVehicle(b);
+      if (!b.boardingPeds.size && !b.alightingPeds.size) continue;
+      _clearCrossings(b);
+      _syncBusBridgeInterlock(b);
+    }
   }
 
   function bindBusToDeck(busId, deckId) {
@@ -1081,6 +1102,15 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
     const crossingActive = b.boardingPeds.size > 0 || b.alightingPeds.size > 0;
     b.doorOpen = !b.wrecked && !b._doorForcedClosed && (b.dwell > 0.35 || (crossingActive && b.dwell >= 0.30));
     return b;
+  }
+
+  function busIsStopped(b) {
+    const v = b.vehicle;
+    return !v || (v.uid === b.id && v.doorOpen === true && v.dwell > 0 && !v._wreck && Math.abs(v.v ?? 0) < 0.1);
+  }
+
+  function busAcceptsBoarding(b) {
+    return !!b?.doorOpen && !b.wrecked && b.dwell > 0.35 && busIsStopped(b);
   }
 
   function getBusState(busId) {
@@ -1093,14 +1123,12 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
   }
 
   function beginBusAlight(busId, pedId) {
-    const b = _ensureBus(busId);
+    const b = buses.get(busId);
     const owner = passengerOwners.get(pedId);
-    if (crossings.has(pedId) || (owner && (owner.mode !== TX_MODE_TJ || owner.vehicleId !== busId))) return b;
+    if (!b?.doorOpen || b.wrecked || !busIsStopped(b) || crossings.has(pedId) || !b.passengers.has(pedId)
+        || owner?.mode !== TX_MODE_TJ || owner.vehicleId !== busId) return null;
     crossings.set(pedId, b);
-    b.passengers.delete(pedId);
     b.alightingPeds.add(pedId);
-    if (owner) passengerOwners.delete(pedId);
-    stats.tjAlightings++;
     _syncBusBridgeInterlock(b);
     return b;
   }
@@ -1109,20 +1137,23 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
     const b = buses.get(busId);
     if (!b?.alightingPeds.delete(pedId)) return;
     crossings.delete(pedId);
+    b.passengers.delete(pedId);
+    passengerOwners.delete(pedId);
+    stats.tjAlightings++;
     _syncBusBridgeInterlock(b);
     stats.completedTJ++;
   }
 
   function canBoardBus(busId, pendingAlighters = 0) {
     const b = buses.get(busId);
-    if (!b || !b.doorOpen || b.wrecked) return false;
+    if (!busAcceptsBoarding(b)) return false;
     if (b.alightingPeds.size > 0 || pendingAlighters > 0) return false;
     return b.passengers.size + b.boardingPeds.size < MAX_BUS_CAPACITY;
   }
 
   function beginBusBoard(busId, pedId) {
     const b = buses.get(busId);
-    if (!b || !b.doorOpen || b.wrecked) return false;
+    if (!busAcceptsBoarding(b)) return false;
     if (!_canClaim(b, pedId, MAX_BUS_CAPACITY)) return false;
     crossings.set(pedId, b);
     b.boardingPeds.add(pedId);
@@ -1133,7 +1164,8 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
   function completeBusBoard(busId, pedId, destAffId = -1, destX = NaN, destZ = NaN) {
     const b = buses.get(busId);
     if (b?.passengers.has(pedId)) return true;
-    if (!b || !b.doorOpen || b.wrecked || b.passengers.size >= MAX_BUS_CAPACITY || !_canClaim(b, pedId, MAX_BUS_CAPACITY)) {
+    if (!b?.doorOpen || b.wrecked || !busIsStopped(b) || !b.boardingPeds.has(pedId)
+        || b.passengers.size >= MAX_BUS_CAPACITY || !_canClaim(b, pedId, MAX_BUS_CAPACITY)) {
       abortBusBoard(busId, pedId);
       return false;
     }
@@ -1189,14 +1221,44 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
 
   let _railFrameTick = 0;
 
+  function syncRailCrossings(tr) {
+    tr.train.passengersCrossing = tr.boardingPeds.size + tr.alightingPeds.size;
+  }
+
+  function railDoorOpen(tr) {
+    const T = tr?.train;
+    return !!T && !tr.wrecked && !T._wreck && !T._braking && !(T.idle > 0) && (T.dwell == null || T.dwell > 0)
+      && tr.doorOpen > 0.35 && T.doorOpen > 0.35 && Math.abs(T.v ?? 0) < 0.1;
+  }
+
+  function closeRailStop(tr) {
+    if (tr.train) tr.train.passengersCrossing = 0;
+    if (tr.boardingPeds.size || tr.alightingPeds.size) _clearCrossings(tr);
+    tr.stop = null;
+    tr.stationId = null;
+    tr.dwellHoldSec = 0;
+  }
+
+  function detachMissingVehicle(vehicle) {
+    _clearCrossings(vehicle);
+    for (const id of vehicle.passengers) {
+      passengerOwners.delete(id);
+      stats.abortedTrips++;
+    }
+    vehicle.passengers.clear();
+  }
+
   function beginRailFrame(TRAINS, dt = 0.05) {
     _railFrameTick++;
-    for (const tr of trains.values()) tr.doorOpen = 0;
-    if (!TRAINS || !TRAINS.length) return;
-    for (let i = 0; i < TRAINS.length; i++) {
+    for (let i = 0; i < (TRAINS?.length ?? 0); i++) {
       const T = TRAINS[i];
-      if (!T) continue;
+      if (T?.id == null) continue;
       const tr = _ensureTrain(T.id);
+      if (tr.train && tr.train !== T) {
+        closeRailStop(tr);
+        detachMissingVehicle(tr);
+      }
+      tr.train = T;
       tr.aliveTick = _railFrameTick;
       tr.doorOpen = T.doorOpen || 0;
       tr.wrecked = !!T._wreck;
@@ -1206,15 +1268,26 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
         tr.z = T._headZ;
       }
       tr.mode = T.service || T.kind || 'krl';
-      /* Keep crossing counter live before stepTrain checks door interlock */
-      const crossing = tr.alightingPeds.size + tr.boardingPeds.size;
-      T.passengersCrossing = crossing;
       T.passengers = tr.passengers;
-      if (tr.doorOpen > 0.35 && crossing > 0) {
-        tr.dwellHoldSec = Math.min(tr.maxDwellHoldSec, tr.dwellHoldSec + dt);
-      } else if (tr.doorOpen <= 0.1) {
-        tr.dwellHoldSec = 0;
+      if (!railDoorOpen(tr)) {
+        closeRailStop(tr);
+        continue;
       }
+      // The door cycle survives camera jumps. Its identity invalidates a
+      // delayed boarding completion even if the same consist opens again.
+      tr.stop ??= { x: T.stopInfo?.x ?? T._headX, z: T.stopInfo?.z ?? T._headZ, served: false };
+      const crossing = tr.alightingPeds.size + tr.boardingPeds.size;
+      if (crossing && (T.dwell == null || T.dwell <= 1.30)) {
+        tr.dwellHoldSec = Math.min(tr.maxDwellHoldSec, tr.dwellHoldSec + Math.max(0, dt));
+        if (tr.dwellHoldSec >= tr.maxDwellHoldSec) _clearCrossings(tr);
+      }
+      syncRailCrossings(tr);
+    }
+    for (const tr of trains.values()) if (tr.train && tr.aliveTick !== _railFrameTick) {
+      closeRailStop(tr);
+      detachMissingVehicle(tr);
+      tr.train = null;
+      tr.doorOpen = 0;
     }
   }
 
@@ -1229,14 +1302,13 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
   }
 
   function beginRailAlight(trainId, pedId) {
-    const tr = _ensureTrain(trainId);
+    const tr = trains.get(trainId);
     const owner = passengerOwners.get(pedId);
-    if (crossings.has(pedId) || (owner && (owner.mode !== TX_MODE_RAIL || owner.vehicleId !== trainId))) return tr;
+    if (!railDoorOpen(tr) || tr.dwellHoldSec >= tr.maxDwellHoldSec || crossings.has(pedId) || !tr.passengers.has(pedId)
+        || owner?.mode !== TX_MODE_RAIL || owner.vehicleId !== trainId) return null;
     crossings.set(pedId, tr);
-    tr.passengers.delete(pedId);
     tr.alightingPeds.add(pedId);
-    if (owner) passengerOwners.delete(pedId);
-    stats.railAlightings++;
+    syncRailCrossings(tr);
     return tr;
   }
 
@@ -1244,29 +1316,34 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
     const tr = trains.get(trainId);
     if (!tr?.alightingPeds.delete(pedId)) return;
     crossings.delete(pedId);
+    syncRailCrossings(tr);
+    tr.passengers.delete(pedId);
+    passengerOwners.delete(pedId);
+    stats.railAlightings++;
     stats.completedRail++;
   }
 
   function canBoardTrain(trainId, pendingAlighters = 0) {
     const tr = trains.get(trainId);
-    if (!tr || tr.doorOpen <= 0.35 || tr.wrecked) return false;
+    if (!railDoorOpen(tr) || tr.dwellHoldSec >= tr.maxDwellHoldSec) return false;
     if (tr.alightingPeds.size > 0 || pendingAlighters > 0) return false;
     return tr.passengers.size + tr.boardingPeds.size < MAX_TRAIN_CAPACITY;
   }
 
   function beginRailBoard(trainId, pedId) {
     const tr = trains.get(trainId);
-    if (!tr || tr.doorOpen <= 0.35 || tr.wrecked) return false;
+    if (!railDoorOpen(tr) || tr.dwellHoldSec >= tr.maxDwellHoldSec) return false;
     if (!_canClaim(tr, pedId, MAX_TRAIN_CAPACITY)) return false;
     crossings.set(pedId, tr);
     tr.boardingPeds.add(pedId);
+    syncRailCrossings(tr);
     return true;
   }
 
   function completeRailBoard(trainId, pedId, destAffId = -1, destX = NaN, destZ = NaN) {
     const tr = trains.get(trainId);
     if (tr?.passengers.has(pedId)) return true;
-    if (!tr || tr.doorOpen <= 0.35 || tr.wrecked || tr.passengers.size >= MAX_TRAIN_CAPACITY || !_canClaim(tr, pedId, MAX_TRAIN_CAPACITY)) {
+    if (!railDoorOpen(tr) || !tr.boardingPeds.has(pedId) || tr.dwellHoldSec >= tr.maxDwellHoldSec || tr.passengers.size >= MAX_TRAIN_CAPACITY || !_canClaim(tr, pedId, MAX_TRAIN_CAPACITY)) {
       abortRailBoard(trainId, pedId);
       return false;
     }
@@ -1284,7 +1361,7 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
 
   function shouldHoldTrainDwell(trainId) {
     const tr = trains.get(trainId);
-    if (!tr || tr.wrecked) return false;
+    if (!railDoorOpen(tr)) return false;
     const crossing = tr.alightingPeds.size + tr.boardingPeds.size;
     return crossing > 0 && tr.dwellHoldSec < tr.maxDwellHoldSec;
   }
@@ -1306,7 +1383,7 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
       stats.emergencyEgresses++;
     }
     tr.passengers.clear();
-    _clearCrossings(tr);
+    closeRailStop(tr);
     return released;
   }
 
@@ -1320,6 +1397,7 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
       vehicle.boardingPeds.delete(pedId);
       vehicle.alightingPeds.delete(pedId);
       crossings.delete(pedId);
+      if (vehicle.train) syncRailCrossings(vehicle);
       if (buses.get(vehicle.id) === vehicle) _syncBusBridgeInterlock(vehicle);
     }
     const owner = passengerOwners.get(pedId);
@@ -1329,27 +1407,42 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
   }
 
   function getConservationAudit() {
-    let busPassengers = 0;
-    for (const b of buses.values()) busPassengers += b.passengers.size;
-    let trainPassengers = 0;
-    for (const tr of trains.values()) trainPassengers += tr.passengers.size;
+    let mismatches = 0;
+    function checkOwner(pedId, mode, vehicleId) {
+      const owner = passengerOwners.get(pedId);
+      if (owner?.mode !== mode || owner.vehicleId !== vehicleId) mismatches++;
+    }
+    function auditFleet(fleet, mode) {
+      let count = 0;
+      for (const v of fleet.values()) {
+        count += v.passengers.size;
+        for (const id of v.passengers) checkOwner(id, mode, v.id);
+      }
+      return count;
+    }
+    const busPassengers = auditFleet(buses, TX_MODE_TJ);
+    const trainPassengers = auditFleet(trains, TX_MODE_RAIL);
     let hailWaiting = 0;
     let hailRiding = 0;
     for (let i = 0; i < hailSlots.length; i++) {
       const s = hailSlots[i];
       if (!s.active) continue;
       if (s.state === 'waiting' || s.state === 'claimed' || s.state === 'stopped' || s.state === 'boarding') hailWaiting++;
-      else if (s.state === 'riding' || s.state === 'dropping') hailRiding++;
+      else if (s.state === 'riding' || s.state === 'dropping') {
+        hailRiding++;
+        checkOwner(s.pedId, TX_MODE_RIDE_HAIL, s.vehUid);
+      }
     }
     stats.activeWaiting = hailWaiting;
     stats.activeRiding = hailRiding;
 
     const totalInVehicles = busPassengers + trainPassengers + hailRiding;
-    const conserved = totalInVehicles === passengerOwners.size;
+    const conserved = !mismatches && totalInVehicles === passengerOwners.size;
     if (!conserved) stats.conservationViolations++;
 
     return {
       conserved,
+      mismatches,
       ownedTotal: passengerOwners.size,
       totalInVehicles,
       busPassengers,

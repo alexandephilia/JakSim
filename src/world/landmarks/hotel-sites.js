@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { runRegionalSlices } from './regional-slices.js';
 import { put3DText, put3DTextOnRing, put3DStandingSign, measure3DText, mk3DChannelMat } from './text-3d.js';
 import { putRecessedFacadeRing, buildAnchoredPorteCochere, buildCorporateMonolithTotem, buildLouveredMepYard, createArchPoolWaterMat } from './tectonic-grammar.js';
 import { registerParcelExclusion } from '../arch/parcel-ledger.js';
@@ -11,6 +12,10 @@ const MODE = { punched: 'framed', ribbon: 'ribbon', curtain: 'ribbon', loggia: '
 
 /** Researched hotel sites for one bundle region ('central' | 'south'); plan and evidence in hotel-sites-plan.js. */
 export function initHotelSites(ctx, region) {
+  return runRegionalSlices(ctx, emitHotels(ctx, region));
+}
+
+function* emitHotels(ctx, region) {
   const roads = getRoadCorridorIntel(ctx);
   if (!roads) return;
   const names = new Map();
@@ -18,6 +23,7 @@ export function initHotelSites(ctx, region) {
   const kit = hotelKit(ctx);
   for (const s of HOTEL_SITES) {
     if (s.region !== region) continue;
+    yield;
     for (const part of s.parts || []) ctx.addDet(part.id, ({ fid, ring }) => kit.part(s, part, ring, fid));
     ctx.addDet(s.id, ({ fid, ring }) => {
       const own = new Set([s.id, ...(s.parts || []).map(p => p.id), ...(s.near || [])]);

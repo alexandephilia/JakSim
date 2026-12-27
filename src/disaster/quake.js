@@ -571,6 +571,7 @@ export function createQuake(ctx, sim) {
         tS: src.time + sDelay(src,Math.hypot(x-src.x,z-src.z,src.depth),main.q.vs), td: m.td * (scale === 1 ? 1 : scale.dur), mmi: scale === 1 ? m.mmi : m.mmi + 2 * Math.log10(scale.mid) };
     };
     sim.props?.shake?.(src, at);
+    sim.debris?.shake?.(src, at);
     sim.vegetation?.shake?.(src, at);
     sim.mobility?.quake?.(main.q, src, at);
   }

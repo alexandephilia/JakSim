@@ -57,17 +57,31 @@ function project(pl,x,z){
   if(best<=.7**2)return {point,s};
 }
 
+// Expanded vintages may provide metadata only for replacement entries. Missing data
+// *at this index* is distinct from a conflicting mapped ID. Never match moved or ambiguous geometry.
+export function exactSlipiCrossing(lines,meta,q,id,raw) {
+  let single=-1,count=0,claimed=-1;
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i];
+    if(line.length!==raw.length || !line.every((v,k)=>v*q===raw[k])) continue;
+    count++;single=i;
+    const at=meta?.filter(r=>r.i===i);
+    if(at?.length && at.every(r=>r.id===id)) {
+      if(claimed!==-1) return;
+      claimed=i;
+    }
+  }
+  if(claimed>=0) return lines[claimed];
+  if(count===1 && !meta?.some(r=>r.i===single||r.id===id)) return lines[single];
+}
+
 export function prepareSlipiWalks(DX,q,roads,PL){
   if(q!==.5||!DX.xw?.d)return;
   const byId=new Map();
   for(const rd of roads)if(!rd.yfn && !rd.r.y && !rd.r.underpass &&
     rd.pl.p.some(([x,z])=>x> -3130&&x< -2590&&z>2100&&z<2440))byId.set(rd.r.id,rd);
   if(byId.get(P)?.r.w!==10.1||byId.get(N)?.r.w!==10.1)return;
-  const match=(id,raw)=>{
-    const i=DX.xw.d.findIndex(line=>line.length===raw.length && line.every((v,k)=>v*q===raw[k]));
-    if(i<0||DX.xwMeta?.d&&!DX.xwMeta.d.some(r=>r.i===i&&r.id===id))return;
-    return DX.xw.d[i];
-  };
+  const match=(id,raw)=>exactSlipiCrossing(DX.xw.d,DX.xwMeta?.d,q,id,raw);
   const arms=new Map(),omit=new Set(),cuts=new Map(),walks=[];
   const cut=(id,s,w)=>{
     if(!cuts.has(id))cuts.set(id,[]);
@@ -88,12 +102,14 @@ export function prepareSlipiWalks(DX,q,roads,PL){
     // The legacy extract drops the crossing signals but retains their
     // exact shared way. Restore the verified pair without replacing its
     // other signal nodes or changing the canonical DX.sigMeta ordering.
-    if(signal && !DX.sigMeta?.d && DX.sig?.d){
-      const d=DX.sig.d.slice();
-      for(const [x,z] of [[-5734,4487],[-5742,4468]]){
-        if(!d.some((v,i)=>!(i%2)&&v===x&&d[i+1]===z))d.push(x,z);
+    if(signal && DX.sig?.d){
+      const d=DX.sig.d.slice(), meta=DX.sigMeta?.d?.slice();
+      for(const [id,qx,qz] of [['n3266324632',-5734,4487],['n7103233006',-5742,4468]]){
+        if(meta?.some(m=>(m.id===id && (m.qx!==qx||m.qz!==qz)) || (m.qx===qx&&m.qz===qz&&m.id!==id)))continue;
+        if(!d.some((v,i)=>!(i%2)&&v===qx&&d[i+1]===qz))d.push(qx,qz);
+        if(meta&&!meta.some(m=>m.id===id))meta.push({id,qx,qz,cross:1});
       }
-      DX.sig={...DX.sig,d};
+      DX.sig={...DX.sig,d};if(meta)DX.sigMeta={...DX.sigMeta,d:meta};
     }
     omit.add(a);
     if(b)omit.add(b);

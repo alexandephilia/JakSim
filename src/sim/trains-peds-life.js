@@ -1,11 +1,9 @@
-/**
- * JakSim Unified Sandbox Universe Bootstrapper (`src/sim/trains-peds-life.js`).
- * Composes Layers 0–4 cleanly. ZERO legacy fallback human spawning anywhere in Jakarta.
- */
+import { createVehicleSnapshot } from './vehicle-snapshot.js';
 import * as THREE from 'three';
-import { clamp } from './unified-agent-kernel.js';
+import { createRegionalIntelligence } from './regional-intelligence.js';
 import { ensureWorldSimRegistry } from '../world/arch/world-sim-registry.js';
 import { createWorldSpatialIndex } from './world-spatial-index.js';
+import { createRoadSpatialAwareness } from './spatial/road-spatial-awareness.js';
 import { createWorldStateStore } from './world-state-store.js';
 import {
   CitywideAffordanceRegistry,
@@ -24,10 +22,10 @@ import { createPopulationField } from './population-field.js';
 import { createBuildingOccupancyGpu, computeBuildingOccTexel } from './building-occupancy-gpu.js';
 import {
   createLocalCrowdNavigator,
-  VEH_STRIDE,
   PED_VERTICAL_SLAB_M,
 } from './local-crowd-nav.js';
 import { initRailEngine } from './rail/rail-engine.js';
+import { buildRailAudit } from './rail/audit.js';
 import { createNavWorldTiles } from './pedestrian/spatial/nav-field-tiles.js';
 import { createHumanPresenter } from './pedestrian/rendering/presenter.js';
 import { createNavDebugOverlay } from './pedestrian/rendering/nav-debug-overlay.js';
@@ -68,7 +66,7 @@ export async function initTrainsPedsLife(ctx) {
   const PKL_DATA = (typeof window !== 'undefined' && window.__PKL_SPOTS) ? window.__PKL_SPOTS : [];
   const PASSENGER_RAIL_STATIONS = RAIL_STATIONS.filter(st => !isDepotStation(st));
 
-  const CITY_INTEL = new CitywideAffordanceRegistry(256);
+  const CITY_INTEL = new CitywideAffordanceRegistry(256,ctx);
   CITY_INTEL.ingestBuildings(ctx.MODB || [], ctx.PARCEL_STORE || null);
   if (typeof CITY_INTEL.ingestBespokeBuildings === 'function') {
     CITY_INTEL.ingestBespokeBuildings(ctx.WORLD_B_EXTRA_BLDG || [], ctx.PARCEL_STORE || null, { bespokeIds: ctx.BESPOKE_DET_IDS || null });
@@ -154,10 +152,14 @@ export async function initTrainsPedsLife(ctx) {
   });
   localCrowdNav.obstacles.sampleHazardField = (x, y, z, out) => wCtx.sampleHazard(x, y, z, out);
   localCrowdNav.syncObstacles({
-    treeData: ctx.TREEDATA || null,
-    extraTrees: ctx.state?.EXTRA_TREES || null,
+    trees: { list: ctx.TREES || [], culled: ctx.treeWind?.culled },
     packed: WORLD_ANCHORS?.streetObstacles || null,
   });
+  if (WORLD_ANCHORS?._dynObsCircles?.length || WORLD_ANCHORS?._dynObsCaps?.length) {
+    localCrowdNav.ingestPackedObstacles({ circles: WORLD_ANCHORS._dynObsCircles || null, capsules: WORLD_ANCHORS._dynObsCaps || null, tag: 0 });
+    WORLD_ANCHORS._dynObsCircDrained = WORLD_ANCHORS._dynObsCircles?.length || 0;
+    WORLD_ANCHORS._dynObsCapDrained = WORLD_ANCHORS._dynObsCaps?.length || 0;
+  }
   ctx.localCrowdNav = localCrowdNav;
 
   /* Zero-GC 12 m Live Pedestrian Spatial Hash readable by `traffic.js` in O(1) */
@@ -231,10 +233,46 @@ export async function initTrainsPedsLife(ctx) {
   };
   ctx.PED_SPATIAL = PED_SPATIAL;
 
-  const navWorld = createNavWorldTiles(ctx, { maxTiles: CFG.mobileLite ? 144 : 256 });
+  const regionsParam = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('regions') : null;
+  if (regionsParam === 'all') setCertifiedRegionActive('all', true);
+  else if (typeof location !== 'undefined' && regionsParam !== 'gambir') {
+    for (const rid of ['thamrin_hi', 'tanah_abang_cideng', 'menteng_cikini']) setCertifiedRegionActive(rid, true);
+  }
+  const roadAwareness = createRoadSpatialAwareness(ctx);
+  ctx.roadAwareness = roadAwareness;
+  if (typeof window !== 'undefined') {
+    window.__roadSpatialAudit = () => {
+      const audit = roadAwareness.getAudit();
+      const qOut = roadAwareness.queryRoadContext(-732.8, 203.5, 0.24, {});
+      const rX = new Float64Array(48), rZ = new Float64Array(48);
+      const rMeta = { streets: null, totalDistM: 0, crossingCount: 0, nodesExpanded: 0 };
+      const rPts = roadAwareness.planCorridorRoute(-732.8, 203.5, -510, -334, rX, rZ, 48, { outMeta: rMeta });
+      return {
+        ...audit,
+        sampleKebonKacangContext: {
+          streetName: qOut.streetName,
+          corridorRole: qOut.corridorRoleName,
+          pedPriority: qOut.pedPriorityScore,
+          distToCurbM: Number.isFinite(qOut.distToCurbM) ? +qOut.distToCurbM.toFixed(2) : null,
+          distToJunctionM: Number.isFinite(qOut.distToJunctionM) ? +qOut.distToJunctionM.toFixed(2) : null,
+          nearestCrossingDistM: Number.isFinite(qOut.nearestCrossingDistM) ? +qOut.nearestCrossingDistM.toFixed(2) : null,
+          regionId: qOut.regionId,
+        },
+        sampleRouteKebonKacangToPatungKuda: {
+          waypoints: rPts,
+          totalDistM: +rMeta.totalDistM.toFixed(1),
+          crossingCount: rMeta.crossingCount,
+          nodesExpanded: rMeta.nodesExpanded,
+          streets: (rMeta.streets || []).slice(0, 10),
+        },
+      };
+    };
+  }
+  const navWorld = createNavWorldTiles(ctx, { maxTiles: CFG.mobileLite ? 256 : 640 });
   ctx.navWorld = navWorld;
-  const worldSpatialIndex = createWorldSpatialIndex({ worldSimRegistry, navWorld, localCrowdNav, wCtx });
+  const worldSpatialIndex = createWorldSpatialIndex({ worldSimRegistry, navWorld, localCrowdNav, wCtx, roadAwareness });
   ctx.worldSpatialIndex = worldSpatialIndex;
+  ctx.refreshCityIntelligence = createRegionalIntelligence(ctx);
 
   const _navSmpTmp = { walkable: false, surf: 0, y: 0.24, clearanceM: 0, gradX: 0, gradZ: 0 };
   ctx.sampleWalkSurfaceY = (x, z, baseY = 0.24, refY = NaN) => {
@@ -270,37 +308,8 @@ export async function initTrainsPedsLife(ctx) {
   });
 
   /* ---- Live Vehicle OBB Packer for Cross-Domain Pedestrian Avoidance ---- */
-  const _VEH_PACK_MAX = 320;
-  const _vehPackBuf = new Float32Array(_VEH_PACK_MAX * VEH_STRIDE);
-  const _vehPackAt = [0, 0, 0, 0];
-  function _packGambirVehicles() {
-    const vehs = ctx.VEH;
-    if (!vehs || !vehs.length) { localCrowdNav.setVehicles(_vehPackBuf, 0); return; }
-    let cnt = 0;
-    for (let i = 0; i < vehs.length && cnt < _VEH_PACK_MAX; i++) {
-      const v = vehs[i];
-      if (!v || !v.e || !v.e.pl) continue;
-      v.e.pl.atInto(clamp(v.s || 0, 0, v.e.pl.L), _vehPackAt);
-      const lat = v.lat || 0;
-      const vx = _vehPackAt[0] + _vehPackAt[3] * lat;
-      const vz = _vehPackAt[1] - _vehPackAt[2] * lat;
-      if (!navWorld.isInCertifiedRegion(vx, vz)) continue;
-      const o = cnt * VEH_STRIDE;
-      const isBus = v.bus || v.k === 'bus' || v.k === 'transjakarta' || v.k === 'coach';
-      const isMoto = v.k === 'moto' || v.k === 'motoOjol';
-      _vehPackBuf[o]     = vx;
-      _vehPackBuf[o + 1] = (v.e.yat ? v.e.yat(v.s || 0) : 0.25);
-      _vehPackBuf[o + 2] = vz;
-      _vehPackBuf[o + 3] = _vehPackAt[2] * (v.v || 0);
-      _vehPackBuf[o + 4] = _vehPackAt[3] * (v.v || 0);
-      _vehPackBuf[o + 5] = isBus ? 5.8 : isMoto ? 1.15 : 2.35;
-      _vehPackBuf[o + 6] = isBus ? 1.32 : isMoto ? 0.45 : 0.96;
-      _vehPackBuf[o + 7] = _vehPackAt[2];
-      _vehPackBuf[o + 8] = _vehPackAt[3];
-      cnt++;
-    }
-    localCrowdNav.setVehicles(_vehPackBuf, cnt);
-  }
+  const snapshot = createVehicleSnapshot(ctx, localCrowdNav);
+  ctx.vehicleSnapshot = snapshot;
 
   /* ---- Unified Disaster -> Layer 0/1/3 Reactivity Bridge ---- */
   let _boundDisasterMob = null;
@@ -352,7 +361,8 @@ export async function initTrainsPedsLife(ctx) {
     }
 
     _macroAcc += simDt;
-    if (dt === 0 || _macroAcc >= 0.45) {
+    // Advance bounded route/peak work on pedestrian ticks, not just the 450 ms macro clock.
+    if (dt === 0 || _macroAcc >= 0.45 || !populationField.ready || !populationField.referencePeak) {
       _macroAcc = 0;
       populationField.update(wCtx);
     }
@@ -363,7 +373,9 @@ export async function initTrainsPedsLife(ctx) {
       bldgOccGpu.update(wCtx, oDt);
     }
 
-    _packGambirVehicles();
+    snapshot.publish();
+    txMgr.beginBusFrame(ctx.state.BUS_DWELLS, null, simDt);
+    txMgr.beginRailFrame(TRAINS, simDt);
     humanSim.stepPeds(simDt);
   }
 
@@ -378,7 +390,6 @@ export async function initTrainsPedsLife(ctx) {
   registerCitizenEventHandlers(worldEvents, ctx);
   if (typeof location !== 'undefined' && location.search) {
     const qs = new URLSearchParams(location.search);
-    if (qs.get('regions') === 'all') setCertifiedRegionActive('all', true);
     const evMode = qs.get('event');
     if (evMode) {
       CITY_SCHED.eventMode = evMode;
@@ -393,6 +404,7 @@ export async function initTrainsPedsLife(ctx) {
     navDebugOverlay.dispose();
     worldSpatialIndex.dispose();
     bldgOccGpu.dispose();
+    if (ctx.vehicleSnapshot === snapshot) ctx.vehicleSnapshot = null;
     localCrowdNav.dispose();
   });
 
@@ -449,29 +461,7 @@ export async function initTrainsPedsLife(ctx) {
         hour: +(ctx.ENV?.hour ?? 0).toFixed(2),
       };
     };
-    window.__railAudit = () => {
-      const activeByService = { krl: 0, kai: 0, ars: 0, mrt: 0, lrt: 0 };
-      const trains = [];
-      for (let i = 0; i < TRAINS.length; i++) {
-        const T = TRAINS[i];
-        if (T.idle <= 0) activeByService[T.service] = (activeByService[T.service] || 0) + 1;
-        const p = T.c.pl.at(Math.max(0, Math.min(T.c.pl.L, T.h)));
-        trains.push({
-          id: T.id, svc: T.service, series: T.series, corr: T.c.corrName,
-          x: Math.round(p[0]), y: +(T.c.yAt(Math.max(0, Math.min(T.c.pl.L, T.h)))).toFixed(1), z: Math.round(p[1]),
-          v: +(T.v || 0).toFixed(1), idle: +(T.idle || 0).toFixed(1), dwell: +(T.dwell || 0).toFixed(1),
-          doorOpen: +(T.doorOpen || 0).toFixed(2), stop: T.stopInfo?.name || null,
-        });
-      }
-      return {
-        corridors: (TRAINS.MAIN || []).map(c => ({ name: c.corrName, lenM: Math.round(c.pl.L), stops: c.stopsBySvc })),
-        totalTrains: TRAINS.length,
-        activeByService,
-        stations: RAIL_STATIONS.length,
-        ...railCrossings.summary(),
-        trains,
-      };
-    };
+    window.__railAudit = () => buildRailAudit(TRAINS, RAIL_STATIONS, railCrossings, txMgr);
 
     attachPedestrianAuditHud(ctx, {
       navDebugOverlay,

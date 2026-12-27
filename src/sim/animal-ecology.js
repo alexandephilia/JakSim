@@ -20,6 +20,8 @@ import { resetHazardSample } from './world-context.js';
 
 export const ANIMAL_CAT = 0;
 export const ANIMAL_DOG = 1;
+export const ANIMAL_CHICKEN = 2;
+export const ANIMAL_GOOSE = 3;
 
 export const ANIMAL_ST_REST = 0;
 export const ANIMAL_ST_ROAM = 1;
@@ -132,6 +134,9 @@ export class AnimalPopulationLedger {
 
     this.catCount = 0;
     this.dogCount = 0;
+    this.yards = new Map();
+    this.gooseCount = this.chickenCount = 0;
+    this.alleyCount = 0;
     this.leashedCount = 0;
     this.fleeingCount = 0;
     this._stepTick = 0;
@@ -159,11 +164,23 @@ export class AnimalPopulationLedger {
    */
   seedCitywide(registry, citizenLedger = null, opts = {}) {
     const items = registry?.items || [];
+    this.inPrivateGarden=opts.inPrivateGarden;
     const obstacles = opts.obstacles || null;
     const inBld = typeof opts.inBld === 'function' ? opts.inBld : null;
     const roadNear = typeof opts.roadNear === 'function' ? opts.roadNear : null;
     const catAnchors = [];
     const dogAnchors = [];
+    const alleys = [], streets=[];
+    const coops = [];
+    this.yards.clear();
+    this.gooseCount = this.chickenCount = this.alleyCount = this.streetCount = 0;
+    for (const lot of opts.lots || []) {
+      if (lot.garden?.kind==='coop') coops.push(lot.garden);
+      if (lot.roadClass!==1 || !Number.isFinite(lot.outX+lot.outZ)) continue;
+      const x=lot.outX-Math.sin(lot.yaw)*0.64,z=lot.outZ-Math.cos(lot.yaw)*0.64;
+      if (inBld?.(x,z,.32) || roadNear?.(x,z,-1,.22) || obstacles?.isInWater?.(x,.2,z,.5)) continue;
+      (lot.alley?alleys:streets).push({x,z,id:lot.fid??-1,alley:lot.alley,yaw:lot.yaw});
+    }
 
     for (let i = 0; i < items.length; i++) {
       const a = items[i];
@@ -182,26 +199,37 @@ export class AnimalPopulationLedger {
     this.dogCount = 0;
     this.leashedCount = 0;
     this.alive.fill(1);
-    if (!catAnchors.length && !dogAnchors.length) return { count: 0, cats: 0, dogs: 0 };
-
-    const targetN = this.capacity;
+    const reserved=coops.reduce((n,b)=>n+(b.birds??2),0);
+    const targetN = Math.max(0,this.capacity-reserved);
     const nCit = citizenLedger ? citizenLedger.count : 0;
 
-    for (let aid = 0; aid < targetN; aid++) {
-      const r0 = hash01(aid + 31, 13);
+    let ai=0, si=0;
+    const quota=Math.max(1,Math.ceil(targetN/6));
+    for (let attempt = 0; attempt < targetN; attempt++) {
+      const aid=this.count;
+      let alley=null;
+      if (attempt%3===0 || (!catAnchors.length&&!dogAnchors.length)) {
+        if ((attempt%6===0 || si>=streets.length) && ai<alleys.length)
+          alley=alleys[Math.floor(ai++*alleys.length/Math.min(alleys.length,quota))];
+        if (!alley && si<streets.length)
+          alley=streets[Math.floor(si++*streets.length/Math.min(streets.length,quota))];
+      }
+      if (!alley && !catAnchors.length && !dogAnchors.length) continue;
+      const r0 = hash01(attempt + 31, 13);
       const r1 = hash01(aid + 31, 29);
       const r2 = hash01(aid + 31, 53);
-      const isDog = dogAnchors.length > 0 && (r0 > 0.62 || catAnchors.length === 0);
+      const isDog = alley ? r0>0.64 : dogAnchors.length > 0 && (r0 > 0.62 || catAnchors.length === 0);
       const sp = isDog ? ANIMAL_DOG : ANIMAL_CAT;
       const pool = isDog ? dogAnchors : catAnchors;
-      const anchor = pool[hashU32(aid, 71) % pool.length];
+      const anchor = alley || pool[hashU32(attempt, 71) % pool.length];
 
       const ang = r1 * Math.PI * 2;
-      const rad = 2.5 + r2 * (isDog ? 14.0 : 18.0);
+      const rad = alley ? 0 : 2.5 + r2 * (isDog ? 14.0 : 18.0);
       const rAni = isDog ? 0.24 : 0.18;
       let hx = anchor.x + Math.cos(ang) * rad;
       let hz = anchor.z + Math.sin(ang) * rad;
       const _isBadSpawn = (cx, cz) => {
+        if(this.inPrivateGarden?.(cx,cz,rAni)) return true;
         if (inBld && inBld(cx, cz, rAni + 0.15)) return true;
         if (obstacles && typeof obstacles.isInWater === 'function' && obstacles.isInWater(cx, 0.20, cz, rAni + 0.28)) return true;
         if (roadNear && roadNear(cx, cz, -1, 0.35)) return true;
@@ -233,9 +261,12 @@ export class AnimalPopulationLedger {
         }
       }
 
+      if (_isBadSpawn(hx,hz)) continue;
+      if (alley?.alley) this.alleyCount++;
+      else if (alley) this.streetCount++;
       this.species[aid] = sp;
       this.state[aid] = r2 < 0.35 ? ANIMAL_ST_REST : (r2 < 0.55 ? ANIMAL_ST_SNIFF : ANIMAL_ST_ROAM);
-      this.ownerCid[aid] = (isDog && nCit > 0 && r1 < 0.72) ? (hashU32(aid, 97) % nCit) : -1;
+      this.ownerCid[aid] = (!alley && isDog && nCit > 0 && r1 < 0.72) ? (hashU32(aid, 97) % nCit) : -1;
       this.homeAffId[aid] = anchor.id ?? -1;
       this.coatSeed[aid] = hash01(aid + 7, 101);
       this.scale[aid] = isDog ? (0.88 + r1 * 0.34) : (0.86 + r1 * 0.24);
@@ -246,6 +277,11 @@ export class AnimalPopulationLedger {
       this.posZ[aid] = hz;
       this.targetX[aid] = hx + (hash01(aid, 107) - 0.5) * 16;
       this.targetZ[aid] = hz + (hash01(aid, 113) - 0.5) * 16;
+      if (alley) {
+        const along=(r1>.5?1:-1)*(1.4+2*r2);
+        this.targetX[aid]=hx+along*Math.cos(alley.yaw);
+        this.targetZ[aid]=hz-along*Math.sin(alley.yaw);
+      }
       this.yaw[aid] = ang;
       this.speed[aid] = 0;
       this.stateT[aid] = 3.0 + r2 * 12.0;
@@ -255,7 +291,34 @@ export class AnimalPopulationLedger {
       if (isDog) this.dogCount++;
       else this.catCount++;
     }
-    return { count: this.count, cats: this.catCount, dogs: this.dogCount };
+    for (const b of coops) {
+      const size=b.birds??2;
+      if(this.count+size>this.capacity)continue;
+      for(let slot=0;slot<size;slot++) {
+      const i=this.count++, c=Math.cos(b.yaw),s=Math.sin(b.yaw);
+      const goose=b.flock==='angsa';
+      const breed=goose?5:(Math.floor(hash01(b.cx,b.cz)*5)+slot)%5;
+      const offset=(slot-(size-1)/2)*(size===2?1.76:.55);
+      const span=(b.width-1.5)/size;
+      const runX=(slot-(size-1)/2)*span;
+      const rear=b.modules?.[1]?.kind;
+      this.yards.set(i,{bed:b,c,s,slot,breed,runX,span,rear,throughDoor:false});
+      this.species[i]=goose?ANIMAL_GOOSE:ANIMAL_CHICKEN;
+      this.ownerCid[i]=this.leashOwnerSlot[i]=this.homeAffId[i]=-1;
+      this.homeX[i]=b.cx+c*offset+s*(b.depth/2-2.19);
+      this.homeZ[i]=b.cz-s*offset+c*(b.depth/2-2.19);
+      this.posX[i]=this.homeX[i]-s*1.8;
+      this.posZ[i]=this.homeZ[i]-c*1.8;
+      this.posY[i]=opts.getGroundY?.(this.posX[i],this.posZ[i])??0;
+      this.state[i]=ANIMAL_ST_SNIFF;
+      this.stateT[i]=hash01(i,12)*2;
+      this.scale[i]=.86+hash01(i,28)*.26;
+      this.coatSeed[i]=hash01(i,15);
+      this.speed[i]=0;
+      if(goose)this.gooseCount++;else this.chickenCount++;
+      }
+    }
+    return { count: this.count, cats: this.catCount, dogs: this.dogCount, geese:this.gooseCount,chickens:this.chickenCount };
   }
 
   /**
@@ -300,7 +363,7 @@ export class AnimalPopulationLedger {
    * and coupled owner-dog `LEASH_WALK` kinematics.
    */
   step(dt, simT, wCtx = null, opts = {}) {
-    if (this.count === 0) return;
+    if (this.count === 0 || !(dt>0)) return;
     this._stepTick++;
     const peds = opts.peds || null;
     const tripods = opts.tripods || null;
@@ -325,6 +388,10 @@ export class AnimalPopulationLedger {
     };
     const _guardDrySafe = (idx, preX, preZ, rAni, avoidRoad) => {
       const nx = this.posX[idx], nz = this.posZ[idx], py = this.posY[idx];
+      if(this.inPrivateGarden?.(nx,nz,rAni)) {
+        this.posX[idx]=preX; this.posZ[idx]=preZ;
+        return false;
+      }
       if (hasWaterCheck && obstacles.isInWater(nx, py, nz, rAni + 0.22) && !obstacles.isInWater(preX, py, preZ, rAni + 0.22)) {
         this.posX[idx] = preX; this.posZ[idx] = preZ;
         return false;
@@ -348,9 +415,11 @@ export class AnimalPopulationLedger {
       const doObs = !!(obstacles && (isLeashed || d2Cam <= obsCheckR2));
 
       /* Far Macro animals outside camera window step at low amortized cost */
-      if (!isLeashed) {
+      if (!isLeashed && this.species[i]<ANIMAL_CHICKEN) {
         if (d2Cam > activeR2 && ((i + this._stepTick) & 7) !== 0) continue;
       }
+      if (!isLeashed && opts.getGroundY && this.species[i]<ANIMAL_CHICKEN)
+        this.posY[i]=Math.max(.14,opts.getGroundY(this.posX[i],this.posZ[i]));
 
       /* 1) Check Alien Tripod pre-rift threat & disaster hazard (animals bolt/cower early!) */
       let threatX = NaN, threatZ = NaN, threatUrg = 0;
@@ -397,6 +466,50 @@ export class AnimalPopulationLedger {
         }
       }
 
+      if (this.species[i]>=ANIMAL_CHICKEN) {
+        const yard=this.yards.get(i);
+        const {bed,c,s,runX,span,rear}=yard;
+        const hour=wCtx?.hour??10;
+        const shelter=rain>.25 || hour<5.5 || hour>=18.5 || threatUrg>.12;
+        this.stateT[i]-=dt;
+        if(shelter) {
+          if(this.state[i]!==ANIMAL_ST_SHELTER)
+            yard.throughDoor=(ax-bed.cx)*s+(az-bed.cz)*c<bed.depth/2-3.5;
+          this.targetX[i]=this.homeX[i]; this.targetZ[i]=this.homeZ[i];
+          this.state[i]=ANIMAL_ST_SHELTER;
+        } else if(this.state[i]===ANIMAL_ST_SHELTER || this.stateT[i]<=0) {
+          yard.throughDoor=this.state[i]===ANIMAL_ST_SHELTER &&
+            (ax-bed.cx)*s+(az-bed.cz)*c>bed.depth/2-3.5;
+          const visit=rear && hash01(i+this._stepTick,84)<.40;
+          const u=visit ? (rear==='pond'?Math.sign(runX)*.61:(yard.slot-((bed.birds??2)-1)/2)*.53)
+            : runX+(hash01(i+this._stepTick,29)-.5)*(span-.76);
+          const v=visit ? -bed.depth/2+(rear==='pond'?3.27:2.96)
+            : bed.depth/2-3.85-hash01(i+this._stepTick,75)*(bed.depth-(rear?7.65:4.65));
+          this.targetX[i]=bed.cx+c*u+s*v; this.targetZ[i]=bed.cz-s*u+c*v;
+          this.state[i]=ANIMAL_ST_ROAM;
+          this.stateT[i]=18;
+        }
+        // Approach the deck straight on, clear of the corner posts and feeder.
+        const dx=(yard.throughDoor?this.homeX[i]-s*1.8:this.targetX[i])-ax;
+        const dz=(yard.throughDoor?this.homeZ[i]-c*1.8:this.targetZ[i])-az;
+        const d=Math.hypot(dx,dz);
+        if(yard.throughDoor && d<=.04) { yard.throughDoor=false; continue; }
+        if(d>.04 && (shelter || this.state[i]===ANIMAL_ST_ROAM)) {
+          const step=Math.min(d,dt*(shelter?1.28:.54));
+          this.posX[i]+=dx*step/d; this.posZ[i]+=dz*step/d;
+          this.yaw[i]=Math.atan2(-dz,dx); this.speed[i]=step/dt;
+          const localZ=(this.posX[i]-bed.cx)*s+(this.posZ[i]-bed.cz)*c;
+          this.posY[i]=(opts.getGroundY?.(this.posX[i],this.posZ[i])??0)+.16*clamp((localZ-bed.depth/2+3.30)/.3,0,1);
+        } else {
+          this.speed[i]=0;
+          if(!shelter && this.state[i]===ANIMAL_ST_ROAM) {
+            if(rear && (ax-bed.cx)*s+(az-bed.cz)*c<3.6-bed.depth/2)
+              this.yaw[i]=Math.atan2(c,-s);
+            this.state[i]=ANIMAL_ST_SNIFF; this.stateT[i]=1.2+3*hash01(i+this._stepTick,17);
+          }
+        }
+        continue;
+      }
       if (threatUrg > 0.12) {
         if (isLeashed) this.leashOwnerSlot[i] = -1;
         this.state[i] = threatUrg > 0.65 && this.species[i] === ANIMAL_CAT ? ANIMAL_ST_COWER : ANIMAL_ST_FLEE;
@@ -551,7 +664,7 @@ export class AnimalPopulationLedger {
             }
             const wet = hasWaterCheck && obstacles.isInWater(cx, this.posY[i], cz, rAni + 0.25);
             const onRd = roadNear && roadNear(cx, cz, -1, 0.30);
-            if (!wet && !onRd) { tx = cx; tz = cz; break; }
+            if (!wet && !onRd && !this.inPrivateGarden?.(cx,cz,rAni)) { tx = cx; tz = cz; break; }
           }
           this.targetX[i] = tx;
           this.targetZ[i] = tz;
@@ -580,6 +693,9 @@ export class AnimalPopulationLedger {
       totalAnimals: this.count,
       cats: this.catCount,
       dogs: this.dogCount,
+      geese:this.gooseCount,chickens:this.chickenCount,
+      alleySpawns:this.alleyCount,
+      residentialSpawns:this.streetCount,
       leashedWalks: this.leashedCount,
       fleeing: this.fleeingCount,
       obsOverlapsResolved: this.obsOverlapsResolved,
@@ -608,6 +724,8 @@ function _tagQuadPart(raw, partId) {
  * Build sculpted 3D quadruped geometry (nose +X, up +Y, paws at y = 0).
  * Part IDs: 0 = torso, 1 = FL+RR diagonal legs, 2 = FR+RL diagonal legs, 3 = head/ears/snout, 4 = tail.
  */
+export { buildPoultryGeometry as buildChickenGeometry } from '../world/assets/poultry.js';
+
 export function buildQuadrupedGeometry() {
   const parts = [];
   // Torso barrel
@@ -692,6 +810,13 @@ export function createConsolidatedFaunaMaterial(patch, rep) {
           float cx = cos(ang), sx = sin(ang);
           transformed.x += -dy * sx;
           transformed.y = pivotY + dy * cx;
+        } else if (aB.w>3.5) {
+          if (aPart==3.0 || aPart>4.5) {
+            float dip = aB.z>0.0 ? pow(max(0.,sin(phase)),3.) : 0.;
+            float bend = dip * (aB.w>8.5 ? 1.12 : 1.56) + .035*sin(phase*.72);
+            vec2 q = transformed.xy-vec2(.048,.226);
+            transformed.xy = vec2(.048,.226)+mat2(cos(bend),-sin(bend),sin(bend),cos(bend))*q;
+          }
         } else if (aPart > 3.5) {
           transformed.z += sin(uTime * (aB.w > 2.5 ? 9.5 : 3.2) + aB.x * 11.0) * (aB.w > 2.5 ? 0.085 : 0.045);
         } else {
@@ -710,6 +835,18 @@ export function createConsolidatedFaunaMaterial(patch, rep) {
         vec3 catC = h < 0.32 ? vec3(0.82, 0.46, 0.16) : h < 0.58 ? vec3(0.16, 0.16, 0.18) : h < 0.80 ? vec3(0.76, 0.72, 0.66) : vec3(0.46, 0.44, 0.42);
         vec3 dogC = h < 0.34 ? vec3(0.76, 0.56, 0.28) : h < 0.62 ? vec3(0.38, 0.26, 0.16) : h < 0.84 ? vec3(0.18, 0.16, 0.15) : vec3(0.84, 0.80, 0.72);
         vec3 coat = mix(catC, dogC, isDog);
+        if (vSp>3.5) {
+          coat = vSp<4.5 ? vec3(.72,.44,.23) : vSp<5.5 ? vec3(.62,.245,.082) :
+            vSp<6.5 ? vec3(.109,.136,.143) : vSp<7.5 ? vec3(.84,.64,.41) :
+            vSp<8.5 ? vec3(.80,.766,.69) : vec3(.923,.909,.845);
+          coat*=.89+.14*h;
+          if(vPart==4. && vSp>4.5 && vSp<5.5) coat=vec3(.13,.25,.22);
+          if(vPart==3. && vSp>7.5 && vSp<8.5) coat*=.42;
+          if (vPart==4.) coat*=vSp>8.5?.94:.65;
+          if (vPart==1. || vPart==2. || vPart==5.) coat=vec3(.96,.63,.18);
+          if (vPart==6.) coat=vec3(.85,.12,.07);
+          if (vPart==7.) coat=vec3(.04);
+        }
         if (vPart > 0.5 && vPart < 2.5) coat *= 0.82;
         diffuseColor.rgb = pow(coat, vec3(2.2));
       }`);

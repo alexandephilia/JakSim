@@ -1,3 +1,4 @@
+import { transitAccessOpen } from '../mobility/transit-doors.js';
 /**
  * Autonomous Goal & Intent Planner (Cognition Subsystem — Utility AI Brain 2.0).
  *
@@ -31,10 +32,12 @@ export function createIntentPlanner({ ctx, navWorld, catalog, pathPlanner, wCtx,
     const rLen = Math.hypot(rawX || 0, rawZ || 0);
     const rx = rLen > 1e-3 ? rawX / rLen : 1, rz = rLen > 1e-3 ? rawZ / rLen : 0;
     const isOk = (s, px, pz) => s.walkable && !s.isBusway && !s.isRoad && s.surf >= 4
-      && Math.abs(s.y - h.y) <= 0.72 && navWorld.isInCertifiedRegion(px, pz);
+      && Math.abs(s.y - h.y) <= 0.72 && navWorld.isInCertifiedRegion(px, pz)
+      && !ctx.disaster?.blocked?.(px,pz,.18,s.y)
+      && (!(h._trapT>0) || Math.hypot(px-h._trapX,pz-h._trapZ)>=Math.min(4,Math.hypot(h.x-h._trapX,h.z-h._trapZ)));
     if ((h._fleeHoldT || 0) > 0 && Number.isFinite(h._fleeUx)) {
       h._fleeHoldT = Math.max(0, h._fleeHoldT - dt);
-      const px = h.x + h._fleeUx * 1.5, pz = h.z + h._fleeUz * 1.5;
+      const px = h.x + h._fleeUx * .45, pz = h.z + h._fleeUz * .45;
       navWorld.sample(px, pz, h.y, _fleeSmp);
       if (isOk(_fleeSmp, px, pz)) { out.x = h._fleeUx; out.z = h._fleeUz; return true; }
     }
@@ -43,6 +46,9 @@ export function createIntentPlanner({ ctx, navWorld, catalog, pathPlanner, wCtx,
     for (let i = 0; i < _FLEE_ANG.length; i++) {
       const ang = _FLEE_ANG[i] * side, ca = Math.cos(ang), sa = Math.sin(ang);
       const ux = rx * ca - rz * sa, uz = rx * sa + rz * ca;
+      const closeX=h.x+ux*.45,closeZ=h.z+uz*.45;
+      navWorld.sample(closeX,closeZ,h.y,_fleeSmp);
+      if(!isOk(_fleeSmp,closeX,closeZ)) continue;
       const px1 = h.x + ux * 1.6, pz1 = h.z + uz * 1.6;
       navWorld.sample(px1, pz1, h.y, _fleeSmp);
       if (!isOk(_fleeSmp, px1, pz1)) continue;
@@ -54,7 +60,7 @@ export function createIntentPlanner({ ctx, navWorld, catalog, pathPlanner, wCtx,
       if (sc > bestScore) { bestScore = sc; bestX = ux; bestZ = uz; found = true; }
     }
     h._fleeUx = bestX; h._fleeUz = bestZ; h._fleeHoldT = found ? 0.55 : 0;
-    out.x = bestX; out.z = bestZ;
+    out.x = found ? bestX : 0; out.z = found ? bestZ : 0;
     return found;
   }
 
@@ -77,8 +83,7 @@ export function createIntentPlanner({ ctx, navWorld, catalog, pathPlanner, wCtx,
   }
 
   function _tryBuildingGoal(h, kindPref, intentKind, reasonPrefix, maxDist, simT) {
-    const v = catalog.pickVenue(kindPref, h.x, h.z, h, simT, rng, maxDist)
-      || catalog.pickVenue(null, h.x, h.z, h, simT, rng, Math.max(260, maxDist));
+    const v = catalog.pickVenue(kindPref, h.x, h.z, h, simT, rng, maxDist);
     if (!v) return false;
     const door = v.doors[Math.floor(rng() * v.doors.length)] || { x: v.doorX, z: v.doorZ };
     if (!pathPlanner.planPath(h, door.x, door.z, simT)) return false;
@@ -92,6 +97,8 @@ export function createIntentPlanner({ ctx, navWorld, catalog, pathPlanner, wCtx,
   }
 
   function assignNextGoal(h, simT, queuePressure = 0) {
+    h.needsReplan = false;
+    h._routeRetryAt = 0;
     if (releaseSeat) releaseSeat(h);
     if (releaseParkingReservation) releaseParkingReservation(h);
     h.replanCount = 0;
@@ -148,7 +155,7 @@ export function createIntentPlanner({ ctx, navWorld, catalog, pathPlanner, wCtx,
         for (let i = 0; i < navWorld.railPortals.length; i++) {
           const rp = navWorld.railPortals[i];
           const d = Math.hypot(rp.x - h.x, rp.z - h.z);
-          if (d > 16 && d < bestD) { bestD = d; bestRp = rp; }
+          if (d > 16 && d < bestD && transitAccessOpen(ctx, rp, true)) { bestD = d; bestRp = rp; }
         }
         if (bestRp && pathPlanner.planPath(h, bestRp.x, bestRp.z, simT)) {
           h.intentKind = INTENT_TRANSIT_RAIL;
@@ -164,7 +171,7 @@ export function createIntentPlanner({ ctx, navWorld, catalog, pathPlanner, wCtx,
         for (let i = 0; i < navWorld.haltePortals.length; i++) {
           const hp = navWorld.haltePortals[i];
           const d = Math.hypot(hp.entryX - h.x, hp.entryZ - h.z);
-          if (d > 16 && d < bestD) { bestD = d; bestHp = hp; }
+          if (d > 16 && d < bestD && transitAccessOpen(ctx, hp, false)) { bestD = d; bestHp = hp; }
         }
         if (bestHp && pathPlanner.planPath(h, bestHp.entryX, bestHp.entryZ, simT)) {
           h.intentKind = INTENT_TRANSIT_TJ;
@@ -263,6 +270,11 @@ export function createIntentPlanner({ ctx, navWorld, catalog, pathPlanner, wCtx,
     if (catalog.venues.length && _tryBuildingGoal(h, null, INTENT_CIVIC_ERRAND, `Aktivitas Gambir (${todLabel})`, 600, simT)) {
       return true;
     }
+    // A rejected reservation may already have written a complete path.
+    h.wpIdx = h.wpLen = 0;
+    h.goalObj = h.goalType = null;
+    h.needsReplan = true;
+    h._routeRetryAt = simT + .12 + ((h.id || 0) % 11) * .025;
     return false;
   }
 
@@ -288,9 +300,10 @@ export function createIntentPlanner({ ctx, navWorld, catalog, pathPlanner, wCtx,
     if (disOut.shelterPref === 'indoor_bunker' && catalog.venues.length) {
       return _tryBuildingGoal(h, null, INTENT_EVACUATE, 'Mencari perlindungan di', 180, simT);
     }
-    const fx = h.x + (disOut.fleeDirX || 1) * 55, fz = h.z + (disOut.fleeDirZ || 0) * 55;
+    const fx = h.x + (disOut.fleeDirX ?? 1) * 55, fz = h.z + (disOut.fleeDirZ ?? 0) * 55;
     const ok = navWorld.findNearestWalkable(fx, fz, 24, 0.45, _doorSnap);
-    if (ok.found && pathPlanner.planPath(h, _doorSnap.x, _doorSnap.z, simT)) {
+    if (ok.found && !ctx.disaster?.blocked?.(_doorSnap.x,_doorSnap.z,.4,_doorSnap.y)
+        && pathPlanner.planPath(h, _doorSnap.x, _doorSnap.z, simT)) {
       h.intentKind = INTENT_EVACUATE; h.intentReason = 'Evakuasi menjauhi episentrum bencana';
       h.goalType = 'evacuate'; h.goalObj = null; h.st = ST_WALK_SURFACE;
       return true;

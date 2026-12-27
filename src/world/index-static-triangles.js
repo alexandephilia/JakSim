@@ -3,6 +3,11 @@ import { BufferAttribute } from 'three';
 // Run once before attaching instance attributes. Only reuse recent vertices
 // so the GPU can reuse their shader results. Preserve all seams and winding.
 export function indexStaticTriangles(g, windowSize = 4) {
+  for (const _ of indexTriangleSteps(g, windowSize)) { /* synchronous vehicle and boot builds */ }
+}
+
+// Keep the original attributes intact across suspensions, including cancellation.
+export function* indexTriangleSteps(g, windowSize = 4) {
   const n = g.attributes.position.count;
   const attrs = Object.values(g.attributes);
   if (g.index || !n || g.attributes.position.itemSize !== 3 || !(g.attributes.position.array instanceof Float32Array) || Object.keys(g.morphAttributes).length ||
@@ -16,6 +21,7 @@ export function indexStaticTriangles(g, windowSize = 4) {
   const source = new Index(n);
   let unique = 0;
   for (let i = 0; i < n; i++) {
+    if (i && (i & 16383) === 0) yield;
     let match = -1;
     candidate: for (let j = unique - 1; j >= 0 && j >= unique - windowSize; j--) {
       const prev = source[j];
@@ -34,14 +40,19 @@ export function indexStaticTriangles(g, windowSize = 4) {
   }
   const stride = attrs.reduce((bytes, a) => bytes + a.array.BYTES_PER_ELEMENT * a.itemSize, 0);
   if ((n - unique) * stride <= indices.byteLength) return;
+  const arrays = [];
   for (let k = 0; k < attrs.length; k++) {
     const a = attrs[k], size = a.itemSize;
     const packed = new bits[k].constructor(unique * size);
     for (let j = 0; j < unique; j++) {
+      if (j && (j & 32767) === 0) yield;
       for (let c = 0; c < size; c++) packed[j * size + c] = bits[k][source[j] * size + c];
     }
-    a.array = new a.array.constructor(packed.buffer);
-    a.count = unique;
+    arrays.push(new a.array.constructor(packed.buffer));
+  }
+  for (let k = 0; k < attrs.length; k++) {
+    attrs[k].array = arrays[k];
+    attrs[k].count = unique;
   }
   g.setIndex(new BufferAttribute(indices, 1));
 }

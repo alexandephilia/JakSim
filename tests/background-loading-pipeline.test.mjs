@@ -43,7 +43,7 @@ function createMemoryStorage() {
   };
 }
 
-test('BackgroundLoadingPipeline: yields in hidden tab without rAF and wakes stalled interactive rAF immediately on hide', async () => {
+test('BackgroundLoadingPipeline: yields in hidden tab without rAF and wakes stalled interactive rAF immediately on hide', async t => {
   const doc = { ...createMockEventTarget(), hidden: false, visibilityState: 'visible', wasDiscarded: false };
   const win = createMockEventTarget();
   const storage = createMemoryStorage();
@@ -65,6 +65,14 @@ test('BackgroundLoadingPipeline: yields in hidden tab without rAF and wakes stal
     cancelRaf,
     isPointerBusy: () => true,
   });
+
+  t.after(() => pipeline.dispose());
+  for (let i = 0; i < 50; i++) {
+    const frame = pipeline.yieldTask({ interactive: true, preferRaf: true });
+    rafQueue.shift().cb();
+    await frame;
+  }
+  assert.equal(pipeline.getTelemetry().pendingFrameYields, 0);
 
   // 1) Start an interactive foreground yield (waits on rAF)
   let resolved = false;

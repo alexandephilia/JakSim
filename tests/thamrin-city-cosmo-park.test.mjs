@@ -74,12 +74,26 @@ test('Thamrin City Stage-1 runtime execution proof: zero ReferenceError, zero nu
     const hollowParapet = (rg, y0, y1) => ext([rg], y0, y1);
     const polyLimasan = (rg, y0, rise) => ext([rg], y0, y0 + rise);
     const hip = (fr, u0, u1, v0, v1, y0, y1) => box(fr, (u0 + u1) / 2, (v0 + v1) / 2, y0, u1 - u0, y1 - y0, v1 - v0);
-    let puts = 0, nans = 0;
+    let puts = 0, nans = 0, groundPadsInPlaju = 0, syntheticFloors = 0, siteLawns = 0;
+    const featureIds = new Map(), materialRoles = new WeakMap();
+    // Restrict this assertion to the ordinary house and parking blocks from the
+    // reported camera, not mapped park geometry or podium gardens elsewhere.
+    const inPlaju = (x,z) => x > -710 && x < -585 && z > 1745 && z < 1890;
     const LMK = {
-      put(mat, geo) {
+      put(mat, geo, fid) {
         assert.ok(mat, 'LMK.put called with null/undefined material');
         if (!geo) return;
         puts++;
+        if (materialRoles.get(mat) === 'tcShLwn') {
+          if (featureIds.get(fid) === 'thamrin_cfd_streetscape_kit') syntheticFloors++;
+          else siteLawns++;
+        }
+        if (geo.type === 'BoxGeometry') {
+          geo.computeBoundingBox();
+          const {min,max} = geo.boundingBox;
+          if (min.y < .10 && max.y < .22 && inPlaju((min.x+max.x)/2, (min.z+max.z)/2)
+            && Math.abs(max.x-min.x-10.2)<.03 && Math.abs(max.z-min.z-10.2)<.03) groundPadsInPlaju++;
+        }
         const pos = geo.attributes?.position;
         if (pos) for (let i = 0; i < pos.count * 3; i++) if (!Number.isFinite(pos.array[i])) { nans++; break; }
       },
@@ -95,19 +109,25 @@ test('Thamrin City Stage-1 runtime execution proof: zero ReferenceError, zero nu
       scene: { add() {} },
       LK: math.LK,
       frame, hollowParapet, polyLimasan, safeInset, offR, obbOf, orient, pts2, centroid, areaR, scaleR, edges, box, cyl, ext, hip, inRing,
-      addFeat: () => { FT.push({}); return FT.length - 1; },
+      addFeat: (_kind, props) => { FT.push({}); const fid = FT.length - 1; featureIds.set(fid, props?.id); return fid; },
       addDet(id, fn) {
         const r = byId.get(id); if (!r || !r.r) return;
         const ring = orient([pts2(r.r[0])])[0], o = obbOf(ring);
         fn({ fid: 0, r, ring, baseRing: ring, o, f: o, cx: o.cx, cz: o.cz, scaleR });
       },
-      archSolidPBR: (m) => m, archGlassPBR: (m) => m, patch: (m) => m, rep: (s) => s,
+      archSolidPBR: (m, role) => { materialRoles.set(m, role); return m; }, archGlassPBR: (m) => m, patch: (m) => m, rep: (s) => s,
       w1PO: { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 },
       hoverable: () => {},
     };
     const ctx = new Proxy(baseCtx, { get(t, k) { if (k in t) return t[k]; if (typeof k === 'string' && /^(mat|w1|stone|wood|tile|gold|lamp|lb|monas|spire|win|roof)/.test(k)) return mkM(); return undefined; } });
     initThamrinCfdShowcase(ctx);
     assert.ok(puts > 15000, `Expected >15k geometry puts from initThamrinCfdShowcase, got ${puts}`);
+    assert.equal(groundPadsInPlaju, 0, 'a planted tree must not add a 10.2m square floor in Plaju');
+    assert.ok(baseCtx.state.EXTRA_TREES.some(([x,z])=>inPlaju(x,z)), 'keep the existing trees');
+    assert.ok(globalThis.window.__EXTRA_SHRUBS.some(([x,,z])=>inPlaju(x,z)), 'keep the existing undergrowth');
+    assert.ok(siteLawns > 0, 'retain ground owned by landscaped sites, including real roof/court gardens');
+    assert.ok(baseCtx.state.EXTRA_TREES.some(([x,z])=>x>-675 && x< -518 && z>1196 && z<1408), 'retain Kempinski / SW groves');
+    assert.equal(syntheticFloors, 0, 'vegetation scatter must not mint a private ground surface at any sampled tree');
     assert.equal(nans, 0, `Expected 0 NaN vertices, got ${nans}`);
     assert.ok(ctx.LMSKIP.has('w849812059') && ctx.LMSKIP.has('w849812134'), 'OSM Cosmo Park REC.p townhouse parts must be claimed and skipped cleanly');
   } finally {

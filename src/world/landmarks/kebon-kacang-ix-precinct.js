@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { registerParcelExclusion } from '../arch/parcel-ledger.js';
+import { STREET_GRAMMAR_PILOT, buildKebonIxSelokan, inStreetPilot } from '../streetscape/street-grammar-pilot.js';
 import { mkCutoutWordmarkMat, mountLogoOnFrame } from './official-logos.js';
 import { putProfiledHipRoof } from './tectonic-grammar.js';
+import { makeKacangContainerFoliage } from '../vegetation/kacang-container-guild.js';
+import { groundPlacementConflict } from '../gambir-ground-admission.js';
 
 /**
  * Curated real-world building records for the Tanah Abang > Kebon Kacang IX / IV / V / VII
@@ -190,6 +193,27 @@ export function initKebonKacangIxPrecinct(ctx) {
   const matFoliage     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2b6a32, roughness: 0.78, metalness: 0.02 }), 'kkFolg',   { scale: 0.46, wetK: 0.18 });
   const matGlass       = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x233442, roughness: 0.06, metalness: 0.22, ...w1PO }), 'kkGlass', { floorH: 3.3, bayW: 2.0, envBoost: 1.75, nightLit: 1.55, warmTint: true });
 
+  // The surveyed block is hardscape. The pilot only replaces foliage on existing
+  // containers; do not admit planting on adjacent concrete or the old green trim slivers.
+  const plantPilot=STREET_GRAMMAR_PILOT;
+  const plantStats=plantPilot?{pots:0,roofBeds:0,triangles:0,conflictsHeld:0}:null;
+  const leafMat=plantPilot?new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.69,side:THREE.DoubleSide}):null;
+  const soilMat=plantPilot?new THREE.MeshStandardMaterial({color:0x5b4633,roughness:.98}):null;
+  const emitContainerLeaves=(x,z,y,form,seed,cap,root,fid)=>{
+    const {xyz,color,triangles}=makeKacangContainerFoliage(form,seed,cap,root);
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+    g.setAttribute('color',new THREE.Float32BufferAttribute(color,3));
+    g.computeVertexNormals();
+    g.translate(x,y,z);
+    LMK.put(leafMat,g,fid,{role:'vegetation',noSpatial:true});
+    plantStats.triangles+=triangles;
+  };
+  const hitsYardFixtures=(f,x,z,r,fixtures)=>{
+    const du=(x-f.cx)*f.u[0]+(z-f.cz)*f.u[1], dv=(x-f.cx)*f.v[0]+(z-f.cz)*f.v[1];
+    return fixtures.some(([u,v,hl,hw])=>Math.hypot(Math.max(0,Math.abs(du-u)-hl),Math.max(0,Math.abs(dv-v)-hw))<r);
+  };
+
   const intel = ctx.roadIntel;
   const rdClear = (x, z, driveOnly = true) =>
     intel ? intel.minGroundEdgeClearance(x, z, { driveOnly, maxDist: 18 }) : 10;
@@ -210,10 +234,26 @@ export function initKebonKacangIxPrecinct(ctx) {
     const sMat = mkCutoutWordmarkMat(ctx, text, opts);
     mountLogoOnFrame(ctx, frSign, du, dv, yC, w, h, 0, sMat, { label });
   };
-  const putPottedPlant = (x, z, yBase = 0.10, fid = -1) => {
+  const putPottedPlant = (x, z, yBase, fid, yard, form) => {
     if (rdClear(x, z, true) < 0.42) return;
-    LMK.put(matTerraRoof, cyl(x, z, yBase, 0.44, 0.24, 0.18, 7), fid);
-    LMK.put(matFoliage, new THREE.DodecahedronGeometry(0.46, 0).translate(x, yBase + 0.78, z), fid);
+    if(!plantPilot || !inStreetPilot(x,z)){
+      LMK.put(matTerraRoof, cyl(x, z, yBase, 0.44, 0.24, 0.18, 7), fid);
+      LMK.put(matFoliage, new THREE.DodecahedronGeometry(0.46, 0).translate(x, yBase + 0.78, z), fid);
+      return;
+    }
+    // These are exactly the fixtures built in the Kilat yard below. Reject, not
+    // relocate, an inherited candidate if its base clips a gate, wall or drain.
+    const blockers=[[3.3,-8.2,.12,3.1],[3.3,-1.5,.08,2.8],[-1,7.6,2.7,3.4],[4.1,0,.475,12.75]];
+    const obstacles=blockers.slice(0,3);
+    if(!intel || hitsYardFixtures(yard,x,z,.205,blockers) || hitsYardFixtures(yard,x,z,.35,obstacles) ||
+       groundPlacementConflict(ctx,x,z,yBase,.205,.205) ||
+       !obbRoadSafe(x,z,0,.70,.70,.10)){
+      plantStats.conflictsHeld++; return;
+    }
+    LMK.put(matTerraRoof,cyl(x,z,yBase,.44,.194,.205,8),fid);
+    LMK.put(soilMat,cyl(x,z,yBase+.44,.006,.19,.19,8),fid,{role:'vegetation',noSpatial:true});
+    emitContainerLeaves(x,z,yBase+.446,form,idHash('Kilat'+z),.35,.16,fid);
+    plantStats.pots++;
   };
   const putMotorbike = (x, z, yaw, colMat, fid = -1) => {
     if (rdClear(x, z, true) < 0.50) return;
@@ -256,8 +296,17 @@ export function initKebonKacangIxPrecinct(ctx) {
     if (obbRoadSafe(-975.6, 696.5, 0, 8.8, 25.0, 0.25)) {
       const yf = frame(-975.6, 696.5, 0);
       LMK.put(matConcrete, box(yf, 0, 0, -0.15, 9.0, 0.26, 25.5), fidEnv);
-      // Concrete selokan drainage border strip along Jl. Kebon Kacang IX west curb
-      LMK.put(matSelokan,  box(yf, 4.1, 0, -0.10, 0.95, 0.24, 25.5), fidEnv);
+      // Same covered west-side drainage edge. The pilot replaces the old solid
+      // box in the same LMK batch; never duplicates it or edits route affordances.
+      const selokanPilot = inStreetPilot(-971.5, 696.5) ? buildKebonIxSelokan(intel) : null;
+      if (selokanPilot) {
+        const cap = new THREE.BufferGeometry();
+        cap.setAttribute('position', new THREE.Float32BufferAttribute(selokanPilot.positions, 3));
+        cap.computeVertexNormals();
+        LMK.put(matSelokan, cap, fidEnv);
+      } else {
+        LMK.put(matSelokan, box(yf, 4.1, 0, -0.10, 0.95, 0.24, 25.5), fidEnv);
+      }
       // Low white-plastered boundary wall + black steel folding gate (No. 22)
       LMK.put(matWhite,    box(yf, 3.3, -8.2, 0.10, 0.24, 2.0, 6.2), fidEnv);
       LMK.put(matIronGate, box(yf, 3.3, -1.5, 0.10, 0.16, 2.05, 5.6), fidEnv);
@@ -274,9 +323,9 @@ export function initKebonKacangIxPrecinct(ctx) {
       putMotorbike(-974.8, 693.4, -0.10, matSignRed, fidEnv);
       putMotorbike(-974.8, 695.6, 0.08, matCharcoal, fidEnv);
       putMotorbike(-974.8, 699.0, 0.12, matWhite, fidEnv);
-      putPottedPlant(-972.2, 685.5, 0.12, fidEnv);
-      putPottedPlant(-972.2, 697.8, 0.12, fidEnv);
-      putPottedPlant(-972.2, 708.5, 0.12, fidEnv);
+      putPottedPlant(-972.2, 685.5, 0.12, fidEnv, yf, 'ficus');
+      putPottedPlant(-972.2, 697.8, 0.12, fidEnv, yf, 'palm');
+      putPottedPlant(-972.2, 708.5, 0.12, fidEnv, yf, 'palm');
     }
 
     // NE Corner Jl. Kebon Kacang IV × IX ([-972.5, 655.8]): Green Jakarta street sign + round orange-rimmed convex traffic mirror!
@@ -329,8 +378,28 @@ export function initKebonKacangIxPrecinct(ctx) {
     const [tx, tz] = o.P(o.L * 0.28, -o.W * 0.26);
     LMK.put(matCharcoal,    box(o, o.L * 0.28, -o.W * 0.26, yRoof + 0.05, 1.1, 0.55, 1.1), fid);
     LMK.put(matTorenOrange, cyl(tx, tz, yRoof + 0.60, 1.25, 0.52, 0.48, 8), fid);
-    // Rooftop planter strip along street parapet
-    LMK.put(matFoliage, box(o, 0, o.W * 0.36, yRoof + 0.12, o.L * 0.65, 0.58, 0.55), fid);
+    // Refit the existing rooftop planter; no new rooftop coverage or access.
+    const [bedX,bedZ]=o.P(0,o.W*.36);
+    const bedL=o.L*.65, bedD=.55, bedY=yRoof+.12;
+    const fitsRoof=plantPilot && inStreetPilot(bedX,bedZ) && ctx.inRing &&
+      [[-bedL*.5,-bedD*.5],[bedL*.5,-bedD*.5],[-bedL*.5,bedD*.5],[bedL*.5,bedD*.5]].every(([x,z])=>{
+        const [px,pz]=o.P(x,o.W*.36+z);
+        return inStreetPilot(px,pz) && ctx.inRing(px,pz,safeRing) && rdClear(px,pz,true)>=.25;
+      });
+    if(fitsRoof){
+      LMK.put(matConcrete,box(o,0,o.W*.36,bedY,bedL,.159,bedD),fid);
+      LMK.put(soilMat,box(o,0,o.W*.36,bedY+.154,bedL-.045,.011,bedD-.05),fid,{role:'vegetation',noSpatial:true});
+      const n=Math.max(1,Math.min(6,Math.floor(bedL/.65)));
+      const r=Math.min(.225,bedL/(n*2)-.02);
+      if(r>.10)for(let j=0;j<n;j++){
+        const shift=(j%3-1)*.03;
+        const [px,pz]=o.P(((j+.5)/n-.5)*bedL,o.W*.36+shift);
+        emitContainerLeaves(px,pz,bedY+.165,'roof',idHash('Glow'+j),r,.11,fid);
+      }
+      plantStats.roofBeds++;
+    }else{
+      LMK.put(matFoliage,box(o,0,o.W*.36,bedY,bedL,.58,bedD),fid);
+    }
 
     // East frontage facing Jl. Kebon Kacang IX: light-grey folding steel gate + Glow Kost Lux (south) + Chilo Laundry (north)!
     const eEast = TEC.pickEdge(safeRing, 1, 0, 8);
@@ -564,4 +633,5 @@ export function initKebonKacangIxPrecinct(ctx) {
       }
     });
   }
+  if(plantStats && typeof window!=='undefined')window.__streetPilotVegetation=Object.freeze(plantStats);
 }

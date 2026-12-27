@@ -756,6 +756,7 @@ export function initStationCommuterSim(ctx) {
             const sp = open.spots[Math.abs(p.id || 0) % open.spots.length];
             p.railTrainId = trId;
             p.railDoorSpot = sp;
+            p.railCarIndex = sp[5] ?? null;
             p.tx = sp[0];
             p.tz = sp[2];
             /* Smooth elevation target (NO instant p.y = sp[1] 1.20 m vertical pop!) */
@@ -764,7 +765,6 @@ export function initStationCommuterSim(ctx) {
             p.st = 'rail_board';
             p.stT = 6.0;
             audit.activeBoarding++;
-            open.train.passengersCrossing = (open.train.passengersCrossing || 0) + 1;
             return _setRailRes(1.0, 6, true, 0);
           }
         }
@@ -796,12 +796,11 @@ export function initStationCommuterSim(ctx) {
       const trState = txMgr.getTrainState(p.railTrainId);
       const doorStillOpen = !!(open && open.train && open.station?.id === rSt.id
         && (open.train.doorOpen || 0) > 0.35 && !open.train._braking && !open.train._wreck
-        && trState && trState.doorOpen > 0.35 && !trState.wrecked);
+        && trState?.boardingPeds.has(p.id) && trState.doorOpen > 0.35 && !trState.wrecked);
       if (!doorStillOpen) {
         _abortRailBoardingToWait(p, rSt, open?.train?._wreck ? 'Train halted, waiting for next train' : 'Train doors closed, waiting for next train', rr);
         return _setRailRes(0, 4, !rSt.underground, 0);
       }
-      open.train.passengersCrossing = (open.train.passengersCrossing || 0) + 1;
       const dx = p.tx - p.x, dz = p.tz - p.z, dist = Math.hypot(dx, dz);
       if (Number.isFinite(p.railTargetY)) {
         p.y += (p.railTargetY - p.y) * Math.min(1, dt * 8.0);
@@ -883,12 +882,14 @@ export function initStationCommuterSim(ctx) {
         return _setRailRes(0, 0, false, 0);
       }
 
-      const train = ctx.TRAINS?.[p.railTrainId];
+      const train = txMgr.getTrainState(p.railTrainId)?.train;
       const heldByDamage = !!(train?._wreck || train?._braking || hazard?.shocked?.(train || {}));
       p.waitReason = heldByDamage ? 'Train halted by incident' : 'Riding train';
       /* Track live train world position while riding so agent identity stays physically inside its train! */
       const livePos = _trainPosById.get(p.railTrainId);
-      if (livePos) { p.x = livePos.x; p.y = livePos.y; p.z = livePos.z; }
+      const car=train?._wreck?.cars?.[p.railCarIndex];
+      if (car?.pulled) { p.x = car.x; p.y = car.y; p.z = car.z; }
+      else if (livePos) { p.x = livePos.x; p.y = livePos.y; p.z = livePos.z; }
 
       /* Settled-wreck emergency egress ONLY when hazard explicitly authorizes egress OR wreck settled
          (preserves tests/disaster-rail-damage.test.mjs:84-98 where unsettled `_wreck: {}` holds rider at train pose!) */
@@ -896,7 +897,14 @@ export function initStationCommuterSim(ctx) {
         txMgr.triggerTrainEmergencyEgress(p.railTrainId, { x: p.x, y: p.y, z: p.z });
         audit.ridingTrains = Math.max(0, audit.ridingTrains - 1);
         audit.emergencyEgresses++;
-        if (hazard?.resolveTransitHazard) hazard.resolveTransitHazard(p, train, hazard);
+        const result=hazard?.resolveTransitHazard?.(p,train,hazard);
+        p.railCarIndex=null;
+        if(result?.action==='casualty'){
+          p.railStation=null;
+          p.railTrainId=-1;
+          p.st='walk'; p.mv=0;
+          return _setRailRes(0,0,false,0);
+        }
         const sw = findNearestWalkSeg ? findNearestWalkSeg(p.x, p.z, p.seg, 90) : p.seg;
         if (sw && projectOnSeg) {
           const pr = projectOnSeg(sw, p.x, p.z);
@@ -919,10 +927,9 @@ export function initStationCommuterSim(ctx) {
         const wantsHere = !p.railDestSt || open.station.id === p.railDestSt.id
           || (Number.isFinite(p.goalX) && Math.hypot(open.station.platX - p.goalX, open.station.platZ - p.goalZ) < 280);
         if (wantsHere) {
+          if (!txMgr.beginRailAlight(p.railTrainId, p.id)) return _setRailRes(0, 0, false, 0);
           _pendingAlightByTrain.set(p.railTrainId, (_pendingAlightByTrain.get(p.railTrainId) || 0) + 1);
           const sp = open.spots[Math.abs(p.id || 0) % open.spots.length];
-          txMgr.beginRailAlight(p.railTrainId, p.id);
-          if (open.train) open.train.passengersCrossing = (open.train.passengersCrossing || 0) + 1;
           audit.ridingTrains = Math.max(0, audit.ridingTrains - 1);
           audit.activeAlighting++;
           p.railStation = open.station;
@@ -958,10 +965,6 @@ export function initStationCommuterSim(ctx) {
           p.railTrainId = -1;
           audit.activeAlighting = Math.max(0, audit.activeAlighting - 1);
         }
-      }
-      const open = p.railTrainId >= 0 ? _openByTrainId.get(p.railTrainId) : null;
-      if (open && open.train) {
-        open.train.passengersCrossing = (open.train.passengersCrossing || 0) + 1;
       }
       const dx = p.tx - p.x, dz = p.tz - p.z, dist = Math.hypot(dx, dz);
       if (dist < 0.85 || p.stT <= 0) {
@@ -1163,9 +1166,8 @@ function _pickUndergroundMrtDest(originSt, R) {
     if (!p || !openEntry || !openEntry.spots?.length || !openEntry.station) return false;
     const sp = openEntry.spots[Math.abs(spotIdx) % openEntry.spots.length];
     const trainId = openEntry.train.id;
+    if (!txMgr.beginRailAlight(trainId, p.id)) return false;
     _pendingAlightByTrain.set(trainId, (_pendingAlightByTrain.get(trainId) || 0) + 1);
-    txMgr.beginRailAlight(trainId, p.id);
-    if (openEntry.train) openEntry.train.passengersCrossing = (openEntry.train.passengersCrossing || 0) + 1;
     audit.activeAlighting++;
     p.railStation = openEntry.station;
     p.railTrainId = trainId;

@@ -7,7 +7,7 @@ import { assessStreetEdge } from '../../src/world/arch/site-context.js';
 import { DISTRICT_ID_LIST, isInstitutionalCivic } from '../../src/world/buildings/civic-taxonomy.js';
 import { NAMED_PLACE_MIN_CONF } from '../../src/world/buildings/evidence-codes.js';
 import { rdtrCode } from '../../src/world/buildings/rdtr-zoning.js';
-import { bounds, isMall } from './site-ownership.mjs';
+import { bounds, isMall, siteSuppression } from './site-ownership.mjs';
 
 export const retailInputs=['sites/retail-directory.json','sites/overture-places.json.gz','public/data/jakpus-canonical.json.gz'];
 const load=file=>JSON.parse(gunzipSync(readFileSync(file)));
@@ -201,13 +201,19 @@ export function compileRetail(raw,parsed,index,pip) {
     const candidates=rows.filter(chainEvidence);
     const names=[...new Set(candidates.map(row=>row.chain))];
     if (!names.length && !lots.has(r.id) && !b.mall && !mallDirectoryHosts.has(b) && !chainOf(b.placeNameRaw)) continue;
+    // A nearby POI is still evidence, but cannot license a facade or reserve
+    // an apron on a quarantined footprint. Keep it in the source inventory.
+    const official=rows.filter(row=>row.verified);
+    if (!official.length && siteSuppression(b).suppressed) {
+      for (const row of rows) { row.host=null; row.match='quarantined'; }
+      continue;
+    }
     const district=DISTRICT_ID_LIST[b.districtId];
     for (const chain of names) {
       const zone=zones[district]??={};
       zone[chain]=(zone[chain]||0)+1;
     }
     const street=streetOf(b,index.roads);
-    const official=rows.filter(row=>row.verified);
     const mapped=candidates.find(row=>row.source==='footprint' || row.source==='curated');
     const primary=official[0] || mapped || candidates.find(row=>row.source==='osm') || candidates[0];
     const lot=lots.get(r.id);

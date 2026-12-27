@@ -1826,11 +1826,10 @@ export function createTransJakartaNpcController(ctx, deps) {
           p.tjStopsPassed = (p.tjStopsPassed || 0) + 1;
         }
         const wantsHere = _shouldAlightAtDeck(p, curDeck, busStop.door);
-        if (wantsHere) {
+        if (wantsHere && txMgr.beginBusAlight(p.tjBusId, p.id)) {
           /* Signal pending alighting so queued boarders wait for us to step off first! */
           pendingAlightByBus.set(p.tjBusId, (pendingAlightByBus.get(p.tjBusId) || 0) + 1);
           const dr = busStop.door;
-          txMgr.beginBusAlight(p.tjBusId, p.id);
           stats.ridingNow = Math.max(0, stats.ridingNow - 1);
           stats.alightings++;
           p.deckId = dr.deckId;
@@ -1873,8 +1872,7 @@ export function createTransJakartaNpcController(ctx, deps) {
           const d = Math.hypot(c.x - p.x, c.z - p.z);
           if (d < nearD) { nearD = d; nearDeck = di; }
         }
-        txMgr.beginBusAlight(p.tjBusId, p.id);
-        txMgr.finishBusAlight(p.tjBusId, p.id);
+        txMgr.releaseCitizen(p.id);
         stats.ridingNow = Math.max(0, stats.ridingNow - 1);
         stats.alightings++;
         p.tjBusId = -1;
@@ -2018,8 +2016,8 @@ export function createTransJakartaNpcController(ctx, deps) {
     if (!p || !activeEntry || !activeEntry.door || !activeEntry.bus) return false;
     const dr = activeEntry.door;
     const busId = activeEntry.bus.id;
+    if (!txMgr.beginBusAlight(busId, p.id)) return false;
     pendingAlightByBus.set(busId, (pendingAlightByBus.get(busId) || 0) + 1);
-    txMgr.beginBusAlight(busId, p.id);
     stats.alightings++;
     p.tjBusId = busId;
     p.deckId = dr.deckId;

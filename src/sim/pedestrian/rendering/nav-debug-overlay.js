@@ -23,6 +23,13 @@ import {
   SURF_HALTE_DECK,
   SURF_STATION_PLATFORM,
 } from '../contracts/states.js';
+import {
+  CORRIDOR_TOLL_EXPRESS,
+  CORRIDOR_BUSWAY_BRT,
+  CORRIDOR_ARTERIAL,
+  CORRIDOR_GANG_ALLEY,
+  CORRIDOR_PEDESTRIAN_ONLY,
+} from '../../spatial/road-spatial-awareness.js';
 
 export function createNavDebugOverlay(scene, navWorld, ctx) {
   const group = new THREE.Group();
@@ -53,6 +60,19 @@ export function createNavDebugOverlay(scene, navWorld, ctx) {
   pinMesh.frustumCulled = false;
   pinMesh.count = 0;
   group.add(pinMesh);
+
+  /* Citywide Road Spatial Awareness Corridor Spine Overlay (zero per-frame allocs) */
+  const MAX_CORR_SEGS = 900;
+  const corrPos = new Float32Array(MAX_CORR_SEGS * 6);
+  const corrCol = new Float32Array(MAX_CORR_SEGS * 6);
+  const corrGeo = new THREE.BufferGeometry();
+  corrGeo.setAttribute('position', new THREE.BufferAttribute(corrPos, 3));
+  corrGeo.setAttribute('color', new THREE.BufferAttribute(corrCol, 3));
+  corrGeo.setDrawRange(0, 0);
+  const corrMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.92, depthWrite: false });
+  const corrLines = new THREE.LineSegments(corrGeo, corrMat);
+  corrLines.frustumCulled = false;
+  group.add(corrLines);
 
   let enabled = false;
   let lastCamX = 1e9, lastCamZ = 1e9;
@@ -130,6 +150,29 @@ export function createNavDebugOverlay(scene, navWorld, ctx) {
     cellMesh.count = cnt;
     cellMesh.instanceMatrix.needsUpdate = true;
     if (cellMesh.instanceColor) cellMesh.instanceColor.needsUpdate = true;
+
+    const ra = ctx.roadAwareness;
+    if (ra?.collectDebugCorridorsNear) {
+      const segs = ra.collectDebugCorridorsNear(camX, camZ, R + 18, MAX_CORR_SEGS);
+      const nS = Math.min(segs.length, MAX_CORR_SEGS);
+      for (let i = 0; i < nS; i++) {
+        const s = segs[i];
+        const o = i * 6;
+        const yS = 0.72;
+        corrPos[o] = s.ax; corrPos[o + 1] = yS; corrPos[o + 2] = s.az;
+        corrPos[o + 3] = s.bx; corrPos[o + 4] = yS; corrPos[o + 5] = s.bz;
+        let r = 0.16, g = 0.86, b = 0.96;
+        if (s.blocked) { r = 1.0; g = 0.18; b = 0.88; }
+        else if (s.role === CORRIDOR_BUSWAY_BRT || s.role === CORRIDOR_TOLL_EXPRESS) { r = 1.0; g = 0.14; b = 0.14; }
+        else if (s.role === CORRIDOR_ARTERIAL) { r = 1.0; g = 0.74; b = 0.16; }
+        else if (s.role === CORRIDOR_GANG_ALLEY || s.role === CORRIDOR_PEDESTRIAN_ONLY) { r = 0.14; g = 1.0; b = 0.48; }
+        corrCol[o] = r; corrCol[o + 1] = g; corrCol[o + 2] = b;
+        corrCol[o + 3] = r; corrCol[o + 4] = g; corrCol[o + 5] = b;
+      }
+      corrGeo.setDrawRange(0, nS * 2);
+      corrGeo.attributes.position.needsUpdate = true;
+      corrGeo.attributes.color.needsUpdate = true;
+    }
     _rebuildPins();
   }
 
@@ -145,6 +188,8 @@ export function createNavDebugOverlay(scene, navWorld, ctx) {
     cellMat.dispose();
     pinGeo.dispose();
     pinMat.dispose();
+    corrGeo.dispose();
+    corrMat.dispose();
     scene.remove(group);
   }
 

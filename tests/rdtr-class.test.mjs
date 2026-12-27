@@ -76,7 +76,7 @@ test('evidence rows round-trip every field combination', () => {
   for (const rdtrIdx of [0, 5, 43, 49]) {
     for (const kb of [-1, 0, 2, 40, 254]) {
       for (let tier = 0; tier < 4; tier++) {
-        for (let join = 0; join < 3; join++) {
+      for (let join = 0; join < 4; join++) {
           for (let reason = 0; reason < 6; reason++) {
             packEvidence(dv, 4, { rdtrIdx, kb, tier, join, reason });
             unpackEvidence(dv, 4, out);
@@ -118,8 +118,14 @@ for (const [suffix, label] of variants) {
     const ev = meta.parcels.evidence;
     const tiers = Object.values(ev.tiers).reduce((a, b) => a + b, 0);
     assert.equal(tiers, meta.parcels.count, 'every building has exactly one tier');
-    assert.equal(ev.rdtrJoin.none + ev.rdtrJoin.centroid + ev.rdtrJoin.interior, meta.parcels.count);
-    if (ev.rdtrSource) assert.ok(ev.rdtrJoin.none / meta.parcels.count < 0.005, `RDTR join gap ${ev.rdtrJoin.none}`);
+    assert.equal(Object.values(ev.rdtrJoin).reduce((a,b)=>a+b,0), meta.parcels.count);
+    if (ev.rdtrSource) {
+      assert.ok(ev.rdtrGeometry, 'compiled atlas uses footprint coverage');
+      const g = ev.rdtrGeometry;
+      assert.equal(ev.rdtrJoin.none, g.uncovered + g.ambiguous + g.geometryError);
+      assert.equal(ev.rdtrJoin.footprint, g.contained + g.footprint);
+      assert.ok(g.uncovered / meta.parcels.count < 0.005, `RDTR join gap ${g.uncovered}`);
+    }
     assert.ok(ev.tiers.A >= meta.parcels.bespokeOwned, 'every bespoke-owned building is Tier A');
   });
 }

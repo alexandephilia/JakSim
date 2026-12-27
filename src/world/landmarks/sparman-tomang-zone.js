@@ -9,7 +9,7 @@ import { getRoadCorridorIntel } from '../road-corridor-intel.js';
  * Regional Architectural & Environmental Refinement:
  * Jl. Letjen S. Parman (East) - Mandiri Digital Tower - Telkom - Sucofindo - PPEJP/IDDC - Total Building - Gelong Baru / Tomang
  */
-export function initSparmanTomangZone(ctx) {
+export function* initSparmanTomangZone(ctx) {
   const {
     LMK, REC, ROADS, addDet, archGlassPBR, archSolidPBR, box, cyl, edges, ext,
     lbGlow, matAndesite, matLeafD, matLeafL, matSolar, matTerra, matWhiteClean,
@@ -458,6 +458,7 @@ export function initSparmanTomangZone(ctx) {
   /* =========================================================================
      2) MANDIRI DIGITAL TOWER (w521474163, 150 m) — 1:1 ALIEN DC URBAN TREE
      ========================================================================= */
+  yield;
   addDet('w521474163', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h || 150;
     const rRound = roundRing(ring, 4.6, 4);
@@ -653,6 +654,7 @@ export function initSparmanTomangZone(ctx) {
   };
 
   /* Podium Barat (w1396568460, 12 m) & Podium Selatan (w1396568457, 14 m) */
+  yield;
   for (const [pid, H, roofTrees] of [
     ['w1396568460', 12.0, [[-3986, -1084, 6, 0.72], [-3980, -1096, 11, 0.68], [-3972, -1068, 3, 0.70], [-3976, -1088, 6, 0.72]]],
     ['w1396568457', 14.0, [[-3946, -1052, 6, 0.72], [-3938, -1064, 11, 0.68], [-3956, -1046, 3, 0.70]]],
@@ -786,6 +788,7 @@ export function initSparmanTomangZone(ctx) {
     }
     gg.plantBiodiverseGrove([[-4008, -1072, 3], [-3996, -1060, 3], [-3982, -1048, 3], [-3968, -1034, 3]], { species: [3], scale: 1.05, flowers: true, isBlocked });
   }
+  yield;
   addDet('w521474172', ({ fid, ring, scaleR }) => {
     const H = 6.8;
     LMK.put(matAndesite,  ext([scaleR(ring, 1.02)], -0.15, 0.45), fid);
@@ -952,6 +955,7 @@ export function initSparmanTomangZone(ctx) {
   else window.__EXTRA_SHRUBS.push(...gelongShrubs);
 
   /* TOTAL BUILDING (w521422055, 44 m — 1:1 verified total_real.jpg!) */
+  yield;
   addDet('w521422055', ({ fid, ring, scaleR, cx, cz }) => {
     const ang = dominantWallAngle(ring);
     const fT = frame(cx, cz, ang);
@@ -1061,6 +1065,7 @@ export function initSparmanTomangZone(ctx) {
     ['w521466474', 10.2, 'villa', matWarmCream, matTerra],
   ];
   for (const [rid, H, typ, wallM, roofM] of resEntries) {
+    yield;
     addDet(rid, ({ fid, ring, scaleR, cx, cz }) => {
       LMK.put(matAndesite, ext([scaleR(ring, 1.015)], -0.15, 0.55), fid);
       LMK.put(wallM,       ext([safeInset(ring, 0.65)], 0.55, H - 0.4), fid);
@@ -1196,6 +1201,7 @@ export function initSparmanTomangZone(ctx) {
   ];
   let spIdx = 0;
   for (let x = -4135; x <= -3570; x += 19) {
+    yield;
     for (let z = -1285; z <= -745; z += 19) {
       const h1 = hDet(x, z), h2 = hDet(z, x);
       const px = x + (h1 - 0.5) * 10, pz = z + (h2 - 0.5) * 10;

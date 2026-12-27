@@ -13,9 +13,9 @@ const ROLL = { fragments: 3, fragmentsMax: 8, flight: 8, flightMax: 10.05 };
 // Alex, 2026-12-16: 2.6 for 18.4 s on every size.
 const SHOCK = { shockBlur: 2.6, shockLife: 18.4 };
 export const PROFILE_DEFAULTS = Object.freeze({
-  kecil: Object.freeze({ radius: 8, crater: 19, depth: 6, reach: 105, speed: 76, ...ROLL, altitude: 1150, drag: .019, power: 1, fires: 1, sparks: 4.45, ...SHOCK }),
-  besar: Object.freeze({ radius: 14, crater: 49, depth: 15, reach: 260, speed: 119, ...ROLL, altitude: 1580, drag: .014, power: 1, fires: 1, sparks: 4.45, ...SHOCK }),
-  raksasa: Object.freeze({ radius: 31, crater: 102, depth: 33, reach: 540, speed: 158, ...ROLL, altitude: 2060, drag: .010, power: 1, fires: 1, sparks: 5, ...SHOCK }),
+  kecil: Object.freeze({ radius: 8, crater: 19, depth: 6, reach: 180, speed: 76, ...ROLL, altitude: 1150, drag: .019, power: 1, fires: 1, sparks: 4.45, ...SHOCK }),
+  besar: Object.freeze({ radius: 14, crater: 49, depth: 15, reach: 450, speed: 119, ...ROLL, altitude: 1580, drag: .014, power: 1, fires: 1, sparks: 4.45, ...SHOCK }),
+  raksasa: Object.freeze({ radius: 31, crater: 102, depth: 33, reach: 950, speed: 158, ...ROLL, altitude: 2060, drag: .010, power: 1, fires: 1, sparks: 5, ...SHOCK }),
 });
 // Flight time the entry heating was tuned for. A slower, longer flight from the
 // same altitude still glows, ablates and breaks up as that entry did.

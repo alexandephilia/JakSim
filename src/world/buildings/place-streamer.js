@@ -1,4 +1,5 @@
 import { pageKey } from './site-pages.js';
+import { intersectsHIIsland } from '../hi-island-keepout.js';
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MAT_ROLE, roleToByte } from '../arch/material-roles.js';
@@ -104,10 +105,11 @@ class PrimQueue {
  * baking (1 material per frame inside PlaceStreamer._pumpBuild).
  */
 export class CellGeometryBuilder {
-  constructor(pre, anchorCtx = null) {
+  constructor(pre, anchorCtx = null, keepoutCtx = anchorCtx) {
     this.byName = pre.byName || pre;
     this.tplList = pre.list || [];
     this._anchorCtx = anchorCtx;
+    this._keepoutCtx = keepoutCtx;
     this.queues = [
       new PrimQueue(96),
       new PrimQueue(96),
@@ -150,6 +152,29 @@ export class CellGeometryBuilder {
   addPrim(u, x, y, z, ang, sx, sy, sz, col) {
     const t = this.byName[u];
     if (!t) return;
+    /* Clean-Slate zero-roadside-clutter gate (default ON in browser; opt-out via ?legacyClutter=1):
+       drops ALL ground-level random/procedural hedge boxes, gerobak carts, planters, bins, benches, pots & street clutter
+       before geometry OR civilian seat/obstacle registration so sidewalks stay 100% unobstructed for pedestrians! */
+    const _dropClutter = this._cleanSlateClutter !== undefined
+      ? this._cleanSlateClutter
+      : (typeof location !== 'undefined' && !/[?&]legacyClutter=1/.test(location.search || ''));
+    if (_dropClutter && y < 1.25 && (
+      u === 'hedgeStrip' || u === 'flowerPlanter' || u === 'cart' || u === 'bin' ||
+      u === 'bench' || u === 'pot' || u === 'aframe' || u === 'crateRack' ||
+      u === 'aquaLpgStack' || u === 'wartegBenchTable' || u === 'umbrella' ||
+      u === 'bistro' || u === 'cafePatioCluster' || u === 'miniSideProps' ||
+      u === 'motoPark' || u === 'motoSingle'
+    )) return;
+    if (this._keepoutCtx && (u==='parkedCar'||u==='motoSingle'||u==='motoPark')) {
+      // Some macro/streamed parcels bake vehicle meshes without a sim anchor.
+      // Use the actual local template vertices, including both splayed scooters.
+      if (!t.parkHalf) {
+        let hx=0,hz=0;
+        for(let i=0;i<t.pos.length;i+=3){hx=Math.max(hx,Math.abs(t.pos[i]));hz=Math.max(hz,Math.abs(t.pos[i+2]));}
+        t.parkHalf=[hx,hz];
+      }
+      if(intersectsHIIsland(this._keepoutCtx,x,z,t.parkHalf[0]*Math.abs(sx),t.parkHalf[1]*Math.abs(sz),ang))return;
+    }
     this.queues[t.matIdx].push(t, x, y, z, ang, sx, sy, sz, col[0], col[1], col[2]);
     const actx = this._anchorCtx;
     if (!actx) return;
@@ -901,7 +926,11 @@ export class PlaceStreamer {
             this.cellCache.save(cell.key, cell.version, cell.list.length, {
               res, brandData: meta.brandData, brandFids: meta.brandFids, brandLen: meta.brandLen,
               seats: meta.seats, interactions: meta.interactions,
-            }).then(ok => { if (ok) this.cacheSaves++; }).catch(() => {});
+            }).then(ok => {
+              if (!ok || cell.version !== meta.version) return;
+              cell._cacheMiss = -1;
+              this.cacheSaves++;
+            }).catch(() => {});
           }
           this._readyQueue.push({ cell, res, brandData: meta.brandData, brandFids: meta.brandFids, brandLen: meta.brandLen, epoch: meta.epoch, version:meta.version });
           if (this.ctx.state) this.ctx.state.needRender = true;
@@ -1219,7 +1248,8 @@ export class PlaceStreamer {
             if (this.ctx.state) this.ctx.state.needRender = true;
           })
           .catch(() => {
-            if (this._cacheInFlight.get(nearest.key) === meta) this._cacheInFlight.delete(nearest.key);
+            if (this._cacheInFlight.get(nearest.key) !== meta) return;
+            this._cacheInFlight.delete(nearest.key);
             nearest._cacheMiss = nearest.version;
           });
         return;

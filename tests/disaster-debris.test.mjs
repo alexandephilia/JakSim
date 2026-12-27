@@ -101,6 +101,36 @@ test('sloped terrain contact, friction, sleeping and deformation keep the ledger
   close(r.y, p.y - 3);
 });
 
+for(const kind of ['meteor','nuclear','quake','rift','tripod']){
+  test(`${kind} reactivates the same settled fragment and its shadow once`,async t=>{
+    const {d,sim,ledger,tick,pose}=await fixture(t);
+    let rebuilt=0;
+    sim.rebuildObstacles=()=>rebuilt++;
+    d.spawn({...piece,y:.26});
+    tick(360);
+    const mesh=pose().mesh;
+    assert.equal(mesh.userData.dyn,false);
+    assert.equal(ledger.length,1);
+    const {x,y,z,massKg}=ledger[0];
+    const event={x:x-1,y,z,time:sim.time,reach:60,speed:120,water:true};
+    if(kind==='quake') d.shake(event,()=>({pga:1,tS:sim.time+.05}));
+    else d.impact({...event,size:kind==='meteor'?'kecil':undefined,nuclear:kind==='nuclear',
+      implode:kind==='rift',captureR:3,crush:kind==='tripod',radius:3});
+    tick(4);
+    assert.equal(ledger.length,0);
+    assert.equal(rebuilt,1);
+    assert.equal(d.stats().active,1);
+    assert.equal(d.stats().supports,0);
+    assert.equal(pose().mesh,mesh);
+    assert.equal(mesh.userData.dyn,true);
+    assert.equal(mesh.count,1);
+    tick(1200);
+    assert.equal(ledger.length,1);
+    assert.equal(ledger[0].massKg,massKg);
+    assert.equal(pose().mesh.userData.dyn,false);
+  });
+}
+
 test('a sleeping slab remains a physical support for later chunks', async t => {
   const { d, tick, ledger } = await fixture(t);
   d.spawn({ ...piece, y: .25, sx: 8, sz: 8 });
@@ -300,4 +330,24 @@ test('a full solver lays its smallest loose fragment down instead of refusing a 
   assert.equal(after.retired, 1);
   assert.equal(after.settled, before.settled + 1, 'the retired fragment rests on the ground, it is not deleted');
   assert.equal(sim.ledger.debris.at(-1).y, .1, 'laid on the ground on its thin axis');
+});
+
+test('only the returning meteor flow draws airborne shards back in, including analytic pieces', async t=>{
+  for(const sx of [2,.1]){
+    const {d,sim,tick,pose}=await fixture(t);
+    const e={size:'kecil',seed:61,x:0,z:0,time:0,reach:180,crater:0};
+    d.impact(e);
+    let wx=1;
+    sim.field=(x,z,out)=>Object.assign(out,{wx,wz:0,windSource:e});
+    assert.equal(d.spawn({...piece,x:30,y:30,z:0,sx}),true);
+    tick(6);
+    close(pose().p.x,30,.001);
+    wx=-1;
+    tick(20);
+    assert.ok(pose().p.x<29.8);
+    d.reset();
+    d.spawn({...piece,x:30,y:30,z:0,sx});
+    tick(12);
+    close(pose().p.x,30,.001);
+  }
 });

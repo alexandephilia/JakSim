@@ -7,6 +7,58 @@ const lengths = { moto: [1.05, 1.05], bajaj: [1.45, 1.45], bus: [4.95, 14.65],
   container: [3.05, 14.6], truck: [4.1, 4.2], coach: [5.8, 5.8], boxvan: [2.55, 2.55] };
 const finite = (v, fallback) => Number.isFinite(v) ? v : fallback;
 
+export function vehicleMass(type,halfLength=2.4){
+  if(/moto|bike|ojol/.test(type)) return 180;
+  if(/bajaj/.test(type)) return 410;
+  if(/truck|bus|coach|container|semi|^tj$/.test(type)) return 9500;
+  return halfLength>4 ? 9500 : halfLength<1.5 ? 180 : 1400;
+}
+
+// Permanent loss of space in the struck face. Keep the opposite end
+// fixed in both the obstruction footprint and the instance transform.
+export function crushVehicle(w,nx,nz,speed,roof=false){
+  if(!(speed>3) || !w._occupancy) return;
+  const b=w._occupancy;
+  const c=Math.cos(w.heading+w.yaw),s=Math.sin(w.heading+w.yaw);
+  const along=nx*c-nz*s,side=nx*s+nz*c;
+  const face=roof?'roof':Math.abs(along)>Math.abs(side)?(along<0?'front':'rear'):(side<0?'right':'left');
+  const d=w.crush ??= {front:0,rear:0,left:0,right:0,roof:0,energy:0};
+  const energy=.5*w.massKg*(speed*speed-9);
+  d.energy+=energy;
+  const extent=roof?w.h:(face==='front'||face==='rear')?Math.min(3,b[face]):w.w*.5;
+  d[face]=Math.min(extent*.42,d[face]+energy/(w.massKg*(roof?155:105)));
+  d.scaleX=1-(d.front+d.rear)/(b.front+b.rear);
+  d.scaleZ=1-(d.left+d.right)/w.w;
+  d.scaleY=1-d.roof/w.h;
+  d.offsetX=b.front*(1-d.scaleX)-d.front;
+  d.offsetZ=(d.left-d.right)*.5;
+  b.x=NaN;
+}
+
+export function wallContact(w,hit){
+  const n=Math.hypot(hit.nx,hit.nz);
+  const speed=Math.hypot(w.vx,w.vz) || 1;
+  const nx=n?hit.nx/n:-w.vx/speed,nz=n?hit.nz/n:-w.vz/speed;
+  const approach=-(w.vx*nx+w.vz*nz);
+  if(!(approach>0)) return;
+  crushVehicle(w,nx,nz,approach);
+  const slip=Math.max(0,1-.28*approach/Math.max(.001,Math.abs(w.vx*nz-w.vz*nx)));
+  w.vx=(w.vx+approach*nx)*slip+.12*approach*nx;
+  w.vz=(w.vz+approach*nz)*slip+.12*approach*nz;
+  w.spin*=.4;
+}
+
+export function deformWreck(matrix,d){
+  if(!d) return;
+  const m=matrix.elements;
+  for(let i=0;i<3;i++){
+    m[12+i]+=m[i]*d.offsetX+m[8+i]*d.offsetZ;
+    m[i]*=d.scaleX;
+    m[4+i]*=d.scaleY;
+    m[8+i]*=d.scaleZ;
+  }
+}
+
 export function wreckRearPose(w, x, y, z, yaw, roll, out) {
   const c = Math.cos(yaw), s = Math.sin(yaw);
   const r = Math.cos(roll), t = Math.sin(roll);
@@ -88,12 +140,12 @@ export function createVehicleWrecks(ctx, sim, records) {
       b.x = x; b.y = w.y; b.z = z; b.yaw = yaw; b.roll = roll;
       b.c = Math.cos(yaw); b.s = Math.sin(yaw);
       const c = Math.cos(roll), s = Math.sin(roll);
-      const a = Math.min(-w.w * .5 * c, w.w * .5 * c), d = w.h * s;
-      b.left = a + Math.min(0, d);
-      b.right = -a + Math.max(0, d);
-      const hh = w.w * .5 * Math.abs(s);
-      b.bottom = w.y - hh + Math.min(0, w.h * c);
-      b.top = w.y + hh + Math.max(0, w.h * c);
+      const left=-w.w*.5+(w.crush?.left||0),right=w.w*.5-(w.crush?.right||0);
+      const height=w.h-(w.crush?.roof||0);
+      b.left = Math.min(left*c,right*c) + Math.min(0,height*s);
+      b.right = Math.max(left*c,right*c) + Math.max(0,height*s);
+      b.bottom = w.y + Math.min(-left*s,-right*s) + Math.min(0,height*c);
+      b.top = w.y + Math.max(-left*s,-right*s) + Math.max(0,height*c);
       // Quantize only the broad phase. The contact query tests the oriented
       // footprint and height, so a wreck on a deck cannot block below it.
       const r = Math.max(b.front, b.rear) + Math.max(Math.abs(b.left), Math.abs(b.right));
@@ -125,7 +177,7 @@ export function createVehicleWrecks(ctx, sim, records) {
           if (b.w === ignore || y + 1.5 < b.bottom || y + 0.1 > b.top) continue;
           const dx = x - b.x, dz = z - b.z;
           const along = dx * b.c - dz * b.s, lateral = dx * b.s + dz * b.c;
-          if (along >= -b.rear - pad && along <= b.front + pad &&
+          if (along >= -b.rear+(b.w.crush?.rear||0)-pad && along <= b.front-(b.w.crush?.front||0)+pad &&
               lateral >= b.left - pad && lateral <= b.right + pad) return true;
         }
       }
@@ -204,4 +256,44 @@ export function createVehicleWrecks(ctx, sim, records) {
     lastRecheck = lastCutScan = -Infinity;
   }
   return { place, mark, sync, blocked, cutTraffic, groundAt, recheck, reset, traffic, parked };
+}
+
+// Choose the next support face from the cross-section and residual spin.
+// Rolling over a corner costs m*g*Δh. Energy below that barrier rocks back.
+export function settleRoll(w,dt){
+  const width=w.w*(w.crush?.scaleZ??1), height=w.h*(w.crush?.scaleY??1);
+  const mass=w.massKg||vehicleMass(w.type);
+  const inertia=mass*(width*width+height*height)/3;
+  const quarter=Math.PI/2;
+  if(!w._groundContact){
+    w._groundContact=true;
+    if(/^moto/.test(w.type)){
+      w.rest=(Math.sign(Math.sin(w.roll))||Math.sign(w.spin)||1)*quarter;
+      w.roll=w.rest+Math.atan2(Math.sin(w.roll-w.rest),Math.cos(w.roll-w.rest));
+    }else{
+      const corner=Math.atan2(width,height);
+      const turns=Math.round(w.roll/Math.PI);
+      const tilt=w.roll-turns*Math.PI;
+      let face=2*turns+(Math.abs(tilt)>corner?Math.sign(tilt):0);
+      const com=(height*Math.abs(Math.cos(w.roll))+width*Math.abs(Math.sin(w.roll)))*.5;
+      const barrier=mass*9.81*Math.max(0,Math.hypot(width,height)*.5-com);
+      const energy=.5*inertia*w.spin*w.spin;
+      if(energy>barrier && w.spin*(w.roll-face*quarter)>0){
+        face+=Math.sign(w.spin);
+        w.spin*=Math.sqrt(1-barrier/energy)*.55;
+      }
+      w.rest=face*quarter;
+    }
+  }
+  const arm=(Math.abs(Math.round(w.rest/quarter))%2?height:width)*.5;
+  const rate=Math.sqrt(9.81*mass*arm/(.12*inertia));
+  const n=Math.max(1,Math.ceil(dt*120)), sub=dt/n;
+  for(let i=0;i<n;i++){
+    w.spin+=((w.rest-w.roll)*rate*rate-1.25*rate*w.spin)*sub;
+    w.roll+=w.spin*sub;
+    w.pitchRate=((w.pitchRate||0)-w.pitch*rate*rate*sub)*Math.exp(-rate*1.2*sub);
+    w.pitch+=w.pitchRate*sub;
+  }
+  if(Math.abs(w.rest-w.roll)<.002 && Math.abs(w.spin)<.02){w.roll=w.rest;w.spin=0;}
+  if(Math.abs(w.pitch)<.002 && Math.abs(w.pitchRate)<.02)w.pitch=w.pitchRate=0;
 }

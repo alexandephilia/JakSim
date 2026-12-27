@@ -80,6 +80,7 @@ import {
   ROLE_NAMES,
   ROLE_LABELS,
   isAffordanceOpen,
+  canAccessAffordance,
   isMosquePrayerWindow,
 } from './citywide-world-intelligence.js';
 
@@ -1465,7 +1466,7 @@ export class CitizenPopulationLedger {
       aff && aff.isClosed && aff._schedClosed
       && (this.workAffId[cid] === affId || this.households.homeAffId[this.householdId[cid]] === affId),
     );
-    if (!aff || aff.destroyed || aff.burning || aff.contaminated || (aff.isClosed && !allowSchedAfterHours) || this._isBlackoutClosed(aff, effWCtx)) {
+    if (!canAccessAffordance(aff, allowSchedAfterHours) || this._isBlackoutClosed(aff, effWCtx)) {
       this.stats.enterBuildingRejected++;
       return false;
     }
@@ -1493,7 +1494,7 @@ export class CitizenPopulationLedger {
     /* Validate registry.enterBuilding BEFORE mutating any prior indoor state or releasing tripSlot */
     const customEnter = this.registry.enterBuilding !== _REG_PROTO_ENTER;
     if (!liveAuth || customEnter) {
-      if (!this.registry.enterBuilding(cid, affId)) {
+      if (!this.registry.enterBuilding(cid, affId, allowSchedAfterHours)) {
         this.stats.enterBuildingRejected++;
         return false;
       }
@@ -1923,7 +1924,7 @@ export class CitizenPopulationLedger {
   }
 
   _hasBuildingRoom(aff, wCtx = null) {
-    if (!aff || aff.destroyed || aff.burning || aff.contaminated || aff.isClosed) return false;
+    if (!canAccessAffordance(aff)) return false;
     if (aff.kind === AFF_PARK || aff.kind === AFF_PKL) return false;
     if (this._isBlackoutClosed(aff, wCtx)) return false;
     const reg = this.registry;
@@ -2035,7 +2036,7 @@ export class CitizenPopulationLedger {
     if (roll < indoorProb && (home || work)) {
       let targetAff = home || work;
       let gCode = isGuest ? GOAL_HOTEL_STAY : GOAL_REST_HOME;
-      const workIntact = work && !work.destroyed && !work.burning && !work.contaminated && !work.isClosed;
+      const workIntact = canAccessAffordance(work, inNightWin || inOvertime);
       if (inNightWin && workIntact && hash01(s, 73) < 0.68) {
         targetAff = work;
         gCode = GOAL_WORK_SHIFT;
@@ -2653,13 +2654,10 @@ export class CitizenPopulationLedger {
     this.needComfort[cid] = clamp((co + 0.5) | 0, 0, 255);
   }
 
-  _usableAff(affId, hour, wCtx) {
+  _usableAff(affId, hour, wCtx, assignedAccess = false) {
     if (affId < 0 || !this.registry) return null;
     const it = this.registry.items[affId];
-    if (!it || it.destroyed || it.burning || it.contaminated || it.isClosed) return null;
-    if (wCtx && typeof wCtx.isOutageAt === 'function' && it.kind !== AFF_PARK && it.kind !== AFF_HOME && wCtx.isOutageAt(it.x, it.z)) {
-      if (it.kind === AFF_MALL || it.kind === AFF_OFFICE || it.kind === AFF_STATION) return null;
-    }
+    if (!canAccessAffordance(it, assignedAccess) || this._isBlackoutClosed(it, wCtx)) return null;
     if (hour >= 0 && !isAffordanceOpen(it, hour, wCtx)) return null;
     return it;
   }
@@ -2806,7 +2804,7 @@ export class CitizenPopulationLedger {
     }
 
     /* 4) Hotel guest stay vs excursion */
-    const homeAff = this._usableAff(homeId, -1, wCtx);
+    const homeAff = this._usableAff(homeId, -1, wCtx, true);
     let favAff = this._usableAff(favId, h, wCtx);
     if (avoidId >= 0 && favAff && favAff.id === avoidId) {
       favAff = this._findAltAffordance(AFF_CAFE, px, pz, 900, h, wCtx, avoidId, curAffId)
@@ -2872,7 +2870,7 @@ export class CitizenPopulationLedger {
     const isWorker = arch === ARCH_OFFICE || arch === ARCH_COMMUTER || arch === ARCH_STAFF || arch === ARCH_VENDOR;
     if (!isGuest && arch !== ARCH_STUDENT && rawWork) {
       const allowAfterHours = inOvertime || inNightWin;
-      const wkAff = this._usableAff(workId, allowAfterHours ? -1 : h, wCtx);
+      const wkAff = this._usableAff(workId, allowAfterHours ? -1 : h, wCtx, allowAfterHours);
       if (wkAff) {
         let workU = -9.0;
         if (inNightWin) {

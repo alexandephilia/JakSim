@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { tubeBetween } from '../arch/tectonic-kernel.js';
 import { put3DText } from './text-3d.js';
 import { parkVehicle } from '../../sim/parked-cars.js';
+import { isCleanSlateRoadside } from './street-lots.js';
 
 /**
  * Overhaul menyeluruh kawasan GANG & JALANAN KEMANGGISAN JAYA – JL. ARJUNA I A – JL. TAMAN ANGGREK
@@ -451,7 +452,8 @@ export function initKemanggisanJayaOverhaul(ctx, shared) {
   emitStreetNameSign(-4006.5, 210.0,  0.10, 'JL. KEMANGGISAN JAYA');
 
   /* 3D) GEROBAK PKL KHAS JAKARTA (gerobak sepeda merah bertenda, gerobak biru warung, & gerobak bakso kayu!) */
-  {
+  const cleanRoadside = isCleanSlateRoadside(ctx);
+  if (!cleanRoadside) {
     /* Gerobak minuman/es krim merah bertenda merah (persis step_229_shot_2.png di simpang 69 Jl. Kemanggisan Jaya!) */
     const [rx, rz] = [-3965.5, 126.5];
     if (!ctx.roadNear?.(rx, rz, -1, 0.45)) {
@@ -524,32 +526,34 @@ export function initKemanggisanJayaOverhaul(ctx, shared) {
       }
 
       /* Deretan 2 pot tanaman biru/terakota + tong sampah hijau-kuning + kotak PLN tiap tiang */
-      const pPot = pl.at(Math.min(L - 4, s + 4.5));
-      const kx = pPot[0] + (-pPot[3] * sideSign) * (curbOff + 0.12);
-      const kz = pPot[1] + ( pPot[2] * sideSign) * (curbOff + 0.12);
-      if (!ctx.roadNear?.(kx, kz, -1, 0.30) && !ctx.inBld?.(kx, kz, 0.40)) {
-        LMK.put((gIdx & 1) === 0 ? spbuBlu : matTerra, cyl(kx, kz, 0.04, 0.42, 0.20, 0.17, 8), -1);
-        LMK.put(w1Green, new THREE.SphereGeometry(0.28, 6, 5).translate(kx, 0.56, kz), -1);
-      }
-      if (gIdx % 3 === 1) {
-        const pBin = pl.at(Math.min(L - 4, s + 8.5));
-        const bx = pBin[0] + (-pBin[3] * sideSign) * (curbOff + 0.14);
-        const bz = pBin[1] + ( pBin[2] * sideSign) * (curbOff + 0.14);
-        if (!ctx.roadNear?.(bx, bz, -1, 0.30) && !ctx.inBld?.(bx, bz, 0.40)) {
-          LMK.put(matFenceGreen, cyl(bx, bz, 0.04, 0.72, 0.22, 0.24, 8), -1); // Tong sampah ban/plastik khas gang!
+      if (!cleanRoadside) {
+        const pPot = pl.at(Math.min(L - 4, s + 4.5));
+        const kx = pPot[0] + (-pPot[3] * sideSign) * (curbOff + 0.12);
+        const kz = pPot[1] + ( pPot[2] * sideSign) * (curbOff + 0.12);
+        if (!ctx.roadNear?.(kx, kz, -1, 0.30) && !ctx.inBld?.(kx, kz, 0.40)) {
+          LMK.put((gIdx & 1) === 0 ? spbuBlu : matTerra, cyl(kx, kz, 0.04, 0.42, 0.20, 0.17, 8), -1);
+          LMK.put(w1Green, new THREE.SphereGeometry(0.28, 6, 5).translate(kx, 0.56, kz), -1);
         }
-      }
+        if (gIdx % 3 === 1) {
+          const pBin = pl.at(Math.min(L - 4, s + 8.5));
+          const bx = pBin[0] + (-pBin[3] * sideSign) * (curbOff + 0.14);
+          const bz = pBin[1] + ( pBin[2] * sideSign) * (curbOff + 0.14);
+          if (!ctx.roadNear?.(bx, bz, -1, 0.30) && !ctx.inBld?.(bx, bz, 0.40)) {
+            LMK.put(matFenceGreen, cyl(bx, bz, 0.04, 0.72, 0.22, 0.24, 8), -1); // Tong sampah ban/plastik khas gang!
+          }
+        }
 
-      /* Deretan 2–3 motor parkir & sesekali mobil bersarung perak di tepi setback properti (+1.45 m ekstra bebas garis jalan!) */
-      const pVeh = pl.at(Math.min(L - 5, s + 13.5));
-      const vx = pVeh[0] + (-pVeh[3] * sideSign) * (curbOff + 1.45);
-      const vz = pVeh[1] + ( pVeh[2] * sideSign) * (curbOff + 1.45);
-      if (!ctx.roadNear?.(vx, vz, -1, 1.05) && !ctx.inBld?.(vx, vz, 0.85)) {
-        if (gIdx % 3 === 0) {
-          emitGangCar(vx, vz, Math.atan2(pVeh[3], pVeh[2]), (gIdx % 6 === 0) ? spbuRed : matWhiteClean, (gIdx % 6 === 3));
-        } else {
-          emitMotorbike(vx, vz, Math.atan2(pVeh[3], pVeh[2]) + Math.PI * 0.5, bikeMats[gIdx % bikeMats.length]);
-          emitMotorbike(vx + pVeh[2] * 1.15, vz + pVeh[3] * 1.15, Math.atan2(pVeh[3], pVeh[2]) + Math.PI * 0.5, bikeMats[(gIdx + 2) % bikeMats.length]);
+        /* Deretan 2–3 motor parkir & sesekali mobil bersarung perak di tepi setback properti (+1.45 m ekstra bebas garis jalan!) */
+        const pVeh = pl.at(Math.min(L - 5, s + 13.5));
+        const vx = pVeh[0] + (-pVeh[3] * sideSign) * (curbOff + 1.45);
+        const vz = pVeh[1] + ( pVeh[2] * sideSign) * (curbOff + 1.45);
+        if (!ctx.roadNear?.(vx, vz, -1, 1.05) && !ctx.inBld?.(vx, vz, 0.85)) {
+          if (gIdx % 3 === 0) {
+            emitGangCar(vx, vz, Math.atan2(pVeh[3], pVeh[2]), (gIdx % 6 === 0) ? spbuRed : matWhiteClean, (gIdx % 6 === 3));
+          } else {
+            emitMotorbike(vx, vz, Math.atan2(pVeh[3], pVeh[2]) + Math.PI * 0.5, bikeMats[gIdx % bikeMats.length]);
+            emitMotorbike(vx + pVeh[2] * 1.15, vz + pVeh[3] * 1.15, Math.atan2(pVeh[3], pVeh[2]) + Math.PI * 0.5, bikeMats[(gIdx + 2) % bikeMats.length]);
+          }
         }
       }
       gIdx++;

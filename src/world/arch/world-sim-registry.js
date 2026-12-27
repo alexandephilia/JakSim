@@ -10,6 +10,7 @@
  * Pure ES Module — Zero Three.js, Deterministic, Zero Hot-Loop Allocations.
  */
 
+import { blockedHIParking } from '../../sim/parked-cars.js';
 export const ENTITY_STATE_INTACT    = 0;
 export const ENTITY_STATE_DAMAGED   = 1;
 export const ENTITY_STATE_HEAVY     = 2;
@@ -21,7 +22,7 @@ export const WORLD_ENTITY_KINDS = Object.freeze(new Set([
   'portal', 'halte', 'station', 'parking_bay', 'seat', 'road_corridor', 'utility_node',
 ]));
 
-export function createWorldSimRegistry() {
+export function createWorldSimRegistry(ctx = null) {
   const entities = new Map();       // entityId -> EntityRecord
   const walkSurfaces = [];          // { id, owner, kind, x0, x1, z0, z1, y, solidBelow }
   const solidObstacles = [];        // { id, owner, kind, x0, x1, z0, z1, y0, y1 }
@@ -192,6 +193,7 @@ export function createWorldSimRegistry() {
 
   function emitParkingBay(spec) {
     if (!spec || !Number.isFinite(spec.x) || !Number.isFinite(spec.z)) return null;
+    if (blockedHIParking(ctx,spec.x,spec.z,spec.yaw||0,spec.kind||spec.vehicleKind,spec.y??0)) return null;
     const id = spec.id || `bay_${seq++}`;
     const existing = parkingBayById.get(id);
     if (existing) {
@@ -379,6 +381,6 @@ export function createWorldSimRegistry() {
 /** Lazily obtain or initialize `ctx.worldSimRegistry` (idempotent across early/late Stage-0/1 loaders). */
 export function ensureWorldSimRegistry(ctx) {
   if (!ctx) return null;
-  if (!ctx.worldSimRegistry) ctx.worldSimRegistry = createWorldSimRegistry();
+  if (!ctx.worldSimRegistry) ctx.worldSimRegistry = createWorldSimRegistry(ctx);
   return ctx.worldSimRegistry;
 }

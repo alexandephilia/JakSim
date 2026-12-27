@@ -1,0 +1,82 @@
+# Citywide rendering benchmark
+
+Follow the [world contract](../jaksim-contract.md#citywide-rendering). Compare the same build and seed on the same device, viewport, pixel ratio, browser, camera pose, time, weather and quality. Record actual AQ level. Reject comparisons where the quality or resolution changed. Leave the tab foregrounded.
+
+## Camera matrix
+
+Start with `/?envBench=1&envSlice=suropati_corner&envView=closeup&envCond=midday&envFrames=180`. Repeat with `&lotBatch=coarse` for the original lot grouping. This isolates grouping only. Use a pre-change build for shader comparisons.
+
+| envSlice | Check |
+|---|---|
+| suropati_corner | Lawn and paths, tree bases, nearby roofs, curb contact |
+| bundaran_hi | Tower glass, podiums, reflections, traffic and skyline |
+| gambir_station | Platform edges, canopy, station entrances and grade separation |
+
+Run closeup and isometric, midday and post_rain. Include a wide pan out and back, a slow roof zoom, and one repeat after destruction. Inspect morning, midday and afternoon with tilt shift off, then restore the intended optics. Check for shimmer, seams, popping, missed shadows, buried paths, disappearing occupants and geometry returning after damage.
+
+## Record
+
+- Separate cold load, steady rendering and moving camera. After warmup collect three runs per case. Keep the median run and worst p95. The HUD is a single sample window. Reload to repeat or call `await window.__envBench.measureFrames(180)` in the development console.
+- Report average FPS and p95 frame interval, p95 scene draws and triangles, final AQ CPU/GPU estimates and available pass timings. AQ estimates are smoothed snapshots. Missing timers are unknown. Record heap, texture memory where available, body and population counts separately. Check resets for growth.
+- Desktop goal is 60 FPS at 1080p, physical mobile 30 FPS. Investigate regular gameplay above 500 scene draws or 2.5M triangles and disaster frames above 33.3 ms. These are engineering targets. Never hide actors, lower resolution silently or weaken disaster state to reach them.
+- Run `node --test tests/lot-render-budget.test.mjs tests/road-zoning-and-lot-assets.test.mjs tests/terrain-realism-system.test.mjs`. The synthetic frustum test measures submitted geometry only. Review full-view draw growth, shadows and on-device frame times separately.
+
+## First live comparison, 2026-12-27
+
+Working tree based on `cac4760`, in-app browser, Suropati closeup midday, 180 intervals after warmup per mode. Both runs ended at AQ 2 with 5,329 grass instances. Original grouping ran first. The roof shader was identical in both runs.
+
+| Grouping | FPS | Mean ms | p95 ms | p95 draws | p95 triangles | Final CPU / GPU estimates (ms) |
+|---|---:|---:|---:|---:|---:|---:|
+| Coarse | 25.0 | 39.94 | 53.9 | 1,165 | 8.36M | 24.32 / 29.45 |
+| Adaptive | 25.9 | 38.68 | 53.4 | 1,163 | 7.60M | 23.10 / 27.67 |
+
+One exploratory pair with automatic quality active. Resolution and per-frame AQ were not logged. The observed 9% reduction in p95 triangles supports more testing. Frame-rate improvement is inconclusive. The reported GPU post timer wraps the composite render path including scene work. Profile individual passes before attributing that time to image effects. Check wide views and shadow costs before tuning split limits. Thin dark hip seams remain visible on the tan Suropati roof. Recheck in motion.
+
+## Orthographic lot LOD and photographic roads, 2026-12-27
+
+The new level in `src/world/zoning/lot-lod.js` keeps the same mesh, owners and instance state. It switches triangle lists for thin box components below 1.85 render pixels/m and restores them at 2.35 pixels/m or on entering perspective. The benchmark proxy counts are eligible batches across the scene, including off-camera ones. Landmark models and whole-block draw merging are outside this level.
+
+Use `&lotLOD=0` to disable wall simplification and `&hardPhoto=0` separately to disable baked hardscape. Desktop with GPU tier 1+ streams the two photographed hardscape strips alongside the softscape maps. The renderer retains the procedural fallback and the existing two texture arrays. See `public/assets/ground/CREDITS.txt` for input rights and the bake command. The new files add about 1.7 MiB to initial uncached downloads. Verify the HUD says Hardscape photo before comparing.
+
+| Midday, 180 intervals | AQ | FPS | p95 ms | p95 draws | p95 triangles |
+|---|---:|---:|---:|---:|---:|
+| Suropati closeup, full walls | 2 | 25.1 | 54.4 | 1163 | 7.60M |
+| Bundaran HI isometric, LOD disabled | 3 | 10.2 | 106.7 | 2836 | 18.94M |
+| Bundaran HI isometric, LOD active | 3 | 12.2 | 93.7 | 2836 | 16.55M |
+| Gambir station isometric, LOD active | 3 | 16.4 | 93.3 | 1581 | 8.62M |
+
+Single exploratory IAB runs, not a performance guarantee. All used photo hardscape. No image-only timing comparison. The Gambir full-detail reload crashed before sampling after consecutive scene loads. Cause unknown. A fresh Suropati tab completed at 25.8 FPS. Profile memory and context lifetime over repeated loads and the cost of district draws before promoting further tiers. Test mobile, wet and perspective separately.
+
+## Instance-aware lot visibility, 2026-12-27
+
+The ENV panel now switches districts without rebuilding the scene. Expand it and select Suropati, Bundaran HI or Gambir. Repeat samples the current pose. The label is the requested preset. If you pan manually, describe the actual pose. Entries and estimated triangles come from the last main camera render list, outside the timed loop. They are not GL call counts or a per-pass GPU timing. Geometry and texture counts are resource counts, not byte sizes. The heap excludes GPU memory.
+
+Use `&lotCull=0` to disable the additional member test. It runs for main scene submissions and bypasses changed transforms, replacement geometry and casters during shadow refresh. Keep the restore in the render pass finally block. Tests in `tests/lot-visibility.test.mjs` cover both projections and depth conventions.
+
+| 180-frame sample | AQ at end | FPS | p95 ms | p95 draws | p95 M triangles |
+|---|---:|---:|---:|---:|---:|
+| Suropati before | 3 | 24.5 | 66.7 | 1163 | 7.60 |
+| Suropati after | 1 | 42.0 | 40.1 | 251 | 2.65 |
+| HI before | 3 | 12.1 | 93.4 | 2784 | 16.38 |
+| HI after switch | 3 | 15.2 | 120.1 | 1471 | 11.17 |
+| HI after Repeat | 3 | 16.2 | 67.5 | 1477 | 11.16 |
+| Gambir after | 3 | 24.5 | 54.3 | 745 | 6.19 |
+| Suropati return | 3 | 44.0 | 53.3 | 256 | 2.65 |
+| Suropati after reload | 1 | 47.7 | 40.0 | 251 | 2.65 |
+
+Exploratory results. Automatic quality changed in Suropati, so avoid attributing the FPS difference solely to culling. HI p95 worsened on the first switch and recovered on repeat. Investigate streaming stalls separately. The circuit ended at 3911 geometries, 83 textures and 3137 MiB JS heap. A single reload completed, with 2651 geometries, 68 textures and 3324 MiB JS heap after warmup. The renderer retires on non-persisted pagehide. No root cause for the earlier crash is established. Profile repeated circuits before claiming leak freedom.
+
+## 400 m merged district lot tile proxy, 2026-12-27
+
+`src/world/zoning/lot-tile-proxy.js` pre-merges all zoned lots into spatially frustum-cullable `400 m × 400 m` tiles (`307` tiles, `920` static meshes total across the compiled atlas: `wall` on `archC`, `tile` on `tileLM`, `slate` on `roofLM`; zero new shader `patch()` keys, quantized normals/colors, CPU arrays dropped on GPU upload). Orthographic views below `2.6` CSS px/m enter proxy mode (`detailGroup.visible = false`, `proxyGroup.visible = true`) and restore full detailed `InstancedMesh` lots at `>= 3.1` CSS px/m or in perspective. `lot-visibility.js` now O(1) short-circuits when `detailGroup` is hidden, and `src/engine/renderer.js` invokes `ctx.resources?.disposeAll?.()` before `renderer.dispose()` on non-persisted `pagehide`. Use `&lotProxy=0` to disable the tile proxy for A/B comparisons.
+
+| Midday, IAB (`924×893` except Gambir `1280×800`) | AQ | FPS | Mean / p95 ms | p95 draws | p95 M tris | CPU / GPU ms | JS heap (MiB) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Bundaran HI isometric, `lotProxy=0` (1st reload) | 1 | 13.8 | 72.69 / 107.5 | 1,369 | 10.62 | 49.04 / 56.45 | 2,955 |
+| Bundaran HI isometric, `tileProxy ON` (cold boot) | 1 | 4.8* | 207.53* / 106.7 | 691 | 7.42 | 36.62 / 46.83 | 2,510 |
+| Bundaran HI isometric, `tileProxy ON` + RDTR/Civic 110k lots (90f) | 1 | 19.3 | 51.87 / 106.7 | 690 | 7.13 | 42.29 / 48.10 | 4,135 |
+| Bundaran HI isometric, lush Jakpus canopy + frustum-culled far tree tiles (90f, `1280×800`) | 3 | 17.7 | 56.61 / 120.1 | 936 | 6.68 | 38.17 / 39.16 | 3,553 |
+| Suropati closeup, `tileProxy OFF` (same tab switch) | 3 | 26.5 | 37.68 / 66.8 | 260 | 2.52 | 30.67 / 20.64 | 3,085 |
+| Gambir isometric, `tileProxy ON` (fresh tab, `1280×800`) | 0 | 10.8 | 92.48 / 107.7 | 748 | 6.42 | 35.22 / 56.07 | 3,220 |
+
+*Exploratory single-window runs (`120` frames Bundaran HI/Suropati, `90` frames Gambir). On Bundaran HI isometric at matched `924×893` / `AQ 1`, `tileProxy ON` cut p95 draws `-49.5%` (`1,369 -> 691`), p95 triangles `-30.1%` (`10.62M -> 7.42M`), CPU `-25.3%` (`49.04 -> 36.62 ms`), GPU `-17.0%` (`56.45 -> 46.83 ms`), and JS heap `-445 MiB` (`2,955 -> 2,510 MiB`), completely removing `zlot_*` from the top draw/triangle lists. The `4.8 FPS` / `207.53 ms` mean on the cold first boot reflects initial hydration/GC stall spikes (`mean > p95`), not steady per-frame draw cost. Remaining isometric bottlenecks exposed by `sceneCost` are now `veh` (`1,547k` tris), `tree3LF` (`1,389k` tris), `gnd2` (`772k` tris), `roadSkirt` (`770k` tris), `archSolidMerged` (`91` draws), and `apill` (`60` draws). Reload stability: the 1st consecutive reload after `pagehide` succeeded cleanly; the 2nd consecutive reload in the same tab still hung when JS heap climbed near `~3.2 GiB` (residual non-GPU heap retention in lot arrays/workers remains open). Desktop GPU, physical mobile, rain/wet, and destruction paths remain unverified.

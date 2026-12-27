@@ -58,6 +58,19 @@ export function createContacts(ctx, sim) {
     return out;
   };
   const slab = hasSlab ? Object.freeze([ctx.SX0, ctx.SZ0, ctx.SX1, ctx.SZ1]) : null;
+  // Synchronous picker callback. Avoid a second candidate list per citizen.
+  let from, to, covered;
+  function checkWall(body) {
+    if(covered || !body.rings?.length) return;
+    const top=sim.ledger.entities.get(body.id)?.cutY ?? body.y1;
+    covered=sweepPrism(from,to,0,body,top,ctx.inRing)<=1;
+  }
+  function wallBetween(a,b) {
+    from=a; to=b; covered=false;
+    picker?.buildingsInBox?.(Math.min(a.x,b.x),Math.min(a.z,b.z),Math.max(a.x,b.x),Math.max(a.z,b.z),
+      Math.min(a.y,b.y),checkWall);
+    return covered;
+  }
   function query(x, z, r) {
     const found = [];
     picker.buildingsInBox(x - r, z - r, x + r, z + r, -Infinity, body => {
@@ -142,5 +155,5 @@ export function createContacts(ctx, sim) {
     return { x, z, y: fid < 0 ? height(x, z) : Math.min(top, a.y + hit * dy), fid,
       water: fid < 0 && sim.terrain.waterAt(x, z) };
   }
-  return { query, pick, sweep, inside, clampInside, slab };
+  return { wallBetween, query, pick, sweep, inside, clampInside, slab };
 }

@@ -1,3 +1,7 @@
+import { gambirMappedHostUse, gambirFacilityHost, protectsMappedGambirHost } from './gambir-building-use.js';
+import { resolveSourceRoofStack, seatSourceRoofStack } from './source-roof-stacks.js';
+import { resolveDukuhAtasTileStyle } from './dukuh-atas-roof-finish.js';
+import {SLIPI_BACK_ROOFS_CURATION} from '../landmarks/slipi-tomang-frontage.js?curation-only';
 import { groundShells } from '../arch/compound-access.js';
 import architectureRegions from './architecture-regions.json' with {type:'json'};
 import worldQuarantine from './world-quarantine.json' with {type:'json'};
@@ -19,11 +23,12 @@ import { THAMRIN_RUKO_CURATION } from '../landmarks/thamrin-ruko-plan.js?curatio
 import { DUKUH_PINGGIR_CURATION } from '../landmarks/dukuh-pinggir-plan.js?curation-only';
 import { SENOPATI_KANO_CURATION } from '../landmarks/senopati-kano-plan.js?curation-only';
 import { ashtaOverlaps } from '../landmarks/ashta-podium-plan.js';
-import { petojoRoadTrimTarget } from '../arch/petojo-road-clearance.js';
+import { resolveAtlasGroundRings } from '../arch/petojo-road-clearance.js';
 import { enforceZonePolicyOnRecord, RESTRICTED_COMPOUNDS } from '../arch/zone-policy.js';
 import { STREET_LOTS } from '../../data/street-lots.js';
 import { blockFinish, planMassing } from './massing-variants.js';
 import * as THREE from 'three';
+import { attributePages } from '../attribute-pages.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attachCpuDropOnUpload, quantizeMobileGeometry } from '../tile-stream-manager.js';
 import { MONAS_PARK_CLEANUP_IDS, MONAS_RING_CURATION } from '../landmarks/monas-park-bi.js?curation-only';
@@ -101,8 +106,17 @@ import {
   INFERRED_TYP,
   INFERRED_LU,
   isInstitutionalCivic,
+  explicitNonResidentialType, isResidentialShellTag,
 } from './civic-taxonomy.js';
 import { getRoadCorridorIntel } from '../road-corridor-intel.js';
+import { getVerifiedPublicFacility, seedVerifiedServiceStations } from '../../data/public-facilities-registry.js';
+import { planAtlasParcelEnvironment, shouldPreserveRealBuilding, detectMotorRoundabouts } from './zone-block-fabric.js';
+import { buildRoadZoningGrid } from '../zoning/road-zoning-grid.js';
+import { fuelSites } from '../zoning/fuel-sites.js';
+import { isLowPolyArchetypeEligible, assignLowPolyArchetype } from './instanced-archetypes.js';
+import { buildTpuCemeteryPlotClusters } from './tpu-rth-kits.js';
+import { createSmartObjectAndInfluenceSystem } from '../../sim/spatial/smart-object-grid.js';
+import { createRoadIntelligence } from '../../sim/spatial/road-dynamic-cost.js';
 import { createArjunaSites } from './arjuna-sites.js';
 import {
   PLINTH_EMBED_Y,
@@ -113,17 +127,17 @@ import {
   emitClosedHipRoofToGB,
 } from '../arch/tectonic-kernel.js';
 
-function _packRing(ring) {
+function _packRing(ring, allocate) {
   if (!ring) return null;
   if (ring instanceof Float32Array) return ring;
-  const n = ring.length, out = new Float32Array(n * 2);
+  const n = ring.length, out = allocate(n * 2);
   for (let i = 0; i < n; i++) { out[i * 2] = ring[i][0]; out[i * 2 + 1] = ring[i][1]; }
   return out;
 }
-function _packRings(rings) {
+function _packRings(rings, allocate) {
   if (!rings) return null;
   const out = new Array(rings.length);
-  for (let i = 0; i < rings.length; i++) out[i] = _packRing(rings[i]);
+  for (let i = 0; i < rings.length; i++) out[i] = _packRing(rings[i], allocate);
   return out;
 }
 function _unpackRing(f) {
@@ -169,7 +183,7 @@ export function createBuildingReplay(ops, GB, parapet, hip, attach, release, ret
   return (deadline = Infinity) => {
     let yielded = false;
     try {
-      gb ??= new GB();
+      gb ??= GB.acquireReplay();
       while (cursor < ops.length) {
         const end = Math.min(cursor + 8, ops.length);
         replayRange(ops, gb, parapet, hip, cursor, end);
@@ -455,12 +469,12 @@ const monasMarble = patch(new THREE.MeshStandardMaterial({ color: 0xebe7de, roug
   sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
     roughnessFactor = mix(0.28 + 0.22 * mmTex.a + 0.18 * mpLine, 0.22, wetAt(vWPos.xz) * 0.72);`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb) * 1.15;'); });
-const monasPlazaMat = patch(new THREE.MeshStandardMaterial({ color: 0xd9d3c7, roughness: 0.64, metalness: 0.04 }), 'monasPlaza', sh => { hoverable(sh);
-  /* pelataran granit Pelataran Merdeka & Silang Monas: kisi ubin granit 1,8 m + pita andesit gelap konsentris & aksial + PBR micro-bump */
+const monasPlazaMat = patch(new THREE.MeshStandardMaterial({ color: 0xcbc5b9, roughness: 0.76, metalness: 0.02 }), 'monasPlaza', sh => { hoverable(sh);
+  /* pelataran granit Pelataran Merdeka & Silang Monas: kisi ubin granit 1,8 m + pita andesit gelap + agregat mineral & patina monsun + micro-bump */
   sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
     vec2 rel = vWPos.xz - vec2(-39.25, -908.0);
     vec2 gUv = rel / 1.8; vec2 gF = abs(fract(gUv) - 0.5), gW = fwidth(gUv) + 1e-4;
-    float gLine = max(smoothstep(0.46 - gW.x * 1.3, 0.5, gF.x), smoothstep(0.46 - gW.y * 1.3, 0.5, gF.y)) * (1.0 - smoothstep(0.3, 0.65, max(gW.x, gW.y)));
+    float gLine = max(smoothstep(0.45 - gW.x * 1.4, 0.5, gF.x), smoothstep(0.45 - gW.y * 1.4, 0.5, gF.y)) * (1.0 - smoothstep(0.26, 0.60, max(gW.x, gW.y)));
     float cheby = max(abs(rel.x), abs(rel.y));
     float fwC = max(fwidth(cheby), 1e-4);
     float ringBand = smoothstep(0.46 - fwC / 14.0, 0.46 + fwC / 14.0, abs(fract(cheby / 14.0) - 0.5)) * (1.0 - smoothstep(0.18, 0.45, fwC / 14.0));
@@ -468,12 +482,19 @@ const monasPlazaMat = patch(new THREE.MeshStandardMaterial({ color: 0xd9d3c7, ro
     float axisBand = (1.0 - smoothstep(3.4 - fwRx, 3.4 + fwRx, abs(rel.x))) * smoothstep(2.6 - fwRx, 2.6 + fwRx, abs(rel.x))
                    + (1.0 - smoothstep(3.4 - fwRy, 3.4 + fwRy, abs(rel.y))) * smoothstep(2.6 - fwRy, 2.6 + fwRy, abs(rel.y));
     float darkBand = clamp(max(ringBand * 0.85, axisBand), 0.0, 1.0);
-    vec4 gp = sampleWallPBR(rel * 0.22, 0.0);
-    float tileVar = 0.93 + 0.11 * hash12(floor(gUv));
-    vec3 granite = mix(diffuseColor.rgb * tileVar, vec3(0.24, 0.24, 0.25), darkBand * 0.72);
-    diffuseColor.rgb = granite * (1.0 - 0.13 * gLine) * (0.93 + 0.12 * gp.b) * (1.0 - 0.26 * wetAt(vWPos.xz));`);
+    vec4 gp = sampleWallPBR(rel * 0.28, 0.0);
+    float tileVar = 0.89 + 0.16 * hash12(floor(gUv));
+    float mpGrain = vnoise(rel * 2.4) * 0.55 + vnoise(rel * 6.8) * 0.45;
+    float mpWeath = vnoise(rel * 0.09 + 5.2) * 0.65 + vnoise(rel * 0.32 + 1.4) * 0.35;
+    float mpBump = gp.r * 0.40 + mpGrain * 0.45 - gLine * 0.48;
+    vec3 granite = mix(diffuseColor.rgb * tileVar, vec3(0.20, 0.20, 0.21), darkBand * 0.76);
+    granite *= (0.90 + 0.18 * mpWeath) * (0.90 + 0.18 * mpGrain);
+    diffuseColor.rgb = granite * (1.0 - 0.20 * gLine) * (0.90 + 0.15 * gp.b) * (1.0 - 0.26 * wetAt(vWPos.xz));`);
+  sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+    { float _mpK = 0.085 * (1.0 - smoothstep(0.08, 0.38, max(fwidth(rel.x), fwidth(rel.y))));
+      normal = bumpN(-vViewPosition, normal, clamp(vec2(dFdx(mpBump), dFdy(mpBump)), vec2(-0.24), vec2(0.24)) * _mpK * 14.0, faceDirection); }`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-    roughnessFactor = mix(0.52 + 0.24 * sampleWallPBR(vWPos.xz * 0.22, 0.0).a, mix(0.24, 0.30, rainAt(vWPos.xz)), wetAt(vWPos.xz) * 0.74);`); });
+    roughnessFactor = mix(0.64 + 0.24 * gp.a + 0.08 * gLine, mix(0.24, 0.30, rainAt(vWPos.xz)), wetAt(vWPos.xz) * 0.74);`); });
 const domeM = patch(new THREE.MeshStandardMaterial({ color: 0xd6dadb, roughness: 0.32, metalness: 0.7 }), 'dome', sh => { hoverable(sh);
   /* kubah disorot dari cincin di kakinya: terang di bawah, meredup ke puncak */
   sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float dl = pow(1.0 - clamp(Nw.y, 0.0, 1.0), 2.2), crw = smoothstep(0.93, 1.0, Nw.y); totalEmissiveRadiance += diffuseColor.rgb * vec3(0.86, 0.93, 1.0) * uNight * (0.025 + 0.85 * dl + 0.22 * crw); }'); /* kubah: wash cool-white dari cincin lampu di tambur, meredup ke puncak, aksen tipis di puncak */ });
@@ -797,13 +818,13 @@ const PETOJO_CURATION = {
   w496038099: { n: 'RSJPD Harapan Kita · Gedung Divisi Litbang', h: 24, st: 3, t: 'hospital', own: true, note: 'Gedung Divisi Penelitian & Pengembangan RSJPD Harapan Kita berfasad putih-toska.' },
   w495395319: { n: "Masjid Jami' Baitussalam · RS Kanker Dharmais", h: 12, st: 3, t: 'mosque', own: true, note: "Masjid Jami' Baitussalam di kompleks RS Kanker Dharmais (Jl. Kota Bambu Selatan): atap tajug limasan terakota bertingkat & menara kerucut putih ramping." },
   w495395058: { n: 'Rumah Duka Heaven · Kompleks Dharmais', h: 10, st: 3, t: 'public', own: true, note: 'Rumah Duka Heaven (eks Dharmais) di sisi selatan RS Kanker Dharmais: balai krem-putih berkolom klasik & taman cemara rapi.' },
-  w122159891: { n: 'Panin Life Center · Slipi', h: 34, st: 3, t: 'office', own: true, note: 'Panin Life Center (Jl. Letjen S. Parman Kav. 91, Slipi — Street View Jan 2026): gedung perkantoran 8 lantai berbingkai grid batu perak-abu membungkus tirai kaca biru-toska.' },
-  w494099379: { n: 'Bank BRI · Kantor Cabang Jakarta S. Parman', h: 11, st: 3, t: 'bank', own: true, note: 'Kantor Cabang Bank BRI S. Parman (satelit 2026): gedung perbankan putih-biru BRI ber-3 baris panel surya atap, totem BRI, & pelataran parkir nasabah.' },
+  w122159891: { n: 'Panin Life Center · Slipi', h: 35.75, lv: 9, st: 3, t: 'office', own: true, note: 'Jl. Letjen S. Parman Kav. 91. Eks Gateway: sayap kaca reflektif bertangga dalam tapak, mahkota batu miring, dan huruf PaninDai-ichiLife. Dimensi perkiraan.' },
+  w494099379: { n: 'Bank BRI · Kantor Cabang Jakarta S. Parman', h: 11, st: 3, t: 'bank', own: true, note: 'Kantor Cabang Bank BRI S. Parman: gedung putih-biru, tiga deret gelap pada citra atap 2024, totem BRI, & pelataran parkir nasabah.' },
   w494099242: { n: 'Kimia Farma Apotek & Klinik S. Parman', h: 7.5, st: 3, t: 'commercial', own: true, note: 'Outlet komersial Kimia Farma Apotek & Klinik di tepi barat Jl. Letjen S. Parman berfasad kaca putih-biru-oranye & kanopi parkir.' },
   w120911812: { n: 'Komplek Bank Indonesia Kav. 15–16 Slipi', h: 11.5, st: 3, t: 'residential', own: true, note: 'Komplek Bank Indonesia Kav. 15–16 di barat Jl. Letjen S. Parman: deret hunian/dinas beratap limasan terakota panjang dengan selasar & taman depan.' },
   w120911811: { n: 'Plaza Slipi Jaya', h: 22, st: 3, t: 'commercial', own: true, note: 'Plaza Slipi Jaya (Jl. Letjen S. Parman Kav. 17–18, Slipi): pusat perbelanjaan 5 lantai berfasad panel perak-biru & papan nama PLAZA SLIPI JAYA.' },
   w121240655: { n: 'Wisma 77 Tower 1 Slipi', h: 68, st: 3, t: 'office', own: true, note: 'Wisma 77 Tower 1 (17 lantai, Jl. Letjen S. Parman Kav. 77, Slipi): sirip spandrel perak-putih horizontal bergantian dengan pita kaca biru-hijau gelap & kanopi kaca rangka ruang segitiga.' },
-  w121243102: { n: 'Wisma Slipi', h: 58, st: 3, t: 'office', own: true, note: 'Wisma Slipi (15 lantai, Jl. Letjen S. Parman Kav. 12, Slipi — satelit 2026): menara granit krem-hangat berpita kaca gelap, helipad H di atap, & teras Smartfolks Coffee.' },
+  w121243102: { n: 'Wisma Slipi', h: 58, lv: 15, st: 3, t: 'office', own: true, note: 'Wisma Slipi (15 lantai, Jl. Letjen S. Parman Kav. 12, Slipi): pita kaca perunggu dan logam pucat, penanda H tengah atap, kanopi antar-jemput. Tinggi model estimasi.' },
   w762105880: { n: 'SPBU Pertamina 31.114.04 Tomang', h: 6, st: 3, t: 'fuel', own: true, note: 'SPBU Pertamina COCO Jl. Tomang Raya No. 42: kanopi terbuka merah-putih berkolom baja, pulau dispenser BBM, & totem harga.' },
   w757042422: { n: 'SPBU Pertamina S. Parman', h: 6, st: 3, t: 'fuel', own: true, note: 'SPBU Pertamina Jl. Letjen S. Parman, Slipi: kanopi terbuka merah-putih berkolom baja & pulau dispenser BBM.' },
   w762013752: { n: 'SPBU Pertamina Kemanggisan', h: 6, st: 3, t: 'fuel', own: true, note: 'SPBU Pertamina Kemanggisan: kanopi terbuka merah-putih berkolom baja & pulau dispenser BBM.' },
@@ -817,8 +838,12 @@ const PETOJO_CURATION = {
   /* Koridor Jl. Kesehatan – Suryopranoto – Cideng – Simpang Susun Tomang (Gedung Perkantoran, Instansi DKI, & Menara Ikonik) */
   w494063850: { n: 'Masjid Asy Syifa · Dinas Kesehatan DKI', h: 14, st: 3, t: 'mosque', own: true, note: 'Masjid kompleks Dinas Kesehatan DKI: lengkung runcing berkisi hijau, lis atap hijau, kubah, & menara sudut.' },
   w494063985: { n: 'Dinas Kesehatan Provinsi DKI Jakarta · AGD Dinkes', h: 31, st: 3, t: 'government_office', own: true, note: 'Kantor Dinas Kesehatan & AGD Provinsi DKI Jakarta (Jl. Kesehatan No. 10): menara tengah batu putih berlambang DKI, pita jendela kaca hijau, kanopi drop-off, & gedung Pusat Krisis putih-hijau berhelipad.' },
-  w122159970: { n: 'Wisma Barito Pacific · Tower A', h: 86, st: 3, t: 'office', note: 'Wisma Barito Pacific Tower A (Jl. Letjen S. Parman Kav. 62–63, Simpang Tomang): menara perkantoran modern.' },
-  w122160058: { n: 'Hotel Twin Plaza Tomang', h: 88, st: 3, t: 'hotel', own: true, note: 'Hotel Twin Plaza (Jl. Letjen S. Parman Kav. 93–94, Simpang Susun Tomang): hotel klasik era 90-an 22 lantai berfasad batu krem-hangat, menara kembar & kornis klasik.' },
+  ...Object.fromEntries(Object.entries(SLIPI_BACK_ROOFS_CURATION).map(([id,[h,,hip]])=>[id,{
+    h:h+hip,st:Math.max(1,Math.round(h/3)),heightSource:'curated_bespoke_estimate',
+    t:'house',own:true,note:'Atap dan volume anonim di belakang deret S. Parman, berdasarkan jejak terpetakan dan citra udara; fungsi rinci belum terverifikasi.',
+  }])),
+  w122159970: { n: 'Twin Plaza · Menara Kantor', h: 84, st: 3, t: 'office', own: true, note: 'Menara kantor di sisi utara Twin Plaza, satu tapak Kav. 93–94 dengan menara hotel. Bukan Wisma Barito Pacific. Pita warna bertingkat, panel putih, bidang kaca di sudut.' },
+  w122160058: { n: 'Twin Plaza · Menara Hotel', h: 85, st: 3, t: 'hotel', own: true, note: 'Menara selatan Twin Plaza Kav. 93–94: pita warna bertingkat dan teluk jendela membulat. Status operasi hotel tidak dikonfirmasi.' },
   w156924639: { n: 'Westmark Apartment Tomang', h: 105, st: 3, t: 'apartments', own: true, note: 'Westmark Apartment (30 lantai, tepat di samping Mall Taman Anggrek): menara bertingkat putih-abu modern dengan pita kaca fasilitas lantai tengah & pergola baja terbuka di atap.' },
   w1331293709: { n: 'Jakarta International Tower', h: 84, st: 3, t: 'office', own: true, note: 'Jakarta International Tower (21 lantai, Jl. Letjen S. Parman, Simpang Tomang): menara kaca reflektif biru-baja & spandrel aluminium perak.' },
   w492512037: { n: 'Dinas Cipta Karya, Tata Ruang & Pertanahan (DCKTRP) DKI Jakarta', h: 62, st: 3, t: 'government_office', own: true, note: 'Gedung Dinas Teknis Jatibaru / DCKTRP Provinsi DKI Jakarta (16 lantai, Jl. Taman Jatibaru No. 1): menara instansi Pemprov DKI putih-abu berkisi horizontal & inti kaca biru.' },
@@ -1019,12 +1044,12 @@ const PETOJO_CURATION = {
   w496038133:  { n: 'Pusdiklat RSAB Harapan Kita', h: 16.5, st: 3, t: 'hospital', own: true, note: 'Gedung Pusdiklat Harapan Kita berfasad putih-toska medis.' },
   w1059637071: { n: 'RSJPD Harapan Kita · Sayap Timur', h: 16.0, st: 3, t: 'hospital', own: true, note: 'Sayap timur Pusat Jantung Nasional Harapan Kita.' },
   w496038082:  { n: 'Bank BRI · KCP Harapan Kita', h: 7.4, st: 3, t: 'bank', own: true, note: 'Kantor Cabang Pembantu Bank BRI di dalam kompleks RSAB Harapan Kita.' },
-  w122159934:  { n: 'China Construction Bank · S. Parman', h: 34.0, st: 3, t: 'bank', own: true, note: 'Gedung China Construction Bank Indonesia (Jl. Letjen S. Parman, utara Amaris Slipi).' },
+  w122159934:  { n: 'China Construction Bank · S. Parman', h: 31.0, st: 3, t: 'bank', own: true, note: 'Gedung China Construction Bank Indonesia (Jl. Letjen S. Parman, utara Amaris Slipi).' },
   w122160000:  { n: 'Gedung Asuransi Jiwasraya Slipi', h: 22.0, st: 3, t: 'office', own: true, note: 'Gedung perkantoran 6 lantai antara RS Kanker Dharmais & Wisma 81 TOTO.' },
   w122159946:  { n: 'KB Bank Bukopin · Slipi', h: 28.0, st: 3, t: 'bank', own: true, note: 'Gedung KB Bank Bukopin Jl. Letjen S. Parman: fasad kaca toska-putih & kanopi drop-off.' },
   w505438000:  { n: 'Wisma Asia II · Menara BCA Slipi', h: 62.0, st: 3, t: 'office', own: true, note: 'Menara Wisma Asia II di sisi timur Menara BCA Wisma Asia.' },
   w505438013:  { n: 'Wisma Asia · Gedung Parkir & Annex', h: 15.0, st: 3, t: 'parking', own: true, note: 'Gedung parkir bertingkat terbuka & annex Wisma Asia / Bank Bukopin.' },
-  w698260775:  { n: 'Gedung Parkir Bertingkat Wisma Slipi', h: 18.0, st: 3, t: 'parking', own: true, note: 'Gedung parkir bertingkat 5 lantai di sisi barat Wisma Slipi.' },
+  w698260775:  { n: 'Gedung Parkir Bertingkat Wisma Slipi', h: 18.0, lv: 6, st: 3, t: 'parking', own: true, note: 'Gedung parkir 6 tingkat di sisi barat Wisma Slipi; tinggi model estimasi.' },
   w507212601:  { n: 'Gedung Parkir Menara Peninsula & Wisma 77 Barat', h: 16.5, st: 3, t: 'parking', own: true, note: 'Gedung parkir bertingkat terbuka di selatan Hotel Menara Peninsula.' },
   w1027699883: { n: 'Gedung Parkir Wisma 77 Timur', h: 22.0, st: 3, t: 'parking', own: true, note: 'Gedung parkir bertingkat terbuka kompleks Wisma 77 Tower 2.' },
   w156918990:  { n: 'SMAN 15 Jakarta & SMKN 04 Muhammadiyah', h: 10.6, st: 3, t: 'school', own: true, note: 'Kompleks SMAN 15 & SMKN 04 Muhammadiyah Slipi: gedung U 3 lantai, lapangan upacara beton, lapangan basket, & tiang bendera.' },
@@ -1188,7 +1213,12 @@ const PETOJO_CURATION = {
   w1331903094: { n: 'DPP Partai Golkar · Gedung Utama', h: 15.5, st: 3, t: 'government_office', own: true, note: 'Markas Besar DPP Partai Golkar (Jl. Anggrek Neli Murni, Street View Apr 2025): gedung utama 4 lantai bermahkota parapet kuning Golkar & pita kaca.' },
   w500599399:  { n: 'Graha Karya Bakti · DPP Partai Golkar', h: 11.5, st: 3, t: 'office', own: true, note: 'Graha Karya Bakti kompleks DPP Partai Golkar dekat gerbang selatan Jl. Anggrek Neli Murni.' },
   w500599448:  { n: 'Masjid Ainul Hikmah · DPP Partai Golkar', h: 10.5, st: 3, t: 'mosque', own: true, note: 'Masjid Ainul Hikmah (arsitek Her Pramtama, 2021): massa persegi modern dikelilingi pilar marmer krem-kuning bergaya akar beringin.' },
-  w156921628:  { n: 'GOR Sasana Krida · Komplek BI Kemanggisan', h: 8.8, st: 3, t: 'sports_centre', own: true, note: 'Gedung Olahraga Sasana Krida (Komplek BI Kemanggisan): hall pelana perak-putih, lapangan tenis biru berbingkai hijau & lapangan basket.' },
+  w156921628:  { n: 'GOR Sasana Krida · Komplek BI Kemanggisan', h: 8.8, st: 3, t: 'sports_centre', own: true, note: 'Gedung Olahraga Sasana Krida (Komplek BI Kemanggisan): hall pelana perak-putih, lapangan tenis biru berbingkai hijau & lapangan bola voli.' },
+  w162929136:  { n: 'Masjid Jami Al-Hidayah Kemanggisan', h: 10.5, st: 3, t: 'mosque', own: true, note: 'Masjid Jami Al-Hidayah Kemanggisan: atap Tajug bertingkat, kubah zamrud-emas, menara sudut, & halaman luas.' },
+  w156921632:  { n: 'Aula Komplek Bank Indonesia (BI)', h: 7.8, st: 2, t: 'public', own: true, note: 'Aula serba guna Komplek BI Kemanggisan berkolom klasik, portiko timur, & atap limasan terakota.' },
+  w494561858:  { n: 'TK Yasporbi III Komplek BI', h: 6.6, st: 2, t: 'school', own: true, note: 'TK Yasporbi III Komplek BI Kemanggisan berfasad krem-hijau, halaman upacara & tiang bendera Merah Putih.' },
+  w494561829:  { n: 'Gereja Bethel Indonesia (GBI) Kemanggisan', h: 6.8, st: 2, t: 'church', own: true, note: 'GBI Kemanggisan beratap pelana slate gelap, jendela kaca tinggi, & menara salib perunggu.' },
+  w494561839:  { n: 'Sekretariat RW 08 Kemanggisan', h: 4.4, st: 1, t: 'public', own: true, note: 'Balai warga & Sekretariat RW 08 Kemanggisan Ilir beratap limasan terakota.' },
   w514712502:  { n: 'Gedung Data Tomang · Pengairan Tennis Courts', h: 9.2, st: 3, t: 'government_office', own: true, note: 'Gedung Data Tomang (Tanjung Duren Selatan): aula pelana cokelat tua, pelataran parkir aspal & Pengairan Tennis Courts di selatannya.' },
   /* Full-District Tanah Abang Bespoke Revamp (Zones 1, 2, 3, 5, 6, 7 & 8 — tanah-abang-district.js) */
   w491571607:  { n: 'Bank Mandiri · KC Tanah Abang', h: 15, st: 3, t: 'bank', own: true, note: 'Bank Mandiri KC Tanah Abang (Jl. Fachrudin): gedung perbankan 4 lantai biru dongker & pita emas.' },
@@ -1381,254 +1411,19 @@ const PETOJO_CURATION = {
   w496834886:  { n: 'Gedung Perkantoran Tanah Abang I D', h: 15, st: 3, t: 'commercial', own: true, note: 'Gedung perkantoran Jl. Tanah Abang I.' },
   w494153356:  { n: 'Gedung Perkantoran Petojo Selatan Barat', h: 21, st: 3, t: 'commercial', own: true, note: 'Gedung perkantoran 6 lantai koridor Petojo Selatan / Cideng.' },
 };
-/* ================================================================
-   KURASI KORIDOR TOL JAKARTA–MERAK (JL. ARJUNA UTARA & JL. ARJUNA SELATAN — VERIFIKASI GOOGLE MAPS z19 2025):
-   - Mengandalkan tapak bangunan OSM asli (NOL ruko sintetik acak yang menabrak halaman Komplek BI / Jl. Arjuna!)
-   - Reservasi blok kompleks 5-bay asli di antara w969956642 & w1031141278 (dibangun utuh arsitektural di tol-merak-arjuna-corridor.js)
-   - Infill hunian padat hanya di kantong kampung Tanjung Duren Selatan di barat x <= -4185
-   ================================================================ */
+// Preserve Arjuna's existing atlas-host curation. Undocumented rectangle plans
+// are not buildings, even when a renderer is capable of dressing them.
+createArjunaSites(ctx);
+ctx.arjunaShopfronts = [];
+
+// Regional style and source-backed curation never admit a new roof/lot. The
+// optional draft callbacks remain available for offline evidence research, but
+// even an individually drawn proposal needs a traceable footprint before it
+// becomes an atlas world object.
 {
-  const qInv = 1 / Qd;
-  const sites = createArjunaSites(ctx);
-  let synIdx = 1;
-  const pushRectB = (cx, cz, w, d, ang, h, st, t, cHex, rf = 0, name = null) => {
-    const id = 'syn_arj_' + synIdx;
-    if (!sites.reserve(cx, cz, w, d, ang, id)) return false;
-    const ca = Math.cos(ang), sa = Math.sin(ang), hw = w * 0.5, hd = d * 0.5;
-    const pts = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([lx, lz]) => [cx + lx * ca - lz * sa, cz + lx * sa + lz * ca]);
-    const ring = []; for (const [px, pz] of pts) ring.push(Math.round(px * qInv), Math.round(pz * qInv));
-    REC.b.push({ k: 'b', id, r: [ring], h, st, rf, fl: st === 1 ? 3.2 : 3.6, t, c: cHex, n: name });
-    synIdx++;
-    return true;
-  };
-  /* 1) Reservasi blok kompleks 5-Bay asli (strictly di antara jalan w969956642 & w1031141278) agar nol kotak infill nyasar di tengah kompleks! */
-  sites.reserve(-4029.5, -176.5, 62, 16.0, 0.222, 'fivebay_bay1_block');
-  sites.reserve(-4035, -142, 64, 16.5, 0.222, 'fivebay_north_block');
-  sites.reserve(-4047,  -94, 66, 16.5, 0.222, 'fivebay_mid_block');
-  sites.reserve(-4056,  -80, 26, 16.0, 0.230, 'fivebay_court_34');
-  sites.reserve(-3983.5, -140.5, 48, 16.5, 0.222 + Math.PI * 0.5, 'fivebay_east_wing');
-  /* 2) Infill hunian padat Tanjung Duren Selatan di kantong kampung barat (strictly x <= -4185, bebas grove pohon & 5-bay!) */
-  const HSE_COLS = ['#e4dccf', '#dcd3c4', '#d8d5cd', '#e8e0d2', '#d2cbc0'];
-  for (let gx = -4420; gx <= -4185; gx += 18.5) {
-    for (let gz = -135; gz <= 55; gz += 17.5) {
-      const jx = gx + ((Math.sin(gx * 0.7 + gz * 1.3) * 0.5) * 4.5);
-      const jz = gz + ((Math.cos(gx * 1.1 - gz * 0.9) * 0.5) * 4.5);
-      const zTolN = 41 + (jx - (-3976)) * (163 - 41) / (-4450 - (-3976)) - 42;
-      if (jz > zTolN) continue;
-      pushRectB(jx, jz, 10.5 + (synIdx % 3) * 1.6, 11.0 + ((synIdx + 1) % 3) * 1.4, 0.08, 6.2 + (synIdx % 3) * 1.4, 1, 'residential', HSE_COLS[synIdx % HSE_COLS.length], 1);
-    }
-  }
-  ctx.arjunaShopfronts = sites.planShopfronts();
-}
-/* ================================================================
-   INFILL URBAN FABRIC KORIDOR TANAH ABANG – CIDENG BARAT – KEBON MELATI –
-   PETAMBURAN – ASRAMA POLRI BHAYANGKARA – PEJOMPONGAN – KOTA BAMBU – SLIPI:
-   Menghapus seluruh lahan abu-abu kosong (0–11% cakupan OSM) memakai spatial grid 50 m
-   dengan validasi ketat anti-tabrak bangunan eksisting, jalan, rel KRL, sungai BKB/Kali Slipi,
-   taman REC.a, serta zona eksklusi TPU Petamburan, PAM Jaya, Stasiun Tanah Abang, & Lapangan Apel!
-   ================================================================ */
-{
-  const qInv = 1 / Qd;
-  const BX0 = -4450, BX1 = -1170, BZ0 = -1990, BZ1 = 1965;
-  const CS = 50;
-  const gKey = (ix, iz) => ix + ',' + iz;
-  const bGrid = new Map(), rGrid = new Map(), railGrid = new Map(), waterGrid = new Map();
-  const addToGrid = (map, x0, x1, z0, z1, item) => {
-    const ix0 = Math.floor(x0 / CS), ix1 = Math.floor(x1 / CS);
-    const iz0 = Math.floor(z0 / CS), iz1 = Math.floor(z1 / CS);
-    for (let ix = ix0; ix <= ix1; ix++) for (let iz = iz0; iz <= iz1; iz++) {
-      const k = gKey(ix, iz);
-      let arr = map.get(k); if (!arr) { arr = []; map.set(k, arr); }
-      arr.push(item);
-    }
-  };
-  for (const b of REC.b) {
-    const ring = b.r && b.r[0]; if (!ring || ring.length < 6) continue;
-    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
-    for (let i = 0; i < ring.length; i += 2) { const x = ring[i] * Qd, z = ring[i + 1] * Qd; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
-    if (x1 < BX0 - 20 || x0 > BX1 + 20 || z1 < BZ0 - 20 || z0 > BZ1 + 20) continue;
-    addToGrid(bGrid, x0 - 1.6, x1 + 1.6, z0 - 1.6, z1 + 1.6, [x0 - 1.6, x1 + 1.6, z0 - 1.6, z1 + 1.6]);
-  }
-  const mainRoadSegs = [];
-  for (const rd of ROADS) {
-    const p = rd.pl.p; if (!p || p.length < 2 || rd.r.tn) continue;
-    const isElev = !!rd.r.y;
-    const hw = (rd.r.w || 6) * 0.5 + (isElev ? 5.2 : 3.4);
-    const isMain = !isElev && /^(primary|secondary|tertiary)/.test(rd.r.c || '');
-    for (let i = 0; i < p.length - 1; i++) {
-      const ax = p[i][0], az = p[i][1], bx = p[i + 1][0], bz = p[i + 1][1];
-      const x0 = Math.min(ax, bx) - hw, x1 = Math.max(ax, bx) + hw;
-      const z0 = Math.min(az, bz) - hw, z1 = Math.max(az, bz) + hw;
-      if (x1 < BX0 - 20 || x0 > BX1 + 20 || z1 < BZ0 - 20 || z0 > BZ1 + 20) continue;
-      const seg = [ax, az, bx, bz, hw, isMain];
-      addToGrid(rGrid, x0, x1, z0, z1, seg);
-      if (isMain) mainRoadSegs.push(seg);
-    }
-  }
-  for (const rl of RAILPL) {
-    if ((rl.y || 0) < -0.5 || rl.isTunnel) continue;
-    const p = rl.pl.p; if (!p || p.length < 2) continue;
-    const hw = 10.5;
-    for (let i = 0; i < p.length - 1; i++) {
-      const ax = p[i][0], az = p[i][1], bx = p[i + 1][0], bz = p[i + 1][1];
-      const x0 = Math.min(ax, bx) - hw, x1 = Math.max(ax, bx) + hw;
-      const z0 = Math.min(az, bz) - hw, z1 = Math.max(az, bz) + hw;
-      if (x1 < BX0 - 20 || x0 > BX1 + 20 || z1 < BZ0 - 20 || z0 > BZ1 + 20) continue;
-      addToGrid(railGrid, x0, x1, z0, z1, [ax, az, bx, bz, hw]);
-    }
-  }
-  /* Linear rivers/canals (e.g. w762066649 Banjir Kanal Barat, w1457060593 Kali Krukut) use r.p polylines, not r.r rings:
-     guard full channel + 16.5 m waterfront embankment/promenade so procedural infill never invades canals or turap! */
-  for (const w of (REC.w || [])) {
-    if (!w.p || w.p.length < 4 || w.tn) continue;
-    const p = pts2(w.p);
-    const hw = (w.w || 10) * 0.5 + 16.5;
-    for (let i = 0; i < p.length - 1; i++) {
-      const ax = p[i][0], az = p[i][1], bx = p[i + 1][0], bz = p[i + 1][1];
-      const x0 = Math.min(ax, bx) - hw, x1 = Math.max(ax, bx) + hw;
-      const z0 = Math.min(az, bz) - hw, z1 = Math.max(az, bz) + hw;
-      if (x1 < BX0 - 20 || x0 > BX1 + 20 || z1 < BZ0 - 20 || z0 > BZ1 + 20) continue;
-      addToGrid(waterGrid, x0, x1, z0, z1, [ax, az, bx, bz, hw]);
-    }
-  }
-  const polyBlock = [];
-  for (const src of [REC.w || [], REC.a || []]) {
-    for (const r of src) {
-      if (!r.r || !r.r[0] || r.r[0].length < 6) continue;
-      const ring = pts2(r.r[0]);
-      let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
-      for (const [x, z] of ring) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
-      if (x1 < BX0 - 20 || x0 > BX1 + 20 || z1 < BZ0 - 20 || z0 > BZ1 + 20) continue;
-      polyBlock.push([x0 - 4, x1 + 4, z0 - 4, z1 + 4, ring]);
-    }
-  }
-  /* Zona eksklusi absolut (TPU Petamburan, PAM Jaya IPA I/II, Stasiun Tanah Abang + Skybridge JPM, Lapangan Apel Bhayangkara, Taman/Museum Tekstil, RS Pelni courtyard) */
-  const EXCL = [
-    [-2645, -2465, 1592, 1885], // TPU Petamburan & Mausoleum O.G. Khouw
-    [-2645, -2460, 1885, 1985], // TPU Petamburan south burial blocks
-    [-1620, -1550, 1878, 1934], // PAM Jaya logistics yard (Jl. Penjernihan I)
-    [-1915, -1745, -195,  565], // Stasiun Tanah Abang Baru, 6 rel, & Skybridge JPM
-    [-2648, -2568, 1252, 1310], // Lapangan Apel Sat Brimob & Kompleks Bhayangkara Petamburan (100% bebas jalan & bangunan!)
-    [-2010, -1952,  450,  545], // Halaman & Taman Pewarna Alam Museum Tekstil
-    [-2625, -2535, 1018, 1085], // Halaman dalam & Taman RS Pelni
-    [-3350, -3140,   75,  465], // Halaman & plaza kompleks RSAB/RSJPD Harapan Kita & Dharmais
-    [-2176, -2132, 1616, 1660], // Lapangan Olahraga Rumah Susun Petamburan (w496830040)
-    [-1806, -1625, 1765, 1958], // Taman Pertemuan Kali Krukut - BKB Pejompongan (RTH sungai)
-  ];
-  const hitBox = (x0, x1, z0, z1) => {
-    for (const e of EXCL) if (x0 < e[1] && x1 > e[0] && z0 < e[3] && z1 > e[2]) return true;
-    const ix0 = Math.floor(x0 / CS), ix1 = Math.floor(x1 / CS);
-    const iz0 = Math.floor(z0 / CS), iz1 = Math.floor(z1 / CS);
-    for (let ix = ix0; ix <= ix1; ix++) for (let iz = iz0; iz <= iz1; iz++) {
-      const arr = bGrid.get(gKey(ix, iz)); if (!arr) continue;
-      for (const a of arr) if (x0 < a[1] && x1 > a[0] && z0 < a[3] && z1 > a[2]) return true;
-    }
-    return false;
-  };
-  const segHit = (map, px, pz) => {
-    const arr = map.get(gKey(Math.floor(px / CS), Math.floor(pz / CS))); if (!arr) return false;
-    for (const s of arr) {
-      const dx = s[2] - s[0], dz = s[3] - s[1], l2 = dx * dx + dz * dz || 1;
-      const u = Math.max(0, Math.min(1, ((px - s[0]) * dx + (pz - s[1]) * dz) / l2));
-      if (Math.hypot(s[0] + dx * u - px, s[1] + dz * u - pz) < s[4]) return true;
-    }
-    return false;
-  };
-  const nearMainDir = (px, pz) => {
-    const arr = rGrid.get(gKey(Math.floor(px / CS), Math.floor(pz / CS))); if (!arr) return null;
-    let bestD = 22, bestAng = null;
-    for (const s of arr) {
-      if (!s[5]) continue;
-      const dx = s[2] - s[0], dz = s[3] - s[1], l2 = dx * dx + dz * dz || 1;
-      const u = Math.max(0, Math.min(1, ((px - s[0]) * dx + (pz - s[1]) * dz) / l2));
-      const d = Math.hypot(s[0] + dx * u - px, s[1] + dz * u - pz);
-      if (d < bestD) { bestD = d; bestAng = Math.atan2(dz, dx); }
-    }
-    return bestAng;
-  };
-  const polyHit = (px, pz) => {
-    for (const p of polyBlock) {
-      if (px < p[0] || px > p[1] || pz < p[2] || pz > p[3]) continue;
-      if (inRing(px, pz, p[4])) return true;
-    }
-    return false;
-  };
-  const KAMP_COLS = ['#e4d7c3', '#dcd0bc', '#c8d6cc', '#d4d8dd', '#e6cfad', '#dfd5c6', '#c6d4c2', '#e0c6b6'];
-  const RUKO_TA   = ['#e6dfd1', '#d8dce0', '#e4d5be', '#cbd6cf', '#dfd8cc', '#d4c9b8'];
-  const ASR_COLS  = ['#ebe8df', '#e5e2d8', '#eceae2'];
-  let taSyn = 1;
-  const placeInfill = (cx, cz, w, d, ang, h, st, t, cHex, rf, name = null) => {
-    const ca = Math.cos(ang), sa = Math.sin(ang), hw = w * 0.5, hd = d * 0.5;
-    const pts = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([lx, lz]) => [cx + lx * ca - lz * sa, cz + lx * sa + lz * ca]);
-    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
-    for (const [px, pz] of pts) { if (px < x0) x0 = px; if (px > x1) x1 = px; if (pz < z0) z0 = pz; if (pz > z1) z1 = pz; }
-    if (x0 < SX0 + 10 || x1 > SX1 - 10 || z0 < SZ0 + 10 || z1 > SZ1 - 10) return false;
-    if (hitBox(x0, x1, z0, z1)) return false;
-    const checks = [[cx, cz], pts[0], pts[1], pts[2], pts[3]];
-    for (const [px, pz] of checks) {
-      if (segHit(rGrid, px, pz) || segHit(railGrid, px, pz) || segHit(waterGrid, px, pz) || polyHit(px, pz)) return false;
-    }
-    const ring = []; for (const [px, pz] of pts) ring.push(Math.round(px * qInv), Math.round(pz * qInv));
-    REC.b.push({ k: 'b', id: 'syn_ta_' + (taSyn++), r: [ring], h, st, rf, fl: st === 7 ? 3.5 : 3.1, t, c: cHex, n: name });
-    addToGrid(bGrid, x0 - 1.3, x1 + 1.3, z0 - 1.3, z1 + 1.3, [x0 - 1.3, x1 + 1.3, z0 - 1.3, z1 + 1.3]);
-    return true;
-  };
-  /* Infill prosedural mengisi celah permukiman kampung/ruko yang belum terpetakan penuh di OSM
-     (Kebon Melati Timur + kantong Petamburan / Jati Bunder / Kebon Pala / Administrasi / Awaludin / PAM Baru):
-     100% terjaga oleh bGrid, rGrid, railGrid, waterGrid (BKB + Kali Krukut), polyBlock (RTH w483435411/412, RPTRA Bonti, Taman RT), & EXCL! */
-  const ZONES = [
-    { x0: -1425, x1: -1190, z0: 625, z1: 1945, kind: 'melati', step: 11.5 }, // Kebon Melati Timur & Jl. Awaludin IV
-    { x0: -2210, x1: -1425, z0: 555, z1: 1955, kind: 'tanah_abang_south', step: 11.8 }, // Petamburan, Jati Bunder, Kebon Pala, Administrasi, Awaludin & PAM Baru gaps
-  ];
-  for (const Z of ZONES) {
-    for (let gx = Z.x0; gx <= Z.x1; gx += Z.step) {
-      for (let gz = Z.z0; gz <= Z.z1; gz += Z.step) {
-        const h1 = hj(gx * 0.071, gz * 0.093), h2 = hj(gx * 0.137 + 4.1, gz * 0.061 + 2.3);
-        const jx = gx + (Z.kind === 'asrama' ? 0 : (h1 - 0.5) * 4.2);
-        const jz = gz + (Z.kind === 'asrama' ? 0 : (h2 - 0.5) * 4.2);
-        const mainAng = nearMainDir(jx, jz);
-        if (Z.kind === 'asrama') {
-          const w = 13.5, d = 9.2, h = 7.4 + (h1 > 0.55 ? 3.2 : 0);
-          placeInfill(jx, jz, w, d, 0.04, h, 3, 'residential', ASR_COLS[Math.floor(h2 * ASR_COLS.length)], 1, 'Asrama Polri Petamburan');
-        } else if (mainAng !== null && h1 > 0.22) {
-          const w = 8.6 + h2 * 3.2, d = 10.2 + h1 * 2.8, h = 10.6 + Math.floor(h2 * 3) * 1.6;
-          placeInfill(jx, jz, w, d, mainAng, h, 7, 'commercial', RUKO_TA[Math.floor(h2 * RUKO_TA.length)], 0, null);
-        } else {
-          const w = 8.2 + h1 * 4.2, d = 7.8 + h2 * 4.0;
-          const rIntelSyn = getRoadCorridorIntel(ctx);
-          const localHit = rIntelSyn?.queryGroundRoad(jx, jz, { maxDist: 34, driveOnly: false });
-          const ang = localHit ? Math.atan2(localHit.tz, localHit.tx) : (h1 - 0.5) * 0.14;
-          const h = 5.4 + Math.floor(h2 * 3) * 1.5;
-          placeInfill(jx, jz, w, d, ang, h, 1, 'residential', KAMP_COLS[Math.floor((h1 + h2) * 3.9) % KAMP_COLS.length], 1, null);
-        }
-      }
-    }
-  }
-  /* Regional Asset Intelligence: Jl. Kyai Tapa, Jakarta Barat (KT-1..KT-5)
-     Suntik poligon infill terverifikasi satelit + pin POI Overpass + tag subzona! */
-  const placeKyaiTapaLot = (cx, cz, w, d, ang, h, st, t, cHex, rf, name = null) => {
-    const ca = Math.cos(ang), sa = Math.sin(ang), hw = w * 0.5, hd = d * 0.5;
-    const pts = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([lx, lz]) => [cx + lx * ca - lz * sa, cz + lx * sa + lz * ca]);
-    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
-    for (const [px, pz] of pts) { if (px < x0) x0 = px; if (px > x1) x1 = px; if (pz < z0) z0 = pz; if (pz > z1) z1 = pz; }
-    if (x0 < SX0 + 4 || x1 > SX1 - 4 || z0 < SZ0 + 1.0 || z1 > SZ1 - 4) return false;
-    if (hitBox(x0 + 0.4, x1 - 0.4, z0 + 0.4, z1 - 0.4)) return false;
-    const checks = [
-      [cx, cz], pts[0], pts[1], pts[2], pts[3],
-      [(pts[0][0] + pts[1][0]) * 0.5, (pts[0][1] + pts[1][1]) * 0.5],
-      [(pts[2][0] + pts[3][0]) * 0.5, (pts[2][1] + pts[3][1]) * 0.5],
-    ];
-    for (const [px, pz] of checks) {
-      if (segHit(rGrid, px, pz) || segHit(railGrid, px, pz) || segHit(waterGrid, px, pz) || polyHit(px, pz)) return false;
-    }
-    const ring = []; for (const [px, pz] of pts) ring.push(Math.round(px * qInv), Math.round(pz * qInv));
-    REC.b.push({ k: 'b', id: 'syn_kt_' + (taSyn++), r: [ring], h, st, rf, fl: st === 7 ? 3.4 : 3.2, t, c: cHex, n: name });
-    addToGrid(bGrid, x0 - 0.8, x1 + 0.8, z0 - 0.8, z1 + 0.8, [x0 - 0.8, x1 + 0.8, z0 - 0.8, z1 + 0.8]);
-    return true;
-  };
-  window.__kyaiTapaHydrate = hydrateKyaiTapaCorridor(REC, { placeInfill: placeKyaiTapaLot, pts2, centroid, Qd });
+  window.__kyaiTapaHydrate = hydrateKyaiTapaCorridor(REC, { pts2, centroid, Qd });
   window.__sudirmanGatsuHydrate = hydrateSudirmanGatsuCorridor(REC, { pts2, centroid, Qd });
-  window.__kmTdHydrate = hydrateKemanggisanTanjungDuren(REC, { placeInfill, pts2, centroid, Qd });
+  window.__kmTdHydrate = hydrateKemanggisanTanjungDuren(REC, { pts2, centroid, Qd });
   // Sabang and Wahid Hasyim specify architectural rhythm, not occupants.
   for (const r of REC.b) {
     if (r._skipOverlap || r.lm || (r.h || 7) > 15.5) continue;
@@ -1660,6 +1455,8 @@ const verseOwnsArrival = REC.b.some(b=>b.id==='w484874640' && !b._skipOverlap);
 const aloftOwnsArrival = REC.b.some(b=>b.id==='w483587466' && !b._skipOverlap);
 const ashtaDuplicate = ashtaOverlaps(REC.b, pts2);
 const biRoofs = REC.b.some(b => b.id==='w499205077' && !b._skipOverlap) && useBiRoofGroup(REC.b);
+const sourceRoofStack = resolveSourceRoofStack(REC.b);
+if (sourceRoofStack) seatSourceRoofStack(sourceRoofStack);
 for (const r of REC.b) { if (r.n === 'Menara BCA' || r.n === 'Kempinski Private Apartment') r.st = 2; if (r.n === 'Wisma Nusantara' || r.n === 'Sarinah') r.st = 3;
   trimPerwiraBankHost(r,Qd); // reconcile three small host outlines against the mapped canal, before OCC/picking
   // Melandas is a showroom inside JDC, not a tower standing in its atrium.
@@ -1714,7 +1511,8 @@ for (const r of REC.b) { if (r.n === 'Menara BCA' || r.n === 'Kempinski Private 
     r._skipOverlap = true; continue;
   }
   if (MONAS_PARK_CLEANUP_IDS.has(r.id)) { r._skipOverlap = true; continue; }
-  if (QUARANTINE_SUPPRESS_IDS.has(r.id)) { r._skipOverlap = true; r._quarantined = true; continue; }
+  if (QUARANTINE_SUPPRESS_IDS.has(r.id) && !sourceRoofStack?.ids.has(r.id) && !protectsMappedGambirHost(r, Qd,
+      NOTABLE_LANDMARK_CURATION[r.id]?.own || PETOJO_CURATION[r.id]?.own, PART_PARENT_IDS.has(r.id))) { r._skipOverlap = true; r._quarantined = true; continue; }
   if (isCourtPlazaFill(r, REC.b) || isKemendagriPlazaFill(r, REC.b)) { r._skipOverlap = true; continue; }
   // Unnamed synthetic house planted across the east forecourt entrance.
   // Match only this low-confidence placeholder, not neighbouring OSM roofs.
@@ -1781,9 +1579,40 @@ for (const p of REC.p) if (p.id === ISQ.hall) { p.h = ISQ.hallH; p.hs = 2; p.hei
    Footprint & tinggi OSM tidak pernah digeser: setback hanya masuk KE DALAM footprint, puncak tetap di height OSM. */
 /* inset poligon CCW sejauh d (miter dijepit); null bila ada titik keluar */
 const insetRing = (ring,d) => wallInset(ring,d,inRing);
+function outsetRingSafe(ring, d) {
+  const n = ring.length;
+  if (n < 3 || n > 12) return null;
+  let area2 = 0;
+  for (let i = 0; i < n; i++) {
+    const a = ring[i], b = ring[(i + 1) % n];
+    area2 += a[0] * b[1] - b[0] * a[1];
+  }
+  const absA = Math.abs(area2) * 0.5;
+  if (absA < 20) return null;
+  const sgn = area2 >= 0 ? 1 : -1;
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const p0 = ring[(i + n - 1) % n], p1 = ring[i], p2 = ring[(i + 1) % n];
+    const dx0 = p1[0] - p0[0], dz0 = p1[1] - p0[1], l0 = Math.hypot(dx0, dz0);
+    const dx1 = p2[0] - p1[0], dz1 = p2[1] - p1[1], l1 = Math.hypot(dx1, dz1);
+    if (l0 < 0.85 || l1 < 0.85) return null;
+    const n0x = (dz0 / l0) * sgn, n0z = (-dx0 / l0) * sgn;
+    const n1x = (dz1 / l1) * sgn, n1z = (-dx1 / l1) * sgn;
+    const bx = n0x + n1x, bz = n0z + n1z, bl = Math.hypot(bx, bz);
+    if (bl < 0.25) return null;
+    const ux = bx / bl, uz = bz / bl;
+    const cosH = ux * n0x + uz * n0z;
+    const sc = d / Math.max(0.55, cosH);
+    out[i] = [p1[0] + ux * sc, p1[1] + uz * sc];
+  }
+  const outA = Math.abs(areaR(out));
+  if (!(outA > absA * 1.01 && outA < absA * 1.42)) return null;
+  return out;
+}
 const ARCH = {
   classify(r, A, seed) { const t = r.t || '', n = r.n || '', h = r.h, hs = (seed * 7.13) % 1;
     if (r.lm) return 'landmark';
+    if (r._reconstructedParcel && r._parcelTyp) return r._parcelTyp;
     if (t === 'train_station') return 'stasiun';
     if (t === 'hotel' || (/\bhotel\b|\binn\b/i.test(n) && h >= 7)) return 'hotel';
     if (/apartments|dormitory/.test(t) || /apartemen|apartment|residence|suites|rusun|rumah susun/i.test(n)) return h >= 12 ? 'apartemen' : 'rumah';
@@ -1794,7 +1623,7 @@ const ARCH = {
     if (/retail|commercial|parking|supermarket/.test(t)) return r.st === 7 ? 'ruko' : h >= 40 ? 'kantor' : 'komersial';
     if (r.st === 7) return 'ruko';
     if (r.rf === 1 && h < 10) return A < 90 ? 'kampung' : 'rumah';
-    if (/house|residential|detached|semidetached/.test(t)) return h < 10 ? 'rumah' : 'apartemen';
+    if (isResidentialShellTag(t)) return h < 10 ? 'rumah' : 'apartemen';
     if (h >= 40) return r.st === 2 ? 'kantor' : hs < 0.38 ? 'apartemen' : hs < 0.52 ? 'hotel' : 'kantor';
     if (h >= 18) return hs < 0.45 ? 'apartemen' : 'kantor';
     if (A > 1500) return 'komersial';
@@ -1835,6 +1664,7 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
      pengendali parameter: koreksi tipologi, palet warna kawasan, atap kolonial, setback CBD. Di dalamnya, gedung yang bersinggungan (celah < 4 m,
      zona sama) disatukan jadi "deret/blok" (union-find) yang berbagi palet, tinggi lantai dasar, & jenis kanopi; variasi antar gedung kecil saja.
      Zona = interpretasi GIS, bukan data resmi. Label: cbd, civic (kolonial/pemerintahan), ruko, kampung, villa (rumah taman ala Menteng), inst, hub, mixed */
+  const roadIntel = getRoadCorridorIntel(ctx);
   const ZONE = (() => { const CS = 100, cell = new Map(), key = (x, z) => Math.floor(x / CS) + ',' + Math.floor(z / CS), K = () => ({ A: 0, hA: 0, tall: 0, kamp: 0, ruko: 0, rumah: 0, inst: 0, civ: 0, n: 0, kN: 0, rN: 0, hN: 0 });
     const civRe = /istana|museum|gereja|katedral|kantor pos|kesenian|mahkamah|kementerian|departemen|sekretariat|bank indonesia|balai|gedung (a|b|c|d|i|ii|utama)\b|joang|perpustakaan|arsip|pancasila|filateli|immanuel|stasiun gambir|wisma negara|bina graha/i;
     /* ruko = deret berdinding bersama ATAU muka ke jalan utama. Heuristik lama (6–18 m, < 500 m², tanpa tag → ruko) membuat rumah taman Menteng
@@ -1843,7 +1673,9 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     const PRE = [];
     for (const r of REC.b) {
       if (!r.r) continue;
-      const rings = orient(r.r.map(pts2)), ring = rings[0];
+      const mappedRings = orient(r.r.map(pts2));
+      const rings = resolveAtlasGroundRings(r, mappedRings, roadIntel), ring = rings[0];
+      if (rings !== mappedRings) r._roadTrimmed = true;
       let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
       for (let k = 0; k < ring.length; k++) { const x = ring[k][0], z = ring[k][1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
       const c = centroid(ring), A = Math.abs(areaR(ring));
@@ -1860,6 +1692,7 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     const MR = new Map(); for (const rd of REC.r) { if (!/^(primary|secondary|tertiary)/.test(rd.c || '') || !rd.p) continue; for (let i = 0; i + 1 < rd.p.length; i += 2) { const x = rd.p[i] * Qd, z = rd.p[i + 1] * Qd, k = Math.floor(x / 30) + ',' + Math.floor(z / 30); if (!MR.has(k)) MR.set(k, []); MR.get(k).push([x, z]); } }
     const nearMain = b => { const R1 = Math.sqrt(b.A) / 2 + 14; for (let a = -1; a <= 1; a++) for (let c2 = -1; c2 <= 1; c2++) for (const [x, z] of MR.get((Math.floor(b.c[0] / 30) + a) + ',' + (Math.floor(b.c[1] / 30) + c2)) || []) if (Math.hypot(x - b.c[0], z - b.c[1]) < R1) return true; return false; };
     const _parcelStore = ctx.PARCEL_STORE || null;
+    seedVerifiedServiceStations(ctx);
     const _zonePolicyStats = {
       compounds: RESTRICTED_COMPOUNDS.length,
       reclassified: 0,
@@ -1877,6 +1710,11 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     const _tmpPr = {};
     const B0 = []; for (const P of PRE) { const { r, ring, c, A } = P, seed = idSeed(r.id);
       const pr = _parcelStore ? _parcelStore.readInto(r.id, _tmpPr) : null;
+      const facilityPin = getVerifiedPublicFacility(r.id);
+      const vFac = gambirFacilityHost(r, c[0], c[1], facilityPin);
+      const mappedHostUse = (!r.lm && !r.mon && !r.siteRole && r.rf !== 2 && explicitNonResidentialType(r.t))
+        || gambirMappedHostUse(r, c[0], c[1], vFac);
+      if (mappedHostUse) r._mappedHostUse = mappedHostUse;
       const keepKmTdHouse = r.region === 'kemanggisan_td' && (r.rf === 1 || r.t === 'residential' || r.typHint === 'kampung');
       if (pr) {
         r._parcelLu = pr.inferredLu;
@@ -1895,6 +1733,7 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
         r._parcelClusterTmpl = pr.clusterTemplate | 0;
         r._parcelFenceStyle = pr.fenceStyle | 0;
         r._parcelPlaceName = pr.placeName || '';
+        r._parcelCivicKind = facilityPin && !vFac && facilityPin.civicKind === pr.civicKind ? 0 : pr.civicKind | 0;
         r._parcelIsBespoke = !!pr.isBespokeOwned;
         r._parcelPlaceDensity = pr.placeDensityTier | 0;
         const legacyHeightFill = !r.heightSource && r.hs === 1;
@@ -1907,7 +1746,7 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
           r.heightSource = 'overture_enrichment_height';
           r._parcelHeightApplied = true;
         }
-        if (!keepKmTdHouse && !r.lm && r.rf === 0 && r.st !== 2 && r.st !== 4) {
+        if (!mappedHostUse && !keepKmTdHouse && !r.lm && r.rf === 0 && r.st !== 2 && r.st !== 4) {
           if (pr.groupKind === GROUP_KIND.RUKO_STRIP || pr.inferredTyp === INFERRED_TYP.RUKO) {
             r.st = 7;
           } else if (!r.t && (pr.inferredTyp === INFERRED_TYP.RUMAH || pr.inferredTyp === INFERRED_TYP.VILLA) && r.h <= 13.5) {
@@ -1916,14 +1755,22 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
             r.typHint = 'kampung';
           }
         }
-      } else if (!keepKmTdHouse && !r.lm && r.rf === 0 && r.h >= 6 && r.h < 18 && A < 500 && r.st !== 2 && r.st !== 4 && (!r.t || /commercial|retail|house|residential/.test(r.t))) {
+      } else if (!mappedHostUse && !keepKmTdHouse && !r.lm && r.rf === 0 && r.h >= 6 && r.h < 18 && A < 500 && r.st !== 2 && r.st !== 4 && (!r.t || /commercial|retail|house|residential/.test(r.t))) {
         if (P.touch > 0 || /commercial|retail/.test(r.t || '') || (nearMain(P) && A < 150)) r.st = 7;
         else if (!r.t && r.h <= 12.5) r.typHint = 'rumah';
+      }
+      if (vFac) {
+        r._verifiedCivic = vFac;
+        r._parcelCivicKind = vFac.civicKind | 0;
+        if (!r._parcelPlaceName && vFac.name) r._parcelPlaceName = vFac.name;
+        if (!r.n && vFac.provenance === 'verified') r._verifiedPlaceName = vFac.name;
       }
       let typ = r.lm ? 'landmark'
         : (!r.t && pr && pr.inferredTypName) ? pr.inferredTypName
         : ARCH.classify(r, A, seed);
+      if (vFac && typ !== 'landmark' && typ !== 'stasiun' && typ !== 'kanopi') typ = 'institusi';
       if (r.typHint && typ !== 'ruko' && !r.t) typ = r.typHint;
+      if (mappedHostUse) typ = mappedHostUse;
       const zpRes = enforceZonePolicyOnRecord(r, c[0], c[1], A, typ);
       if (zpRes.policy) {
         r._zonePolicy = zpRes;
@@ -1959,13 +1806,25 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     const par = new Int32Array(B0.length); for (let i = 0; i < B0.length; i++) par[i] = i;
     const find = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
     const G = new Map(), UGS = 20;
+    const streetRows = new Map();
     for (let i = 0; i < B0.length; i++) {
       const b = B0[i]; b.zone = at(b.c[0], b.c[1]); b.rad = Math.sqrt(b.A) * 0.5;
+      const r = b.r;
+      if (r._parcelGroupId && [GROUP_KIND.RUKO_STRIP, GROUP_KIND.KAMPUNG_ROW, GROUP_KIND.TOWNHOUSE_CLUSTER, GROUP_KIND.ESTATE_KOMPLEK].includes(r._parcelGroupKind)) {
+        const row = r._parcelGroupId;
+        if (r._parcelLu === INFERRED_LU.RES_KAMPUNG) b.zone = 'kampung';
+        else if (r._parcelLu === INFERRED_LU.RES_ELITE) b.zone = 'villa';
+        else if (r._parcelLu === INFERRED_LU.COM_STRIP) b.zone = 'ruko';
+        if (streetRows.has(row)) par[i] = streetRows.get(row);
+        else streetRows.set(row, i);
+        continue;
+      }
       const k = Math.floor(b.c[0] / UGS) + ',' + Math.floor(b.c[1] / UGS);
       let arr = G.get(k); if (!arr) { arr = []; G.set(k, arr); } arr.push(i);
     }
     for (let i = 0; i < B0.length; i++) {
       const b = B0[i], x = b.c[0], z = b.c[1], bz = b.zone, br = b.rad;
+      if (streetRows.has(b.r._parcelGroupId)) continue;
       const gx = Math.floor(x / UGS), gz = Math.floor(z / UGS), span = br > 12 ? 2 : 1;
       for (let a = -span; a <= span; a++) for (let c2 = -span; c2 <= span; c2++) {
         const arr = G.get((gx + a) + ',' + (gz + c2)); if (!arr) continue;
@@ -1978,22 +1837,62 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
       }
     }
     const PAL = {
-      civic: ['#e4d9c3', '#e8dec8', '#dbcdb4', '#e2d5be'],
-      villa: ['#e6dac4', '#e2cfb4', '#dfcbb0', '#d8dfc8', '#e5d4bc'],
-      kampung: ['#dfd2b8', '#b8d6be', '#b6cde2', '#e4ca92', '#dfb4a6', '#d6cdb8', '#bfe0c6'],
-      ruko: ['#dfd3be', '#dfc28e', '#b2ceba', '#a8bfd2', '#dfaeb0', '#d6c4a8'],
-      inst: ['#dcd0b8', '#d4c5a8', '#bfd0dc', '#e0d3bc'],
-      hub: ['#d6d0c4', '#c2ced8']
+      civic: ['#dcd2bf', '#e0d6c2', '#d2c6b0', '#d8ccb7'],
+      villa: ['#dfd4c0', '#d8c8b0', '#d4c3aa', '#cdd2c2', '#dcd0bc'],
+      kampung: ['#d5cab6', '#c5cec2', '#bec6cc', '#d4c4a2', '#cfb3a4', '#cbc4b6', '#c8cfc4'],
+      ruko: ['#d6cbb8', '#d2be9a', '#bec8c0', '#b7c0c8', '#ccb0ac', '#ccc0ae'],
+      inst: ['#d4c8b4', '#ccc0a8', '#bec8d0', '#d6cbb8'],
+      hub: ['#cec8be', '#bec6ce']
     };
-    const grp = new Map(); B0.forEach((b, i) => { const g = find(i); if (!grp.has(g)) { const h = hj(b.c[0] * 0.013 + g, b.c[1] * 0.017), P = PAL[b.zone]; grp.set(g, { zone: b.zone, base: P ? P[Math.floor(h * P.length)] : null, pal: [0, 1, 2].map(k => Math.floor(hj(g * 1.7 + k, h * 9) * 9)), gf: 3.6 + hj(g, 2.2) * 0.6, cv: hj(g, 5.1), n: 0 }); } grp.get(g).n++; b.grp = grp.get(g); });
+    const grp = new Map();
+    B0.forEach((b, i) => {
+      const root = find(i), row = streetRows.has(b.r._parcelGroupId);
+      const key = row ? `row:${b.r._parcelGroupId}:${b.zone}` : root;
+      if (!grp.has(key)) {
+        const g = row ? b.r._parcelCluster : root;
+        const h = row ? hj(g, 7) : hj(b.c[0] * 0.013 + g, b.c[1] * 0.017);
+        const palette = PAL[b.zone];
+        grp.set(key, { zone:b.zone, base:palette ? palette[Math.floor(h * palette.length)] : null,
+          pal:[0,1,2].map(k => Math.floor(hj(g * 1.7 + k, h * 9) * 9)),
+          gf:3.6 + hj(g, 2.2) * 0.6, cv:hj(g, 5.1), n:0 });
+      }
+      b.grp = grp.get(key);
+      b.grp.n++;
+    });
+    const RES_TIER_PAL = {
+      lower_kampung: ['#cfc3ae', '#c6bfb2', '#c8b2a2', '#bfb9ad', '#c5c2b4'],
+      middle_klaster: ['#d7ccb8', '#d2c2aa', '#cbc6bc', '#d3c4ad', '#c5c8c2'],
+      middle_upper_tropis: ['#dad2c2', '#cbc3b6', '#c2beb8', '#d5c9b6', '#babdb8'],
+      upper_menteng_villa: ['#e2d9c8', '#dcd0bc', '#d8cab4', '#e0d6c4', '#d4ccb8'],
+    };
+    const resTierCounts = { lower_kampung: 0, middle_klaster: 0, middle_upper_tropis: 0, upper_menteng_villa: 0 };
     let nz = {}; for (const b of B0) { const r = b.r; r.zone = b.zone; r.grp = b.grp; nz[b.zone] = (nz[b.zone] || 0) + 1;
+      /* 4-Tier Socioeconomic Residential Parcel Classification (Lower Kampung Row / Middle Klaster / Middle-Upper Tropis / Upper Menteng Villa) */
+      if (!r.lm && !r.mon && (b.typ === 'kampung' || b.typ === 'rumah' || b.zone === 'kampung' || b.zone === 'villa') && r.h <= 14.5) {
+        const dist = r._parcelDistrict || '';
+        const isElite = dist === 'menteng_elite' || dist === 'kebayoran_elite' || b.zone === 'villa';
+        const isMidUp = dist === 'cikini_sabang' || dist === 'kebayoran_senopati' || dist === 'sudirman_scbd';
+        const tier = (isElite && b.A >= 165) ? 'upper_menteng_villa'
+          : ((isElite || isMidUp || b.A >= 145) && b.A >= 95) ? 'middle_upper_tropis'
+          : (b.A >= 56 || b.typ === 'rumah') ? 'middle_klaster'
+          : 'lower_kampung';
+        r._resClass = tier;
+        resTierCounts[tier]++;
+        if (!r.c) {
+          const tp = RES_TIER_PAL[tier];
+          const tc = new THREE.Color(tp[Math.floor(hj(b.c[0] * 0.07 + b.grp.n, b.c[1] * 0.09) * tp.length) % tp.length]);
+          tc.multiplyScalar(0.96 + 0.08 * hj(b.c[0], b.c[1]));
+          r.c = '#' + tc.getHexString();
+          r.cZone = 1;
+        }
+      }
       /* menara tinggi CBD/Thamrin tanpa tag material: ±55% curtain wall kaca arsitektural (bukan semua beton abu seragam) */
       if (!r.lm && !r.m && r.rf === 0 && r.h >= 42 && r.st !== 3 && r.st !== 4 && r.n !== 'Wisma Nusantara' && r.n !== 'Sarinah' && r.n !== 'Hotel Indonesia Kempinski' && (b.zone === 'cbd' || r.h >= 65) && hj(b.c[0] * 0.13 + 1.7, b.c[1] * 0.17) < 0.58) { r.st = 2; }
       if (!r.c && b.grp.base && !r.lm && r.st !== 2) { const c = new THREE.Color(b.grp.base), j = 0.95 + 0.1 * hj(b.c[0], b.c[1]); c.multiplyScalar(j); r.c = '#' + c.getHexString(); r.cZone = 1; } } /* warna kawasan: satu keluarga per deret, ±5 % nilai per gedung */
-    window.__zone = { counts: nz, groups: grp.size }; return { at, lab, CS }; })();
-  const RETAIL_CHAIN_RE = /alfamart|alfamidi|indomaret|starbucks|mcdonald|\bmcd\b|\bkfc\b|kopi kenangan|janji jiwa|fore coffee|kopi tuku|kopi nako|anomali|tanamera|bakoel|monsieur spoon|hokben|hoka hoka bento|burger king|gacoan|bakmi gm|sederhana|pagi sore|chatime|haus!|solaria|richeese|mixue|lawson|familymart|apotek|kimia farma|ahass|bengkel|holland bakery|warteg|subway|pizza hut|j\.?co|marugame|pegadaian|\bbca\b|mandiri|\bbri\b|\bbni\b|\bbtn\b|\bbsi\b|cimb/i;
+    window.__zone = { counts: nz, groups: grp.size, streetRows: streetRows.size, resTiers: resTierCounts }; return { at, lab, CS }; })();
+  const RETAIL_CHAIN_RE = /alfamart|alfamidi|indomaret|starbucks|mcdonald|\bmcd\b|\bkfc\b|\ba\s*&\s*w\b|wingstop|texas chicken|yoshinoya|dunkin|circle k|kopi kenangan|janji jiwa|fore coffee|kopi tuku|kopi nako|anomali|tanamera|bakoel|monsieur spoon|hokben|hoka hoka bento|burger king|gacoan|bakmi gm|sederhana|pagi sore|chatime|haus!|solaria|richeese|mixue|lawson|familymart|apotek|kimia farma|ahass|bengkel|holland bakery|warteg|subway|pizza hut|j\.?co|marugame|pegadaian|\bbca\b|mandiri|\bbri\b|\bbni\b|\bbtn\b|\bbsi\b|cimb/i;
   const zoneTyp = (r, typ, A, district = '') => {
-    if (r.siteRole === 'ancillary') {
+    if (r.siteRole === 'ancillary' || r._underSourceRoof) {
       if (r.rf === 1 && (!r.t || r.t === 'yes')) r.rf = 0;
       r.st = 3;
       return 'ancillary';
@@ -2003,6 +1902,7 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
       if (r._zonePolicy.styleNormalized) r.st = 3;
       return r._zonePolicy.typ;
     }
+    if (r._mappedHostUse && !r.lm) return r._mappedHostUse;
     const effN = r.retail?.name || r.n || r._parcelPlaceName || '';
     if (!r.lm && !r.retail?.interior && (r.retail?.name || ((r.h || 7) <= 16.5 && A <= 2000 && RETAIL_CHAIN_RE.test(effN)))) {
       r.rf = 0;
@@ -2011,6 +1911,12 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     }
     // A district vote must not turn a permitted civic building back into a villa.
     if (r._zonePolicy?.policy) return r._zonePolicy.typ;
+    // Reconstructed residential/ruko parcels keep their authored typology instead of getting downgraded to bare kampung.
+    if (r._reconstructedParcel && r._parcelTyp) return r._parcelTyp;
+    // An anonymous OSM building=yes carries no competing function. Use its
+    // parcel classification before the coarser 100 m neighbourhood vote.
+    if (!r.lm && !r.siteRole && !r._verifiedCivic && !r.n && (!r.typHint || r.typHint === r._parcelTyp) &&
+        (!r.t || r.t === 'yes') && ['rumah','kampung','ruko'].includes(r._parcelTyp)) return r._parcelTyp;
     if (r.t || r.lm) return typ; const z = r.zone; if (r.typHint && typ !== 'ruko') typ = r.typHint; /* koreksi tipologi inferensi sesuai kawasan */
     const isEliteDist = district === 'menteng_elite' || district === 'kebayoran_elite' || district === 'kebayoran_senopati' || district === 'patra_kuningan';
     const isKampDist = district === 'tanah_abang_kampung';
@@ -2076,6 +1982,7 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
      119 gedung/menara yang punya arsitektur bespoke (addDet/getB) WAJIB diblok dari MODB agar balkon/spandrel/jendela prosedural tidak nembus & Z-fighting dengan fasad LMK!
      84 gedung di antaranya memakai jaket curtain-wall LMK penuh (scaleR 1.008) -> cangkang GB di-inset fisik 30 cm ke dalam agar nol Z-fighting bahkan di sudut cekung L/H! */
   const BESPOKE_DET_IDS = new Set([
+    ...Object.keys(SLIPI_BACK_ROOFS_CURATION),
     'w484269175','w484269174','w122152228','w501876728','w313773153','w501876618',
     'w496643326','w494110659','w496864437','w494063985','w497049980','w1239781909','w1239781894','w1239767491','w1239781904',
     'w501899081','w121986304','w121986306','w121986299','w751814035','w28934614','w497064887','w493561770','w493578079',
@@ -2218,19 +2125,27 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     return out.length >= 3 ? out : ring;
   }
   class LazyGB {
-    constructor() { this._isLazy = true; this.ops = []; }
+    constructor() { this._isLazy = true; this.ops = []; this.allocate = attributePages(Float32Array, 16384); }
     set meta(v) { this._meta = v; this.ops.push([0, v[0], v[1], v[2], v[3]]); }
     get meta() { return this._meta; }
-    prism(rings, y0, y1, style, seed, fl, partyMask = 0) { this.ops.push(partyMask ? [1, _packRings(rings), y0, y1, style, seed, fl, partyMask] : [1, _packRings(rings), y0, y1, style, seed, fl]); }
-    walls(ring, y0, y1, info, fl, partyMask = 0) { this.ops.push(partyMask ? [2, _packRing(ring), y0, y1, info, fl, partyMask] : [2, _packRing(ring), y0, y1, info, fl]); }
-    cap(rings, y, info, fl) { this.ops.push([3, _packRings(rings), y, info, fl]); }
-    capDown(rings, y, info, fl) { this.ops.push([4, _packRings(rings), y, info, fl]); }
+    prism(rings, y0, y1, style, seed, fl, partyMask = 0) {
+      const op = [1, _packRings(rings, this.allocate), y0, y1, style, seed, fl];
+      if (partyMask) op.push(partyMask);
+      this.ops.push(op);
+    }
+    walls(ring, y0, y1, info, fl, partyMask = 0) {
+      const op = [2, _packRing(ring, this.allocate), y0, y1, info, fl];
+      if (partyMask) op.push(partyMask);
+      this.ops.push(op);
+    }
+    cap(rings, y, info, fl) { this.ops.push([3, _packRings(rings, this.allocate), y, info, fl]); }
+    capDown(rings, y, info, fl) { this.ops.push([4, _packRings(rings, this.allocate), y, info, fl]); }
     hipRoof(o, u0, u1, v0, v1, y, yTop, seed, style, fl, gable, wallSt) {
       this.ops.push([5, o, u0, u1, v0, v1, y, yTop, seed, style, fl, gable, wallSt]);
     }
   }
   const emitKernelParapet = (gb, topRings, yRoof, parapetH, wallThick, seed, st, fl, fid, hs, col, mh) => {
-    if (gb._isLazy) { gb.ops.push([6, _packRings(topRings), yRoof, parapetH, wallThick, seed, st, fl, fid, hs, col, mh]); return true; }
+    if (gb._isLazy) { gb.ops.push([6, _packRings(topRings, gb.allocate), yRoof, parapetH, wallThick, seed, st, fl, fid, hs, col, mh]); return true; }
     _kParapetGb.gb = gb;
     _kParapetGb.yRoof = yRoof;
     _kParapetGb.wallCall = 0;
@@ -2238,72 +2153,161 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     return emitCappedHollowParapetToGB(_kParapetGb, topRings, yRoof, parapetH, wallThick, seed, st, yRoof + parapetH, fl, fid, hs, col, mh);
   };
   const emitKernelHipRoof = (gb, roofRings, yEave, roofH, eaveOut, seed, rStyle, fl, fid, hs, mh, fasciaCol = -1) => {
-    if (gb._isLazy) { gb.ops.push([7, _packRings(roofRings), yEave, roofH, eaveOut, seed, rStyle, fl, fid, hs, mh, fasciaCol]); return; }
+    if (gb._isLazy) { gb.ops.push([7, _packRings(roofRings, gb.allocate), yEave, roofH, eaveOut, seed, rStyle, fl, fid, hs, mh, fasciaCol]); return; }
     _kHipGb.gb = gb;
     _kHipGb.yEave = yEave;
     _kHipGb.fasciaSt = 4;
     _kHipGb.fasciaCol = fasciaCol;
     emitClosedHipRoofToGB(_kHipGb, roofRings, yEave, roofH, eaveOut, seed, rStyle, yEave + roofH, fl, fid, hs, -1, mh);
   };
-  const roadIntel = getRoadCorridorIntel(ctx);
-  /* Push ground-level procedural house/low-rise vertices back behind paved road curbs (hw >= 2.4 m)
-     without mutating raw OSM data, eliminating house-into-asphalt overlaps (e.g. w482155871 on Jl. Setiabudi Barat). */
-  const pushRingClearOfRoads = (rg, cPt, buildingId) => {
-    if (!roadIntel || !rg || rg.length < 3) return { ring: rg, trimmed: false, collapsed: false };
-    let pts = rg.map(p => [p[0], p[1]]);
-    let trimmed = false;
-    const TARGET_CLR = 1.35;
-    for (let pass = 0; pass < 2; pass++) {
-      let movedAny = false;
-      for (let i = 0; i < pts.length; i++) {
-        const vx = pts[i][0], vz = pts[i][1];
-        const hit = roadIntel.queryGroundRoad(vx, vz, { driveOnly: true, excludeService: true, maxDist: 4.0 });
-        if (!hit || hit.edgeClearance >= 1.25) continue;
-        const target = hit.hw < 2.4 ? petojoRoadTrimTarget(buildingId, hit) : TARGET_CLR;
-        if (target == null) continue;
-        let nx = hit.nx, nz = hit.nz;
-        /* Always push toward the building's own lot centroid side so centerline-crossing corners move back onto their lot */
-        if ((cPt[0] - hit.projX) * nx + (cPt[1] - hit.projZ) * nz < 0) { nx = -nx; nz = -nz; }
-        const pushDist = hit.hw + target;
-        pts[i] = [hit.projX + nx * pushDist, hit.projZ + nz * pushDist];
-        trimmed = true;
-        movedAny = true;
-      }
-      if (!movedAny) break;
+  // Real-world atlas: a plausible proposal is not proof a building exists. Preserve
+  // independent promenade seats only. Draft buildings and environments cannot
+  // reach REC.b, geometry, parking, collision, portals or activity registries.
+  if (!ctx.CFG?.mobileLite) {
+    const zf = planAtlasParcelEnvironment({
+      REC,
+      Qd,
+      roadNear: ctx.state?.roadNear || null,
+      roadIntel,
+      zoneAt: ctx.state.ZONEAT,
+      ctx,
+      slab: ctx.META?.slab || [-4450, -1985, 1185, 7150],
+    });
+    ctx._zoneFabricStats = zf.stats;
+    ctx._openSpacePockets = zf.openSpacePockets || [];
+    if (typeof window !== 'undefined') {
+      window.__zoneFabricStats = () => ({ ...ctx._zoneFabricStats });
     }
-    if (!trimmed) return { ring: rg, trimmed: false, collapsed: false };
-    const areaSigned = areaR(pts);
-    if (Math.abs(areaSigned) < 14) return { ring: rg, trimmed: true, collapsed: true };
-    if (areaSigned < 0) pts.reverse();
-    /* Guard against zero-length or degenerate collapsed edges */
-    const clean = [];
-    for (let i = 0; i < pts.length; i++) {
-      const prev = clean[clean.length - 1];
-      if (!prev || Math.hypot(pts[i][0] - prev[0], pts[i][1] - prev[1]) > 0.35) clean.push(pts[i]);
-    }
-    if (clean.length > 2 && Math.hypot(clean[0][0] - clean[clean.length - 1][0], clean[0][1] - clean[clean.length - 1][1]) <= 0.35) clean.pop();
-    if (clean.length < 3 || Math.abs(areaR(clean)) < 14) return { ring: rg, trimmed: true, collapsed: true };
-    return { ring: clean, trimmed: true, collapsed: false };
-  };
+  }
 
   // The station renderer consumes w28702844 as Gambir's upper silhouette,
   // not as an additional 4.2 m shelter passing through the ground floor.
   const hasGambirHall = REC.b.some(b=>b.id==='w201183532'&&!b._skipOverlap&&b.t==='train_station'&&b.n==='Stasiun Gambir');
-  let _bi = 0, _bt0 = performance.now();
+  const purgeStats = { total: REC.b.length, purged: 0, invalid10: 0, roadClash: 0, tiny18: 0, anc75: 0, ov65: 0, single55: 0, isol45: 0, roadlessOrphan: 0, crookedAnonReplaced: 0, keptReal: 0, reconstructedLots: 0, roadTrim: 0, roadSnapped: 0, rowAligned: 0 };
+  const archStats = { eligible: 0, rumahTumbuh: 0, byArchetype: {} };
+  ctx._buildingPurgeStats = purgeStats;
+  ctx._archetypeStats = archStats;
+  if (typeof window !== 'undefined') {
+    window.__buildingPurgeStats = () => ({ ...purgeStats });
+    window.__archetypeStats = () => ({ ...archStats, byArchetype: { ...archStats.byArchetype } });
+  }
+
+  // Road-Aware Modular Lot Architecture (default ON; opt-out via ?zoning=0, legacy OSM boxes via ?legacyProcedural=1):
+  // Keeps 100% of Tier-A bespoke landmarks, real stations/haltes, and real high-rises (>= 16 m),
+  // replacing purged < 16 m anonymous OSM boxes with road-aligned 27-asset modular Jakarta houses & rukos.
+  const _qsBld = typeof location !== 'undefined' ? (location.search || '') : '';
+  const cleanSlateCanvas = !/[?&]legacyProcedural=1/.test(_qsBld);
+  const enableZonedLots = !/[?&]zoning=0/.test(_qsBld);
+  const keptBuildings = [];
+  const purgedEvidence = [];
+  const motorRoundabouts = detectMotorRoundabouts(REC, Qd);
+  ctx._motorRoundabouts = motorRoundabouts;
+  const admissionOpts = { bespokeJacketIds: BESPOKE_JACKET_IDS, architectureRegions, veteranShops: VETERAN_SHOPS, lenggangIds: LENGGANG_IDS, roundabouts: motorRoundabouts, roadIntel, Qd };
+  const isCleanSlateHero = (r) => {
+    if (r.lm || r.mon || r.isq || r.dome || r.hp) return true;
+    if (BESPOKE_JACKET_IDS.has(r.id) || architectureRegions[r.id] || VETERAN_SHOPS[r.id] || LENGGANG_IDS.has(r.id)) return true;
+    if (r.t === 'train_station' || r.t === 'transportation') return true;
+    if ((r.h || 0) >= 16.0) return true;
+    return false;
+  };
   for (const r of REC.b) {
-    if ((++_bi & 1023) === 0 && performance.now() - _bt0 > 24) { loaderSet('Mengekstrusi bangunan OSM…', 0.40 + 0.04 * Math.min(1, _bi / Math.max(1, REC.b.length))); await tick0(); _bt0 = performance.now(); }
+    if (r._skipOverlap || r._zoneQuarantined || (hasGambirHall && r.id === 'w28702844')) continue;
+    const rings0 = r._rings ? r._rings : orient(r.r.map(pts2));
+    if (!rings0[0] || rings0[0].length < 3) { purgeStats.purged++; purgeStats.invalid10++; r._reconstructedOut = true; continue; }
+    const A0 = r._A ?? Math.abs(areaR(rings0[0]));
+    const c0 = r._c || centroid(rings0[0]);
+    r._c = c0;
+    const keepRow = cleanSlateCanvas
+      ? isCleanSlateHero(r)
+      : shouldPreserveRealBuilding(r, A0, admissionOpts);
+    if (keepRow) {
+      r._rings = rings0; r._A = A0;
+      keptBuildings.push(r);
+      purgeStats.keptReal++;
+      continue;
+    }
+    r._reconstructedOut = true;
+    purgeStats.purged++;
+    if (A0 < 10) { purgeStats.invalid10++; continue; }
+    if (roadIntel && (r.mh || 0) === 0 && r.rf !== 2) {
+      const rdClr = roadIntel.minGroundEdgeClearance(c0[0], c0[1], { driveOnly: true, maxDist: 4 });
+      if (Number.isFinite(rdClr) && rdClr < -0.35) { purgeStats.roadClash++; continue; }
+    }
+    if (roadIntel && (r.h || 6) <= 7.5 && A0 < 95 && !(r._parcelPartyWallMask > 0)) {
+      if (!roadIntel.queryGroundRoad(c0[0], c0[1], { driveOnly: false, maxDist: 36 })) { purgeStats.roadlessOrphan++; continue; }
+    }
+    purgeStats.crookedAnonReplaced++;
+    purgedEvidence.push({
+      cx: c0[0], cz: c0[1],
+      h: r.h || 6,
+      t: r.t || '',
+      n: r.n || '',
+      typ: r._parcelTyp || '',
+      resTier: r._parcelResTier || '',
+      groupKind: r._parcelGroupKind || 0,
+      zone: r.zone || '',
+    });
+  }
+  // Road-Intelligence-Aware Zoning Grid + 27-Asset Modular Architectural Lots (active by default; ?zoning=0 to pause):
+  ctx.fuelSites = fuelSites(ctx);
+  const zoning = enableZonedLots ? buildRoadZoningGrid({
+    keptBuildings,
+    roundabouts: motorRoundabouts,
+    purgedEvidence,
+    REC,
+    Qd,
+    roadNear: ctx.state?.roadNear || null,
+    roadIntel,
+    filletedRoads: ctx.ROADS || null,
+    zoneAt: ctx.state.ZONEAT,
+    ctx,
+    slab: ctx.META?.slab || [-4450, -1985, 1185, 7150],
+    cfg: ctx.CFG?.mobileLite ? { MAX_LOTS: 18000, MAX_ROW2_LOTS: 3000 } : {},
+  }) : { lots: [], stats: { totalLots: 0, corners: 0, row2: 0, pockets: 0, pausedForCleanSlate: true } };
+  ctx._zonedLots = zoning.lots;
+  ctx._gardenBeds = zoning.lots.filter(l=>l.garden).map(l=>l.garden).concat(zoning.meadows || []);
+  ctx.mountGardenRelief?.(ctx._gardenBeds);
+  ctx._zoningStats = zoning.stats;
+  ctx._reconstructedParcels = zoning.lots;
+  purgeStats.reconstructedLots = zoning.lots.length;
+  ctx._zoneFabricStats = { ...(ctx._zoneFabricStats || {}), reconstruction: zoning.stats };
+
+  for (let zi = 0; zi < zoning.lots.length; zi++) {
+    const lot = zoning.lots[zi];
+    OCC.push(lot.ring);
+    const defaultLabel = lot.zone === 'Park'
+      ? 'Taman Lingkungan'
+      : lot.zone === 'Civic'
+        ? 'Musholla Lingkungan'
+        : lot.zone === 'R-apt'
+          ? 'Apartemen / Hunian Vertikal'
+          : (lot.zone === 'C-ruko' || lot.zone === 'C-mid' ? 'Ruko / Komersial' : 'Hunian Terzoning');
+    const fid = addFeat('b', {
+      id: lot.id,
+      n: lot.brandName || defaultLabel,
+      t: lot.zone === 'Park' ? 'park' : lot.zone === 'Civic' ? 'mosque' : lot.zone === 'R-apt' ? 'apartments' : (lot.zone === 'C-ruko' || lot.zone === 'C-mid' ? 'commercial' : 'house'),
+      h: lot.h,
+      zone: lot.zone,
+      provenance: 'simulated',
+      assetId: lot.assetId,
+      _ring: lot.ring,
+      _rings: [lot.ring],
+      _bb: lot._bb,
+      r: [lot.ring],
+    }, [lot.cx, lot.cz], lot.h + 3);
+    BID.set(lot.id, fid);
+    if (FT[fid]) FT[fid].hSrc = `Road-Zoning Asset (${lot.assetId}${lot.brandName ? ` · ${lot.brandName}` : ''}${lot.isCorner ? ' · Corner Hook' : ''}, simulated)`;
+  }
+
+  const activeBuildings = keptBuildings;
+
+  let _bi = 0, _bt0 = performance.now();
+  for (const r of activeBuildings) {
+    if ((++_bi & 1023) === 0 && performance.now() - _bt0 > 24) { loaderSet('Mengekstrusi bangunan Jakarta…', 0.40 + 0.04 * Math.min(1, _bi / Math.max(1, activeBuildings.length))); await tick0(); _bt0 = performance.now(); }
     if (r._skipOverlap || r._zoneQuarantined || (hasGambirHall && r.id==='w28702844')) continue;
     const rings = r._rings ? r._rings.slice() : orient(r.r.map(pts2));
-    let c = r._c || centroid(rings[0]);
-    if (!r.siteClip && !r.lm && !r.hp && (r.h || 6) <= 14 && (r.mh || 0) === 0 && rings.length === 1 && !/train_station|transportation|bridge|roof/.test(r.t || '')) {
-      const roadFix = pushRingClearOfRoads(rings[0], c, r.id);
-      if (roadFix.collapsed) continue;
-      if (roadFix.trimmed) {
-        rings[0] = roadFix.ring;
-        c = centroid(rings[0]);
-        r._roadTrimmed = true;
-      }
-    }
+    if (!rings[0] || rings[0].length < 3) continue;
+    const c = r._c || centroid(rings[0]);
     const id = addFeat('b', r, c, r.h + 4), seed = idSeed(r.id);
     const origRing = rings[0];
     // Keep the reclaimed Jl Veteran I footway out of the building occupancy mask.
@@ -2311,7 +2315,7 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
       ? veteranStreetFootprint(rings[0],roadIntel).shell : rings[0];
     if (r.id === 'r9627236' || r.id === 'w403720943') {
       for (const shell of groundShells(r.id, [occupancy])) OCC.push(shell[0]);
-    } else OCC.push(occupancy);
+    } else if (r !== sourceRoofStack?.roof) OCC.push(occupancy);
     BID.set(r.id, id); if (r.lm || r.hNote) FT[id].hSrc = r.lm ? r.lm.note : r.hNote;
     if (r.mon) { ctx.state.MONAS = { r, rings, c, id }; FT[id].top = 140; continue; }
     if (r.dome && r.hp) {
@@ -2430,11 +2434,12 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
         const cPl = new THREE.Color(pal[palIdx]);
         cPl.multiplyScalar(isTownhouseCluster ? 0.99 : (0.95 + 0.09 * hj(c[0], c[1])));
         r.c = '#' + cPl.getHexString();
+        r._autoFinish = true;
       }
     }
     if (typ === 'kampung' && !r.lm) {
-      r.slum = (A < 64 || r.zone === 'kampung' || r.district === 'tanah_abang_kampung') ? 1 : 0;
-      if (!r.t && (r.st === 0 || r.st === 6)) r.st = r.slum ? 6.4 : 6.3;
+      r.slum = (A < 38 && (r.zone === 'kampung' || r.district === 'tanah_abang_kampung')) ? 1 : 0;
+      if (!r.t && (r.st === 0 || r.st === 6)) r.st = 6.3;
     }
     if (typ === 'apartemen' && !r.lm) {
       const ha0 = Math.sin((seed * 19.1 + c[0] * 0.053 + 7.4) * 127.1) * 43758.5453, ah = ha0 - Math.floor(ha0);
@@ -2456,6 +2461,7 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
         const cAp = new THREE.Color(ap[Math.floor(ah2 * ap.length)]);
         cAp.multiplyScalar(0.96 + 0.08 * hj(c[0], c[1]));
         r.c = '#' + cAp.getHexString();
+        r._autoFinish = true;
       }
       if (!r.m && r.rf === 0) {
         if (r.aptArch === 'lux_glass') r.st = ah2 < 0.65 ? 2 : 3;
@@ -2466,7 +2472,13 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     }
     if (!r.n && !r.lm && !r.m && /^(|yes|commercial|retail|office)$/.test(r.t || '') && r.rf === 0 && (!r.c || r.cZone) && r.zone !== 'civic') {
       const fin = blockFinish(typ, r.h, A, ((seed * 5.37) % 1 + 1) % 1, ((seed * 11.91) % 1 + 1) % 1);
-      if (fin) { r.c = fin.c; if (r.st !== 7) r.st = fin.st; }
+      if (fin) { r.c = fin.c; r._autoFinish = true; if (r.st !== 7) r.st = fin.st; }
+    }
+    if (isLowPolyArchetypeEligible(r, rings[0], A, typ)) {
+      const lpArch = assignLowPolyArchetype(r, typ, seed, A);
+      archStats.eligible++;
+      archStats.byArchetype[lpArch.id] = (archStats.byArchetype[lpArch.id] || 0) + 1;
+      if (r._rumahTumbuh) archStats.rumahTumbuh++;
     }
     gb.meta = [id, r.rf === 2 ? 2 : r.hs, parseHex(r.c), mh];
     if (r.rf === 2) {
@@ -2478,7 +2490,9 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
         LENGGANG.push({ r, rings, c, id, seed, A });
         continue;
       }
-      FT[id].hSrc = 'asumsi kanopi 3,6–4,2 m (beratap seng/baja + tiang)';
+      FT[id].hSrc = r.heightSource === 'estimated_seat_from_osm_layer_2'
+        ? 'Atap OSM layer 2; tinggi dari bangunan penopang (perkiraan)'
+        : 'asumsi kanopi 3,6–4,2 m (beratap seng/baja + tiang)';
       /* kanopi terbuka: dinding lis baja, atap seng gelombang/panel (bukan dak beton polos melayang), dan plafon bawah tertutup */
       rings.forEach(rg => gb.walls(rg, mh, r.h, [seed, 3, 0, r.h], 3));
       gb.cap(rings, r.h, [seed, 6.6, 2, r.h], 3);
@@ -2490,12 +2504,17 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     const worship = !r.lm && (/^(mosque|church|cathedral)$/.test(r.t || '') || /^(masjid|gereja|mushol)/i.test(String(r.n || '')));
     if (worship) r.rf = 0; /* kubah, tajug, dan menara lonceng dipasang emitCivicMacro di atas dak */
     let mass = null, massRise = 0;
-    if (single && mh === 0 && !r._zonePolicy && !r.siteRole && !r.retail && !r.n && !r.lm && !isJacket && !worship && !r._onPodium && !r._parcelPlaceName && !r._parcelIsBespoke && !ctx.CFG?.mobileLite
+    if (single && mh === 0 && !r._underSourceRoof && !r._mappedHostUse && !r._zonePolicy && !r.siteRole && !r.retail && !r.n && !r.lm && !isJacket && !worship && !r._onPodium && !r._parcelIsBespoke && !ctx.CFG?.mobileLite
       && !/school|kindergarten|university|college|hospital|government|townhall|embassy|military|public|civic|station|roof|garage/.test(t0)) {
       const o = ARCH.obb(rings[0]), fe = (r._parcelFrontConf || 0) >= 0.45 && r._parcelFrontEdge < rings[0].length ? r._parcelFrontEdge : -1;
-      let frontDir = null;
-      if (fe >= 0) { const p = rings[0][fe], q = rings[0][(fe + 1) % rings[0].length], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; frontDir = [(q[0] - p[0]) / l, (q[1] - p[1]) / l]; }
-      mass = planMassing({ ring: rings[0], o, A, h: r.h, fl: r.fl || 3.3, typ, zone: r.zone, elite: r.resTier === 'elite_villa' || r.zone === 'villa', frontDir,
+      let frontDir = null, frontOut = null;
+      if (fe >= 0) {
+        const p = rings[0][fe], q = rings[0][(fe + 1) % rings[0].length], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+        const tx = (q[0] - p[0]) / l, tz = (q[1] - p[1]) / l;
+        frontDir = [tx, tz];
+        frontOut = [tz, -tx];
+      }
+      mass = planMassing({ ring: rings[0], o, A, h: r.h, fl: r.fl || 3.3, typ, zone: r.zone, elite: r.resTier === 'elite_villa' || r.zone === 'villa', frontDir, frontOut,
         rnd: q => { const v = Math.sin((seed * 17.3 + q * 5.9 + c[0] * 0.037 + c[1] * 0.051) * 91.7) * 43758.5453; return v - Math.floor(v); } });
       if (mass) mass.o = o;
     }
@@ -2506,8 +2525,19 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     const skyTierRoof = new Map();
     const skyTierParapet = new Map();
     const skyStripRoofs = [];
+    /* Physical 3D stepped concrete foundation plinth collar (+0.26 m outset, -0.15..+0.36 m) -> grounds houses/rukos into embossed parcel platforms! */
+    if (single && mh === 0 && !r.lm && !isJacket && !r._onPodium && r.rf !== 2 && A >= 26 && A <= 2600 && rings[0].length >= 4 && rings[0].length <= 12) {
+      const plinthRing = outsetRingSafe(rings[0], 0.26);
+      if (plinthRing) {
+        const prevMeta = gb.meta;
+        const plinthHex = hs < 0.35 ? 0x5c5955 : (hs < 0.72 ? 0x504e4b : 0x65625d);
+        gb.meta = [id, r.hs, plinthHex, 0];
+        gb.prism([plinthRing], yBase, 0.36, 1, seed + 0.17, 2.8);
+        gb.meta = prevMeta;
+      }
+    }
     if (mass) {
-      const wallHex = parseHex(r.c), style = typ === 'kampung' ? (r.slum ? 6.4 : 6.3) : mass.kind === 'gudang' ? 6.52 : [6.0, 6.1, 6.26, 6.18][Math.floor(hs * 4)];
+      const wallHex = parseHex(r.c), style = Number.isFinite(r.kmRoofStyle) ? r.kmRoofStyle : (mass.kind === 'gudang' ? 6.52 : [6.0, 6.1, 6.26, 6.18][Math.floor(hs * 4)]);
       gb.prism(rings, yBase, mass.base, r.st, seed, r.fl); fac.push([rings[0], mh, mass.base]);
       for (const p of mass.parts) {
         const hex = p.col ? parseHex(p.col) : wallHex;
@@ -2519,9 +2549,17 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
           skyTierParapet.set(fac.length - 1, 0.9);
           continue;
         }
-        const po = ARCH.obb(p.ring), rise = Math.min(3.8, 0.33 * Math.min(po.u1 - po.u0, po.v1 - po.v0));
+        const po = ARCH.obb(p.ring), pL = po.u1 - po.u0, pW = po.v1 - po.v0, pMin = Math.min(pL, pW);
+        const pAsp = Math.max(pL, pW) / Math.max(0.1, pMin), pRect = Math.abs(areaR(p.ring)) / Math.max(1, pL * pW);
+        if (pMin < 3.5 || pAsp > 3.4) {
+          emitKernelParapet(gb, [p.ring], p.y1, 0.85, 0.28, seed, r.st, r.fl, id, r.hs, hex, mh);
+          fac.push([p.ring, mass.base, p.y1]);
+          skyTierParapet.set(fac.length - 1, 0.85);
+          continue;
+        }
+        const rise = Math.min(3.8, 0.33 * pMin);
         fac.push([p.ring, mass.base, p.y1, rise]); massRise = rise;
-        const isMassGable = p.roof === 'gable';
+        const isMassGable = p.roof === 'gable' && pRect >= 0.88 && pAsp <= 2.6;
         skyTierRoof.set(fac.length - 1, { style, rise, ov: isMassGable ? 0.3 : 0.4, isGable: isMassGable, obb: po, seed });
         gb.meta = [id, r.hs, -1, mh];
         if (isMassGable) gb.hipRoof(po, po.u0 - 0.3, po.u1 + 0.3, po.v0 - 0.3, po.v1 + 0.3, p.y1, p.y1 + rise, seed, style, r.fl, true, 0);
@@ -2634,7 +2672,17 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
       else { gb.prism(rings, yBase, r.h, r.st, seed, r.fl); fac.push([rings[0], mh, r.h]); } }
     else {
       const pWallMask = (typ === 'rumah' || typ === 'kampung' || r.st === 7) ? (r._parcelPartyWallMask || 0) : 0;
-      gb.prism(rings, yBase, r.h, r.st, seed, r.fl, pWallMask); fac.push([rings[0], mh, r.h]);
+      if (r._rumahTumbuh && single && r.h > r._rumahTumbuh.splitY + 1.8) {
+        const sy = r._rumahTumbuh.splitY;
+        gb.prism(rings, yBase, sy, r.st, seed, r.fl, pWallMask);
+        fac.push([rings[0], mh, sy]);
+        gb.meta = [id, r.hs, parseHex(r._rumahTumbuh.upperCol), mh];
+        gb.prism(rings, sy, r.h, r._rumahTumbuh.upperSt, seed + 3, r.fl, pWallMask);
+        fac.push([rings[0], sy, r.h]);
+        gb.meta = [id, r.hs, parseHex(r.c), mh];
+      } else {
+        gb.prism(rings, yBase, r.h, r.st, seed, r.fl, pWallMask); fac.push([rings[0], mh, r.h]);
+      }
     }
     const civRoof = !mass && !worship && r.rf === 0 && r.zone === 'civic' && typ === 'institusi' && r.h <= 22 && A > 150 && single && !r.lm; /* kolonial/pemerintahan: atap perisai genteng, bukan dak beton */
     const aR = r.indoArch || 'tropis';
@@ -2647,7 +2695,7 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
         : ((aR === 'kontemp' && hs < 0.72) || (aR === 'warm_min' && hs < 0.55) || (aR === 'industrial' && hs < 0.48) || (aR === 'biofilik' && hs < 0.48) || (aR === 'trop_ind' && hs < 0.36) || (aR === 'tropis_mod' && hs < 0.24));
     const wantIndoPitch = !mass && r.rf === 0 && ((typ === 'rumah' && !flatMod && r.h <= 12.5) || (typ === 'kampung' && r.h <= 9.2));
     let machRing = null, machH = 0;
-    if (!mass && r.rf === 0 && r.h > 4.5 && !wantIndoPitch && !civRoof && !r.hasMeditCrown) { // watertight capped hollow parapet (termasuk lubang courtyard!)
+    if (!r._underSourceRoof && !mass && r.rf === 0 && r.h > 4.5 && !wantIndoPitch && !civRoof && !r.hasMeditCrown) { // watertight capped hollow parapet (termasuk lubang courtyard!)
       const topRings = top === rings[0] ? rings : [top];
       const topHoles = top === rings[0] && rings.length > 1 ? rings.slice(1) : null;
       const At = Math.abs(areaR(top));
@@ -2689,7 +2737,10 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
       if ((r._parcelRoadClass || 0) > 0 && (r._parcelFrontConf || 0) >= 0.45 && r._parcelFrontEdge < rings[0].length) {
         const L0 = o.u1 - o.u0, W0 = o.v1 - o.v0;
         const asp = Math.max(L0, W0) / Math.max(0.1, Math.min(L0, W0));
-        if (asp < 1.32) {
+        const streetRow = r._parcelGroupKind === GROUP_KIND.RUKO_STRIP ||
+          r._parcelGroupKind === GROUP_KIND.KAMPUNG_ROW || r._parcelGroupKind === GROUP_KIND.TOWNHOUSE_CLUSTER ||
+          r._parcelGroupKind === GROUP_KIND.ESTATE_KOMPLEK;
+        if (asp < 1.32 || (streetRow && (typ === 'rumah' || typ === 'kampung' || typ === 'ruko'))) {
           const fa = rings[0][r._parcelFrontEdge], fb = rings[0][(r._parcelFrontEdge + 1) % rings[0].length];
           const flen = Math.hypot(fb[0] - fa[0], fb[1] - fa[1]);
           if (flen >= 2.2) {
@@ -2702,10 +2753,14 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
               if (du < u0) u0 = du; if (du > u1) u1 = du;
               if (dv < v0) v0 = dv; if (dv > v1) v1 = dv;
             }
-            if ((u1 - u0) * (v1 - v0) <= L0 * W0 * 1.12) {
+            // On deep lots retain the long ridge instead of turning it across
+            // a narrow shop. Broad street walls can supply the ridge axis.
+            if ((asp < 1.32 || u1-u0 >= v1-v0) && (u1 - u0) * (v1 - v0) <= L0 * W0 * 1.12) {
               o = { cx: o.cx, cz: o.cz, a: angF, u: uF, v: vF, u0, u1, v0, v1,
                 P3: (du, dv, y) => new THREE.Vector3(o.cx + uF[0] * du + vF[0] * dv, y, o.cz + uF[1] * du + vF[1] * dv),
                 P: (du, dv) => [o.cx + uF[0] * du + vF[0] * dv, o.cz + uF[1] * du + vF[1] * dv] };
+              r._rowAligned = true;
+              purgeStats.rowAligned++;
             }
           }
         }
@@ -2715,7 +2770,7 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
       const kp = typ === 'kampung', villa = !kp && (r.zone === 'villa' || aR === 'neoklasik' || aR === 'kontemp');
       /* Kampung Bali, Kebon Kacang, Kebon Sirih and Menteng: old clay tile leads on satellite, dark concrete tile is the exception */
       const clayQuarter = o.cx > -1050 && o.cx < 900 && o.cz > -60 && o.cz < 1300;
-      const rStyle = Number.isFinite(r.kmRoofStyle) ? r.kmRoofStyle
+      const inferredStyle = Number.isFinite(r.kmRoofStyle) ? r.kmRoofStyle
         : clayQuarter && !r.slum ? (hs < (kp ? 0.46 : 0.68) ? 6.00 : hs < 0.8 ? 6.26 : kp ? 6.3 : hs < 0.92 ? 6.10 : 6.80)
         : kp ? (r.slum ? 6.4 : 6.3)
         : isKmTdTrad ? (hs < 0.56 ? 6.00 : hs < 0.84 ? 6.26 : 6.10)
@@ -2730,12 +2785,13 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
         : aR === 'neoklasik'  ? (hs < 0.45 ? 6.10 : 6.00)
         : aR === 'trop_ind'   ? (hs < 0.65 ? 6.52 : 6.80)
         : (hs < 0.76 ? 6.00 : hs < 0.90 ? 6.80 : 6.26);
+      const rStyle = resolveDukuhAtasTileStyle(r, inferredStyle);
       skyRStyle = rStyle;
       if (rect > 0.78 && single && sw > 2.5) { /* bentuk & kemiringan atap diselaraskan ke 11 arketipe rumah Indonesia! */
-        const ov = kp ? 0.35
-          : aR === 'scandi' ? 0.35 : (aR === 'industrial' || aR === 'trop_ind') ? 0.45
-          : aR === 'american' ? 0.55 : aR === 'japandi' ? 0.62
-          : (villa || aR === 'tropis_mod') ? 0.92 : 0.72;
+        const ov = kp ? 0.52
+          : aR === 'scandi' ? 0.42 : (aR === 'industrial' || aR === 'trop_ind') ? 0.50
+          : aR === 'american' ? 0.60 : aR === 'japandi' ? 0.68
+          : (villa || aR === 'tropis_mod') ? 0.94 : 0.76;
         const rise = kp ? Math.min(1.45, 0.21 * sw)
           : aR === 'scandi' ? Math.min(4.4, 0.42 * sw)
           : aR === 'american' ? Math.min(4.3, 0.39 * sw)
@@ -2754,21 +2810,23 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
         );
         const effOv = r._roadTrimmed ? Math.min(ov, 0.28) : ov;
         const mainTi = Math.max(0, fac.length - 1);
-        skyTierRoof.set(mainTi, { style: rStyle, rise, ov: effOv, isGable, obb: o, seed });
-        if (isGable) {
+        const safeGable = isGable && rect > 0.86 && (Math.max(L, W) / Math.max(0.1, sw)) <= 3.0;
+        skyTierRoof.set(mainTi, { style: rStyle, rise, ov: effOv, isGable: safeGable, obb: o, seed });
+        if (safeGable) {
           gb.hipRoof(o, o.u0 - effOv, o.u1 + effOv, o.v0 - effOv, o.v1 + effOv, r.h, r.h + rise, seed, rStyle, r.fl, true, r.st);
         } else {
           emitKernelHipRoof(gb, [rings[0]], r.h, rise, effOv, seed, rStyle, r.fl, id, r.hs, mh, -1);
         }
         if (!ctx.CFG?.mobileLite && kp && A > 22 && hs > 0.42 && r.h <= 5.5) { const cut = L >= W ? [o.u0, o.u0 + L * (0.44 + hs * 0.22), o.v0, o.v1] : [o.u0, o.u1, o.v0, o.v0 + W * (0.44 + hs * 0.22)];
           const sub = [o.P(cut[0], cut[2]), o.P(cut[1], cut[2]), o.P(cut[1], cut[3]), o.P(cut[0], cut[3])];
-          if (areaR(sub) < 0) sub.reverse(); gb.meta = [id, r.hs, parseHex(r.c), mh]; gb.prism([sub], r.h - 0.2, r.h + 2.75, 6.4, seed + 1, 2.75); fac.push([sub, r.h - 0.2, r.h + 2.75]);
-          emitKernelHipRoof(gb, [sub], r.h + 2.75, 0.95, 0.28, seed + 1, 6.4, 2.75, id, r.hs, mh, -1);
-          skyTierRoof.set(fac.length - 1, { style: 6.4, rise: 0.95, ov: 0.28, isGable: false, obb: null, seed: seed + 1 });
+          const subRSty = hs < 0.66 ? 6.00 : hs < 0.84 ? 6.26 : 6.18;
+          if (areaR(sub) < 0) sub.reverse(); gb.meta = [id, r.hs, parseHex(r.c), mh]; gb.prism([sub], r.h - 0.2, r.h + 2.75, 0, seed + 1, 2.75); fac.push([sub, r.h - 0.2, r.h + 2.75]);
+          emitKernelHipRoof(gb, [sub], r.h + 2.75, 0.95, 0.40, seed + 1, subRSty, 2.75, id, r.hs, mh, -1);
+          skyTierRoof.set(fac.length - 1, { style: subRSty, rise: 0.95, ov: 0.40, isGable: false, obb: null, seed: seed + 1 });
           top = sub; } }
       else {
         skyRoofRise = kp ? 1.2 : villa ? 3.2 : 2.5;
-        const baseOv = kp ? 0.35 : villa ? 0.9 : 0.65;
+        const baseOv = kp ? 0.48 : villa ? 0.92 : 0.70;
         const effBaseOv = r._roadTrimmed ? Math.min(baseOv, 0.28) : baseOv;
         skyTierRoof.set(Math.max(0, fac.length - 1), { style: rStyle, rise: skyRoofRise, ov: effBaseOv, isGable: false, obb: o, seed });
         emitKernelHipRoof(gb, rings, r.h, skyRoofRise, effBaseOv, seed, rStyle, r.fl, id, r.hs, mh, -1);
@@ -2885,7 +2943,11 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
       WORLD_B_EXTRA_BLDG.push({ r, ring: rings[0], holes: rings.slice(1), machRing, machH, c, seed, mh, fac, top, typ, A, major: r.h >= 40 });
     }
     r.topRing = isJacket ? (top === rings[0] ? origRing : (() => { const tc = centroid(top); return top.map(([x, z]) => [tc[0] + (x - tc[0]) * 1.028, tc[1] + (z - tc[1]) * 1.028]); })()) : top;
-    if (r.dome) {
+    // Only explicitly positioned landmark domes (e.g. Istiqlal array) or bespoke non-MODB mosques emit legacy domes;
+    // generic MODB mosques are owned exclusively by emitCivicMacro (safeRoofBox, zero colliding/overhanging domes!).
+    // Mark `r.civRoof = true` whenever a legacy dome is emitted so emitCivicMacro NEVER stacks a second tajug/dome on top!
+    if (r.dome && (Array.isArray(r.dome) || r.lm || BESPOKE_DET_IDS.has(r.id))) {
+      r.civRoof = true;
       if (Array.isArray(r.dome)) { const [dx, dz, dr, big] = r.dome; (big ? domesBig : domes).push([dx * Qd, r.h, dz * Qd, dr, id]); if (big) { ctx.state.ISTIQLAL = { r, id, c: [dx * Qd, dz * Qd], h: r.h, dr }; FT[id].top = r.h + dr + 8; } }
       else { domes.push([c[0], r.h, c[1], Math.min(7.5, Math.max(2.4, Math.sqrt(Math.max(16, A)) * 0.24)), id]); }
     }
@@ -2980,6 +3042,22 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
   mkDomes(domes, domeG); mkDomes(domesBig, domeW);
   ctx.ARCH = ARCH; ctx.MODB = MODB;
   ctx.BESPOKE_DET_IDS = BESPOKE_DET_IDS;
+  // Hydrate TPU/Cemetery grounds, Unified Spatial Awareness (Smart Objects + 16m Influence/Shelter Grid),
+  // and 5-Tier Road Intelligence (Gang/Alley Network + Dynamic Edge Cost) on the authoritative world state.
+  if (!ctx.CFG?.mobileLite) {
+    const tpu = buildTpuCemeteryPlotClusters({ REC, Qd, roadNear: ctx.state?.roadNear || null, roadIntel, ctx });
+    ctx._tpuClusters = tpu.clusters;
+    ctx._tpuStats = { clusters: tpu.clusters.length, benches: tpu.benches.length };
+  }
+  const spatialAwareness = createSmartObjectAndInfluenceSystem({ slab: ctx.META?.slab || [-4450, -1985, 1185, 7150] });
+  spatialAwareness.hydrateFromWorld(ctx);
+  ctx.spatialAwareness = spatialAwareness;
+  const roadIntelligence = createRoadIntelligence(REC.r || [], Qd);
+  ctx.roadIntelligence = roadIntelligence;
+  if (typeof window !== 'undefined') {
+    window.__spatialAudit = () => spatialAwareness.audit();
+    window.__roadIntelAudit = () => roadIntelligence.audit();
+  }
   /* buildModules(MODB) kini dipanggil SEKALI setelah building:part (MODB_P) digabung di initMonasHIPlazas -> nol rebuild RG/UG/material ganda!
      ROOFD offline lama (10.007 kotak & tabung biru acak) dipensiunkan total: dulu bikin duplikasi & benda melayang di atas setback/courtyard/landmark. */
   window.__roofDetail = []; window.__roofDrop = ctx.state.ROOFD.length / 5;

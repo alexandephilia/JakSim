@@ -1,9 +1,13 @@
+import { injectSurface } from '../arch/surface-realism.js';
 import { assetManager } from '../../core/asset-manager.js';
 import { fetchCachedArrayBuffer, gunzipArrayBuffer } from '../../core/asset-cache.js';
 import { createPlaceCellCache } from '../../core/place-cell-cache.js';
 import { decodeSitePage } from './site-pages.js';
 import { emitFlatCapTriangles } from './flat-cap-triangles.js';
 import * as THREE from 'three';
+import { MINIATURE_BUILDING_GLSL } from '../arch/miniature-material-pilot.js';
+import { FACADE_GRAMMAR_PILOT, FACADE_GRAMMAR_GLSL } from '../arch/facade-grammar-pilot.js';
+import { MATERIAL_METRIC_GLSL, MATERIAL_METRIC_PILOT } from '../arch/material-metric.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   createExtraArchGeometries, EXTRA_LODC, EXTRA_ROOF_UNITS, EXTRA_MAT_KIND,
@@ -21,6 +25,7 @@ import {
   emitBuildingMacro, emitBuildingDetail,
 } from './place-emitter.js';
 import { isInstitutionalCivic } from './civic-taxonomy.js';
+import { emitAtlasSiteEnvironments } from './tpu-rth-kits.js';
 import { hydrateCitywideBuildingPortals } from '../arch/parcel-portals.js';
 import { getRoadCorridorIntel } from '../road-corridor-intel.js';
 import { localBox, tubeBetween } from '../arch/tectonic-kernel.js';
@@ -133,6 +138,461 @@ export function initFacadeModules(ctx) {
       return best;
     };
   }
+
+    /* Shared Nyquist fade + aMatRole forwarding supporting BOTH InstancedMesh AND merged BufferGeometry (world anchor aOrigin)! */
+  const modFadeV = sh => {
+    sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute vec2 aModFade;\nattribute float aMatRole;\n#ifndef USE_INSTANCING\nattribute vec3 aOrigin;\n#endif\nvarying vec3 vModWN;\nvarying float vMatRole;');
+    if (sh.vertexShader.includes('#include <beginnormal_vertex>')) {
+      sh.vertexShader = rep(sh.vertexShader, '#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        vec3 _mn0 = objectNormal;
+        #ifdef USE_INSTANCING
+        _mn0 = mat3(instanceMatrix) * _mn0;
+        #endif
+        _mn0 = mat3(modelMatrix) * _mn0;
+        vModWN = dot(_mn0, _mn0) > 1e-8 ? normalize(_mn0) : vec3(0.0, 1.0, 0.0);`);
+    }
+    sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
+      vMatRole = aMatRole;
+      float _modF = 1.0;
+      bool _modCulled = false;
+      #ifdef USE_INSTANCING
+      float _modMinZ = aModFade.x;
+      #else
+      float _modMinZ = aModFade.x * 2.55;
+      vec3 _modOrigW = aOrigin * 0.25;
+      #endif
+      if (_modMinZ > 0.05) {
+        float _mf = smoothstep(_modMinZ * 0.82, _modMinZ * 1.45, uPpm);
+        #ifdef USE_INSTANCING
+        vec2 _iXZ = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xz;
+        _mf *= (1.0 - smoothstep(uCullR * 0.78, uCullR * 1.04, length(_iXZ - uCamXZ)));
+        #else
+        vec2 _iXZ = (modelMatrix * vec4(_modOrigW, 1.0)).xz;
+        _mf *= (1.0 - smoothstep(uCullR * 0.76, uCullR * 1.04, length(_iXZ - uCamXZ)));
+        #endif
+        _modF = _mf;
+        _modCulled = (_mf < 0.03);
+        if (_mf < 0.999) {
+          #ifdef USE_INSTANCING
+          if (aModFade.y > 0.5) {
+            transformed *= _mf;
+          } else {
+            float _zAnchor = min(transformed.z, 0.02);
+            transformed.z = mix(_zAnchor, transformed.z, _mf);
+            float _xyf = smoothstep(0.0, 0.45, _mf);
+            transformed.x *= _xyf;
+            transformed.y = mix(0.5, transformed.y, _xyf);
+          }
+          #else
+          transformed = mix(_modOrigW, transformed, _mf);
+          #endif
+        }
+      }`);
+    sh.vertexShader = rep(sh.vertexShader, '#include <logdepthbuf_vertex>', `if (_modCulled) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
+      #include <logdepthbuf_vertex>`);
+  };
+
+  const modBiasV = (sh, m) => {
+    sh.vertexShader = rep(sh.vertexShader, '#include <fog_vertex>', `if (!_modCulled) {
+      if (isOrthographic && uOrthoDepth.w != 0.0) {
+        gl_Position.z += uOrthoDepth.w * ${m.toFixed(3)};
+      } else {
+        vec4 _mvB = mvPosition;
+        _mvB.xyz += (isPerspectiveMatrix(projectionMatrix) ? normalize(-_mvB.xyz) : vec3(0.0, 0.0, 1.0)) * ${m.toFixed(3)};
+        vec4 _cB = projectionMatrix * _mvB; gl_Position.z = _cB.z / _cB.w * gl_Position.w;
+      }
+    }
+    #include <fog_vertex>`);
+  };
+
+  /* Shared 8-role aMatRole PBR shader patch for merged static cell buckets (`matConc`, `matMetal`, `matProp`) and zoned lot instancing.
+     Roles: 0=CONCRETE, 1=PLASTER, 2=WOOD, 3=BRUSHED_METAL, 4=PAINTED_STEEL, 5=FABRIC_RUBBER, 6=CERAMIC_TILE, 7=ARCH_GLASS.
+     Uses dominant-axis wall projection (fixes 45-degree UV collapse) and opt-out `hasArchPBR = true` (zero double far-roughness!). */
+  const patchArchRoleMat = (sh, biasM) => {
+    injectSurface(sh);
+    modFadeV(sh);
+    modBiasV(sh, biasM);
+    if (MINIATURE_BUILDING_GLSL) sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', `#include <common>\n${MINIATURE_BUILDING_GLSL}${FACADE_GRAMMAR_GLSL}`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', `#include <common>\nvarying vec3 vModWN;\nvarying float vMatRole;${MATERIAL_METRIC_GLSL}`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
+      vec3 _wnR = dot(vModWN, vModWN) > 1e-8 ? normalize(vModWN) : vec3(0.0, 1.0, 0.0);
+      float _isHoriz = smoothstep(0.65, 0.88, abs(_wnR.y));
+      ${MATERIAL_METRIC_PILOT ? `vec3 _metricN = mmSurfaceNormal(dFdx(vWPos), dFdy(vWPos), _wnR);
+      float _wallU = mmWallMeters(vWPos, _metricN).x;
+      vec2 wuvM = _isHoriz > 0.5 ? mmRoofMeters(vWPos, _metricN) : vec2(_wallU, vWPos.y);`
+        : `float _wallU = abs(_wnR.x) > abs(_wnR.z) ? vWPos.z : vWPos.x;
+      vec2 wuvM = mix(vec2(_wallU, vWPos.y), vWPos.xz, _isHoriz);`}
+      float _wFw = max(fwidth(wuvM.x), fwidth(wuvM.y));
+      float closeM = smoothstep(1.6, 6.5, uZoom);
+      float detM = smoothstep(0.55, 1.55, uPpm);
+      float _wetM = (uRainOn >= 0.005 || uWet >= 0.005 || uOvercast >= 0.50) ? wetAt(vWPos.xz) : 0.0;
+      bool _acp = abs(vMatRole-4.0)<0.001;
+      bool _acrylic = abs(vMatRole-3.0)<0.001;
+      bool _shelf = abs(vMatRole-5.0)<0.001;
+      int _role = _acp ? 4 : (_acrylic || _shelf) ? 8 : int(floor(clamp(vMatRole, 0.0, 1.0) * 7.0 + 0.5));
+      vec4 mp1 = vec4(0.5, 0.5, 0.85, 0.5);
+      vec4 mp2 = mp1;
+      vec2 _mp1Uv = wuvM * 0.24;
+      vec2 _mp2Uv = wuvM * 1.35;
+      float _mp1R = max(length(dFdx(_mp1Uv)), length(dFdy(_mp1Uv)));
+      float _mp2R = max(length(dFdx(_mp2Uv)), length(dFdy(_mp2Uv)));
+      if (detM > 0.01 && (_role == 0 || _role == 1 || _role == 4 || _role == 6)) {
+        float _mCell = (_role == 4 || _role == 6) ? 2.0 : (_role == 1 ? 3.0 : 0.0);
+        vec4 _mMean = _mCell > 2.5 ? vec4(0.511, 0.504, 0.916, 0.695)
+          : (_mCell > 1.5 ? vec4(0.514, 0.500, 0.935, 0.256) : vec4(0.515, 0.505, 0.939, 0.616));
+        mp1 = mix(_mMean, sampleWallPBR(_mp1Uv, _mCell), 1.0 - smoothstep(0.065, 0.240, _mp1R));
+        if (closeM > 0.01 || _role == 1 || _role == 6) {
+          mp2 = mix(_mMean, sampleWallPBR(_mp2Uv, _mCell), 1.0 - smoothstep(0.065, 0.240, _mp2R));
+        }
+      }
+      float mBev = (uZoom > 0.55 && (_role == 0 || _role == 1)) ? archBevelMask(_wnR, uZoom) : 0.0;
+      float _rBump = 0.0;
+      float _rBumpK = 0.0;
+      float _rRough = 0.84;
+      float _rMetal = 0.02;
+      float _rGlassSpec = 0.0;
+      if (_role == 0) {
+        /* 0 = CONCRETE: heavy Mini Dead tactile weathering, mottled blotches, rain streaks, warm grime & deep basal AO */
+        float mAO = mix(0.56, 1.0, 1.0 - exp(-max(vWPos.y, 0.0) / 4.8)) * mix(1.0, mp1.b * 0.55 + mp2.b * 0.45, (0.55 + 0.45 * closeM) * detM);
+        float mMottle = 0.78 + 0.36 * (vnoise(wuvM * 0.22) * 0.60 + vnoise(wuvM * 0.68) * 0.40);
+        float mStreak = (1.0 - _isHoriz) * smoothstep(0.38, 0.82, vnoise(vec2(_wallU * 0.55, vWPos.y * 0.12))) * 0.28;
+        float mGrime = smoothstep(0.36, 0.82, vnoise(wuvM * 0.16)) * 0.30;
+        float mR = mix(mp1.a, mp2.a, 0.45 * closeM);
+        /* Pull sterile white/neon trims into chalky weathered miniature model paint */
+        float _mLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(_mLuma) * vec3(1.03, 0.98, 0.90), 0.16) * vec3(0.95, 0.93, 0.89);
+        diffuseColor.rgb *= mMottle * mAO * (1.0 - mGrime) * (1.0 - mStreak) * (1.0 - 0.24 * _wetM) * (1.0 + 0.05 * mBev * (1.0 - uCel));
+        _rBump = mp1.r * 0.65 + mp2.g * (0.35 + 0.50 * closeM);
+        _rBumpK = 0.058;
+        _rRough = mix(mix(0.84, 0.97, mR), 0.30, _wetM * 0.68);
+        _rMetal = 0.02;
+      } else if (_role == 1) {
+        /* 1 = PLASTER: weathered stucco, rain streaks, earthy basal grime (zero sterile digital plastic!) */
+        float pAO = mix(0.62, 1.0, 1.0 - exp(-max(vWPos.y, 0.0) / 4.8)) * mix(1.0, 0.82 + 0.18 * mp2.b, detM);
+        float pMottle = 0.82 + 0.30 * (vnoise(wuvM * 0.24) * 0.60 + vnoise(wuvM * 0.75) * 0.40);
+        float pGrime = smoothstep(0.42, 0.84, vnoise(wuvM * 0.18)) * 0.22;
+        float _pLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(_pLuma) * vec3(1.02, 0.98, 0.91), 0.14) * vec3(0.96, 0.94, 0.90);
+        diffuseColor.rgb *= pMottle * pAO * (1.0 - pGrime) * (1.0 - 0.20 * _wetM) * (1.0 + 0.04 * mBev * (1.0 - uCel));
+        _rBump = mp2.g * (0.32 + 0.38 * closeM);
+        _rBumpK = 0.034;
+        _rRough = mix(mix(0.72, 0.88, mp2.a), 0.30, _wetM * 0.60);
+        _rMetal = 0.02;
+      } else if (_role == 2) {
+        /* 2 = WOOD: warm anisotropic teak/cedar grain modulation + satin roughness */
+        vec2 wGrainUv = ${MATERIAL_METRIC_PILOT ? 'wuvM * vec2(0.55, 4.8)' : 'mix(vec2(_wallU * 0.55, vWPos.y * 4.8), vec2(vWPos.x * 0.55, vWPos.z * 4.8), _isHoriz)'};
+        float wFiber = vnoise(wGrainUv) * 0.65 + vnoise(wGrainUv * vec2(1.8, 3.6)) * 0.35;
+        float wRing = 0.5 + 0.5 * sin(wGrainUv.y * 2.4 + wFiber * 5.2);
+        float wMod = mix(0.84, 1.08, wFiber * 0.60 + wRing * 0.40);
+        diffuseColor.rgb *= mix(1.0, wMod, (0.55 + 0.45 * closeM) * detM) * vec3(1.02, 0.99, 0.95) * (1.0 - 0.22 * _wetM);
+        _rBump = wFiber * 0.55 + wRing * 0.35;
+        _rBumpK = 0.032;
+        _rRough = mix(mix(0.46, 0.64, wFiber), 0.22, _wetM * 0.68);
+        _rMetal = 0.02;
+      } else if (_role == 3) {
+        /* 3 = BRUSHED_METAL: high metalness & crisp directional brushed specular */
+        float bStreak = detM > 0.01 ? vnoise(vec2(wuvM.x * 2.2, wuvM.y * 14.0)) : 0.5;
+        diffuseColor.rgb *= mix(1.0, 0.93 + 0.12 * bStreak, detM) * (1.0 - 0.10 * _wetM);
+        _rBump = bStreak * 0.38;
+        _rBumpK = 0.018;
+        _rRough = mix(mix(0.20, 0.34, bStreak), 0.14, _wetM * 0.55);
+        _rMetal = 0.82;
+      } else if (_role == 4) {
+        /* 4 = PAINTED_STEEL: semi-gloss automotive/industrial finish + subtle weathering */
+        float sWeath = detM > 0.01 ? smoothstep(0.58, 0.88, vnoise(vWPos.xz * 0.35 + vWPos.y * 0.2)) * detM : 0.0;
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.80, 0.64, 0.52), sWeath * 0.20) * mix(1.0, 0.94 + 0.08 * mp1.b, detM) * (1.0 - 0.14 * _wetM);
+        _rBump = mp1.g * (0.20 + 0.32 * closeM);
+        _rBumpK = 0.024;
+        _rRough = mix(mix(0.30, 0.44, mp1.a) + sWeath * 0.18, 0.18, _wetM * 0.65);
+        _rMetal = 0.48;
+        if (_acp && _isHoriz<.35) {
+          float seam = abs(fract(_wallU/1.24)-.5)*1.24;
+          float joint = (1.-smoothstep(.005,.014+_wFw,seam))*(1.-smoothstep(.02,.09,_wFw));
+          float runoff = vnoise(vec2(_wallU*5.7,vWPos.y*.41));
+          diffuseColor.rgb *= 1.-joint*.42-.11*runoff;
+          _rRough = mix(.29+.12*runoff,.19,_wetM);
+        }
+      } else if (_role == 5) {
+        /* 5 = FABRIC_RUBBER: matte high roughness, soft weave grain, zero plastic glare */
+        float fWeave = vnoise(wuvM * 16.0) * 0.60 + vnoise(wuvM * 4.5) * 0.40;
+        diffuseColor.rgb *= mix(1.0, 0.92 + 0.12 * fWeave, detM) * (1.0 - 0.24 * _wetM);
+        _rBump = fWeave * 0.32;
+        _rBumpK = 0.018;
+        _rRough = mix(mix(0.86, 0.96, fWeave), 0.62, _wetM * 0.50);
+        _rMetal = 0.0;
+      } else if (_role == 6) {
+        /* 6 = CERAMIC_TILE: crisp Nyquist-AA tile joint grid + glossy wet sheen */
+        vec2 tGrid = wuvM / 0.32;
+        vec2 tFr = fract(tGrid);
+        float tFw = max(_wFw / 0.32, 1e-4);
+        float tEdge = min(min(tFr.x, 1.0 - tFr.x), min(tFr.y, 1.0 - tFr.y));
+        float tGrout = (1.0 - smoothstep(max(0.0, 0.042 - tFw * 0.70), 0.042 + tFw * 0.70, tEdge)) * (1.0 - smoothstep(0.11, 0.28, tFw)) * detM;
+        float tVar = mix(1.0, 0.95 + 0.10 * hash12(floor(tGrid)), detM);
+        diffuseColor.rgb = mix(diffuseColor.rgb * tVar, diffuseColor.rgb * 0.56, tGrout) * (1.0 - 0.14 * _wetM);
+        _rBump = (1.0 - tGrout) * 0.65 + mp2.g * 0.12;
+        _rBumpK = 0.030;
+        _rRough = mix(mix(mix(0.26, 0.38, mp2.a), 0.84, tGrout), 0.10, _wetM * 0.80 * (1.0 - tGrout * 0.5));
+        _rMetal = 0.04;
+      } else if (_role == 8) {
+        _rRough = _acrylic ? .26 : .52;
+        _rMetal = .0;
+      } else {
+        /* 7 = ARCH_GLASS: deep reflective architectural glass tint + rain wetness reflection */
+        diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.42, 0.52, 0.64), vec3(0.028, 0.048, 0.076), 0.45) * (1.0 - 0.08 * _wetM);
+        _rBump = 0.0;
+        _rBumpK = 0.0;
+        _rRough = mix(0.08, 0.04, _wetM * 0.68);
+        _rMetal = 0.12;
+        _rGlassSpec = 1.0 + _wetM * 0.25;
+      }
+      #ifdef JAKSIM_SURFACE_REALISM
+      if ((_role == 0 || _role == 1) && _isHoriz < .35) {
+        jsSurfaceWall(jsSurfaceWallUv(vWPos,_wnR),jsSurfaceKey(vWPos,_wnR),
+            _role==0 ? 0.0 : 3.0, _wFw, 0.,mp1,(1.-uCel),diffuseColor.rgb,_rBump,_rRough);
+      }
+      if (_role == 4 || _role == 7) _rMetal=0.0;
+      #endif`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      { float bkM = _rBumpK * (0.35 + 0.65 * closeM) * smoothstep(1.45, 2.65, uZoom) * (1.0 - smoothstep(0.04, 0.22, _wFw));
+        if (bkM > 0.002) {
+          vec2 dBM = clamp(vec2(dFdx(_rBump), dFdy(_rBump)), vec2(-0.16), vec2(0.16));
+          normal = bumpN(-vViewPosition, normal, dBM * bkM * 14.0, faceDirection);
+        } }`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      float _farR = 1.0 - smoothstep(0.45, 1.45, uPpm);
+      float _farFloor = _role == 5 ? 0.88 : (_role == 3 || _role == 4 ? 0.54 : (_role == 7 ? 0.38 : 0.82));
+      roughnessFactor = mix(_rRough, max(_rRough, _farFloor), _farR * 0.72);
+      #ifdef JAKSIM_MINIATURE_MATERIAL_PILOT
+      if (_role == 4) roughnessFactor = max(roughnessFactor, mix(0.44, 0.29, _wetM));
+      if (_role == 7 && _rGlassSpec > 0.01) roughnessFactor = miniPilotPaneRoughness(_wetM, uPpm);
+      #endif`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+      // Intact paint is dielectric; only the explicit bare metal role is a conductor.
+      #ifdef JAKSIM_MINIATURE_MATERIAL_PILOT
+      metalnessFactor = _role == 3 ? miniBareConductor : 0.0;
+      #else
+      metalnessFactor = _rMetal;
+      #endif`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+      #if defined( RE_IndirectSpecular ) && !defined( JAKSIM_MINIATURE_MATERIAL_PILOT )
+      if (_rGlassSpec > 0.01) {
+        float _ndvR = clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);
+        float _1vR = 1.0 - _ndvR, _frR = 0.10 + 0.90 * (_1vR * _1vR * _1vR);
+        float _zR = smoothstep(0.45, 1.15, uZoom);
+        radiance *= clamp(1.0 + _rGlassSpec * (0.28 + 0.82 * _frR) * (0.30 + 0.70 * _zR) * skyOccAt(vWPos.xz), 1.0, 1.82);
+      }
+      #endif`);
+    if (MINIATURE_BUILDING_GLSL) sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
+      if (_role == 7 && _rGlassSpec > 0.01) reflectedLight.indirectSpecular += miniPilotPaneSky(1.0, normalize(normal),
+        isOrthographic ? vec3(0., 0., 1.) : normalize(vViewPosition),
+        mix(uSkyHorCol, uSkyZenCol, 0.44), mix(1.0, 0.60, uOvercast) * (1.0 - uCel * 0.8), uNight);
+      #ifdef JAKSIM_FACADE_GRAMMAR
+      // A real downward-facing slab/soffit sees less sky; never shade logos as architecture.
+      if (_role <= 2 || _role == 4 || _role == 6) {
+        float underside = smoothstep(0.12, 0.80, -_wnR.y);
+        reflectedLight.indirectDiffuse *= 1.0 - 0.22 * underside;
+      }
+      #endif`);
+  };
+
+  const mkArchMat = (opts, key, fn) => {
+    const m = new THREE.MeshStandardMaterial(opts);
+    m.userData.hasArchPBR = true; // Opt out of _uniArch (prevents wet darkening on glowing interiors, formwork on props & double far-roughness boost!)
+    return patch(m, key, fn);
+  };
+
+  /* Tight physical depth hierarchy (0.010..0.024m max pull) so GTAO renders dark crevice AO at every wall-to-trim/sign joint without floating! */
+  const matConc = mkArchMat({ vertexColors: true, roughness: 0.86, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2.0 }, 'archC', sh => {
+    patchArchRoleMat(sh, 0.010);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      if (abs(vMatRole-2.0)<0.001) totalEmissiveRadiance += vec3(1.0,.64,.27)*smoothstep(.08,.68,uNight);
+      if (vMatRole>2.5) {
+        float light = abs(vMatRole-3.)<.001 ? 1.05 : abs(vMatRole-4.)<.001 ? .35 : .22;
+        totalEmissiveRadiance += diffuseColor.rgb*light*smoothstep(.06,.62,max(uNight,uStormDark*.85));
+      } else if (uNight > 0.02) {
+        // Subtle warm ground-floor porch/shopfront bounce on vertical plaster/concrete walls so alleys & facades read 3D at night
+        float _nSpillW = smoothstep(0.08, 0.72, uNight) * (1.0 - smoothstep(0.35, 0.75, abs(_wnR.y)));
+        float _gfSpill = (1.0 - smoothstep(1.2, 4.2, vWPos.y)) * smoothstep(-0.1, 0.4, vWPos.y);
+        float _pHash = hash12(floor(vWPos.xz * 0.14) * 3.17 + 5.7);
+        float _porchOn = smoothstep(0.30, 0.78, _pHash);
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(1.00, 0.74, 0.42) * (_nSpillW * _gfSpill * _porchOn * 0.11);
+      }`);
+  });
+
+  const matMetal = mkArchMat({ vertexColors: true, roughness: 0.42, metalness: 0.44, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4.0 }, 'archM', sh => {
+    patchArchRoleMat(sh, 0.018);
+  });
+
+  const matWin = mkArchMat({ vertexColors: true, roughness: 0.55, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -3.0 }, 'archW', sh => {
+    modFadeV(sh);
+    sh.vertexShader = rep(sh.vertexShader, '#include <common>', `#include <common>
+      varying vec4 vPane;`);
+    sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
+      vPane = vec4(-aModFade.x-1.0,aModFade.y,0.,0.);
+      #ifdef USE_INSTANCING
+        vPane.zw = floor(instanceMatrix[3].xz*2.) + vec2(13.,31.)*aMatRole;
+      #endif`);
+    modBiasV(sh, 0.014);
+    if (MINIATURE_BUILDING_GLSL) sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', `#include <common>\n${MINIATURE_BUILDING_GLSL}${FACADE_GRAMMAR_GLSL}`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec3 vModWN;\nvarying float vMatRole;\nvarying vec4 vPane;');
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
+      vec3 _wnW = dot(vModWN, vModWN) > 1e-8 ? normalize(vModWN) : vec3(0.0, 1.0, 0.0);
+      float _wallUW = abs(_wnW.x) > abs(_wnW.z) ? vWPos.z : vWPos.x;
+      vec2 wId = floor(vec2(_wallUW * 0.55, vWPos.y * 0.35));
+      bool roomPane = vMatRole < -1.5;
+      if (roomPane) wId = vPane.zw;
+      float _winLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+      float isG = 1.0 - smoothstep(0.026, 0.034, diffuseColor.r * 0.65 + _winLuma * 0.35);
+      float _wetW = wetAt(vWPos.xz);
+      vec3 _frameTint = (vMatRole < -0.5 || isG > 0.5) ? vec3(0.16, 0.18, 0.21) : diffuseColor.rgb;
+      vec3 _glassBase = mix(vec3(0.028, 0.046, 0.072), vec3(0.020, 0.036, 0.058), _wetW * 0.55);
+      vec2 _wBuv = vec2(_wallUW, vWPos.y) * 0.8;
+      float _wBR = max(length(dFdx(_wBuv)), length(dFdy(_wBuv)));
+      float _wPbrB = mix(0.939, sampleWallPBR(_wBuv, 0.0).b, 1.0 - smoothstep(0.085, 0.300, _wBR));
+      vec3 _frameCol = diffuseColor.rgb * (0.92 + 0.12 * _wPbrB) * (1.0 - 0.18 * _wetW);
+      // Classify explicit panes before filtering so the frame cannot undo coverage AA.
+      if (vMatRole < -0.5) isG = roomPane ? 1.0 : 0.0;
+      vec2 paneFootprint = fwidth(vPane.xy);
+      diffuseColor.rgb = mix(_frameCol, _glassBase, isG);
+      float _mFw = max(length(dFdx(vWPos)), length(dFdy(vWPos)));
+      float _mAA = smoothstep(0.025, 0.14, _mFw);
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(_glassBase, _frameTint * 0.90, 0.22), _mAA);
+      isG = mix(isG, 0.78, _mAA);
+      float roomLight = 1.0;
+      if (vMatRole < -0.5 && roomPane) {
+          float seed = hash12(wId + 3.2);
+          float nearPane = 1.0-smoothstep(0.035,0.155,_mFw);
+          vec2 q = vPane.xy;
+          float drape = 1.0-smoothstep(0.05,0.09,min(q.x,1.0-q.x)-seed*0.24);
+          float folds = 0.75+0.20*sin(q.x*68.0)*(1.-smoothstep(1.5,3.14,paneFootprint.x*68.));
+          float blind = step(0.58,seed)*smoothstep(0.46+seed*0.28,0.49+seed*0.28,q.y);
+          float slat = 0.65+0.28*sin(q.y*94.2)*(1.-smoothstep(1.5,3.14,paneFootprint.y*94.2));
+          vec3 lining = mix(vec3(.23,.16,.10),vec3(.17,.23,.22),step(.38,seed));
+          diffuseColor.rgb = mix(diffuseColor.rgb,lining*folds,drape*nearPane*.66);
+          diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.21,.19,.16)*slat,blind*nearPane);
+          roomLight = mix(1.,(.68+.32*q.y)*(1.-.68*drape*folds)*(1.-blind*slat),nearPane);
+      }`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      float _farW = 1.0 - smoothstep(0.60, 1.55, uPpm);
+      float _glassR = mix(mix(0.08, 0.035, _wetW * 0.72), 0.42, _farW);
+      float _frameR = mix(0.56, 0.28, _wetW * 0.65);
+      roughnessFactor = mix(_frameR, _glassR, isG);
+      #ifdef JAKSIM_MINIATURE_MATERIAL_PILOT
+      roughnessFactor = mix(0.43, miniPilotPaneRoughness(_wetW, uPpm), isG);
+      #endif
+      roughnessFactor = max(roughnessFactor, mix(.105,.32,smoothstep(.028,.35,_mFw)));`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+      #ifdef JAKSIM_MINIATURE_MATERIAL_PILOT
+      metalnessFactor = 0.0;
+      #else
+      metalnessFactor = mix(0.06, 0.10, isG);
+      #endif`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+      #if defined( RE_IndirectSpecular ) && !defined( JAKSIM_MINIATURE_MATERIAL_PILOT )
+      { float _ndvW = clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);
+        float _frW = 0.10 + 0.90 * pow(1.0 - _ndvW, 3.0);
+        float _zW = smoothstep(0.45, 1.15, uZoom);
+        float _wetReflW = 1.0 + _wetW * 0.32;
+        radiance *= clamp(1.0 + isG * (0.30 + 0.85 * _frW) * _wetReflW * (0.28 + 0.72 * _zW) * skyOccAt(vWPos.xz), 1.0, 1.85); }
+      #endif`);
+    if (MINIATURE_BUILDING_GLSL) sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
+      reflectedLight.indirectSpecular += miniPilotPaneSky(isG, normalize(normal),
+        isOrthographic ? vec3(0., 0., 1.) : normalize(vViewPosition),
+        mix(uSkyHorCol, uSkyZenCol, 0.44), mix(1.0, 0.60, uOvercast) * (1.0 - uCel * 0.8), uNight);
+      #ifdef JAKSIM_FACADE_GRAMMAR
+      float _fgFrameEdge = (1.0 - isG) * smoothstep(0.12, 0.80, -_wnW.y);
+      reflectedLight.indirectDiffuse *= 1.0 - 0.20 * _fgFrameEdge;
+      #endif`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      { float _hhW = uHour < 12.0 ? uHour + 24.0 : uHour;
+        float _wR1 = hash12(wId * 3.17 + 1.3), _wR2 = hash12(wId * 7.1 + 2.9), _wR3 = hash12(wId * 11.3 + 4.7);
+        float _isShopGF = 1.0 - smoothstep(2.55, 3.35, vWPos.y);
+        float _wOn = mix(17.55, 17.25, _isShopGF) + _wR2 * 0.95;
+        float _wOff = mix(22.40, 23.20, _isShopGF) + _wR1 * 3.2;
+        float _wEve = smoothstep(_wOn, _wOn + 0.08, _hhW) * (1.0 - smoothstep(_wOff, _wOff + 0.12, _hhW));
+        float _wSub = step(0.64, _wR1) * smoothstep(28.35 + _wR2 * 0.5, 28.45 + _wR2 * 0.5, _hhW) * (1.0 - smoothstep(29.55, 29.85, _hhW));
+        float _wDusk = max(uNight, smoothstep(17.45, 18.05, _hhW) * (1.0 - smoothstep(29.65, 30.05, _hhW)));
+        // Realistic 5-temperature Jakarta night lighting (2700K amber, 3200K warm tungsten, 4500K bright shopfront LED, 6000K fluorescent TL, TV cyan glow)
+        vec3 _cAmber = vec3(1.00, 0.58, 0.24);
+        vec3 _cWarm  = vec3(1.00, 0.76, 0.44);
+        vec3 _cShop  = vec3(1.00, 0.91, 0.76);
+        vec3 _cCool  = vec3(0.76, 0.90, 1.00);
+        vec3 _cTv    = vec3(0.46, 0.72, 1.00) * (0.93 + 0.07 * sin(uTime * 3.1 + _wR3 * 19.0));
+        vec3 _resCol = _wR2 < 0.36 ? _cAmber : (_wR2 < 0.68 ? _cWarm : (_wR2 < 0.91 ? _cCool : _cTv));
+        vec3 _shopCol = _wR2 < 0.58 ? _cShop : (_wR2 < 0.85 ? _cCool : _cWarm);
+        vec3 _baseGlow = mix(_resCol, _shopCol, _isShopGF * 0.85);
+        // Interior depth gradient (bright ceiling lamp above, shaded lower room/furniture below) -> kills flat sticker look!
+        float _cellY = roomPane ? clamp(vPane.y, 0.0, 1.0) : fract(max(0.0, vWPos.y - 0.35) / 2.95);
+        float _cellX = roomPane ? clamp(vPane.x, 0.0, 1.0) : fract(_wallUW * 0.55);
+        float _vGrad = mix(0.58, 1.32, smoothstep(0.08, 0.88, _cellY));
+        float _hGrad = 0.86 + 0.24 * (1.0 - abs(_cellX * 2.0 - 1.0));
+        float _depthMod = mix(_vGrad * _hGrad, 1.0, _mAA * 0.72);
+        // Preserve lively per-room sparkle & HDR brightness at zoom-out instead of crushing to dim 0.48 average!
+        float _occThr = mix(0.32, 0.22, _isShopGF);
+        float _litCell = step(_occThr, _wR1) * max(_wEve, _wSub * 0.8);
+        float _farSpark = (0.36 + 0.64 * smoothstep(0.24, 0.76, _wR1)) * max(_wEve, _wSub * 0.55);
+        float wLit = mix(_litCell, _farSpark, _mAA * 0.65) * _wDusk;
+        if (roomPane) wLit = mix(roomLight * step(_occThr - 0.04, _wR1) * max(_wEve, _wSub * 0.8) * _wDusk, wLit, smoothstep(0.18, 0.55, _mFw));
+        // HDR intensity: bright shopfronts & key rooms cross bloom threshold (0.76) for authentic miniature night halation
+        float _hdrGain = mix(1.05 + 0.85 * _wR3, 1.75 + 0.75 * _wR3, _isShopGF) * mix(1.0, 1.28, _mAA);
+        vec3 wGlow = mix(_baseGlow, mix(_cWarm, _cShop, _isShopGF * 0.6), _mAA * 0.35);
+        totalEmissiveRadiance += min(isG * mix(vec3(0.018, 0.024, 0.036), wGlow * _hdrGain * _depthMod, clamp(wLit, 0.0, 1.0)), vec3(2.45)); }`);
+  });
+
+  const bTex = buildJakartaBrandAtlas(renderer, { mobileLite: !!ctx.CFG?.mobileLite });
+  ctx.resources?.markShared?.(bTex);
+  const uStep = (1 / BRAND_COLS).toFixed(8), vStep = (1 / BRAND_ROWS).toFixed(8);
+  const bMat = mkArchMat({ map: bTex, roughness: 0.56, metalness: 0.04, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -6.0 }, 'jktBrandSign', sh => {
+    sh.vertexShader = rep(sh.vertexShader, '#include <common>', `#include <common>
+      uniform sampler2D uBldgOccTex; uniform float uBldgOccOn;
+      attribute vec2 aBrandCell; attribute float aBrandFid;
+      flat varying vec4 vBrandOcc; varying vec2 vSignLocalUv;`);
+    sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
+      vSignLocalUv = uv;
+      float _bf = smoothstep(0.58, 1.08, uPpm);
+      #ifdef USE_INSTANCING
+      vec2 _bXZ = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xz;
+      _bf *= (1.0 - smoothstep(uCullR * 0.76, uCullR * 1.04, length(_bXZ - uCamXZ)));
+      #endif
+      bool _modCulled = (_bf < 0.03);
+      if (_modCulled) transformed = vec3(0.0);
+      else transformed.xy *= _bf;
+      if (uBldgOccOn > 0.5 && aBrandFid >= 0.0) {
+        int _bfid = clamp(int(floor(aBrandFid + 0.5)), 0, 262143);
+        vBrandOcc = texelFetch(uBldgOccTex, ivec2(_bfid & 511, _bfid >> 9), 0);
+      } else {
+        vBrandOcc = vec4(0.5, 0.5, 0.5, 1.0);
+      }`);
+    sh.vertexShader = rep(sh.vertexShader, '#include <logdepthbuf_vertex>', `if (_modCulled) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
+      #include <logdepthbuf_vertex>`);
+    modBiasV(sh, 0.024);
+    sh.vertexShader = rep(sh.vertexShader, '#include <uv_vertex>', `#include <uv_vertex>
+      #ifdef USE_MAP
+      // Exact safe-interior UV crop matching 512x256 cell gutter (padX=16px -> [17..495]/512, padY=8px -> [9..247]/256):
+      // zero border chopping AND zero mipmap bleed from neighboring atlas slots!
+      vMapUv = vec2((0.0332 + vMapUv.x * 0.9336 + aBrandCell.x) * ${uStep}, (0.0352 + vMapUv.y * 0.9297 + aBrandCell.y) * ${vStep});
+      #endif`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nflat varying vec4 vBrandOcc; varying vec2 vSignLocalUv;');
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
+      { /* Blend signage into weathered facade: tropical dust, top/bottom frame contact AO, rain darkening (ZERO plastic sticker!) */
+        float _sW = wetAt(vWPos.xz);
+        float _sGrime = 0.85 + 0.17 * vnoise(vWPos.xz * 0.42 + vWPos.y * 0.28);
+        float _sRim = mix(0.76, 1.0, smoothstep(0.0, 0.14, min(vSignLocalUv.y, 1.0 - vSignLocalUv.y)));
+        diffuseColor.rgb *= _sGrime * _sRim * (1.0 - 0.18 * _sW);
+      }`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      float _farBr = 1.0 - smoothstep(0.55, 1.45, uPpm);
+      roughnessFactor = mix(mix(0.56, 0.26, wetAt(vWPos.xz) * 0.55), 0.72, _farBr * 0.65);`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      { float luma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+        float nGain = mix(0.88, 0.44, smoothstep(0.32, 0.78, luma));
+        float _brAb = floor(clamp(vBrandOcc.a, 0.0, 1.0) * 255.0 + 0.5);
+        float _brAlive = _brAb < 0.5 ? 0.0 : (_brAb >= 64.5 ? 1.0 : 0.28);
+        float _brLive = _brAb < 254.5 ? _brAlive * mix(0.55, 1.28, clamp(vBrandOcc.b, 0.0, 1.0)) : 1.0;
+        totalEmissiveRadiance += min(diffuseColor.rgb * mix(0.0, nGain * _brLive, smoothstep(0.06, 0.72, max(uNight, uStormDark * 0.90))), vec3(0.96)); }`);
+  });
+
+  ctx.archMats = { conc: matConc, metal: matMetal, win: matWin, brand: bMat, brandCols: BRAND_COLS, brandRows: BRAND_ROWS };
 
   async function buildModules(LIST = ctx.MODB) {
     const t0 = performance.now();
@@ -278,13 +738,13 @@ export function initFacadeModules(ctx) {
       blade:   [0.88, 420, false, 1],
       win:     [0.82, 420, false, 1],
       roll:    [0.82, 420, false, 1],
-      stand:   [0.95, 420, false, 1],
-      dish:    [1.20, 420, false, 1],
-      ac:      [0.95, 420, false, 1],
-      frame:   [0.95, 420, false, 1],
-      cloth:   [1.05, 420, false, 1],
-      pot:     [1.05, 420, false, 1],
-      grille:  [1.05, 420, false, 1],
+      stand:   [1.45, 420, false, 1],
+      dish:    [1.75, 420, false, 1],
+      ac:      [1.35, 420, false, 1],
+      frame:   [1.35, 420, false, 1],
+      cloth:   [1.55, 420, false, 1],
+      pot:     [1.45, 420, false, 1],
+      grille:  [1.55, 420, false, 1],
       ...EXTRA_LODC(GPU),
     };
     const ROOF_UNITS = new Set(['rbox', 'heli', 'col', 'tank', 'stand', 'dish', 'pot', 'cloth', ...EXTRA_ROOF_UNITS]);
@@ -298,277 +758,10 @@ export function initFacadeModules(ctx) {
     const PRE = preparePrimitiveTemplates(UG, LODC, ROOF_UNITS, MAT_KIND_OF, GPU);
     for (const u in UG) UG[u].dispose();
 
-    /* Shared Nyquist fade + aMatRole forwarding supporting BOTH InstancedMesh AND merged BufferGeometry (world anchor aOrigin)! */
-    const modFadeV = sh => {
-      sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute vec2 aModFade;\nattribute float aMatRole;\n#ifndef USE_INSTANCING\nattribute vec3 aOrigin;\n#endif\nvarying vec3 vModWN;\nvarying float vMatRole;');
-      if (sh.vertexShader.includes('#include <beginnormal_vertex>')) {
-        sh.vertexShader = rep(sh.vertexShader, '#include <beginnormal_vertex>', `#include <beginnormal_vertex>
-          vec3 _mn0 = objectNormal;
-          #ifdef USE_INSTANCING
-          _mn0 = mat3(instanceMatrix) * _mn0;
-          #endif
-          _mn0 = mat3(modelMatrix) * _mn0;
-          vModWN = dot(_mn0, _mn0) > 1e-8 ? normalize(_mn0) : vec3(0.0, 1.0, 0.0);`);
-      }
-      sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
-        vMatRole = aMatRole;
-        float _modF = 1.0;
-        bool _modCulled = false;
-        #ifdef USE_INSTANCING
-        float _modMinZ = aModFade.x;
-        #else
-        float _modMinZ = aModFade.x * 2.55;
-        vec3 _modOrigW = aOrigin * 0.25;
-        #endif
-        if (_modMinZ > 0.05) {
-          float _mf = smoothstep(_modMinZ * 0.82, _modMinZ * 1.45, uPpm);
-          #ifdef USE_INSTANCING
-          vec2 _iXZ = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xz;
-          _mf *= (1.0 - smoothstep(uCullR * 0.78, uCullR * 1.04, length(_iXZ - uCamXZ)));
-          #else
-          vec2 _iXZ = (modelMatrix * vec4(_modOrigW, 1.0)).xz;
-          _mf *= (1.0 - smoothstep(uCullR * 0.76, uCullR * 1.04, length(_iXZ - uCamXZ)));
-          #endif
-          _modF = _mf;
-          _modCulled = (_mf < 0.03);
-          if (_mf < 0.999) {
-            #ifdef USE_INSTANCING
-            if (aModFade.y > 0.5) {
-              transformed *= _mf;
-            } else {
-              float _zAnchor = min(transformed.z, 0.02);
-              transformed.z = mix(_zAnchor, transformed.z, _mf);
-              float _xyf = smoothstep(0.0, 0.45, _mf);
-              transformed.x *= _xyf;
-              transformed.y = mix(0.5, transformed.y, _xyf);
-            }
-            #else
-            transformed = mix(_modOrigW, transformed, _mf);
-            #endif
-          }
-        }`);
-      sh.vertexShader = rep(sh.vertexShader, '#include <logdepthbuf_vertex>', `if (_modCulled) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
-        #include <logdepthbuf_vertex>`);
-    };
-
-    const modBiasV = (sh, m) => {
-      sh.vertexShader = rep(sh.vertexShader, '#include <fog_vertex>', `if (!_modCulled) {
-        if (isOrthographic && uOrthoDepth.w != 0.0) {
-          gl_Position.z += uOrthoDepth.w * ${m.toFixed(3)};
-        } else {
-          vec4 _mvB = mvPosition;
-          _mvB.xyz += (isPerspectiveMatrix(projectionMatrix) ? normalize(-_mvB.xyz) : vec3(0.0, 0.0, 1.0)) * ${m.toFixed(3)};
-          vec4 _cB = projectionMatrix * _mvB; gl_Position.z = _cB.z / _cB.w * gl_Position.w;
-        }
-      }
-      #include <fog_vertex>`);
-    };
-
-    /* Shared 8-role aMatRole PBR shader patch for merged static cell buckets (`matConc`, `matMetal`, `matProp`).
-       Roles: 0=CONCRETE, 1=PLASTER, 2=WOOD, 3=BRUSHED_METAL, 4=PAINTED_STEEL, 5=FABRIC_RUBBER, 6=CERAMIC_TILE, 7=ARCH_GLASS.
-       Uses dominant-axis wall projection (fixes 45-degree UV collapse) and opt-out `hasArchPBR = true` (zero double far-roughness!). */
-    const patchArchRoleMat = (sh, biasM) => {
+    const matShopWin = mkArchMat({ vertexColors: true, roughness: 0.16, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -3.0 }, 'archSW', sh => {
       modFadeV(sh);
-      modBiasV(sh, biasM);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec3 vModWN;\nvarying float vMatRole;');
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
-        vec3 _wnR = dot(vModWN, vModWN) > 1e-8 ? normalize(vModWN) : vec3(0.0, 1.0, 0.0);
-        float _isHoriz = smoothstep(0.65, 0.88, abs(_wnR.y));
-        float _wallU = abs(_wnR.x) > abs(_wnR.z) ? vWPos.z : vWPos.x;
-        vec2 wuvM = mix(vec2(_wallU, vWPos.y), vWPos.xz, _isHoriz);
-        float _wFw = max(fwidth(wuvM.x), fwidth(wuvM.y));
-        float closeM = smoothstep(1.6, 6.5, uZoom);
-        float detM = smoothstep(0.55, 1.55, uPpm);
-        float _wetM = (uRainOn >= 0.005 || uWet >= 0.005 || uOvercast >= 0.50) ? wetAt(vWPos.xz) : 0.0;
-        int _role = int(floor(clamp(vMatRole, 0.0, 1.0) * 7.0 + 0.5));
-        vec4 mp1 = vec4(0.5, 0.5, 0.85, 0.5);
-        vec4 mp2 = mp1;
-        vec2 _mp1Uv = wuvM * 0.24;
-        vec2 _mp2Uv = wuvM * 1.35;
-        float _mp1R = max(length(dFdx(_mp1Uv)), length(dFdy(_mp1Uv)));
-        float _mp2R = max(length(dFdx(_mp2Uv)), length(dFdy(_mp2Uv)));
-        if (detM > 0.01 && (_role == 0 || _role == 1 || _role == 4 || _role == 6)) {
-          float _mCell = (_role == 4 || _role == 6) ? 2.0 : (_role == 1 ? 3.0 : 0.0);
-          vec4 _mMean = _mCell > 2.5 ? vec4(0.511, 0.504, 0.916, 0.695)
-            : (_mCell > 1.5 ? vec4(0.514, 0.500, 0.935, 0.256) : vec4(0.515, 0.505, 0.939, 0.616));
-          mp1 = mix(_mMean, sampleWallPBR(_mp1Uv, _mCell), 1.0 - smoothstep(0.015, 0.060, _mp1R));
-          if (closeM > 0.01 || _role == 1 || _role == 6) {
-            mp2 = mix(_mMean, sampleWallPBR(_mp2Uv, _mCell), 1.0 - smoothstep(0.015, 0.060, _mp2R));
-          }
-        }
-        float mBev = (uZoom > 0.55 && (_role == 0 || _role == 1)) ? archBevelMask(_wnR, uZoom) : 0.0;
-        float _rBump = 0.0;
-        float _rBumpK = 0.0;
-        float _rRough = 0.84;
-        float _rMetal = 0.02;
-        float _rGlassSpec = 0.0;
-        if (_role == 0) {
-          /* 0 = CONCRETE: rough micro-grain, contact AO, tropical grime, wet darkening */
-          float mAO = mix(0.76, 1.0, 1.0 - exp(-max(vWPos.y, 0.0) / 4.2)) * mix(1.0, mp1.b * 0.65 + mp2.b * 0.35, (0.38 + 0.48 * closeM) * detM);
-          float mGrime = detM > 0.01 ? smoothstep(0.50, 0.88, vnoise(wuvM * 0.14)) * 0.18 * detM : 0.0;
-          float mR = mix(mp1.a, mp2.a, 0.45 * closeM);
-          diffuseColor.rgb *= 0.94 * mAO * (1.0 - mGrime) * (1.0 - 0.24 * _wetM) * (1.0 + 0.06 * mBev * (1.0 - uCel));
-          _rBump = mp1.r * 0.50 + mp2.g * (0.25 + 0.45 * closeM);
-          _rBumpK = 0.040;
-          _rRough = mix(mix(0.78, 0.94, mR), 0.30, _wetM * 0.68);
-          _rMetal = 0.02;
-        } else if (_role == 1) {
-          /* 1 = PLASTER: smooth painted stucco, soft trowel relief, gentler grime */
-          float pAO = mix(0.84, 1.0, 1.0 - exp(-max(vWPos.y, 0.0) / 4.2)) * mix(1.0, 0.92 + 0.08 * mp2.b, detM);
-          float pGrime = detM > 0.01 ? smoothstep(0.56, 0.90, vnoise(wuvM * 0.16)) * 0.11 * detM : 0.0;
-          diffuseColor.rgb *= 0.97 * pAO * (1.0 - pGrime) * (1.0 - 0.18 * _wetM) * (1.0 + 0.04 * mBev * (1.0 - uCel));
-          _rBump = mp2.g * (0.22 + 0.30 * closeM);
-          _rBumpK = 0.020;
-          _rRough = mix(mix(0.58, 0.74, mp2.a), 0.28, _wetM * 0.60);
-          _rMetal = 0.02;
-        } else if (_role == 2) {
-          /* 2 = WOOD: warm anisotropic teak/cedar grain modulation + satin roughness */
-          vec2 wGrainUv = mix(vec2(_wallU * 0.55, vWPos.y * 4.8), vec2(vWPos.x * 0.55, vWPos.z * 4.8), _isHoriz);
-          float wFiber = vnoise(wGrainUv) * 0.65 + vnoise(wGrainUv * vec2(1.8, 3.6)) * 0.35;
-          float wRing = 0.5 + 0.5 * sin(wGrainUv.y * 2.4 + wFiber * 5.2);
-          float wMod = mix(0.84, 1.08, wFiber * 0.60 + wRing * 0.40);
-          diffuseColor.rgb *= mix(1.0, wMod, (0.55 + 0.45 * closeM) * detM) * vec3(1.02, 0.99, 0.95) * (1.0 - 0.22 * _wetM);
-          _rBump = wFiber * 0.55 + wRing * 0.35;
-          _rBumpK = 0.032;
-          _rRough = mix(mix(0.46, 0.64, wFiber), 0.22, _wetM * 0.68);
-          _rMetal = 0.02;
-        } else if (_role == 3) {
-          /* 3 = BRUSHED_METAL: high metalness & crisp directional brushed specular */
-          float bStreak = detM > 0.01 ? vnoise(vec2(wuvM.x * 2.2, wuvM.y * 14.0)) : 0.5;
-          diffuseColor.rgb *= mix(1.0, 0.93 + 0.12 * bStreak, detM) * (1.0 - 0.10 * _wetM);
-          _rBump = bStreak * 0.38;
-          _rBumpK = 0.018;
-          _rRough = mix(mix(0.20, 0.34, bStreak), 0.14, _wetM * 0.55);
-          _rMetal = 0.82;
-        } else if (_role == 4) {
-          /* 4 = PAINTED_STEEL: semi-gloss automotive/industrial finish + subtle weathering */
-          float sWeath = detM > 0.01 ? smoothstep(0.58, 0.88, vnoise(vWPos.xz * 0.35 + vWPos.y * 0.2)) * detM : 0.0;
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.80, 0.64, 0.52), sWeath * 0.20) * mix(1.0, 0.94 + 0.08 * mp1.b, detM) * (1.0 - 0.14 * _wetM);
-          _rBump = mp1.g * (0.20 + 0.32 * closeM);
-          _rBumpK = 0.024;
-          _rRough = mix(mix(0.30, 0.44, mp1.a) + sWeath * 0.18, 0.18, _wetM * 0.65);
-          _rMetal = 0.48;
-        } else if (_role == 5) {
-          /* 5 = FABRIC_RUBBER: matte high roughness, soft weave grain, zero plastic glare */
-          float fWeave = vnoise(wuvM * 16.0) * 0.60 + vnoise(wuvM * 4.5) * 0.40;
-          diffuseColor.rgb *= mix(1.0, 0.92 + 0.12 * fWeave, detM) * (1.0 - 0.24 * _wetM);
-          _rBump = fWeave * 0.32;
-          _rBumpK = 0.018;
-          _rRough = mix(mix(0.86, 0.96, fWeave), 0.62, _wetM * 0.50);
-          _rMetal = 0.0;
-        } else if (_role == 6) {
-          /* 6 = CERAMIC_TILE: crisp Nyquist-AA tile joint grid + glossy wet sheen */
-          vec2 tGrid = wuvM / 0.32;
-          vec2 tFr = fract(tGrid);
-          float tFw = max(_wFw / 0.32, 1e-4);
-          float tEdge = min(min(tFr.x, 1.0 - tFr.x), min(tFr.y, 1.0 - tFr.y));
-          float tGrout = (1.0 - smoothstep(max(0.0, 0.042 - tFw * 0.70), 0.042 + tFw * 0.70, tEdge)) * (1.0 - smoothstep(0.11, 0.28, tFw)) * detM;
-          float tVar = mix(1.0, 0.95 + 0.10 * hash12(floor(tGrid)), detM);
-          diffuseColor.rgb = mix(diffuseColor.rgb * tVar, diffuseColor.rgb * 0.56, tGrout) * (1.0 - 0.14 * _wetM);
-          _rBump = (1.0 - tGrout) * 0.65 + mp2.g * 0.12;
-          _rBumpK = 0.030;
-          _rRough = mix(mix(mix(0.26, 0.38, mp2.a), 0.84, tGrout), 0.10, _wetM * 0.80 * (1.0 - tGrout * 0.5));
-          _rMetal = 0.04;
-        } else {
-          /* 7 = ARCH_GLASS: deep reflective architectural glass tint + rain wetness reflection */
-          diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.42, 0.52, 0.64), vec3(0.028, 0.048, 0.076), 0.45) * (1.0 - 0.08 * _wetM);
-          _rBump = 0.0;
-          _rBumpK = 0.0;
-          _rRough = mix(0.08, 0.04, _wetM * 0.68);
-          _rMetal = 0.12;
-          _rGlassSpec = 1.0 + _wetM * 0.25;
-        }`);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        { float bkM = _rBumpK * (0.35 + 0.65 * closeM) * smoothstep(1.45, 2.65, uZoom) * (1.0 - smoothstep(0.04, 0.22, _wFw));
-          if (bkM > 0.002) {
-            vec2 dBM = clamp(vec2(dFdx(_rBump), dFdy(_rBump)), vec2(-0.16), vec2(0.16));
-            normal = bumpN(-vViewPosition, normal, dBM * bkM * 14.0, faceDirection);
-          } }`);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        float _farR = 1.0 - smoothstep(0.45, 1.45, uPpm);
-        float _farFloor = _role == 5 ? 0.88 : (_role == 3 || _role == 4 ? 0.54 : (_role == 7 ? 0.38 : 0.82));
-        roughnessFactor = mix(_rRough, max(_rRough, _farFloor), _farR * 0.72);`);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-        metalnessFactor = _rMetal;`);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <lights_fragment_maps>', `#include <lights_fragment_maps>
-        #if defined( RE_IndirectSpecular )
-        if (_rGlassSpec > 0.01) {
-          float _ndvR = clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);
-          float _1vR = 1.0 - _ndvR, _frR = 0.10 + 0.90 * (_1vR * _1vR * _1vR);
-          float _zR = smoothstep(0.45, 1.15, uZoom);
-          radiance *= clamp(1.0 + _rGlassSpec * (0.28 + 0.82 * _frR) * (0.30 + 0.70 * _zR) * skyOccAt(vWPos.xz), 1.0, 1.82);
-        }
-        #endif`);
-    };
-
-    const mkArchMat = (opts, key, fn) => {
-      const m = new THREE.MeshStandardMaterial(opts);
-      m.userData.hasArchPBR = true; // Opt out of _uniArch (prevents wet darkening on glowing interiors, formwork on props & double far-roughness boost!)
-      return patch(m, key, fn);
-    };
-
-    /* Strict monotonic slope-free depth hierarchy starting safely outside -0.02m wall embeds & D32F float ULP floor:
-       offLogo (-24) > BRAND (-22/0.098m) > prop (-18/0.084m) > metal (-14/0.070m) > win/shopWin (-10/0.056m) > conc (-6/0.042m) > siteSurf (-2) > archGlass (+2) > REAL_BLDG (+12) */
-    const matConc = mkArchMat({ vertexColors: true, roughness: 0.84, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -6.0 }, 'archC', sh => {
-      patchArchRoleMat(sh, 0.042);
-    });
-
-    const matMetal = mkArchMat({ vertexColors: true, roughness: 0.38, metalness: 0.46, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -14.0 }, 'archM', sh => {
-      patchArchRoleMat(sh, 0.070);
-    });
-
-    const matWin = mkArchMat({ vertexColors: true, roughness: 0.55, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -10.0 }, 'archW', sh => {
-      modFadeV(sh);
-      modBiasV(sh, 0.056);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec3 vModWN;\nvarying float vMatRole;');
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
-        vec3 _wnW = dot(vModWN, vModWN) > 1e-8 ? normalize(vModWN) : vec3(0.0, 1.0, 0.0);
-        float _wallUW = abs(_wnW.x) > abs(_wnW.z) ? vWPos.z : vWPos.x;
-        vec2 wId = floor(vec2(_wallUW * 0.55, vWPos.y * 0.35));
-        float _winLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-        float isG = 1.0 - smoothstep(0.026, 0.034, diffuseColor.r * 0.65 + _winLuma * 0.35);
-        float _wetW = wetAt(vWPos.xz);
-        vec3 _frameTint = isG > 0.5 ? vec3(0.16, 0.18, 0.21) : diffuseColor.rgb;
-        vec3 _glassBase = mix(vec3(0.028, 0.046, 0.072), vec3(0.020, 0.036, 0.058), _wetW * 0.55);
-        vec2 _wBuv = vec2(_wallUW, vWPos.y) * 0.8;
-        float _wBR = max(length(dFdx(_wBuv)), length(dFdy(_wBuv)));
-        float _wPbrB = mix(0.939, sampleWallPBR(_wBuv, 0.0).b, 1.0 - smoothstep(0.015, 0.060, _wBR));
-        vec3 _frameCol = diffuseColor.rgb * (0.92 + 0.12 * _wPbrB) * (1.0 - 0.18 * _wetW);
-        diffuseColor.rgb = mix(_frameCol, _glassBase, isG);
-        float _mFw = max(length(dFdx(vWPos)), length(dFdy(vWPos)));
-        float _mAA = smoothstep(0.025, 0.14, _mFw);
-        diffuseColor.rgb = mix(diffuseColor.rgb, mix(_glassBase, _frameTint * 0.90, 0.22), _mAA);
-        isG = mix(isG, 0.78, _mAA);`);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        float _farW = 1.0 - smoothstep(0.60, 1.55, uPpm);
-        float _glassR = mix(mix(0.08, 0.035, _wetW * 0.72), 0.42, _farW);
-        float _frameR = mix(0.56, 0.28, _wetW * 0.65);
-        roughnessFactor = mix(_frameR, _glassR, isG);`);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-        metalnessFactor = mix(0.06, 0.10, isG);`);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <lights_fragment_maps>', `#include <lights_fragment_maps>
-        #if defined( RE_IndirectSpecular )
-        { float _ndvW = clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);
-          float _frW = 0.10 + 0.90 * pow(1.0 - _ndvW, 3.0);
-          float _zW = smoothstep(0.45, 1.15, uZoom);
-          float _wetReflW = 1.0 + _wetW * 0.32;
-          radiance *= clamp(1.0 + isG * (0.30 + 0.85 * _frW) * _wetReflW * (0.28 + 0.72 * _zW) * skyOccAt(vWPos.xz), 1.0, 1.85); }
-        #endif`);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        { float _hhW = uHour < 12.0 ? uHour + 24.0 : uHour;
-          float _wR1 = hash12(wId * 3.17 + 1.3), _wR2 = hash12(wId * 7.1 + 2.9);
-          float _wOn = 17.68 + _wR2 * 1.15, _wOff = 22.25 + _wR1 * 3.1;
-          float _wEve = smoothstep(_wOn, _wOn + 0.08, _hhW) * (1.0 - smoothstep(_wOff, _wOff + 0.10, _hhW));
-          float _wSub = step(0.68, _wR1) * smoothstep(28.35 + _wR2 * 0.5, 28.45 + _wR2 * 0.5, _hhW) * (1.0 - smoothstep(29.55, 29.85, _hhW));
-          float _wDusk = max(uNight, smoothstep(17.55, 18.10, _hhW) * (1.0 - smoothstep(29.65, 30.05, _hhW)));
-          float wLit = mix(step(0.38, _wR1) * max(_wEve, _wSub * 0.8), 0.48 * max(_wEve, _wSub * 0.5), _mAA) * _wDusk;
-          vec3 wGlow = mix(mix(vec3(1.0, 0.72, 0.40), vec3(0.84, 0.93, 1.0), step(0.74, _wR2)), vec3(0.96, 0.78, 0.50), _mAA * 0.7);
-          totalEmissiveRadiance += min(isG * mix(vec3(0.014, 0.018, 0.024), wGlow * 1.18, clamp(wLit, 0.0, 1.0)), vec3(1.12)); }`);
-    });
-
-    const matShopWin = mkArchMat({ vertexColors: true, roughness: 0.16, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -10.0 }, 'archSW', sh => {
-      modFadeV(sh);
-      modBiasV(sh, 0.056);
+      modBiasV(sh, 0.014);
+      if (MINIATURE_BUILDING_GLSL) sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', `#include <common>\n${MINIATURE_BUILDING_GLSL}${FACADE_GRAMMAR_GLSL}`);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec3 vModWN;\nvarying float vMatRole;');
       sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
         vec3 _wnSW = dot(vModWN, vModWN) > 1e-8 ? normalize(vModWN) : vec3(0.0, 1.0, 0.0);
@@ -590,13 +783,26 @@ export function initFacadeModules(ctx) {
         float _farSW = 1.0 - smoothstep(0.60, 1.55, uPpm);
         float _swGlassR = mix(mix(0.08, 0.035, _wetSW * 0.70), 0.36, _farSW);
         float _swFrameR = mix(0.54, 0.28, _wetSW * 0.60);
-        roughnessFactor = mix(_swFrameR, _swGlassR, isPane);`);
+        roughnessFactor = mix(_swFrameR, _swGlassR, isPane);
+        #ifdef JAKSIM_MINIATURE_MATERIAL_PILOT
+        roughnessFactor = mix(0.43, miniPilotPaneRoughness(_wetSW, uPpm), isPane);
+        #endif`);
+      if (MINIATURE_BUILDING_GLSL) sh.fragmentShader = rep(sh.fragmentShader, '#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        metalnessFactor = 0.0;`);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <lights_fragment_maps>', `#include <lights_fragment_maps>
-        #if defined( RE_IndirectSpecular )
+        #if defined( RE_IndirectSpecular ) && !defined( JAKSIM_MINIATURE_MATERIAL_PILOT )
         { float _ndvSW = clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);
           float _frSW = 0.12 + 0.88 * pow(1.0 - _ndvSW, 3.0);
           float _wetReflSW = 1.0 + _wetSW * 0.28;
           radiance *= clamp(1.0 + isPane * (0.28 + 0.82 * _frSW) * _wetReflSW * skyOccAt(vWPos.xz), 1.0, 1.82); }
+        #endif`);
+      if (MINIATURE_BUILDING_GLSL) sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
+        reflectedLight.indirectSpecular += miniPilotPaneSky(isPane, normalize(normal),
+          isOrthographic ? vec3(0., 0., 1.) : normalize(vViewPosition),
+          mix(uSkyHorCol, uSkyZenCol, 0.44), mix(1.0, 0.60, uOvercast) * (1.0 - uCel * 0.8), uNight);
+        #ifdef JAKSIM_FACADE_GRAMMAR
+        float _fgFrameEdge = (1.0 - isPane) * smoothstep(0.12, 0.80, -_wnSW.y);
+        reflectedLight.indirectDiffuse *= 1.0 - 0.20 * _fgFrameEdge;
         #endif`);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         { float _hhS = uHour < 12.0 ? uHour + 24.0 : uHour;
@@ -609,61 +815,16 @@ export function initFacadeModules(ctx) {
           totalEmissiveRadiance += min(isPane * paneCol * mix(0.04, _swPeak, _sGate) * shelfBand, vec3(1.08)); }`);
     });
 
-    const matProp = mkArchMat({ vertexColors: true, roughness: 0.84, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -18.0 }, 'archP', sh => {
-      patchArchRoleMat(sh, 0.084);
+    const matProp = mkArchMat({ vertexColors: true, roughness: 0.86, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -5.0 }, 'archP', sh => {
+      patchArchRoleMat(sh, 0.020);
       /* Role 7 never reaches the prop bucket as glass; here it marks sculpted sign faces (minimarket-logo-geo):
-         keep their paint instead of the glass tint and backlight them after dusk. */
-      sh.fragmentShader = rep(sh.fragmentShader, 'diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.42, 0.52, 0.64), vec3(0.028, 0.048, 0.076), 0.45) * (1.0 - 0.08 * _wetM);', 'diffuseColor.rgb *= 1.0 - 0.05 * _wetM;');
+         blend naturally in daylight (0 daytime self-glow, shared rain/grime darkening) and backlight ONLY after dusk! */
+      sh.fragmentShader = rep(sh.fragmentShader, 'diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.42, 0.52, 0.64), vec3(0.028, 0.048, 0.076), 0.45) * (1.0 - 0.08 * _wetM);', 'diffuseColor.rgb *= (0.86 + 0.14 * vnoise(vWPos.xz * 0.45 + vWPos.y * 0.35)) * (1.0 - 0.16 * _wetM); _rRough = mix(0.56, 0.24, _wetM * 0.55); _rMetal = 0.05; _rGlassSpec = 0.0;');
       sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        if (_role == 7) totalEmissiveRadiance += min(diffuseColor.rgb * mix(0.06, 0.85, smoothstep(0.06, 0.72, uNight)), vec3(0.92));`);
+        if (_role == 7) totalEmissiveRadiance += min(diffuseColor.rgb * mix(0.0, 0.85, smoothstep(0.06, 0.72, max(uNight, uStormDark * 0.90))), vec3(0.92));`);
     });
 
     const matSiteSurf = createSiteSurfaceMaterial(ctx, parcelAssets?.siteTrim || null);
-
-    const bTex = buildJakartaBrandAtlas(renderer, { mobileLite: !!ctx.CFG?.mobileLite });
-    ctx.resources?.markShared?.(bTex);
-    const uStep = (1 / BRAND_COLS).toFixed(8), vStep = (1 / BRAND_ROWS).toFixed(8);
-    const bMat = mkArchMat({ map: bTex, roughness: 0.30, metalness: 0.06, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -22.0 }, 'jktBrandSign', sh => {
-      sh.vertexShader = rep(sh.vertexShader, '#include <common>', `#include <common>
-        uniform sampler2D uBldgOccTex; uniform float uBldgOccOn;
-        attribute vec2 aBrandCell; attribute float aBrandFid;
-        flat varying vec4 vBrandOcc;`);
-      sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
-        float _bf = smoothstep(0.58, 1.08, uPpm);
-        #ifdef USE_INSTANCING
-        vec2 _bXZ = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xz;
-        _bf *= (1.0 - smoothstep(uCullR * 0.76, uCullR * 1.04, length(_bXZ - uCamXZ)));
-        #endif
-        bool _modCulled = (_bf < 0.03);
-        if (_modCulled) transformed = vec3(0.0);
-        else transformed.xy *= _bf;
-        if (uBldgOccOn > 0.5 && aBrandFid >= 0.0) {
-          int _bfid = clamp(int(floor(aBrandFid + 0.5)), 0, 262143);
-          vBrandOcc = texelFetch(uBldgOccTex, ivec2(_bfid & 511, _bfid >> 9), 0);
-        } else {
-          vBrandOcc = vec4(0.5, 0.5, 0.5, 1.0);
-        }`);
-      sh.vertexShader = rep(sh.vertexShader, '#include <logdepthbuf_vertex>', `if (_modCulled) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
-        #include <logdepthbuf_vertex>`);
-      modBiasV(sh, 0.098);
-      sh.vertexShader = rep(sh.vertexShader, '#include <uv_vertex>', `#include <uv_vertex>
-        #ifdef USE_MAP
-        // Exact safe-interior UV crop matching 512x256 cell gutter (padX=16px -> [17..495]/512, padY=8px -> [9..247]/256):
-        // zero border chopping AND zero mipmap bleed from neighboring atlas slots!
-        vMapUv = vec2((0.0332 + vMapUv.x * 0.9336 + aBrandCell.x) * ${uStep}, (0.0352 + vMapUv.y * 0.9297 + aBrandCell.y) * ${vStep});
-        #endif`);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nflat varying vec4 vBrandOcc;');
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        float _farBr = 1.0 - smoothstep(0.55, 1.45, uPpm);
-        roughnessFactor = mix(mix(0.30, 0.14, wetAt(vWPos.xz) * 0.55), 0.52, _farBr * 0.65);`);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        { float luma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-          float nGain = mix(0.88, 0.44, smoothstep(0.32, 0.78, luma));
-          float _brAb = floor(clamp(vBrandOcc.a, 0.0, 1.0) * 255.0 + 0.5);
-          float _brAlive = _brAb < 0.5 ? 0.0 : (_brAb >= 64.5 ? 1.0 : 0.28);
-          float _brLive = _brAb < 254.5 ? _brAlive * mix(0.55, 1.28, clamp(vBrandOcc.b, 0.0, 1.0)) : 1.0;
-          totalEmissiveRadiance += min(diffuseColor.rgb * mix(0.12, nGain * _brLive, smoothstep(0.06, 0.72, uNight)), vec3(0.96)); }`);
-    });
 
     const mats = { conc: matConc, metal: matMetal, win: matWin, shopWin: matShopWin, prop: matProp, siteSurf: matSiteSurf };
     const brandCfg = { mat: bMat, cols: BRAND_COLS, rows: BRAND_ROWS };
@@ -696,12 +857,28 @@ export function initFacadeModules(ctx) {
       const k = gx + ',' + gz;
       let cell = macroCells.get(k);
       if (!cell) {
-        cell = { gx, gz, builder: new CellGeometryBuilder(PRE) };
+        cell = { gx, gz, builder: new CellGeometryBuilder(PRE, null, ctx) };
         macroCells.set(k, cell);
       }
       emitBuildingMacro(B, cell.builder, macroEnv);
       while (mastOwners.length < MAST.length) mastOwners.push((ctx.BID.get(B.r.id) ?? -1) + 1);
       macroCount++;
+    }
+
+    // Mount the existing cemetery, school and residential site assemblies. The
+    // real atlas has no source-backed input for generic RPTRA/PKL/parking sets.
+    if (!ctx.CFG?.mobileLite) {
+      const getMacroCellBuilder = (wx, wz) => {
+        const gx = Math.floor(wx / MACRO_CELL), gz = Math.floor(wz / MACRO_CELL);
+        const k = gx + ',' + gz;
+        let cell = macroCells.get(k);
+        if (!cell) {
+          cell = { gx, gz, builder: new CellGeometryBuilder(PRE, null, ctx) };
+          macroCells.set(k, cell);
+        }
+        return cell.builder;
+      };
+      ctx._openEnvStats = emitAtlasSiteEnvironments(ctx, LIST, getMacroCellBuilder);
     }
 
     const macroScope = ctx.resources?.createScope?.('placeMacro') || null;
@@ -783,8 +960,13 @@ export function initFacadeModules(ctx) {
     } : null;
     const parcelOut = ctx.PARCEL_ASSETS?.meta?.outputs;
     const worldRev = parcelOut?.['public/compiled/world-canonical.json.gz'] || parcelOut?.['public/compiled/world.json.gz'] || assetManager.manifest?.manifestHash || 'v1';
+    const _qsFm = typeof location !== 'undefined' ? (location.search || '') : '';
+    const _csModeKey = (/[?&]legacyProcedural=1/.test(_qsFm) ? 'legp1' : 'csp1')
+      + '_' + (/[?&]legacyClutter=1/.test(_qsFm) ? 'legc1' : 'csc1')
+      + (/[?&]zoning=1/.test(_qsFm) ? '_zon1' : '');
+    const PLACE_EMITTER_REV = 'sandbox27_cleanslate_zero_roadside_clutter';
     const placeCellCache = !ctx.CFG?.mobileUltra
-      ? createPlaceCellCache(`${worldRev}_${useSites ? Object.keys(cohort?.pages || {}).length : 0}`)
+      ? createPlaceCellCache(`${worldRev}_${PLACE_EMITTER_REV}_${_csModeKey}_resgrammar1_keepout1_atlas-only1_${cohort?.key?.slice(0, 16) || 'base'}_${useSites ? Object.keys(cohort?.pages || {}).length : 0}${FACADE_GRAMMAR_PILOT ? '_facadegrammar1' : ''}`)
       : null;
     const streamer = new PlaceStreamer(ctx, {
       cellSize: 210,
@@ -798,6 +980,7 @@ export function initFacadeModules(ctx) {
     });
     streamer.indexBuildings(LIST);
     try { hydrateCitywideBuildingPortals(ctx, LIST, parcelStore); } catch (e) { console.warn('[PORTALS] hydrate skipped:', e); }
+    try { ctx.spatialAwareness?.hydrateFromWorld?.(ctx); } catch (e) { console.warn('[SPATIAL] post-portal hydrate skipped:', e); }
     ctx.resources?.createScope?.('place-stream')?.trackCleanup?.(() => {
       streamer.disposeAll();
       if (ctx.placeStreamer === streamer) ctx.placeStreamer = null;
@@ -894,6 +1077,17 @@ const GB_ATTRIBUTES = [
   ['i','aInfo',4], ['f','aFloor',1], ['m','aMeta',4],
 ];
 class GB {
+  // Each initialized world has its own GB class. A suspended replay still
+  // owns its arrays; only the last completed replay may leave a spare.
+  static acquireReplay() {
+    const gb = GB.spare ?? new GB();
+    GB.spare = null;
+    gb._cnt = 0;
+    gb.meta = [0, 0, -1, 0];
+    gb._replay = true;
+    return gb;
+  }
+
   constructor(initCap = 1024) {
     // Always pack unit normals & tangents into normalized Int8Array (-75% normal/tangent VRAM & RAM on Desktop + Mobile!)
     const mPack = true;
@@ -1026,7 +1220,7 @@ class GB {
     for (const [key, name, stride] of GB_ATTRIBUTES) {
       const src = this[key];
       let arr = src;
-      if (n !== this._cap) {
+      if (n !== this._cap || this._replay) {
         if (batch >= n) arr = src.slice(0, n * stride);
         else {
           arr = new src.constructor(n * stride);
@@ -1037,7 +1231,7 @@ class GB {
         }
       }
       g.setAttribute(name, new THREE.BufferAttribute(arr, stride, this._mPack && (key === 'n' || key === 't')));
-      this[key] = null;
+      if (!this._replay) this[key] = null;
     }
     if (n <= batch) {
       ctx.sanitizeGeometry(g);
@@ -1064,6 +1258,7 @@ class GB {
       sphere.radius = Math.sqrt(r2);
     }
     if (dropNonPickCpu) attachCpuDropOnUpload(g, false);
+    if (this._replay && this._cap <= 262144) GB.spare = this;
     return g;
   }
 }

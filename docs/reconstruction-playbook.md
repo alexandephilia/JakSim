@@ -4,6 +4,8 @@ Read this playbook before editing `src/world/landmarks/`, `src/world/buildings/`
 
 "Building detailing" is **never** facade-only. Every edited building, parcel, complex, or corridor must work across **6 coupled spatial scales** and double as an **actable environment** for the unified living-world simulation (valid portals, setbacks, parking bays, sidewalks, affordances, and disaster-ready meshes).
 
+For material, facade and site edits follow [citywide rendering](jaksim-contract.md#citywide-rendering). Submit the close and district views of the same parcel with [render costs](perf/citywide-rendering.md). Keep entrances, damage ownership and contact points consistent across detail levels.
+
 ## 1. Continuous Six-Stage Workflow
 
 Execute all 6 stages continuously end-to-end without splitting into artificial waves or stopping mid-way for approval:

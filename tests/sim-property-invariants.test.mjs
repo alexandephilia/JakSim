@@ -9,12 +9,15 @@
  *   4. SimCity Building Archetype Enrichment (94.9% generic OSM `t="yes"` -> actionable SimCity roles)
  */
 import test from 'node:test';
+import { prepareCompoundAccess } from '../src/world/arch/compound-access.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
 
 import { initMath } from '../src/core/math.js';
+import {createVehicleSnapshot} from '../src/sim/vehicle-snapshot.js';
+import {createLocalCrowdNavigator, VEH_STRIDE} from '../src/sim/local-crowd-nav.js';
 import { initTraffic } from '../src/sim/traffic.js';
 import { repairPetojoRoadSeams } from '../src/world/roads.js';
 import { createNavWorldTiles } from '../src/sim/nav-world-tiles.js';
@@ -142,6 +145,7 @@ test('Property 3: Real world.json.gz Full-City Traffic holds 0 Dijkstra spikes, 
   const pts2 = a => { const out = new Array(a.length / 2); for (let i = 0; i < out.length; i++) out[i] = [a[2 * i] * Qd, a[2 * i + 1] * Qd]; return out; };
   const DX = Object.fromEntries(WORLD_DATA.filter(r => ['sigMeta', 'sig', 'turnRest', 'xw', 'xwMeta', 'stop'].includes(r.k)).map(r => [r.k, r]));
   const rawR = WORLD_DATA.filter(r => r.k === 'r').map(r => ({ ...r }));
+  prepareCompoundAccess(rawR, Qd);
   repairPetojoRoadSeams(rawR, Qd);
   const ortho = new THREE.OrthographicCamera(-500, 500, 320, -320, 1, 12000);
   ortho.zoom = 2.0; ortho.updateProjectionMatrix();
@@ -188,6 +192,7 @@ test('Property 3: Real world.json.gz Full-City Traffic holds 0 Dijkstra spikes, 
   const steady = times.slice(60).sort((a, b) => a - b);
   const medianMs = steady[Math.floor(steady.length / 2)];
   const p95Ms = steady[Math.floor(steady.length * 0.95)];
+  t.diagnostic(`traffic median/p95 ${medianMs.toFixed(2)}/${p95Ms.toFixed(2)} ms`);
   const audit = globalThis.window.__tollTrafficAudit();
 
   assert.equal(audit.vehicleLedger.dynamicHubRebuilds, 0, 'normal city flow must trigger 0 main-thread Dijkstra hub rebuild spikes');
@@ -199,11 +204,25 @@ test('Property 3: Real world.json.gz Full-City Traffic holds 0 Dijkstra spikes, 
   assert.ok(audit.laneConnectors.odPlansBuilt > 0, `expected Cities: Skylines OD multi-edge route plans built (got ${audit.laneConnectors.odPlansBuilt})`);
   assert.equal(audit.trafficEvents.activeAccidents + audit.trafficEvents.activeMogok + audit.trafficEvents.activeRoadwork + audit.trafficEvents.activeSirens, 0, 'retired accident/mogok/roadwork/siren gimmicks must remain 0');
   assert.equal(audit.spbu.activeInSpbu, 0, 'retired SPBU fueling state machine must remain 0');
+  const crowd=createLocalCrowdNavigator({maxAgents:1,useWorker:false});
+  const snapshot=createVehicleSnapshot(ctx,crowd);
+  snapshot.publish();
+  const {vehCount,vehData}=crowd.obstacles;
+  assert.equal(vehCount,ctx.VEH.filter(v=>v.e?.pl && !v._wreck && !v._absorbedByVoid).length);
+  assert.ok(vehCount>320);
+  for(let i=0;i<vehCount;i++){
+    const o=i*VEH_STRIDE;
+    assert.ok(Number.isFinite(vehData[o+1]+vehData[o+2]+vehData[o+3]));
+    assert.ok(Math.abs(Math.hypot(vehData[o+6],vehData[o+7])-1)<.01);
+    assert.ok(vehData[o+8]>vehData[o+9] && vehData[o+9]>0);
+  }
+  t.diagnostic('Live vehicle bodies indexed: '+vehCount);
+  crowd.dispose();
   assert.ok(medianMs < 11.0, `steady stepTraffic median (${medianMs.toFixed(2)} ms) regressed vs pre-split 14.66 ms baseline`);
   assert.ok(p95Ms < 29.0, `steady stepTraffic p95 (${p95Ms.toFixed(2)} ms) regressed vs pre-split 33.42 ms baseline`);
 });
 
-test('Property 4: Real world.json.gz Gambir 420-Human 15s Property Soak holds 8/8 invariants with 0 rubber-banders', () => {
+test('Property 4: Real world.json.gz Gambir 420-Human 15s Property Soak holds 8/8 invariants with 0 rubber-banders', t => {
   const arr = JSON.parse(gunzipSync(readFileSync('public/compiled/world.json.gz')));
   const q = arr[0].q || 0.5;
   const pts2 = flat => { const out = []; for (let i = 0; i < flat.length; i += 2) out.push([flat[i] * q, flat[i + 1] * q]); return out; };
@@ -230,6 +249,8 @@ test('Property 4: Real world.json.gz Gambir 420-Human 15s Property Soak holds 8/
     localCrowdNav: null, presenter: null, PED_SPATIAL: null, population: 420,
   });
 
+  assert.equal(pedSys.PEDS.length, 420);
+  assert.equal(pedSys.PEDS.filter(h => h.active).length, 420);
   const prevDx = new Float32Array(420), prevDz = new Float32Array(420);
   const reversals = new Uint32Array(420);
   const t0 = performance.now();
@@ -250,9 +271,11 @@ test('Property 4: Real world.json.gz Gambir 420-Human 15s Property Soak holds 8/
     }
   }
   const avgMs = (performance.now() - t0) / 300;
+  t.diagnostic(`420 pedestrians mean ${avgMs.toFixed(2)} ms/tick`);
   let rubberBanders = 0;
   for (let i = 0; i < 420; i++) if (reversals[i] >= 3) rubberBanders++;
   const audit = pedSys.getAudit();
+  assert.equal(pedSys.PEDS.filter(h => h.active).length, 420);
 
   assert.equal(audit.invariantsPassed, '8/8', `expected 8/8 pedestrian invariants (got ${audit.invariantsPassed})`);
   assert.equal(audit.buswayIntrusions, 0);

@@ -66,3 +66,11 @@ Aerial acquisition dates unknown. Compare both local map packs with
 The checks validate footprint anchors, sampled street gaps, roofs and
 supported planting; they do not validate NPC routing, property lines,
 live signage for every tenant or final-year Street View coverage.
+
+## Sungai Gerong parking surface seam
+
+Both runtime atlases map the closed at-grade `w1486136900` `service=parking_aisle` north of Sungai Gerong. [Esri aerial z19](https://services.arcgisonline.com/arcgis/rest/services/World_Imagery/MapServer/tile/19/271190/417714) shows parking and continuous gray paved cover inside the aisle. No current parcel line, stall count or exact asphalt composition is established. The terrain now inherits the ordinary existing service-road binder inside the source loop instead of treating it as open-lot grass; the road mesh still owns the live edges. No stalls, props or route area are created. Mapped green, buildings and carved terrain veto the visual assignment. A separate pale paved yard at `w482147027` (Parkir All Seasons) remains intact: [its aerial](https://services.arcgisonline.com/arcgis/rest/services/World_Imagery/MapServer/tile/19/271192/417714) supports the light cover, not conversion to grass or removal.
+
+## Plaju / Sungai Gerong tree tiles
+
+At the local Dukuh close camera (`-658,1855,13,0.55,0`), the bright green square beneath the palm near pixel (595,427) projects to roughly x = −635..−625, z = 1864..1874. Its dimensions and world-axis edges match the Thamrin CFD vegetation scatter's 10.2 × 10.2 m box, not a surveyed lawn. The three checked pixels, including plots behind the houses and beside the parking approach, have no corresponding land-cover area in either atlas. The scatter for this sector now places the same seeded trees and shrubs without inventing a second ground surface. This does not establish each private yard's true paving or vegetation. Mapped parks, road/parking edges, rooftop gardens, the underlying terrain and water polygons are not part of the change. The turquoise rectangles in the separate Kwitang camera are documented [here](kebon-sirih-kwitang-forecourt.md); they have a different owner.

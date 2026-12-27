@@ -20,9 +20,18 @@ export const LANE = [[-4022, -1651.5], [-4115.5, -1648], [-4226, -1643.5], [-429
 export const GATES = { trisaktiWest: [-4308.5, -1671.8], untarWest: [-4303.5, -1591], untarSouth: [-4112.5, -1561.5] };
 /* Ground already dressed by grogol-trisakti-untar.js and roxy-grogol.js */
 export const DRESSED = [[-4250, -4221, -1786, -1724], [-4220, -4156, -1838, -1772], [-4269, -4251, -1773, -1757], [-4294, -4221, -1752, -1699], [-3960, -3868, -1866, -1726], [-3943, -3863, -1934, -1906], [-4292, -4226, -1608, -1556], [-4190, -4112, -1613, -1589], [-4320, -4298, -1705, -1660], [-4198, -4146, -1843, -1826], [-3592, -3540, -1883, -1800], [-3532, -3490, -1886, -1810], [-3483, -3412, -1891, -1820], [-3412, -3350, -1893, -1770], [-3310, -3222, -1893, -1780], [-3712, -3594, -1873, -1756], [-3760, -3718, -1872, -1800], [-3815, -3778, -1874, -1820], [-4132, -4107, -1846, -1838], [-3695, -3684, -1957, -1943], [-3630, -3615, -1962, -1947], [-3549, -3532, -1967, -1951], [-3517, -3479, -1969, -1953], [-3830, -3745, -1872, -1845]];
-const GROGOL = { x: [-4330, -3190], z: [-1978, -1545] }, ZONE = GROGOL;
+export const GROGOL = { x: [-4330, -3190], z: [-1978, -1545] }, ZONE = GROGOL;
 
-export const inPoly = (W, x, z) => { let c = false; for (let i = 0, j = W.length - 1; i < W.length; j = i++) { const [xi, zi] = W[i], [xj, zj] = W[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; };
+export function inPoly(W, x, z) {
+  let inside = false, prev = W[W.length - 1];
+  for (let i = 0; i < W.length; i++) {
+    const p = W[i];
+    if ((p[1] > z) !== (prev[1] > z) &&
+        x < (prev[0] - p[0]) * (z - p[1]) / (prev[1] - p[1]) + p[0]) inside = !inside;
+    prev = p;
+  }
+  return inside;
+}
 /* Same answer as polys.some(W => inPoly(W, x, z)) without testing every polygon. inPoly can only be true inside a
    polygon's closed bounding box (outside it no edge straddles z, or x is past every crossing, or the crossings pair up),
    so only polygons whose box covers the query cell are tested. Polygons with a non-finite box are always tested.
@@ -53,18 +62,34 @@ const segD = (x, z, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], t = Mat
 
 /* Distance lookups over nearby segments; roads subtract their half width */
 export function clearance(roads, blds, ZONE = GROGOL) {
-  const C = 24, grid = new Map(), key = (i, j) => i * 4096 + j, R = 24;
+  const C = 24, walls = new Map(), streets = new Map(), key = (i, j) => i * 4096 + j, R = 24;
   const add = (a, b, w, isB) => {
     const x0 = Math.min(a[0], b[0]) - R, x1 = Math.max(a[0], b[0]) + R, z0 = Math.min(a[1], b[1]) - R, z1 = Math.max(a[1], b[1]) + R;
     if (x1 < ZONE.x[0] - 40 || x0 > ZONE.x[1] + 40 || z1 < ZONE.z[0] - 40 || z0 > ZONE.z[1] + 40) return;
-    for (let i = Math.floor(x0 / C); i <= Math.floor(x1 / C); i++) for (let j = Math.floor(z0 / C); j <= Math.floor(z1 / C); j++) { const k = key(i, j); (grid.get(k) || grid.set(k, []).get(k)).push([a, b, w, isB]); }
+    const grid = isB ? walls : streets;
+    const segment = { a, b, w, left: Math.min(a[0], b[0]), right: Math.max(a[0], b[0]), top: Math.min(a[1], b[1]), bottom: Math.max(a[1], b[1]) };
+    for (let i = Math.floor(x0 / C); i <= Math.floor(x1 / C); i++) for (let j = Math.floor(z0 / C); j <= Math.floor(z1 / C); j++) {
+      const k = key(i, j);
+      (grid.get(k) || grid.set(k, []).get(k)).push(segment);
+    }
   };
   for (const r of roads) for (let i = 1; i < r.l.length; i++) add(r.l[i - 1], r.l[i], r.w / 2, false);
   const near = blds.filter(l => l.some(p => p[0] > ZONE.x[0] - 60 && p[0] < ZONE.x[1] + 60 && p[1] > ZONE.z[0] - 60 && p[1] < ZONE.z[1] + 60));
   for (const l of near) l.forEach((a, i) => add(a, l[(i + 1) % l.length], 0, true));
   const inBld = polyIndex(near, 32, true);
-  const gap = (x, z, isB) => { let d = R; for (const [a, b, w, t] of grid.get(key(Math.floor(x / C), Math.floor(z / C))) || []) if (t === isB) d = Math.min(d, segD(x, z, a, b) - w); return d; };
-  return { road: (x, z) => gap(x, z, false), bld: (x, z) => inBld(x, z) ? -1 : gap(x, z, true) };
+  function gap(x, z, grid) {
+    const segments = grid.get(key(Math.floor(x / C), Math.floor(z / C)));
+    if (!segments) return R;
+    let d = R;
+    for (const s of segments) {
+      // Even the nearest point in the segment's box cannot improve this gap.
+      const r = d + s.w;
+      if (x < s.left - r || x > s.right + r || z < s.top - r || z > s.bottom + r) continue;
+      d = Math.min(d, segD(x, z, s.a, s.b) - s.w);
+    }
+    return d;
+  }
+  return { road: (x, z) => gap(x, z, streets), bld: (x, z) => inBld(x, z) ? -1 : gap(x, z, walls) };
 }
 
 /* roads: {w, c, n, l}; blds: outer rings */

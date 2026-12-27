@@ -18,6 +18,70 @@ const _atA = [0, 0, 1, 0];
 const _atB = [0, 0, 1, 0];
 const _atArc = [0, 0, 1, 0];
 
+import {entersUTurn} from './uturn.js';
+
+export function ringContinuation(from,to){
+  return !!(from?._isRoundaboutRing && to?._isRoundaboutRing && from!==to &&
+    from.lanes.length===to.lanes.length && !entersUTurn(from,to));
+}
+
+// LHT: a vehicle leaving from an inner lane sweeps across outer traffic.
+// Check both orders of arrival, including transitions earlier in this tick.
+export function ringForkBlocker(v,to,dimensions){
+  const from=v.e;
+  if(!from._isRoundaboutRing || from.lanes.length<2 || from.out.length<2)return null;
+  for(const branch of from.out){
+    if(!!branch._isRoundaboutRing===!!to._isRoundaboutRing)continue;
+    for(const queue of branch.veh){
+      for(const other of queue){
+        if(other.prevE!==from || other===v)continue;
+        const crossing=to._isRoundaboutRing?v.lane<=other.prevLane:other.prevLane<=v.lane;
+        if(crossing && other.s<from.lanes.length*from.lw+dimensions[other.type].rear)return other;
+      }
+    }
+  }
+  return null;
+}
+
+// A busway cutting across a ring shares a node with it. The conflict starts
+// at the outer curb, well before either centreline reaches that node.
+export function ringCrossingHold(v,dimensions){
+  const e=v.e, target=v.nx;
+  if(!target || !(e.bus || e._isRoundaboutRing) || !target._inEdges)return null;
+  for(const other of target._inEdges){
+    if(other===e || other.b!==e.b || !(e.bus?other._isRoundaboutRing:other.bus))continue;
+    const a=e.pl.p,b=other.pl.p;
+    const dx=a.at(-1)[0]-a.at(-2)[0],dz=a.at(-1)[1]-a.at(-2)[1];
+    const ux=b.at(-1)[0]-b.at(-2)[0],uz=b.at(-1)[1]-b.at(-2)[1];
+    const sin=Math.abs(dx*uz-dz*ux)/(Math.hypot(dx,dz)*Math.hypot(ux,uz));
+    if(!(sin>.25))continue;
+    const extent=(other.r.w+e.r.w*Math.sqrt(1-sin*sin))*.5/sin+.7;
+    const stop=e.pl.L-extent-dimensions[v.type].front;
+    if(stop<0 || v.s>stop)continue;
+    const crossExtent=(e.r.w+other.r.w*Math.sqrt(1-sin*sin))*.5/sin+.7;
+    // Do not let a following bus inherit its leader's crossing while the
+    // ring waits at the curb. A stopped ring queue needs room to restart.
+    let queued=null;
+    for(const lane of other.veh)for(const o of lane){
+      const remaining=other.pl.L-o.s-dimensions[o.type].front-crossExtent;
+      if(remaining<0 || (e.bus && remaining<=o.v*1.5 && o.v>.5))return {stop,blocker:o.uid};
+      if(e.bus && remaining<4 && !o._wreck && o.nx?._isRoundaboutRing)queued=o;
+    }
+    if(queued){
+      for(const lane of e.veh)for(const lead of lane){
+        if(lead!==v && lead.s>stop)return {stop,blocker:queued.uid};
+      }
+      for(const out of e.out)for(const lane of out.veh)for(const lead of lane){
+        if(lead.prevE===e && lead.s<extent+dimensions[lead.type].rear+6)return {stop,blocker:queued.uid};
+      }
+    }
+    for(const out of other.out)for(const lane of out.veh)for(const o of lane){
+      if(o.prevE===other && o.s<crossExtent+dimensions[o.type].rear)return {stop,blocker:o.uid};
+    }
+  }
+  return null;
+}
+
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
@@ -32,6 +96,7 @@ export function createJunctionLaneConnectorSystem({
   evalHermiteTurnInto,
   evalUTurnBulbInto,
   canUseEdge,
+  plannedTurn,
   TURN_STRAIGHT = 0,
   TURN_LEFT = 1,
   TURN_RIGHT = 2,
@@ -43,7 +108,7 @@ export function createJunctionLaneConnectorSystem({
   let _odPlansBuilt = 0;
 
   /* Reusable A* scratch buffers (zero GC per route plan!) */
-  const _openEdge = new Int32Array(256);
+  const _openEdge = new Float64Array(256);
   const _openF = new Float64Array(256);
   const _gScore = new Map();
   const _cameFrom = new Map();
@@ -59,6 +124,7 @@ export function createJunctionLaneConnectorSystem({
     const toN = toE?.lanes?.length || 1;
     if (toN <= 1) return 0;
     const fromN = fromE?.lanes?.length || 1;
+    if(ringContinuation(fromE,toE))return fromLane;
     if (turnKind === TURN_LEFT) return 0;
     if (turnKind === TURN_RIGHT || turnKind === TURN_UTURN) return toN - 1;
     if (fromN <= 1) return 0;
@@ -87,7 +153,7 @@ export function createJunctionLaneConnectorSystem({
     const turnDot = clamp(t0x * stx + t0z * stz, -1, 1);
     const turnChord = Math.hypot(s0x - p0x, s0z - p0z);
     const dyStart = Math.abs(s0y - p0y);
-    const isUTurn = Boolean(forceUTurn || turnDot < -0.72 || toE === fromE.uTurn || toE._isUTurnLink || fromE._isUTurnLink);
+    const isUTurn = Boolean(forceUTurn || turnDot < -0.72 || entersUTurn(fromE,toE) || (fromE._isUTurnLink && !fromE._uTurnApproaches));
     const turnKind = isUTurn ? TURN_UTURN : classifyTurnKind(t0x, t0z, stx, stz);
     const needArc = (turnDot < 0.94 || isUTurn || turnChord > 0.72 || dyStart > 0.14) && turnChord < 64.0 && toE.pl.L >= 0.45;
 
@@ -169,7 +235,7 @@ export function createJunctionLaneConnectorSystem({
         if (!toE || !toE.lanes?.length) continue;
         laneAtPropInto(e, 0, e.pl.L, _atA);
         laneAtPropInto(toE, 0, 0, _atB);
-        const tk = (toE === e.uTurn || toE._isUTurnLink)
+        const tk = entersUTurn(e,toE)
           ? TURN_UTURN
           : classifyTurnKind(_atA[2], _atA[3], _atB[2], _atB[3]);
         const fromL = tk === TURN_LEFT ? 0 : (tk === TURN_RIGHT || tk === TURN_UTURN ? fromN - 1 : 0);
@@ -196,11 +262,13 @@ export function createJunctionLaneConnectorSystem({
     _cameFrom.clear();
 
     let openN = 1;
-    _openEdge[0] = startEdge.i;
+    const stride=edges.length;
+    const startKey=startEdge.i+stride*(plannedTurn?.initial?.(opts.driver,startEdge)??0);
+    _openEdge[0] = startKey;
     _openF[0] = Math.hypot(destX - startEdge.midX, destZ - startEdge.midZ) / 14.0;
-    _gScore.set(startEdge.i, 0);
+    _gScore.set(startKey, 0);
 
-    let bestEdgeId = startEdge.i;
+    let bestKey = startKey;
     let bestDist = Math.hypot(destX - startEdge.midX, destZ - startEdge.midZ);
     let expanded = 0;
 
@@ -210,27 +278,29 @@ export function createJunctionLaneConnectorSystem({
       for (let k = 1; k < openN; k++) {
         if (_openF[k] < bestF) { bestF = _openF[k]; bestSlot = k; }
       }
-      const curId = _openEdge[bestSlot];
+      const curKey = _openEdge[bestSlot];
+      const curId=curKey%stride,token=Math.floor(curKey/stride);
       openN--;
       if (bestSlot < openN) {
         _openEdge[bestSlot] = _openEdge[openN];
         _openF[bestSlot] = _openF[openN];
       }
       const curE = edges[curId];
-      if (!curE || !curE.out || !curE.out.length) continue;
+      if (!curE) continue;
       expanded++;
 
-      const curG = _gScore.get(curId) ?? 0;
+      const curG = _gScore.get(curKey) ?? 0;
       const dCur = Math.hypot(destX - curE.midX, destZ - curE.midZ);
-      if (dCur < bestDist && curId !== startEdge.i) {
+      if (curE.out?.length && dCur < bestDist && curId !== startEdge.i) {
         bestDist = dCur;
-        bestEdgeId = curId;
+        bestKey = curKey;
       }
       if (dCur <= goalRadiusM && curId !== startEdge.i) {
-        bestEdgeId = curId;
+        bestKey = curKey;
         break;
       }
 
+      if (!curE.out?.length) continue;
       const hubHint = (vehicleLedger && dCur > 220 && vehType !== 'bus')
         ? vehicleLedger.getDirectedNextEdge(curId, destX, destZ, vehType)
         : -1;
@@ -240,10 +310,11 @@ export function createJunctionLaneConnectorSystem({
 
       for (let oi = 0; oi < curE.out.length; oi++) {
         const nx = curE.out[oi];
-        if (!nx || nx._cut || !canUseEdge(vehType, nx)) continue;
+        if (!nx || nx._cut || !canUseEdge(vehType,nx,opts.purpose,curE)) continue;
+        if (plannedTurn && !plannedTurn(opts.driver,vehType,curE,nx,_cameFrom,edges,token)) continue;
         nx.pl.atInto(Math.min(0.5, nx.pl.L), _atB);
         const dot = tx * _atB[2] + tz * _atB[3];
-        if (dot < -0.65 && !nx._isUTurnLink && !curE.isAlley && !nx.isAlley && curE.out.length > 1) continue;
+        if (dot < -0.65 && !entersUTurn(curE,nx) && !curE.isAlley && !nx.isAlley && curE.out.length > 1) continue;
 
         const dNx = Math.hypot(destX - nx.midX, destZ - nx.midZ);
         const spdPrior = nx.isToll ? 16.5 : nx.isArtery ? 11.5 : nx.bus ? 11.0 : nx.r?.c === 'service' ? 4.5 : 8.2;
@@ -258,40 +329,51 @@ export function createJunctionLaneConnectorSystem({
         if (vehType === 'bus' && !nx.bus && curE.bus) stepCost += 35.0;
 
         const candG = curG + stepCost;
-        const prevG = _gScore.get(nx.i);
+        const nextKey=nx.i+stride*(plannedTurn?.advance?.(token,curE,nx)??0);
+        const prevG = _gScore.get(nextKey);
         if (prevG === undefined || candG < prevG) {
-          _gScore.set(nx.i, candG);
-          _cameFrom.set(nx.i, curId);
+          if(openN>=_openEdge.length)continue;
+          _gScore.set(nextKey, candG);
+          _cameFrom.set(nextKey, curKey);
           const f = candG + dNx / 13.5;
-          if (openN < _openEdge.length) {
-            _openEdge[openN] = nx.i;
-            _openF[openN] = f;
-            openN++;
-          }
+          _openEdge[openN] = nextKey;
+          _openF[openN] = f;
+          openN++;
         }
       }
     }
 
-    if (bestEdgeId === startEdge.i) return false;
+    if (bestKey === startKey) return false;
 
     const rev = [];
-    let walk = bestEdgeId;
+    let walk = bestKey;
     let guard = 0;
-    while (walk !== undefined && walk !== startEdge.i && guard < maxHops + 8) {
+    while (walk !== undefined && walk !== startKey && guard < _cameFrom.size) {
       rev.push(walk);
       walk = _cameFrom.get(walk);
       guard++;
     }
-    if (!rev.length) return false;
+    if (!rev.length || walk!==startKey) return false;
     rev.reverse();
     if (rev.length > maxHops) rev.length = maxHops;
 
     plan.ids.length = 0;
-    for (let i = 0; i < rev.length; i++) plan.ids.push(rev[i]);
+    let from=startEdge,fromKey=startKey;
+    for (const key of rev) {
+      const id=key%stride;
+      const to=edges[id];
+      if(plannedTurn && !plannedTurn(opts.driver,vehType,from,to,_cameFrom,edges,Math.floor(fromKey/stride))){
+        plan.ids.length=0;
+        return false;
+      }
+      plan.ids.push(id);
+      from=to;
+      fromKey=key;
+    }
     plan.idx = 0;
     plan.destX = destX;
     plan.destZ = destZ;
-    plan.goalEdgeId = bestEdgeId;
+    plan.goalEdgeId = bestKey%stride;
     _odPlansBuilt++;
     return true;
   }
@@ -304,7 +386,32 @@ export function createJunctionLaneConnectorSystem({
     };
   }
 
+  // On a bend shorter than the articulated vehicle, the cab can change edges
+  // while its trailer still sweeps the neighbouring lane. Use the live queues,
+  // not the camera-dependent pose snapshots or a separate reservation timer.
+  function articulatedBlocker(v, link, lane, dimensions) {
+    if (!link._isLink || link.veh.length < 2 || (v.type !== 'container' && v.type !== 'bus') ||
+        link.pl.L >= dimensions[v.type].len) return null;
+    const turn = getConnector(v.e, v.lane, link, lane);
+    if (!turn || turn.turnDot >= 0.94) return null;
+    for (const queue of link.veh) {
+      for (const other of queue) {
+        if (other !== v && (other.type === 'container' || other.type === 'bus')) return other;
+      }
+    }
+    for (const next of link.out) {
+      for (const queue of next.veh) {
+        for (const other of queue) {
+          if (other.prevE === link && other !== v && (other.type === 'container' || other.type === 'bus') &&
+              other.s < dimensions[other.type].rear) return other;
+        }
+      }
+    }
+    return null;
+  }
+
   return {
+    articulatedBlocker,
     getLegalTargetLane,
     getConnector,
     prebakeAllJunctions,

@@ -226,6 +226,7 @@ test('Executable Sim 3: Unified Rail Station boarding, door-interlock safety, je
 
   for (let tick = 0; tick < 1200; tick++) {
     if (p.st === 'rail_wait') {
+      train.v = train.acc = 0;
       train.doorOpen = 0.95;
       train.doorSpots = [[-1856.0, 1.15, -25.5, 1, 0]];
     } else if (p.st === 'riding_rail') {

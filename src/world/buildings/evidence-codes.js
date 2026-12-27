@@ -10,8 +10,8 @@ export const RES_REASON = Object.freeze({
 });
 export const RES_REASON_NAME = Object.freeze(['', 'district-heuristic', 'rdtr', 'rdtr+size', 'size-over-rdtr', 'gang-over-rdtr']);
 
-// How the RDTR polygon was matched: 0 none, 1 centroid, 2 interior sample.
-export const RDTR_JOIN_NAME = Object.freeze(['none', 'centroid', 'interior']);
+// 1/2 are legacy atlas point matches; 3 confirms usable footprint coverage.
+export const RDTR_JOIN_NAME = Object.freeze(['none', 'centroid', 'interior', 'footprint']);
 
 // Tenant identity provenance (AGENTS.md Hybrid Jakarta rule 2).
 export const TENANT_PROV = Object.freeze({ NONE: 0, VERIFIED: 1, NAMED: 2, SIMULATED: 3 });

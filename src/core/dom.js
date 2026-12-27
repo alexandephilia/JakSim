@@ -52,7 +52,7 @@ export function initDom(ctx) {
   };
   window.addEventListener('error', e => showErr(e.error || e.message));
 
-  const LMAP = { p: 0, d: 0, draw: null };
+  const LMAP = { p: 0, draw: null };
 
   // Split wordmark into layered breathing glyphs without innerHTML
   {
@@ -74,53 +74,18 @@ export function initDom(ctx) {
     }
   }
 
-  const LQUIP = (() => {
-    const L = [
-      'Memuat kemacetan Jakarta…', 'Menyusun polusi Jakarta…', 'Menggali lubang galian yang sama, lagi…', 'Menyalakan klakson di lampu hijau…',
-      'Mengecor jalan yang baru dicor kemarin…', 'Menyebar ojol ngetem di depan stasiun…', 'Memasang baliho di setiap tiang…', 'Menghitung motor lawan arah…',
-      'Memanaskan aspal sampai 40°C…', 'Menyiapkan banjir kiriman dari Bogor…', 'Menunggu TransJakarta "5 menit lagi"…', 'Mengantre KRL jam lima sore…',
-      'Merapikan kabel semrawut di tiang listrik… gagal…', 'Sein kiri, belok kanan…', 'Menambah satu mal lagi di Sudirman…', 'Memasang polisi tidur tiap 10 meter…',
-      'Menyelipkan PKL di trotoar…', 'Mengatur ganjil-genap… pakai pelat kedua…', 'Menyetel AQI ke warna ungu…', 'Membangun flyover yang ujungnya macet juga…',
-      'Mencari parkir di Thamrin…', 'Tukang parkir: "terus… terus… yak!"…', 'Menjadwalkan hujan tepat jam pulang kantor…', 'Mengukur macet dalam satuan episode podcast…',
-      'Menambal jalan pakai aspal sachet…', 'Menyalakan strobo mobil yang buru-buru…', 'Mengusir motor dari jalur busway… sebentar saja…', 'Menyelimuti Monas dengan kabut tipis…',
-      'Menyalakan lampu kantor sampai subuh…', 'Menjadwalkan rapat yang cukup lewat email…', 'Memasang CCTV yang menghadap langit…', 'Menjemur kucing di atas trotoar hangat…',
-      'Mengirim promo ojol jam dua pagi…', 'Memutar dangdut dari angkot sebelah…', 'Memperpanjang antrean kopi kekinian…', 'Lampu merah 3 menit, hijau 10 detik…',
-      'Menderetkan ruko yang semuanya jual pulsa…', 'Mendaftarkan Jakarta ke lomba kota paling sabar…', 'Mengalirkan Ciliwung… dan isinya…', 'Mengecat ulang zebra cross yang tak dihiraukan…',
-      'Memasang "jalan rusak, hati-hati" sejak 2009…', 'Menambah satu lajur, menambah dua ribu mobil…', 'Menyiapkan payung untuk ojek payung…', 'Memadatkan gang senggol…',
-      'Menghitung ulang pohon di trotoar… tinggal sedikit…', 'Mengatur jam berangkat: tetap telat…',
-    ];
-    for (let i = L.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [L[i], L[j]] = [L[j], L[i]];
-    }
-    let k = 0, hid = 0;
-    const el = () => document.getElementById('lquip');
-    const swap = txt => {
-      const e = el(); if (!e) return;
-      e.textContent = txt; e.classList.remove('qin'); void e.offsetWidth; e.classList.add('qin');
-    };
-    const iv = setInterval(() => { if (!document.hidden) swap(L[k++ % L.length]); }, 2400);
-    swap(L[k++]);
-    return {
-      end() {
-        clearInterval(iv);
-        if (!hid) { hid = 1; swap('Jakarta siap. Macetnya juga.'); }
-      },
-    };
-  })();
-
   const applyLoaderDom = (t, p) => {
     const clamped = Math.max(0, Math.min(1, Number(p) || 0));
-    const ltxt = $('#ltxt'), lbar = $('#lbar'), pc = $('#lpct');
-    if (ltxt && t) ltxt.textContent = t;
-    if (lbar) lbar.style.width = (clamped * 100) + '%';
-    if (pc) pc.textContent = clamped >= 1 ? 'OK' : Math.min(99, Math.floor(clamped * 100)) + '%';
+    const ltxt = $('#ltxt'), pc = $('#lpct');
+    // Fractional updates still drive the map, but only repaint changed text.
+    if (ltxt && t && ltxt.textContent !== t) ltxt.textContent = t;
+    const percent = Math.floor(clamped * 100) + '%';
+    if (pc && pc.textContent !== percent) pc.textContent = percent;
     LMAP.p = clamped;
     if (LMAP.draw && !document.hidden) LMAP.draw();
     if (clamped >= 1 && !LMAP.doneAt) {
       LMAP.doneAt = performance.now();
       $('#loader')?.classList.add('done');
-      LQUIP.end();
     }
   };
 
@@ -133,6 +98,7 @@ export function initDom(ctx) {
   };
 
   const tick0 = () => {
+    if (ctx._syncEmitRegion && ctx.yieldStreamSlice) return ctx.yieldStreamSlice();
     if (ctx.loaderPipeline) {
       return ctx.loaderPipeline.yieldTask({ interactive: !!ctx.state.stage1Active });
     }

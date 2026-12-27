@@ -60,6 +60,10 @@ export function attachCpuDropOnUpload(geometry, keepForPicking = false) {
   return geometry;
 }
 
+export function packNormal(v) {
+  return v >= 1 ? 127 : v <= -1 ? -127 : (v * 127 + (v >= 0 ? 0.5 : -0.5)) | 0;
+}
+
 /**
  * Compact static vertex attributes for mobile unified-memory GPUs (iOS Metal / Android Adreno & Mali):
  * - Float32 normal (12B/v) -> normalized Int8Array (3B/v, -75%)
@@ -72,11 +76,8 @@ export function quantizeMobileGeometry(geometry, opts = {}) {
   const nAttr = attrs.normal;
   if (nAttr && nAttr.itemSize === 3 && nAttr.array instanceof Float32Array) {
     const src = nAttr.array, len = src.length;
-    const dst = new Int8Array(len);
-    for (let i = 0; i < len; i++) {
-      const v = src[i];
-      dst[i] = v >= 1 ? 127 : v <= -1 ? -127 : (v * 127 + (v >= 0 ? 0.5 : -0.5)) | 0;
-    }
+    const dst = opts.normalPage ? opts.normalPage(len) : new Int8Array(len);
+    for (let i = 0; i < len; i++) dst[i] = packNormal(src[i]);
     geometry.setAttribute('normal', new THREE.BufferAttribute(dst, 3, true));
   }
   const cAttr = attrs.color;

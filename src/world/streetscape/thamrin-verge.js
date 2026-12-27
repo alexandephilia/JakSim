@@ -1,6 +1,7 @@
 import { sarinahLanding, SARINAH_JPO } from './sarinah-jpo.js';
 import { MRT_PORTAL_NODES } from './mrt-portals-plan.js';
 import { biMarkerSightline } from '../landmarks/bi-sign-site.js';
+import { isCleanSlateRoadside } from '../landmarks/street-lots.js';
 
 // Section limits along the atlas (+z south), not hard-coded parallel curbs.
 // The Jaya parcel, Sarinah landings, forecourt entries and cross streets
@@ -222,13 +223,16 @@ export function thamrinVerge(ctx) {
           return;
         }
       }
+      const cleanRoadside = isCleanSlateRoadside(ctx);
       for (let i=0;i<n;i++) {
         const z=from+(i+.5)*pitch, index=i+Math.round(from)+300;
         slot('tree',z-.32*pitch,.87,1.00,index);
         if (pitch<12) continue;
-        if ((i+n)%3!==1) slot('bed',z,.79,1.95,index);
-        else slot('bench',z,.52,1.19,index);
-        if (i%3===1 || n===1) slot('bin',z+.235*pitch,.4,.61,index);
+        if (!cleanRoadside) {
+          if ((i+n)%3!==1) slot('bed',z,.79,1.95,index);
+          else slot('bench',z,.52,1.19,index);
+          if (i%3===1 || n===1) slot('bin',z+.235*pitch,.4,.61,index);
+        }
         if (i%2===0) slot('lamp',z+.345*pitch,.33,.34,index);
       }
     }
@@ -274,7 +278,7 @@ export function thamrinVerge(ctx) {
       if(tree && available(x,z,1.38,1.45))rows.push({x,z,tree,idx:i});
       // Split beds give irregular rhythm and leave sight lines
       // through to the opposite carriageway. Never span a refuge walk.
-      for(const dz of tree?[-3.9,3.9]:[0]){
+      if (!isCleanSlateRoadside(ctx)) for(const dz of tree?[-3.9,3.9]:[0]){
         const at=profile(z+dz);
         if(!at || at.clear<3.35 || !available(at.median,z+dz,.76,1.96))continue;
         rows.push({x:at.median,z:z+dz,tree:false,idx:i+(dz<0?1:0)});
@@ -290,9 +294,11 @@ export function thamrinVerge(ctx) {
       [-451,-432,396.3,-1],[-417,-382,396.1,-1],[-347,-309,392.9,-1],
       [-607,-566,356.1,1],[-613,-609,380.1,-1],[-598,-590,380.1,-1],[-558,-550,378.2,-1],
     ];
+    const cleanRoadside = isCleanSlateRoadside(ctx);
     for(const [from,to,z,side] of strips) {
       for(let x=from,i=0;x<=to;x+=5.6,i++) {
         const kind=['tree','bench','bed','tree','bin','bed'][i%6];
+        if (cleanRoadside && kind !== 'tree') continue;
         const halfX=kind==='bin'?.6:1.25,halfZ=kind==='bench'?.48:.72;
         if(!available(x,z,halfX,halfZ)) continue;
         bays.push({x,z,side,kind,halfX,halfZ,idx:i});

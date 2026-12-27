@@ -14,6 +14,8 @@
  * Pure ES module (zero Three.js dependency, deterministic).
  */
 import { EVENT_ACTIVE, EVENT_RESOLVING, EVENT_CLEARED } from './world-event-director.js';
+import { findNearestServiceStation } from '../../data/public-facilities-registry.js';
+import { ST_WALK_SURFACE } from '../pedestrian/contracts/states.js';
 
 export const AFF_HELP_PUSH_CAR = 'help_push_car';
 export const AFF_RAIN_SHELTER = 'rain_shelter';
@@ -21,6 +23,26 @@ export const AFF_RAIN_SHELTER = 'rain_shelter';
 export const MOGOK_PUSH_SPEED_MPS = 1.15;
 export const MOGOK_SHOULDER_SLIDE_M = 0.92;
 export const MOGOK_MAX_HELPERS = 2;
+
+// The obstacle remains stamped at the breakdown point until the lane clears.
+// Allow for the entire forward component of the shoulder manoeuvre.
+const PUSH_REAR = 2.5 + MOGOK_SHOULDER_SLIDE_M * 0.35 / 0.48 + 0.1;
+
+function pushPositions(ev, pos) {
+  const d = ev.data;
+  ev.x = pos[0]; ev.z = pos[1];
+  d.tx = pos[2]; d.tz = pos[3];
+  let contacts = 0;
+  for (const slot of d.pushSlots) {
+    slot.x = ev.x - d.tx * PUSH_REAR - d.tz * slot.side;
+    slot.z = ev.z - d.tz * PUSH_REAR + d.tx * slot.side;
+    const h = slot.helper;
+    if (h?.active && h.st === ST_WALK_SURFACE && !h._physActive && !h._disintegrated && !h._absorbedByVoid && !h._inVoidPull &&
+        h.id === slot.id && h._eventTask === AFF_HELP_PUSH_CAR &&
+        Math.hypot(h.x - slot.x, h.z - slot.z) <= 0.18) contacts++;
+  }
+  return contacts;
+}
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -32,41 +54,50 @@ function sampleVehPos(v, out) {
   const s = clamp(v.s || 0, 0, pl.L || 0);
   if (pl.atInto) {
     pl.atInto(s, out);
-    return true;
+    const lat = (v.lat || 0) + (v.laneSlide || 0) + (v._physLat || 0);
+    out[0] += out[3] * lat;
+    out[1] -= out[2] * lat;
+    return Number.isFinite(out[0]) && Number.isFinite(out[1]);
   }
-  const p = pl.p?.[0] || [0, 0];
-  out[0] = p[0]; out[1] = p[1]; out[2] = 1; out[3] = 0;
-  return true;
+  return false;
 }
 
-function pickCandidateCar(ctx, requireWetCurve = false) {
+function ownsVehicle(ev) {
+  const v = ev.data.vehRef;
+  return v && v.uid === ev.data.vehUid && v._worldEvent?.eventId === ev.id;
+}
+
+function reachablePush(ctx, pos) {
+  const hash = ctx.humanSim?.spatialHash, nav = ctx.navWorld;
+  if (!hash || !nav) return true;
+  const x = pos[0] - pos[2] * PUSH_REAR, z = pos[1] - pos[3] * PUSH_REAR;
+  if (!nav.isInCertifiedRegion(x, z)) return false;
+  let reachable = false;
+  hash.forEachNeighbor(x, z, 28, h => {
+    if (!reachable && h.active && h.st === ST_WALK_SURFACE && !h._eventTask &&
+        nav.isSegmentWalkable(h.x, h.z, x, z, false)) reachable = true;
+  });
+  return reachable;
+}
+
+function pickCandidateCar(ctx, rng, requireWetCurve = false) {
   const vehs = ctx?.VEH;
   if (!vehs || !vehs.length) return null;
-  const cx = ctx?.CAM?.cur?.x ?? 0;
-  const cz = ctx?.CAM?.cur?.z ?? 0;
-  const out = [0, 0, 1, 0];
-  let best = null;
-  let bestScore = Infinity;
-  const maxScan = Math.min(vehs.length, 240);
-  const stride = vehs.length > maxScan ? Math.floor(vehs.length / maxScan) : 1;
-
-  for (let i = 0; i < vehs.length; i += stride) {
-    const v = vehs[i];
-    if (!v || v.portal || v._wreck || v._worldEvent || v._rollover) continue;
+  const start = Math.floor(rng() * vehs.length);
+  const maxScan = Math.min(vehs.length, 240), pos = [0, 0, 1, 0];
+  for (let i = 0; i < maxScan; i++) {
+    const v = vehs[(start + i) % vehs.length];
+    if (!v || v.portal || v._wreck || v._worldEvent || v._rollover || v.lcState?.active || v._vehIdx < 0) continue;
     if (v.type !== 'car' && v.type !== 'taxi' && v.type !== 'boxvan') continue;
     if (!v.e || v.e.isToll || v.e._internalJuncId >= 0 || (v.e.pl?.L || 0) < 28) continue;
     if (requireWetCurve) {
-      const curveV = v._nxCurveV ?? 18;
-      if (curveV > 10.5 && (v.v || 0) < 5.5) continue;
+      const curveV = v._nxCurveV;
+      if (!(curveV > 0 && curveV <= 10.5 && v.v > curveV)) continue;
     }
-    if (!sampleVehPos(v, out)) continue;
-    const d = Math.hypot(out[0] - cx, out[1] - cz);
-    if (d < bestScore) {
-      bestScore = d;
-      best = v;
-    }
+    if (v.e.bus || v.s < PUSH_REAR || v.s > v.e.pl.L - 4 || v.s < v._turnArc?.landingS) continue;
+    if (sampleVehPos(v, pos) && (requireWetCurve || reachablePush(ctx, pos))) return v;
   }
-  return best;
+  return null;
 }
 
 function registerLayer1Obstacle(ctx, id, x, z, radiusM = 2.6) {
@@ -103,14 +134,12 @@ export function registerTrafficIncidentHandlers(director) {
       if (active.some((e) => e.type === 'mogok_push')) return false;
       return Boolean(ctx?.VEH?.length >= 8);
     },
-    start: (ev, { ctx, params }) => {
-      const veh = params.veh || pickCandidateCar(ctx, false);
-      if (!veh) return false;
-      sampleVehPos(veh, _pos);
-      ev.x = _pos[0];
-      ev.z = _pos[1];
+    start: (ev, { ctx, rng, params }) => {
+      const veh = params.veh || pickCandidateCar(ctx, rng);
+      if (!veh || veh._worldEvent || veh._wreck || veh.lcState?.active) return false;
+      if (!sampleVehPos(veh, _pos)) return false;
       ev.radiusM = 28;
-      ev.durationS = params.durationS ?? 38;
+      ev.durationS = null;
       veh._worldEvent = {
         eventId: ev.id,
         kind: 'mogok_push',
@@ -125,36 +154,26 @@ export function registerTrafficIncidentHandlers(director) {
       ev.data = {
         vehUid: veh.uid,
         vehRef: veh,
-        tx: _pos[2],
-        tz: _pos[3],
-        helpersAssigned: [],
+        pushSlots: Array.from({ length: MOGOK_MAX_HELPERS }, (_, i) => ({ side: i ? 0.4 : -0.4, id: null, helper: null, x: 0, z: 0 })),
         pushProgress: 0,
         laneSlide: veh.laneSlide || 0,
         laneCleared: false,
         obsId: `evt_mogok_${ev.id}`,
       };
+      pushPositions(ev, _pos);
       registerLayer1Obstacle(ctx, ev.data.obsId, ev.x, ev.z, 2.5);
       return true;
     },
-    step: (ev, dt, { ctx, ageS, transition }) => {
+    step: (ev, dt, { simTimeS, transition }) => {
       const d = ev.data;
       const v = d.vehRef;
-      if (!v || v._vehIdx < 0 || v._wreck) return EVENT_CLEARED;
-      sampleVehPos(v, _pos);
-      ev.x = _pos[0];
-      ev.z = _pos[1];
-      d.tx = _pos[2];
-      d.tz = _pos[3];
+      if (!ownsVehicle(ev) || v._vehIdx < 0 || v._wreck) return EVENT_CLEARED;
+      if (!sampleVehPos(v, _pos)) return EVENT_CLEARED;
+      const helpersN = pushPositions(ev, _pos);
+      v._worldEvent.helpers = helpersN;
 
-      const helpersN = d.helpersAssigned.length;
-      if (v._worldEvent) v._worldEvent.helpers = helpersN;
-
-      // Active citizen push (or gentle driver self-push after 12 s if no passerby nearby)
-      const pushRate = helpersN > 0
-        ? (MOGOK_PUSH_SPEED_MPS * (0.75 + 0.25 * Math.min(2, helpersN)))
-        : (ageS > 12 ? 0.28 : 0);
-
-      if (ev.state === EVENT_ACTIVE && pushRate > 0) {
+      if (ev.state === EVENT_ACTIVE && helpersN > 0) {
+        const pushRate = MOGOK_PUSH_SPEED_MPS * (0.75 + 0.25 * helpersN);
         const pushStep = pushRate * dt;
         d.pushProgress += pushStep;
         // Slide strictly left toward Indonesian LHT shoulder (+laneSlide)
@@ -166,9 +185,12 @@ export function registerTrafficIncidentHandlers(director) {
         v._turnSig = 2.0;
         v._turnT = 5.0;
         d.laneSlide = v.laneSlide;
-        if (v._worldEvent) v._worldEvent.pushProgress = +(v.laneSlide / MOGOK_SHOULDER_SLIDE_M).toFixed(2);
-        if (v.laneSlide >= MOGOK_SHOULDER_SLIDE_M - 0.04) {
+        v._worldEvent.pushProgress = +(v.laneSlide / MOGOK_SHOULDER_SLIDE_M).toFixed(2);
+        sampleVehPos(v, _pos);
+        pushPositions(ev, _pos);
+        if (v.laneSlide >= MOGOK_SHOULDER_SLIDE_M) {
           d.laneCleared = true;
+          v.v = 0;
           transition(EVENT_RESOLVING);
         }
       } else {
@@ -176,49 +198,44 @@ export function registerTrafficIncidentHandlers(director) {
         v.brake = 1;
       }
 
-      if (ev.state === EVENT_RESOLVING) {
-        if ((ageS - (ev.stateAtS - ev.startedAtS)) >= 6.0 || ageS >= ev.durationS) {
-          return EVENT_CLEARED;
-        }
-      } else if (ageS >= ev.durationS) {
-        return EVENT_CLEARED;
-      }
+      if (ev.state === EVENT_RESOLVING && simTimeS - ev.stateAtS >= 6) return EVENT_CLEARED;
       return null;
     },
     getAffordances: (ev) => {
       if (ev.state !== EVENT_ACTIVE) return [];
       const d = ev.data;
-      if (d.helpersAssigned.length >= MOGOK_MAX_HELPERS) return [];
+      const slots = d.pushSlots;
+      if (slots.every(s => s.id != null)) return [];
       return [{
         id: `aff_push_${ev.id}`,
         eventId: ev.id,
         kind: AFF_HELP_PUSH_CAR,
-        x: ev.x - (d.tx || 1) * 2.6,
-        z: ev.z - (d.tz || 0) * 2.6,
+        x: ev.x - d.tx * PUSH_REAR,
+        z: ev.z - d.tz * PUSH_REAR,
         radiusM: 28,
-        onClaim: (pedId) => {
-          if (d.helpersAssigned.length < MOGOK_MAX_HELPERS && !d.helpersAssigned.includes(pedId)) {
-            d.helpersAssigned.push(pedId);
-            return true;
-          }
-          return false;
+        onClaim: (pedId, helper) => {
+          if (ev.state !== EVENT_ACTIVE || pedId == null || helper?.id !== pedId || slots.some(s => s.id === pedId)) return false;
+          const slot = slots.find(s => s.id == null);
+          if (!slot) return false;
+          slot.id = pedId;
+          slot.helper = helper;
+          return true;
         },
         onRelease: (pedId) => {
-          const idx = d.helpersAssigned.indexOf(pedId);
-          if (idx >= 0) d.helpersAssigned.splice(idx, 1);
+          for (const slot of slots) if (slot.id === pedId) slot.helper = slot.id = null;
         },
       }];
     },
     resolve: (ev, { ctx }) => {
       const d = ev.data;
       if (d.obsId) clearLayer1Obstacle(ctx, d.obsId);
-      if (d.vehRef) {
+      if (ownsVehicle(ev)) {
         d.vehRef._worldEvent = null;
         d.vehRef._turnT = 0;
         d.vehRef._turnSig = 0;
         d.vehRef.brake = 0;
       }
-      d.helpersAssigned.length = 0;
+      d.pushSlots.length = 0;
     },
   });
 
@@ -232,9 +249,8 @@ export function registerTrafficIncidentHandlers(director) {
       return rain >= 0.35 && Boolean(ctx?.VEH?.length >= 8);
     },
     start: (ev, { ctx, rng, params }) => {
-      const veh = params.veh || pickCandidateCar(ctx, true);
-      if (!veh) return false;
-      sampleVehPos(veh, _pos);
+      const veh = params.veh || pickCandidateCar(ctx, rng, true);
+      if (!veh || veh._worldEvent || veh._wreck || veh.lcState?.active || !sampleVehPos(veh, _pos)) return false;
       ev.x = _pos[0];
       ev.z = _pos[1];
       ev.radiusM = 32;
@@ -252,9 +268,11 @@ export function registerTrafficIncidentHandlers(director) {
       veh._turnSig = 2.0;
       veh._turnT = 999;
 
-      // Request real responder route hint + ATCS emergency green-wave preemption at nearest signalized junction
+      // Request real responder origin from nearest registered Jakarta service station (Polsek / Puskesmas / RSUD / Damkar)
+      // before falling back to highway border portal, plus ATCS emergency green-wave preemption at nearest junction.
+      const stationHit = findNearestServiceStation(ctx, ev.x, ev.z, ['polisi', 'kesehatan', 'damkar'], 3500);
       let responderHint = null;
-      if (ctx?.borderConservation?.findNearestOutboundBorder) {
+      if (!stationHit && ctx?.borderConservation?.findNearestOutboundBorder) {
         responderHint = ctx.borderConservation.findNearestOutboundBorder(ev.x, ev.z, 'truck');
       }
       let preemptedJId = -1;
@@ -278,10 +296,16 @@ export function registerTrafficIncidentHandlers(director) {
         vehUid: veh.uid,
         vehRef: veh,
         rollAngleRad: 0,
-        responderDispatched: Boolean(responderHint || preemptedJId >= 0),
+        responderDispatched: Boolean(stationHit || responderHint || preemptedJId >= 0),
         responderPhase: 'en_route',
         preemptedJunctionId: preemptedJId,
-        responderOrigin: responderHint ? `${responderHint.side}_border` : 'nearest_portal',
+        responderOrigin: stationHit
+          ? stationHit.station.name
+          : (responderHint ? `${responderHint.side}_border` : 'nearest_portal'),
+        responderStationId: stationHit ? stationHit.station.id : null,
+        responderStationKind: stationHit ? stationHit.station.kind : null,
+        responderDistM: stationHit ? Math.round(stationHit.distM) : null,
+        responderOriginXZ: stationHit ? [stationHit.station.outX, stationHit.station.outZ] : null,
         obsId: `evt_roll_${ev.id}`,
       };
       registerLayer1Obstacle(ctx, ev.data.obsId, ev.x, ev.z, 3.2);
@@ -290,7 +314,7 @@ export function registerTrafficIncidentHandlers(director) {
     step: (ev, dt, { ageS, transition }) => {
       const d = ev.data;
       const v = d.vehRef;
-      if (!v || v._vehIdx < 0 || !v._rollover) return EVENT_CLEARED;
+      if (!ownsVehicle(ev) || v._vehIdx < 0 || !v._rollover) return EVENT_CLEARED;
       const ro = v._rollover;
       ro.elapsed += dt;
       if (ev.state === EVENT_ACTIVE && ageS >= Math.max(1.2, ev.durationS * 0.72)) {
@@ -336,7 +360,7 @@ export function registerTrafficIncidentHandlers(director) {
       if (d.preemptedJunctionId >= 0) {
         ctx?.junctionController?.clearEmergencyPreemption?.(d.preemptedJunctionId, 900000 + ev.id);
       }
-      if (d.vehRef) {
+      if (ownsVehicle(ev)) {
         d.vehRef._rollover = null;
         d.vehRef._worldEvent = null;
         d.vehRef.rol = 0;
@@ -357,21 +381,14 @@ export function registerTrafficIncidentHandlers(director) {
       const rain = wCtx?.rainIntensity ?? (ctx?.ENV?.anyRain ?? 0);
       return rain >= 0.45;
     },
-    start: (ev, { ctx }) => {
-      const cx = ctx?.CAM?.cur?.x ?? 260;
-      const cz = ctx?.CAM?.cur?.z ?? -760;
+    start: (ev, { rng }) => {
       // Verified Gambir/Thamrin covered shelters & viaduct underpasses
       const shelters = [
         { x: 345, z: -760, name: 'Kanopi Stasiun Gambir' },
         { x: 255, z: -1200, name: 'Kolong Viaduk Juanda' },
         { x: -492, z: -340, name: 'Halte Thamrin / Patung Kuda' },
       ];
-      let best = shelters[0];
-      let bestD = Infinity;
-      for (const s of shelters) {
-        const d = Math.hypot(s.x - cx, s.z - cz);
-        if (d < bestD) { bestD = d; best = s; }
-      }
+      const best = shelters[Math.floor(rng() * shelters.length)];
       ev.x = best.x;
       ev.z = best.z;
       ev.radiusM = 60;

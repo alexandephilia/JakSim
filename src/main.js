@@ -1,4 +1,6 @@
+import { createParkingAnchors } from './sim/parked-cars.js';
 import { createRegionActivation } from './world/buildings/architecture-lod.js';
+import { suspendRegion } from './world/landmarks/regional-slices.js';
 import * as THREE from 'three';
 import './styles/main.css';
 
@@ -50,6 +52,8 @@ import { initGround } from './world/ground.js';
 import { initRoads } from './world/roads.js';
 import { initOsmBuildings } from './world/buildings/osm-buildings.js';
 import { initLandmarkToolkit } from './world/landmarks/toolkit.js';
+import { mountZonedLotAssets } from './world/zoning/zoning-lot-renderer.js';
+import { mountVolumetricTerrainGrass } from './world/vegetation/volumetric-terrain-grass.js';
 import { buildMahkamahAgung } from './world/landmarks/mahkamah-agung.js';
 import { initIstanaMA } from './world/landmarks/istana-ma.js';
 import { initKatedralIstiqlalHI } from './world/landmarks/katedral-istiqlal-hi.js';
@@ -206,6 +210,7 @@ async function boot() {
   const ctx = {
     state: { hydrationDone: false, presentationReady: false, _loopFaultCount: 0 },
     worldContext: createWorldContext({ hour: 9.0, dayMode: 'work' }),
+    assetManager,
     resources: createResourceRegistry(),
     _bootCleanups: [],
     /* Boot scratch no deferred (west/south) region reads: mobile frees it at hydration instead of waiting for both regions. */
@@ -220,6 +225,7 @@ async function boot() {
     AVIATION_MESHES: [], REAL_JETS: [],
   };
 
+  ctx.WORLD_ANCHORS.parkedVehicles = createParkingAnchors(ctx);
   await step('dom', () => initDom(ctx));
   const _baseUrl = import.meta.env?.BASE_URL || './';
   await step('assetManifest', () => assetManager.init(_baseUrl));
@@ -293,8 +299,12 @@ async function boot() {
     loaderPipeline.beginStage('prebaked_assets');
     ctx.PREBAKED = await prebakedPromise;
   }
+  // Cached assets can resolve in the same task. Let the loader paint between
+  // decode, WebGL setup and material creation without waiting on a frame.
+  await ctx.tick0();
   await step('math', () => initMath(ctx));
   await step('renderer', () => initRenderer(ctx));
+  await ctx.tick0();
   ctx.tileStream = createTileStreamManager(ctx);
   {
     // Bounded residency for static merged geometry (`?cold=0` keeps everything resident, for comparison).
@@ -304,6 +314,7 @@ async function boot() {
     }
   }
   await step('buildingMat', () => initBuildingMat(ctx));
+  await ctx.tick0();
   await step('facadeModules', () => initFacadeModules(ctx));
   loaderPipeline.beginStage('ground_terrain');
   await step('ground', () => initGround(ctx));
@@ -326,6 +337,10 @@ async function boot() {
 
   loaderPipeline.beginStage('landmarks_core');
   await step('landmarkToolkit', () => initLandmarkToolkit(ctx));
+  await step('zonedLots', () => mountZonedLotAssets(ctx));
+  await step('volumetricTerrainGrass', () => mountVolumetricTerrainGrass(ctx));
+  const clearanceProbe=import.meta.env.DEV && new URLSearchParams(location.search).get('e2e')==='landmark-clearance'
+    ? await import('../scripts/e2e/landmark-clearance.js') : null;
   await step('coreLandmarks', () => {
     /* Build 100% of Monas Hero Core + Istana + Katedral + Istiqlal + Banteng + Bundaran HI Plaza in Stage 0
        so Tugu Monas 132m, Silang Monas, Reflecting Pools, Istiqlal Minaret/Dome & HI appear INSTANTLY on Frame 1! */
@@ -333,8 +348,20 @@ async function boot() {
     initBantengWave1(ctx);
     buildMahkamahAgung(ctx); // uses the shared architectural glass initialized above
     initSharedLandmarkPalette(ctx);
-    initKatedralIstiqlalHI(ctx);
+    if(clearanceProbe)clearanceProbe.captureLandmark(ctx,()=>initKatedralIstiqlalHI(ctx));
+    else initKatedralIstiqlalHI(ctx);
     initMonasHeroCore(ctx);
+    if (ctx.LMK?.bins?.size) ctx.LMK.flush();
+    ctx.flushSignAtlas?.();
+  });
+  // Central forecourts must be present before vegetation and traffic, even
+  // when the West district has not yet streamed.
+  await step('fuelStations', async () => {
+    const { initSpbuPertaminaSim } = await import('./world/landmarks/spbu-pertamina-sim.js');
+    let stationIndex = 0;
+    for (const _ of initSpbuPertaminaSim(ctx)) {
+      if (++stationIndex % 6 === 0) await ctx.tick0();
+    }
     if (ctx.LMK?.bins?.size) ctx.LMK.flush();
     ctx.flushSignAtlas?.();
   });
@@ -357,6 +384,12 @@ async function boot() {
   loaderPipeline.beginStage('traffic_graph');
   await step('traffic', () => initTraffic(ctx));
   loaderPipeline.completeStage('traffic_graph');
+  if (new URLSearchParams(location.search).get('e2e') === 'junction-graph') {
+    window.__junctionGraph = { EDGES: ctx.EDGES, pilot: ctx.junctionPilot,
+      canUseEdge:ctx.canUseEdge, plannedTurn:ctx.trafficHazards.plannedTurn,
+      hour:ctx.ENV?.hour??ctx.worldContext?.hour??ctx.CFG?.hour,day:ctx.worldContext?.weekdayIndex??0 };
+    return;
+  }
 
   loaderPipeline.beginStage('surface_maps');
   await step('surfaceMaps', () => initSurfaceMaps(ctx));
@@ -445,33 +478,39 @@ async function boot() {
   // for 16-50ms rAF ticks; once live interactive streaming starts, yield to real rAF frames during pan/zoom!
   const yieldBoot = () => loaderPipeline.yieldTask({ interactive: false });
   const yieldFrame = () => (ctx.state.stage1Active ? yieldBoot() : loaderPipeline.yieldTask({ interactive: true, preferRaf: true }));
-  let _sliceYieldCnt = 0;
-  const yieldSlice = () => {
+  let idleSliceFrame = -1;
+  const yieldSlice = async () => {
     if (ctx.state.stage1Active || !ctx.state.presentationReady) return yieldBoot();
-    const camMoving = !document.hidden && Boolean((ctx.ptrs && ctx.ptrs.size > 0) || (ctx.JIT && (ctx.JIT.stillF || 0) < 4));
-    if (camMoving) return loaderPipeline.yieldTask({ interactive: true, preferRaf: true });
-    const interactive = !document.hidden && ((++_sliceYieldCnt & 3) === 0);
-    return loaderPipeline.yieldTask({ interactive });
+    // Allow one extra macrotask per rendered frame at rest. During interaction
+    // the pipeline waits for rAF even without preferRaf.
+    if (idleSliceFrame !== ctx.state.frame && ctx.JIT?.stillF >= 4) {
+      idleSliceFrame = ctx.state.frame;
+      return loaderPipeline.yieldTask({ interactive: true });
+    }
+    await yieldFrame();
+    if (!document.hidden) await yieldBoot();
   };
-  ctx.yieldStreamSlice = yieldSlice;
+  ctx.yieldStreamSlice = () => ctx._syncEmitRegion ? suspendRegion(ctx, yieldSlice) : yieldSlice();
+  const stagedRoots = new Set();
   const flushChunk = (withShadows = false) => async () => {
     const liveStream = !!ctx.state.presentationReady;
     if (ctx.LMK?.bins?.size) {
-      const camMoving = liveStream && !document.hidden && Boolean((ctx.ptrs && ctx.ptrs.size > 0) || (ctx.JIT && (ctx.JIT.stillF || 0) < 4));
-      if (ctx.LMK.flushAsync) await ctx.LMK.flushAsync(yieldSlice, liveStream ? (mLite ? 2.4 : (camMoving ? 3.2 : 6.5)) : (mLite ? 12 : 20));
+      if (ctx.LMK.flushAsync) await ctx.LMK.flushAsync(yieldSlice, liveStream ? (mLite ? 2.4 : 3.2) : (mLite ? 12 : 20));
       else ctx.LMK.flush();
     }
     ctx.flushSignAtlas?.();
     /* Split giant meshes & scan coldStore BEFORE any yield/render frame
        so GPU upload + dropAfterUpload cannot null a.array and coldStore reads final scale=1 boundingSpheres. */
-    ctx.giantSplitter?.run(liveStream ? 6.0 : Infinity);
-    ctx.coldStore?.scan();
+    const roots = liveStream && ctx.emittingRegion ? stagedRoots : null;
+    ctx.giantSplitter?.run(liveStream ? 6.0 : Infinity, roots);
+    ctx.coldStore?.scan(roots);
     await (liveStream ? yieldFrame() : yieldBoot());
     if (liveStream) {
-      ctx.freezeStaticMatrices?.();
-      await yieldFrame();
-      ctx.rebuildPickIndex?.();
-      ctx.enqueueShaderWarmup?.();
+      // Only the new, still-hidden geometry needs per-module work. The final
+      // subzone pass reconciles trees, late effects and other non-LMK systems.
+      ctx.freezeStaticMatrices?.(roots);
+      ctx.rebuildPickIndex?.(true);
+      ctx.enqueueShaderWarmup?.(roots);
     }
     window.__modKey = '';
     if (withShadows) {
@@ -558,7 +597,10 @@ async function boot() {
   // Publish complete districts before the first interactive frame. Mesh residency
   // stays camera driven so the full city need not fit on the GPU at once.
   const activation = createRegionActivation(ctx);
-  ctx.stageArchitecture = activation.stage;
+  ctx.stageArchitecture = (mesh, region = ctx.emittingRegion) => {
+    if (mesh && region) stagedRoots.add(mesh);
+    activation.stage(mesh, region);
+  };
   ctx.pumpRegionActivation = activation.pump;
   // Intercept raw `scene.add(...)` calls made synchronously during regional landmark tasks
   // (e.g. standalone media skins, sign totems, custom glass shells) so ZERO meshes leak before atomic activation.
@@ -572,7 +614,7 @@ async function boot() {
         for (let i = 0; i < objs.length; i++) {
           const o = objs[i];
           if (!o || o === placeRoot || o.userData?.archCell || o.userData?.unit === 'bldLod2') continue;
-          activation.stage(o, rid);
+          ctx.stageArchitecture(o, rid);
         }
       }
       return _origSceneAdd(...objs);
@@ -614,6 +656,7 @@ async function boot() {
           await step(`lmkFlush_${taskName}`, flushChunk(false));
         }
       } finally {
+        stagedRoots.clear();
         ctx.emittingRegion = null;
       }
     },
@@ -625,7 +668,6 @@ async function boot() {
         const regBbox = regMeta?.bbox
           ? { x0: regMeta.bbox[0], z0: regMeta.bbox[1], x1: regMeta.bbox[2], z1: regMeta.bbox[3], id: regionId }
           : null;
-        const prevTreeLen = ctx.state.EXTRA_TREES?.length || 0;
         const prevParkLen = ctx.WORLD_ANCHORS?.parkedVehicles?.length || 0;
         ctx._syncEmitRegion = regionId;
         try {
@@ -636,16 +678,17 @@ async function boot() {
         // Merge once per district while hidden, never across different owners.
         if (ctx.LMK?.bins?.size) await flushChunk(false)();
         await yieldSlice();
-        ctx.flushStage1Trees?.(allMounted);
+        const removedTrees = ctx.flushStage1Trees?.(allMounted);
         /* Bind newly streamed SPBUs, toll gates, landmark seats, halte decks & citizen ledger regions dynamically! */
         ctx.refreshDynamicRoadAnchors?.();
-        ctx.refreshCityIntelligence?.(regBbox);
+        ctx.refreshCityIntelligence?.(regBbox, removedTrees);
         await yieldSlice();
         /* Retroactively replay active impacts & quakes on newly streamed West/South buildings, trees, props & parked cars! */
         if (ctx.disaster?.replayLateRegion) {
-          const newTrees = prevTreeLen < (ctx.state.EXTRA_TREES?.length || 0) ? ctx.state.EXTRA_TREES.slice(prevTreeLen) : null;
+          // treeWind.onGrowth already replayed the accepted trees, not the raw candidates.
+          const firstUnreplayedTree = ctx.TREES.length;
           const newParked = prevParkLen < (ctx.WORLD_ANCHORS?.parkedVehicles?.length || 0) ? ctx.WORLD_ANCHORS.parkedVehicles.slice(prevParkLen) : null;
-          ctx.disaster.replayLateRegion(regBbox, newTrees, null, newParked);
+          ctx.disaster.replayLateRegion(regBbox, firstUnreplayedTree, null, newParked);
           await yieldSlice();
         }
         /* Split before yielding a frame so newly flushed meshes cannot CPU-drop attribute arrays prior to spatial-split. */
@@ -658,6 +701,7 @@ async function boot() {
         ctx.applyWorldModeVisibility?.((ctx.CEL?.cur || 0) > 0.35, true);
         if (ctx.SH) ctx.SH.needStatic = true;
       } finally {
+        stagedRoots.clear();
         ctx._syncEmitRegion = null;
         ctx.emittingRegion = null;
       }
@@ -672,6 +716,7 @@ async function boot() {
       if (ctx.state.hydrationDone) _runFullBootCleanup();
     },
     onError: (region, e) => {
+      stagedRoots.clear();
       ctx._syncEmitRegion = null;
       ctx.emittingRegion = null;
       ctx.failDeferredBuildingPartRegion?.(region);
@@ -858,7 +903,6 @@ async function boot() {
     ctx.coldStore?.scan();
     loaderPipeline.updateStage('stage1_shaders', 0.45, 'Mengompilasi shader detail kota…');
     ctx.rebuildPickIndex?.();
-    ctx.enqueueShaderWarmup?.();
     await ctx.precompileStage1Shaders?.();
     loaderPipeline.completeStage('stage1_shaders');
 

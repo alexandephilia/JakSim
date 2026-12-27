@@ -134,6 +134,22 @@ function purposeAttraction(kind, c, p) {
 
 const TOPK = 32;
 
+// Cell centres are on a regular grid. A displacement has the same distance and
+// decay at every origin. Keep doubles so top-k ties resolve in the same order.
+function gravityTable(width, height, size) {
+  if (size !== PF_CELL || width * height > 16384) return null;
+  const stride = N_PURPOSE + 2;
+  const table = new Float64Array(width * height * stride);
+  for (let z = 0; z < height; z++) for (let x = 0; x < width; x++) {
+    const base = (z * width + x) * stride;
+    const d = Math.hypot(x * size, z * size) + size * 0.35;
+    table[base] = d;
+    for (let p = 0; p < N_PURPOSE; p++) table[base + 1 + p] = Math.exp(-d / PURPOSE_DECAY_M[p]);
+    table[base + 1 + N_PURPOSE] = Math.exp(-d / 4200);
+  }
+  return table;
+}
+
 export class PopulationField {
   constructor({ cellSize = PF_CELL, seed = 20261216 } = {}) {
     this.cellSize = cellSize;
@@ -145,24 +161,43 @@ export class PopulationField {
     this.ready = false;
     this._buildCursor = 0;
     this._hourKey = '';
+    this._topW = new Float32Array(TOPK);
+    this._topJ = new Int32Array(TOPK);
+    this._samplePm = new Float32Array(N_PURPOSE);
     this.stats = { buildMs: 0, updates: 0, lastUpdateMs: 0 };
   }
 
   /** Census every building and aggregate cells. O(items); the gravity rows build incrementally. */
-  build(registry) {
+  build(registry, append = false) {
     const t0 = now();
-    this.registry = registry;
     const items = registry.items, n = items.length;
+    const first = append && this.registry === registry && this.nItems <= n ? this.nItems : 0;
+    const oldCells = first ? this.nCells : 0;
+    this.registry = registry;
     this.nItems = n;
-    this.res = new Float32Array(n); this.jobs = new Float32Array(n); this.stu = new Float32Array(n); this.vis = new Float32Array(n);
-    this.attr = new Float32Array(n * N_PURPOSE);
-    this.alive = new Float32Array(n).fill(1);   // persistent structural availability (0 destroyed .. 1 intact)
-    this.displaced = new Float32Array(n);        // residents who lost their home, never restored by streaming
-    this.casualties = new Float32Array(n);
-    this.itemCell = new Int32Array(n).fill(-1);
-    const cellOf = new Map(), cx = [], cz = [], cnt = [];
+    // The registry only appends. Keep item ids and damage in place, reserving
+    // a little room so one late transit stop doesn't copy the entire census.
+    const capacity = Math.ceil(n / 512) * 512;
+    const reserve = (prev, Type, size) => {
+      if (first && prev.length >= size) return prev;
+      const next = new Type(size);
+      if (first) next.set(prev);
+      return next;
+    };
+    for (const key of ['res', 'jobs', 'stu', 'vis', 'alive', 'displaced', 'casualties']) {
+      this[key] = reserve(this[key], Float32Array, capacity);
+    }
+    this.attr = reserve(this.attr, Float32Array, capacity * N_PURPOSE);
+    this.itemCell = reserve(this.itemCell, Int32Array, capacity);
+    this.alive.fill(1, first, n);
+    this.itemCell.fill(-1, first, n);
+    const cellOf = first ? this.cellKey : new Map();
+    const cx = first ? Array.from(this.cellX) : [], cz = first ? Array.from(this.cellZ) : [];
+    const cnt = [];
+    for (let ci = 0; ci < oldCells; ci++) cnt.push(this.cellStart[ci + 1] - this.cellStart[ci]);
+    const dirty = first && !this._damageDirty ? new Set() : null;
     const c = { res: 0, jobs: 0, stu: 0, vis: 0 };
-    for (let i = 0; i < n; i++) {
+    for (let i = first; i < n; i++) {
       const it = items[i];
       if (!it) continue;
       censusOf(it, c);
@@ -173,20 +208,41 @@ export class PopulationField {
       let ci = cellOf.get(k);
       if (ci === undefined) { ci = cx.length; cellOf.set(k, ci); cx.push((Math.floor(it.x * this.inv) + 0.5) * this.cellSize); cz.push((Math.floor(it.z * this.inv) + 0.5) * this.cellSize); cnt.push(0); }
       this.itemCell[i] = ci; cnt[ci]++;
+      dirty?.add(ci);
     }
     const nc = cx.length;
     this.nCells = nc;
     this.cellKey = cellOf;
     this.cellX = Float32Array.from(cx); this.cellZ = Float32Array.from(cz);
     /* CSR item lists per cell, for picking the destination building inside a cell. */
+    const previous = this.cellStart;
     this.cellStart = new Int32Array(nc + 1);
     for (let i = 0; i < nc; i++) this.cellStart[i + 1] = this.cellStart[i] + cnt[i];
-    this.cellItems = new Int32Array(this.cellStart[nc]);
+    this.cellItems = reserve(this.cellItems, Int32Array, capacity);
     const fill = this.cellStart.slice(0, nc);
-    for (let i = 0; i < n; i++) { const ci = this.itemCell[i]; if (ci >= 0) this.cellItems[fill[ci]++] = i; }
-    this.cellRes = new Float32Array(nc); this.cellAttr = new Float32Array(nc * N_PURPOSE);
-    this.cellTransit = new Float32Array(nc); this.cellIncome = new Float32Array(nc);
-    this._aggregateCells();
+    // Move right-to-left before filling the new gaps, preserving item order.
+    for (let ci = oldCells - 1; ci >= 0; ci--) {
+      if (fill[ci] !== previous[ci]) this.cellItems.copyWithin(fill[ci], previous[ci], previous[ci + 1]);
+      fill[ci] += previous[ci + 1] - previous[ci];
+    }
+    for (let i = first; i < n; i++) { const ci = this.itemCell[i]; if (ci >= 0) this.cellItems[fill[ci]++] = i; }
+    for (const key of ['cellRes', 'cellTransit', 'cellIncome', '_localTransit']) {
+      this[key] = reserve(this[key], Float32Array, nc);
+    }
+    this._stationWeight = reserve(this._stationWeight, Float64Array, nc);
+    this._halteWeight = reserve(this._halteWeight, Float64Array, nc);
+    this.cellAttr = reserve(this.cellAttr, Float32Array, nc * N_PURPOSE);
+    this._aggregateCells(dirty);
+    this._damageDirty = false;
+    this._buildCursor = 0;
+    this.ready = false;
+    this._hourKey = '';
+    this._refStep = this.referencePeak = null;
+    if (first && oldCells === nc) {
+      // Keep valid routes and demand live while buildStep refreshes their weights.
+      this.stats.buildMs = now() - t0;
+      return this;
+    }
     /* Gravity rows: per origin cell and purpose, the TOPK best destination cells as a CDF plus tail mass. */
     this.rowDest = new Int32Array(nc * N_PURPOSE * TOPK).fill(-1);
     this.rowCdf = new Float32Array(nc * N_PURPOSE * TOPK);
@@ -200,8 +256,6 @@ export class PopulationField {
        update then is multiply-adds only. */
     this.rowSplit = new Float32Array(nc * N_PURPOSE * N_MODE * 2);
     this.rowDur = new Float32Array(nc * N_PURPOSE * N_MODE);
-    this._buildCursor = 0;
-    this.ready = false;
     this.depRate = new Float32Array(nc * N_VEH);      // vehicle departures per hour by origin cell
     this.cellFlow = new Float32Array(nc);             // meso: vehicles per hour passing through each cell
     this.cellWalkRate = new Float32Array(nc);         // walking person-trips/hr per cell (drives Meso sidewalks/JPOs/crosswalks!)
@@ -218,6 +272,8 @@ export class PopulationField {
       if (gx < gx0) gx0 = gx; if (gx > gx1) gx1 = gx; if (gz < gz0) gz0 = gz; if (gz > gz1) gz1 = gz;
     }
     this.gridX0 = gx0; this.gridZ0 = gz0; this.gridW = Math.max(1, gx1 - gx0 + 1); this.gridH = Math.max(1, gz1 - gz0 + 1);
+    this._gravity = gravityTable(this.gridW, this.gridH, this.cellSize);
+    this._offsets = new Int32Array(nc);
     this.grid = new Int32Array(this.gridW * this.gridH).fill(-1);
     for (let ci = 0; ci < nc; ci++) {
       const gx = Math.floor(this.cellX[ci] * this.inv) - gx0, gz = Math.floor(this.cellZ[ci] * this.inv) - gz0;
@@ -229,28 +285,34 @@ export class PopulationField {
     this.personTripsInProgress = 0;
     this.personTripsPerHour = 0;
     this.modeShare = new Float32Array(N_MODE);
-    this._hourKey = '';
-    this.referencePeak = null;
     this.stats.buildMs = now() - t0;
     return this;
   }
 
-  _aggregateCells() {
+  _aggregateCells(dirty = null) {
     const nc = this.nCells, items = this.registry.items;
-    this.cellRes.fill(0); this.cellAttr.fill(0); this.cellTransit.fill(0); this.cellIncome.fill(0);
-    const rich = new Float32Array(nc), all = new Float32Array(nc);
-    for (let i = 0; i < this.nItems; i++) {
-      const ci = this.itemCell[i]; if (ci < 0) continue;
-      const it = items[i], a = this.alive[i];
-      const r = Math.max(0, this.res[i] * a - this.displaced[i]);
-      this.cellRes[ci] += r;
-      for (let p = 0; p < N_PURPOSE; p++) this.cellAttr[ci * N_PURPOSE + p] += this.attr[i * N_PURPOSE + p] * a;
-      if (it.kind === AFF_HALTE || it.kind === AFF_STATION) this.cellTransit[ci] += it.kind === AFF_STATION ? 2 : 1;
-      all[ci] += r + this.jobs[i];
-      if (it.kind === AFF_APARTMENT || it.kind === AFF_OFFICE || it.kind === AFF_MALL) rich[ci] += r + this.jobs[i];
+    const tr = this._localTransit;
+    for (let ci = 0; ci < nc; ci++) {
+      if (dirty && !dirty.has(ci)) continue;
+      let rich = 0, all = 0, st = 0, ht = 0;
+      tr[ci] = this.cellRes[ci] = 0;
+      this.cellAttr.fill(0, ci * N_PURPOSE, (ci + 1) * N_PURPOSE);
+      for (let k = this.cellStart[ci]; k < this.cellStart[ci + 1]; k++) {
+        const i = this.cellItems[k], it = items[i], a = this.alive[i];
+        const r = Math.max(0, this.res[i] * a - this.displaced[i]);
+        this.cellRes[ci] += r;
+        for (let p = 0; p < N_PURPOSE; p++) this.cellAttr[ci * N_PURPOSE + p] += this.attr[i * N_PURPOSE + p] * a;
+        if (it.kind === AFF_STATION) { tr[ci] += 2; st += Math.max(2.2, Math.min(14, (this.vis[i] || 600) / 420)); }
+        else if (it.kind === AFF_HALTE) { tr[ci]++; ht += 0.45; }
+        all = Math.fround(all + (r + this.jobs[i]));
+        if (it.kind === AFF_APARTMENT || it.kind === AFF_OFFICE || it.kind === AFF_MALL) rich = Math.fround(rich + (r + this.jobs[i]));
+      }
+      this.cellIncome[ci] = all > 0 ? rich / all : 0;
+      this._stationWeight[ci] = st;
+      this._halteWeight[ci] = ht;
     }
     /* Transit access spills one cell around a stop. */
-    const tr = this.cellTransit.slice();
+    this.cellTransit.set(tr);
     for (let ci = 0; ci < nc; ci++) {
       if (!tr[ci]) continue;
       for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
@@ -258,7 +320,6 @@ export class PopulationField {
         const cj = this.cellKey.get(k); if (cj !== undefined && cj !== ci) this.cellTransit[cj] += tr[ci] * 0.5;
       }
     }
-    for (let ci = 0; ci < nc; ci++) this.cellIncome[ci] = all[ci] > 0 ? rich[ci] / all[ci] : 0;
     let resSum = 0;
     for (let ci = 0; ci < nc; ci++) resSum += this.cellRes[ci];
     this._resTotalVal = resSum;
@@ -275,12 +336,7 @@ export class PopulationField {
         if (this.cellKey.has(((gx + dx + 2048) << 12) | ((gz + dz + 2048) & 0xfff))) nb++;
       }
       const edge = nb <= 5 ? 1 : 0;
-      let st = 0, ht = 0;
-      for (let k = this.cellStart[ci]; k < this.cellStart[ci + 1]; k++) {
-        const idx = this.cellItems[k], it = items[idx];
-        if (it.kind === AFF_STATION) st += Math.max(2.2, Math.min(14, (this.vis[idx] || 600) / 420));
-        else if (it.kind === AFF_HALTE) ht += 0.45;
-      }
+      const st = this._stationWeight[ci], ht = this._halteWeight[ci];
       /* Hubs adjacent to dense wholesale markets, offices, or malls naturally handle higher transfer throughput. */
       const localJobsShop = this.cellAttr[ci * N_PURPOSE + P_WORK] + this.cellAttr[ci * N_PURPOSE + P_SHOP];
       const hubBoost = st > 0 ? st * (1 + Math.min(1.6, localJobsShop / 14000)) : 0;
@@ -297,22 +353,28 @@ export class PopulationField {
   buildStep(budgetMs = 4) {
     if (this.ready) return true;
     const t0 = now(), nc = this.nCells;
-    const topW = new Float32Array(TOPK), topJ = new Int32Array(TOPK);
+    const topW = this._topW, topJ = this._topJ, table = this._gravity, offsets = this._offsets;
     while (this._buildCursor < nc * N_PURPOSE) {
       const row = this._buildCursor++, oi = (row / N_PURPOSE) | 0, p = row - oi * N_PURPOSE;
       const L = PURPOSE_DECAY_M[p], ox = this.cellX[oi], oz = this.cellZ[oi];
-      let k = 0, minI = 0, tail = 0, sumD = 0, sumW = 0;
+      if (p === 0 && table) {
+        for (let j = 0; j < nc; j++) {
+          const dx = Math.abs(this.cellX[j] - ox), dz = Math.abs(this.cellZ[j] - oz);
+          offsets[j] = (dz * this.gridW + dx) * this.inv * (N_PURPOSE + 2);
+        }
+      }
+      let k = 0, minI = 0, sumD = 0, sumW = 0;
       for (let j = 0; j < nc; j++) {
         const a = this.cellAttr[j * N_PURPOSE + p];
         if (a <= 0) continue;
-        const d = Math.hypot(this.cellX[j] - ox, this.cellZ[j] - oz) + this.cellSize * 0.35;
-        const w = a * Math.exp(-d / L);
+        const d = table ? table[offsets[j]] : Math.hypot(this.cellX[j] - ox, this.cellZ[j] - oz) + this.cellSize * 0.35;
+        const w = a * (table ? table[offsets[j] + 1 + p] : Math.exp(-d / L));
         sumD += w * d; sumW += w;
         if (k < TOPK) { topW[k] = w; topJ[k] = j; if (k === 0 || w < topW[minI]) minI = k; k++; }
         else if (w > topW[minI]) {
-          tail += topW[minI]; topW[minI] = w; topJ[minI] = j;
+          topW[minI] = w; topJ[minI] = j;
           minI = 0; for (let q = 1; q < TOPK; q++) if (topW[q] < topW[minI]) minI = q;
-        } else tail += w;
+        }
       }
       const base = row * TOPK;
       let acc = 0;
@@ -334,8 +396,8 @@ export class PopulationField {
         for (let j = 0; j < nc; j++) {
           const resJ = this.cellRes[j];
           if (resJ <= 0) continue;
-          const d = Math.hypot(this.cellX[j] - ox, this.cellZ[j] - oz) + this.cellSize * 0.35;
-          const w = resJ * Math.exp(-d / 4200);
+          const w = resJ * (table ? table[offsets[j] + 1 + N_PURPOSE] :
+            Math.exp(-(Math.hypot(this.cellX[j] - ox, this.cellZ[j] - oz) + this.cellSize * 0.35) / 4200));
           if (rk < RESK) { rW[rk] = w; rJ[rk] = j; if (rk === 0 || w < rW[rMin]) rMin = rk; rk++; }
           else if (w > rW[rMin]) {
             rW[rMin] = w; rJ[rMin] = j;
@@ -348,7 +410,7 @@ export class PopulationField {
         if (racc > 0) for (let q = 0; q < rk; q++) this.resRowCdf[rb + q] /= racc;
         this.resRowLen[oi] = rk;
       }
-      if ((this._buildCursor & 31) === 0 && now() - t0 > budgetMs) return false;
+      if ((this._buildCursor & 7) === 0 && now() - t0 > budgetMs) return false;
     }
     this.ready = true;
     this._hourKey = '';
@@ -379,7 +441,8 @@ export class PopulationField {
    */
   update(wCtx, sink = null) {
     if (!this.nCells) return false;
-    if (!this.ready) this.buildStep(3);
+    this.flushDamage();
+    if (!this.ready) this.buildStep(1.5);
     if (sink) return this._demand(wCtx, sink);
     this._lastCtx = wCtx;
     if (this.ready && !this.referencePeak) this._stepReferencePeak();
@@ -399,18 +462,18 @@ export class PopulationField {
     return true;
   }
 
-  /* Weekday peak of logical vehicles on the road per class, computed in 4 fast chunks (6h per call)
-     so traffic scaling activates almost immediately at boot without any frame stall. */
+  /* Sample the same 48 half hours without running a dozen full-city demand passes in one tick. */
   _stepReferencePeak() {
     const st = this._refStep || (this._refStep = { h: 0, peak: new Float32Array(N_VEH), sink: new Float32Array(N_VEH), w: {} });
     const w = st.w;
     w.dayMode = 'work'; w.rain = 0; w.disaster = 0;
-    for (let step = 0; step < 12 && st.h < 24; step++) {
+    const deadline = now() + 1.5;
+    do {
       w.hour = st.h;
       this._demand(w, st.sink);
       for (let v = 0; v < N_VEH; v++) st.peak[v] = Math.max(st.peak[v], st.sink[v]);
       st.h += 0.5;
-    }
+    } while (st.h < 24 && now() < deadline);
     if (st.h >= 24) { this.referencePeak = st.peak; this._refStep = null; }
   }
 
@@ -426,7 +489,8 @@ export class PopulationField {
     const lebaran = lebaranK > 0.05 ? (1 - 0.55 * Math.min(1, lebaranK)) : 1;
     const ramadan = Boolean(wCtx?.ramadanK > 0.05 || wCtx?.ramadan || wCtx?.eventMode === 'ramadan');
     /* Purpose multipliers for the day type and conditions. */
-    const pm = this._pm || (this._pm = new Float32Array(N_PURPOSE));
+    // A reference weekday must never replace the live weather/day trip mix.
+    const pm = live ? (this._pm ??= new Float32Array(N_PURPOSE)) : this._samplePm;
     pm[P_WORK] = (weekend ? 0.22 : 1) * (lebaran < 1 ? 0.2 : 1);
     pm[P_SCHOOL] = weekend || lebaran < 1 ? 0 : 1;
     pm[P_SHOP] = (weekend ? 1.55 : 1) * (1 - rain * 0.25);
@@ -849,13 +913,8 @@ export class PopulationField {
 
   /** Re-census after a region streams in: new buildings join the same field (no regional special case). */
   onRegionLoaded() {
-    if (!this.registry) return;
-    const alive = this.alive, displaced = this.displaced, casualties = this.casualties, n0 = this.nItems;
-    this.build(this.registry);
-    this.alive.set(alive.subarray(0, Math.min(n0, this.nItems)));
-    this.displaced.set(displaced.subarray(0, Math.min(n0, this.nItems)));
-    this.casualties.set(casualties.subarray(0, Math.min(n0, this.nItems)));
-    this._aggregateCells();
+    if (!this.registry || this.nItems === this.registry.items.length) return;
+    this.build(this.registry, true);
   }
 
   getAudit() {
@@ -887,7 +946,8 @@ export class PopulationField {
 
   getMemoryBytes() {
     let b = 0;
-    for (const k of ['res', 'jobs', 'stu', 'vis', 'attr', 'alive', 'displaced', 'casualties', 'itemCell', 'cellX', 'cellZ', 'cellStart', 'cellItems',
+    for (const k of ['_gravity', '_offsets', '_topW', '_topJ', '_samplePm', '_localTransit', '_stationWeight', '_halteWeight', 'portalW', 'portalCdf',
+      'res', 'jobs', 'stu', 'vis', 'attr', 'alive', 'displaced', 'casualties', 'itemCell', 'cellX', 'cellZ', 'cellStart', 'cellItems',
       'cellRes', 'cellAttr', 'cellTransit', 'cellIncome', 'rowDest', 'rowCdf', 'rowLen', 'rowMeanDist', 'resRowDest', 'resRowCdf', 'resRowLen',
       'depRate', 'depCdf', 'cellFlow', 'cellWalkRate', 'cellTransitBoard', 'cellTransitAlight', 'cellFeederRate', 'hubWeight', 'grid', 'rowSplit', 'rowDur']) b += this[k]?.byteLength || 0;
     return b;

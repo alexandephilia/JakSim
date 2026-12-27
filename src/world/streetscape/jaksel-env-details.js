@@ -1,4 +1,5 @@
 import { istoraApproach } from './istora-arrival-plan.js';
+import { runRegionalSlices } from '../landmarks/regional-slices.js';
 import { placeIstora } from './istora-arrival.js';
 import { MRT_PORTAL_SHELL_CURATION } from './mrt-portals-plan.js';
 import * as THREE from 'three';
@@ -6,6 +7,7 @@ import { mkOfficialLogoMat, mountLogoOnFrame } from '../landmarks/official-logos
 import { put3DText, mk3DChannelMat } from '../landmarks/text-3d.js';
 import { putSudirmanPromenade } from './sudirman-promenade.js';
 import { solveStationTrackEnvelope } from '../arch/rail-station-frame.js';
+import { isCleanSlateRoadside } from '../landmarks/street-lots.js';
 
 /**
  * Jakarta Selatan Complimentary Transit, Streetscape & Active Open-Zone Detailing (Wave F):
@@ -37,6 +39,10 @@ export const JAKSEL_LRT_STATIONS_CURATION = {
 };
 
 export function initJakselEnvDetails(ctx) {
+  return runRegionalSlices(ctx, emitJakselEnvDetails(ctx));
+}
+
+function* emitJakselEnvDetails(ctx) {
   const { frame } = ctx.LK;
   const istora = istoraApproach(ctx.roadIntel);
   const {
@@ -112,6 +118,7 @@ export function initJakselEnvDetails(ctx) {
     ['w1239624793', 'LRT Rasuna Said'],
     ['w1240891731', 'LRT Kuningan'],
   ]) {
+    yield;
     addDet(id, ({ fid, cx, cz, ring, f, o }) => {
       const L = Math.min(132, Math.max(96, o.L * 0.92));
       const env = solveStationTrackEnvelope(ctx.RAILPL, { cx, cz, L, W: 32, yMin: 8.5, yMax: 15.0, trackClearHalf: 1.70 });
@@ -203,6 +210,7 @@ export function initJakselEnvDetails(ctx) {
   const logoBniCity = mkOfficialLogoMat(ctx, null, { mode: 'badge-text', bg: '#133163', fg: '#ffffff', title: 'STASIUN BNI CITY', sub: 'KA BANDARA SOEKARNO-HATTA · KRL', accent: '#ed6b23', badgeFrac: 0.22, wPx: 512, hPx: 140, extraDraw: (c, w, h) => drawKaiEmblem(c, w, h, true) });
   const logoSudirman = mkOfficialLogoMat(ctx, null, { mode: 'badge-text', bg: '#c81d25', fg: '#ffffff', title: 'STASIUN SUDIRMAN', sub: 'KAI COMMUTER · TOD DUKUH ATAS', accent: '#ed6b23', badgeFrac: 0.22, wPx: 512, hPx: 140, extraDraw: (c, w, h) => drawKaiEmblem(c, w, h, true) });
 
+  yield;
   addDet('w625878921', ({ fid, cx, cz, f, o }) => {
     /* Stasiun BNI City: rail-aligned 220 m platform canopies + concourse hall DI ATAS rel (y=6.8..11.6 m, ZERO track clipping!) */
     const L = Math.min(230, Math.max(150, o.L * 0.46));
@@ -259,6 +267,7 @@ export function initJakselEnvDetails(ctx) {
     mountLogoOnFrame(ctx, sf, 0, -(hallW * 0.5 + 0.35), 9.4, 22, 4.2, Math.PI, logoBniCity, { mat: matMrtBlue, depth: 0.4, fid, label: 'BNI City North' });
   });
 
+  yield;
   addDet('w605550229', ({ fid, cx, cz, f, o }) => {
     /* Stasiun KRL Sudirman: rail-aligned side platforms (ZERO track clipping!) + KAI Commuter red-white canopy + 3D signage! */
     const L = Math.min(185, Math.max(135, o.L * 0.85));
@@ -302,6 +311,7 @@ export function initJakselEnvDetails(ctx) {
   /* 1C) STASIUN KRL KARET (w605535396 — OPEN-BAY RAIL-ALIGNED COMMUTER STATION!)
          Replaces generic office block with authentic north ticket hall, twin side platforms
          hugging the real Cikarang Loop tracks, KAI Commuter canopy & overhead pedestrian bridge! */
+  yield;
   addDet('w605535396', ({ fid, cx, cz, f, o }) => {
     const L = 128;
     const env = solveStationTrackEnvelope(ctx.RAILPL, { cx, cz, L, W: 32, yMin: -1, yMax: 4, trackClearHalf: 1.72 });
@@ -377,6 +387,7 @@ export function initJakselEnvDetails(ctx) {
      3) UNDERGROUND MRT JAKARTA PHASE 1 CURBSIDE GLASS ENTRANCE PAVILIONS (Jl. Sudirman)
      ========================================================================= */
   {
+    yield;
     placeIstora(ctx,istora,{
       stone:matAndesite, silver:matLrtWhite, metal:matLrtDark, glass:matLrtGlass,
       blue:matMrtBlue, warm:matWarmLed, red:matLrtRed,
@@ -389,6 +400,7 @@ export function initJakselEnvDetails(ctx) {
      ========================================================================= */
   {
     const fidS = addFeat('m', { id: 'jaksel_sudirman_bikelane', n: 'Jalur Sepeda & Promenade Jl. Jend. Sudirman', t: 'streetscape', h: 1 }, [-1800, 4050], 10);
+    yield;
     putSudirmanPromenade(ctx,fidS,{stone:matAndesite,paving:stoneLM,soil:matLrtDark,wood:matPhinisiTeak});
     const bkP = [], bkN = [];
     for (const rd of ROADS) {
@@ -397,6 +409,7 @@ export function initJakselEnvDetails(ctx) {
       if (r.y || r.underpass || !/Sudirman/i.test(r.n || '') || !/primary|trunk/.test(r.c || '')) continue;
       const pMid = rd.pl.at(rd.pl.L * 0.5);
       if (pMid[1] < 2400 || pMid[1] > 5080) continue;
+      yield;
       const pl = rd.pl, nv = pl.normals(), hw = (r.w || 10) * 0.5;
       for (const sd of [1]) {
         const iO = hw + 0.55, oO = hw + 2.15;
@@ -451,6 +464,7 @@ export function initJakselEnvDetails(ctx) {
       { cx: -3112, cz: 5718, rPond: 12, ang: 0.04, hasPond: false }, // Halaman Kampus Al-Azhar
     ];
     for (const pk of parks) {
+      yield;
       const frK = frame(pk.cx, pk.cz, pk.ang);
       if (pk.hasPond) {
         /* Kolam taman + tepian batu andesit + lintasan joging melingkar + jembatan kayu jati */
@@ -477,13 +491,14 @@ export function initJakselEnvDetails(ctx) {
     }
 
     /* 5C) SCBD PARK, SENOPATI & GUNAWARMAN LIFESTYLE OUTDOOR CAFÉ PARASOLS & PERGOLAS */
-    const lifestyleSpots = [
+    const lifestyleSpots = isCleanSlateRoadside(ctx) ? [] : [
       [-2210, 4835, 0.22], // SCBD Park
       [-2160, 5140, 0.14], // Jl. Senopati café terrace
       [-2360, 5360, 0.10], // Jl. Gunawarman / Suryo pocket plaza
       [-1490, 4120, 0.35], // Semanggi / Atma Jaya pedestrian plaza
     ];
     for (const [lx, lz, lAng] of lifestyleSpots) {
+      yield;
       if (hitsDriveRoad(lx, lz, 2.5)) continue;
       const frL = frame(lx, lz, lAng);
       LMK.put(woodLM, box(frL, 0, 0, 0.04, 18, 0.22, 11), fidE);

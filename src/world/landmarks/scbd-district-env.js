@@ -1,4 +1,5 @@
 import { buildTulodongCourts } from './scbd-tulodong-courts.js';
+import { runRegionalSlices } from './regional-slices.js';
 import { HABITAT_PAVED_RING } from '../terrain-engine.js';
 import { buildHabitatArrival, buildHabitatShelter, buildHabitatSkywalk } from './scbd-habitat-edge.js';
 import { tulodongX } from './scbd-tulodong-x.js';
@@ -150,6 +151,10 @@ export const SCBD_ENV_CURATION = {
 };
 
 export function initScbdDistrictEnv(ctx, H) {
+  return runRegionalSlices(ctx, emitScbdDistrictEnv(ctx, H));
+}
+
+export function* emitScbdDistrictEnv(ctx, H) {
   const { frame, hollowParapet, polyLimasan, edges } = ctx.LK;
   const {
     LMK, REC, ROADS, WORLD_ANCHORS, addDet, addFeat, archGlassPBR, archSolidPBR,
@@ -295,6 +300,7 @@ export function initScbdDistrictEnv(ctx, H) {
      1) 25HOURS HOTEL THE ODDBIRD (w498714775) + ASHTA DISTRICT 8 PODIUM, WINGS & FORECOURT
         (src/world/landmarks/ashta-district8.js)
      ========================================================================= */
+  yield;
   addDet('w498714775', (b) => {
     buildAshtaDistrict8(ctx, {
       rectFrameOf, insetRing, outsetRing, hollowRimMiter, recessedShell,
@@ -322,6 +328,7 @@ export function initScbdDistrictEnv(ctx, H) {
     stone: matAndesite, dark: matGlCharcoal, silver: matScbdSilver, roof: matRoofMech,
     letter: mat3DWhite, brown: matWarmDeck, light: matSoftEave, pave: stoneLM,
   };
+  yield;
   addDet('w119744573', b => plazaAsia(ctx, b, kav59));
   addDet('w122160070', b => officePark(ctx, b, kav59));
 
@@ -353,6 +360,7 @@ export function initScbdDistrictEnv(ctx, H) {
     LMK.put(spireM,       cyl(cx, cz, 78.0 + domeR * 0.72, 6.5, 0.18, 0.05, 8), fid);
   });
 
+  yield;
   addDet('w122160054', b => sudirmanMansion(ctx, b, kav59));
 
   addDet('w227442903', ({ fid, cx, cz, ring }) => {
@@ -387,6 +395,7 @@ export function initScbdDistrictEnv(ctx, H) {
   addDet('w656621438', host => buildRadjiman(ctx, host, taxOffice, 'lobby'));
   addDet('w656621439', host => buildRadjiman(ctx, host, taxOffice, 'rear'));
 
+  yield;
   addDet('w122159954', ({ fid, ring:source }) => {
     const plan = grandLuckyPlan(ctx.LK, source);
     const { ring } = plan;
@@ -438,6 +447,7 @@ export function initScbdDistrictEnv(ctx, H) {
   const beerMats={...koriMats,
     glass:new THREE.MeshStandardMaterial({color:0x394d48,roughness:.24,metalness:.30,envMapIntensity:1.05}),
   };
+  yield;
   addDet('ov_a2021a76ea', b => buildHabitatShelter(ctx, b, habitatMats));
   addDet('w1244186471', ({ fid, ring }) => {
     buildHabitatArrival(ctx, fid, habitatMats, putFrame3DText);
@@ -538,6 +548,7 @@ export function initScbdDistrictEnv(ctx, H) {
 
   addDet('w228375706', b => buildLot8(ctx, H, { ...lotMaterials, glass: matAshtaGlass }, b));
 
+  yield;
   addDet('w528667325', data => parkShell('w528667325', data, SCBD_ENV_CURATION.w528667325.h));
 
   /* Lot 18: five distinct footprints, one documented office family. */
@@ -583,6 +594,7 @@ export function initScbdDistrictEnv(ctx, H) {
   ]) addDet(id, data => residence(id, data, SCBD_ENV_CURATION[id].h));
   submitScbdPlanting(ctx, 'scbd-east-residences', residentialBeds);
 
+  yield;
   addDet('w189016559', createScbdSuites(ctx, {
     trim:matKusumaCream, metal:matGlCharcoal, glass:matCafeGlass, shadow:matPewterGlass,
     stone:matAndesite, roof:matRoofMech, water:w1Pool, soil:matGreenTer,
@@ -607,6 +619,7 @@ export function initScbdDistrictEnv(ctx, H) {
 
   /* ÉLYSÉE SCBD (w498717449 — REBUILT 1:1 to Street View step_391_shot_1 & Satellite step_383.png:
      Pure bright-white stepped curved concrete terraces, glass balcony balustrades, fluted bronze-wood columns, Zaza's timber pergola & bright white curved roof!) */
+  yield;
   addDet('w498717449', ({ fid, cx, cz, ring }) => {
     const H = 22.8;
     recessedShell(ring, PLINTH_EMBED_Y, H - 1.4, matScbdWhite, matAshtaGlass, fid, {
@@ -671,6 +684,7 @@ export function initScbdDistrictEnv(ctx, H) {
   /* =========================================================================
      5) WAVE P3: CURATED SURROUNDING SCBD BUILDINGS (eliminates jarring generic filler blocks!)
      ========================================================================= */
+  yield;
   addDet('w493605762', b => buildDanayasa(ctx,b,{
     silver:matScbdSilver, glass:matCafeGlass, roof:matRoofMech, blue:matGlRoyalBlue,
     metal:matGlCharcoal, trim:matGlCream, brick:matRedBrick, base:matAndesite, white:mat3DWhite,
@@ -708,6 +722,7 @@ export function initScbdDistrictEnv(ctx, H) {
     });
   }
 
+  yield;
   addDet('w157344788', ({ fid, ring }) => {
     const H=13.5, wallMat=matAshtaTrav;
     recessedShell(ring, PLINTH_EMBED_Y, H - 0.8, wallMat, matAshtaGlass, fid, {
@@ -779,6 +794,7 @@ export function initScbdDistrictEnv(ctx, H) {
   /* AKASTA JAKARTA / LOT 21 DINING PAVILIONS (w498717451, w498717453 — south of Élysée, verified step_472 + Inspiral Architects web research:
      Curved dark charcoal drum accent + warm-amber recessed vertical glazing + sculptural bright-white stepped roof canopy + warm-gold 3D "akasta"!) */
   for (const [akId, isMain] of [['w498717451', true], ['w498717453', false]]) {
+    yield;
     addDet(akId, ({ fid, cx, cz, ring }) => {
       const H = isMain ? 9.6 : 7.4;
       LMK.put(matAndesite,  ext([outsetRing(ring, 0.35)], PLINTH_EMBED_Y, 0.55), fid);

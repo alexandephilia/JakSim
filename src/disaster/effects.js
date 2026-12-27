@@ -4,6 +4,7 @@ import { dustArrival, sizeOf } from './energy.js';
 import { meteorDustPlan, meteorDustWind, createDustSheet, advanceDustSheet, createLastWave, advanceLastWave } from './meteor-dust.js';
 import { createDustWake } from './dust-wake.js';
 import { createMeteorField } from './meteor-field.js';
+import { firePlume,advectFlame } from './fire-plume.js';
 import { createWakeVolume, fragmentWakeEmit, fragmentWakeLife } from './wake-volume.js';
 import { PROFILES } from './meteor.js';
 import { seedThermal, circulate, advanceColumn, MUSH_STRIDE } from './nuclear-cloud.js';
@@ -136,6 +137,7 @@ export function createEffects(ctx, sim) {
   const trails = pool(sim.ledger.smoke, lite ? 384 : 2048);
   const motes = pool([], moteCapacity(lite));
   const fires = pool(sim.ledger.fires, lite ? 48 : 144);
+  let anchors=new WeakMap();
   const fronts = pool([], 12);
   const vents = pool([], lite ? 32 : 96);
   const capacity = clouds.capacity + trails.capacity + motes.capacity + fires.capacity;
@@ -145,6 +147,7 @@ export function createEffects(ctx, sim) {
   const wind = [0, 0], eddy = [0, 0], blast = {}, sweepWind = {};
   let tick = 0, serial = 0, lastLaunch = -Infinity;
   const meteorField = createMeteorField(ctx, sim, scope, weather);
+  const riftOverflow = new Map(); // only live authored rifts; no extra fluid atlas
   const wakeVolume = createWakeVolume(ctx, sim, scope, { weather, windShear, curlNoise, WAKE_LIFE, WAKE_SECONDARY_LIFE, PROFILES });
   const wake = createDustWake(ctx,sim,scope,weather,curlNoise,windShear,releaseWake);
   const burning = new Set(), exposed = new Map();
@@ -234,7 +237,10 @@ export function createEffects(ctx, sim) {
     p.kind = FLAME; p.x = x; p.y = y; p.z = z;
     p.radius = radius; p.life = life; p.intensity = 1;
     p.seed = seed; p.entityId = entityId; p.fuelKind = fuelKind;
+    anchors.delete(p);
+    p.birthY=y;p.frida=false;p.deckSeed=null;
     weather(p);
+    firePlume(p,sim.ledger.entities?.get(entityId)?.material);
     return p;
   }
 
@@ -567,8 +573,39 @@ export function createEffects(ctx, sim) {
     }
   }
 
+  function onRiftPinchOff(info){
+    const inside=(x,z)=>(x-info.x)**2+(z-info.z)**2<=info.clearR**2;
+    for(let i=fires.live.length-1;i>=0;i--){
+      const f=fires.live[i];
+      if(!inside(f.x,f.z)) continue;
+      burning.delete(f.entityId);
+      fires.remove(i);
+    }
+    for(let i=vents.live.length-1;i>=0;i--){
+      const v=vents.live[i];
+      if(inside(v.cx,v.cz)) vents.remove(i);
+    }
+    for(let i=massFires.length-1;i>=0;i--){
+      if(inside(massFires[i].x,massFires[i].z)) massFires.splice(i,1);
+    }
+    for(const id of exposed.keys()){
+      const b=sim.ledger.entities.get(id)?.entity;
+      if(b && inside(b.x,b.z)) exposed.delete(id);
+    }
+  }
+  function bindFlame(p,id){
+    if(!p || anchors.has(p))return;
+    const body=sim.structures?.bodies?.find(b=>b.id===id && !b.ffd && !b.done &&
+      b.cut<=p.y+.05 && b.top>=p.y-.05);
+    if(body)anchors.set(p,{body,x:p.x,y:Math.max(body.cut,p.y),z:p.z});
+  }
   function damage(record, e) {
     const { entity: b, state, pressure, cutY, seed, id } = record;
+    if(record.capturedBy!=null){
+      exposed.delete(id);
+      burning.delete(id);
+      for(let i=fires.live.length-1;i>=0;i--) if(fires.live[i].entityId===id) fires.remove(i);
+    }
     if (ctx.renderBackend?.native) {
       ctx.renderBackend.damage(record);
       if (b && state >= 2 && !e?.implode) {
@@ -584,7 +621,8 @@ export function createEffects(ctx, sim) {
         });
       }
     }
-    if (!b || state < 2) return;
+    if(state>=2 && burning.has(id))for(const p of fires.live)if(p.entityId===id)bindFlame(p,id);
+    if (!b || state < 2 || e?.thermalFailure) return;
     if (e?.implode || e?.alien) return;
     const dx = b.x - e.x, dz = b.z - e.z;
     const k = 18 * pressure / Math.max(1, Math.hypot(dx, dz));
@@ -600,7 +638,9 @@ export function createEffects(ctx, sim) {
       // Bigger, longer fires on bigger floor plates, deeper collapse, and heavier strikes.
       const size = r * (0.58 + 0.16 * state);
       const baseLife = e.nuclear ? e.lifetime * .56 : (45 + 110 * s);
-      ignite(b.x, e.quake ? Math.min(cutY,b.y0+2) : cutY, b.z, size, baseLife + (seed % 58) + 32 * (state >= 3), (seed & 255) / 256, id, 'building');
+      const fire=ignite(record.contactX ?? b.x, e.quake ? Math.min(cutY,b.y0+2) : cutY, record.contactZ ?? b.z, size, baseLife + (seed % 58) + 32 * (state >= 3), (seed & 255) / 256, id, 'building');
+      if(!fire)return;
+      bindFlame(fire,id);
       burning.add(id);
       exposed.delete(id);
     } else if ((e.regional || e.quake || (!e.secondary && !e.nuclear && s >= .25)) && !burning.has(id) && exposed.size < 160 && ignitionChance(record,e) > 0) {
@@ -614,7 +654,7 @@ export function createEffects(ctx, sim) {
     for (const [id, candidate] of exposed) {
       const { e, size, roll } = candidate;
       const record = sim.ledger.entities.get(id), b = record?.entity;
-      if (!b || sim.time >= e.time + e.lifetime || burning.has(id)) { exposed.delete(id); continue; }
+      if (!b || record.capturedBy!=null || sim.time >= e.time + e.lifetime || burning.has(id)) { exposed.delete(id); continue; }
       if (fires.live.length >= fires.capacity * .9) return;
       for (const f of fires.live) {
         if (f.age < 7 + 15 * roll || f.rain > .4 || f.intensity < .4) continue;
@@ -1052,13 +1092,25 @@ export function createEffects(ctx, sim) {
     }
     for (let i = fires.live.length - 1; i >= 0; i--) {
       const p = fires.live[i];
-      if (((tick + p.slot) & 7) === 0) {
+      const rec=sim.ledger.entities?.get(p.entityId);
+      const anchor=anchors.get(p);
+      const attached=rec?.frame?sim.debris?.followFire?.(p):anchor && advectFlame(p,anchor);
+      if(anchor && (!attached || rec?.frame))anchors.delete(p);
+      if(p.deckSeed!=null && !attached){fires.remove(i);continue;}
+      if ((anchor && !attached) || ((tick + p.slot) & 7) === 0) {
         weather(p);
-        p.y = sim.ledger.entities?.get(p.entityId)?.cutY ?? ctx.getGroundY(p.x, p.z);
+        const floor=ctx.getGroundY(p.x,p.z);
+        const support=rec?.state===4 || rec==null || (anchor && !attached)?floor:Math.min(p.birthY,rec.cutY);
+        if(anchor && !attached)p.birthY=floor;
+        if(!attached)p.y=Math.max(floor,support,sim.rubbleHeight?.(p.x,p.z)??-Infinity);
       }
       p.age += dt * (1 + p.rain * 5);
       if (p.age >= p.life) { fires.remove(i); continue; }
       p.intensity = saturate(1.55 * (1 - p.age / p.life)) * (1 - p.rain * 0.65);
+      firePlume(p,rec?.material);
+    }
+    meteorField.fuel(fires.live);
+    for(const p of fires.live){
       if (p.next > p.age) continue;
       const a = p.seed * TAU + p.age * 4, r = p.radius;
       p.next = p.age + (0.68 + p.seed * 0.41) * (1 + 5 * p.rain) / (0.3 + p.intensity);
@@ -1066,10 +1118,10 @@ export function createEffects(ctx, sim) {
       // tree & building fires emit buoyant billowing ash & sparks that bend in wind.
       const isVeh = p.fuelKind === 'vehicle';
       const isTree = p.fuelKind === 'tree';
-      const s = emit(SMOKE, p.x, p.y + r * (isVeh ? .95 : 1.44), p.z, p.wx * .16 + Math.sin(a), isVeh ? 4.8 : isTree ? 6.2 : 7.2, p.wz * .16 + Math.cos(a),
+      const s = !p.frida && emit(SMOKE, p.x, p.y + p.flameHeight*.68, p.z, p.wx * .16 + Math.sin(a), p.lift, p.wz * .16 + Math.cos(a),
         r * (isVeh ? 1.15 : isTree ? 1.08 : .98), (isVeh ? 18 : 24) + p.seed * 11, p.intensity * (isVeh ? .92 : .82));
-      if (s) s.heat = (isVeh ? .34 : .52) * p.intensity * (1 - p.rain * .6);
-      emit(SPARK, p.x, p.y + r, p.z, p.wx * 0.35, 9 + r, p.wz * 0.35, r * 0.065, 1.17, p.intensity);
+      if (s){s.heat=p.heat*.65;s.capH=p.capH;}
+      emit(SPARK, p.x, p.y + p.flameHeight*.55, p.z, p.wx * 0.35, 6+p.lift*.6, p.wz * 0.35, r * 0.065, 1.17, p.intensity);
     }
     for (const p of sim.projectiles) trail(p);
     wakeVolume.step(dt);
@@ -1097,6 +1149,8 @@ export function createEffects(ctx, sim) {
     }
   }
   function reset() {
+    anchors=new WeakMap();
+    riftOverflow.clear();
     tick = serial = 0;
     columns.length = 0;
     wake.reset();
@@ -1225,13 +1279,54 @@ export function createEffects(ctx, sim) {
     return v;
   }
 
-  return { launch, airburst, burnout, impact, damage, billow, landed, lastWave, writePlumeShadows, igniteFuel, emitSparks, footWaterSplash, spawnResidualVent, step, render, reset, dispose: scope.dispose, stats, dustAt: wake.densityAt,
-    startAlienFluid: rift => meteorField.startAlien?.(rift),
-    syncAlienFluid: rift => meteorField.syncAlien?.(rift),
-    reboundAlienFluid: ev => meteorField.reboundAlien?.(ev),
-    stopAlienFluid: id => meteorField.stopAlien?.(id),
-    footContactFluid: contact => meteorField.footContact?.(contact),
-    injectFluidBurst: burst => meteorField.injectBurst?.(burst),
+  // When the finite Frida budget is full, keep already-visible voxels alive.
+  // The new source gets low-LOD puffs from the existing batched ambient pool;
+  // these fade like normal dust, don't claim new draws, and never evict it.
+  function overflowFoot(e, burst) {
+    if (!e || e.unitId == null || e.material === 'water' || clouds.count >= clouds.capacity * .84) return false;
+    const R = Math.max(3, Math.min(45, e.r ?? e.padR ?? 8));
+    const gain = saturate(burst ? (e.fine ?? 1.1) * .29 : (e.loadK ?? .65) * .52);
+    if (gain < .08) return false;
+    const N = e.aftermath || (e.emergence && e.priority) ? (lite ? 3 : 5) : (lite ? 1 : 2);
+    const seed = ((e.seed ?? e.unitId * 251) >>> 0) % 1009;
+    let drawn = false;
+    for (let j = 0; j < N; ++j) {
+      const a = j * TAU / N + seed * .024, dx = Math.cos(a), dz = Math.sin(a);
+      const skirt = e.hollow ? .96 : .39, drift = Math.min(9, R * .34);
+      drawn = !!emit(DUST,e.x+dx*R*skirt,e.y+.65,e.z+dz*R*skirt,
+        (e.vx || 0)*.55+dx*drift, Math.max(.9, (e.vy || 3.3)*.44), (e.vz || 0)*.55+dz*drift,
+        R*(e.hollow ? .44 : .70), (e.aftermath ? 12 : 7)+j*.7, gain) || drawn;
+    }
+    return drawn;
+  }
+
+  function startRiftFluid(r) {
+    if (meteorField.startAlien(r)) return true;
+    if (r && !riftOverflow.has(r.id)) riftOverflow.set(r.id, sim.time);
+    return false;
+  }
+  function syncRiftFluid(r) {
+    if (!riftOverflow.has(r.id)) { meteorField.syncAlien(r); return; }
+    if (riftOverflow.get(r.id) > sim.time || r.collapsing) return;
+    if (meteorField.startAlien(r)) { riftOverflow.delete(r.id); return; }
+    riftOverflow.set(r.id, sim.time + 1.10);
+    if (clouds.count >= clouds.capacity * .84 || r.strength < .18) return;
+    const R = Math.max(3,r.Rx), S = Math.max(3,r.Rz || R), spin = r.spinSign || 1;
+    for (let j = 0; j < 3; ++j) {
+      const a = 2.094*j + (sim.time - (r.born ?? sim.time))*spin*.96 + r.id*.77, x = Math.cos(a), z = Math.sin(a);
+      emit(SMOKE, r.x+R*1.48*x, r.groundY+R*.09, r.z+S*1.48*z,
+        (-x*.60-z*.81*spin)*R*.18, 1.5+R*.045, (-z*.60+x*.81*spin)*R*.18, R*.27, 3.8, .28*r.strength);
+    }
+  }
+
+  return { launch, airburst, burnout, impact, damage, onRiftPinchOff, billow, landed, lastWave, writePlumeShadows, igniteFuel, emitSparks, footWaterSplash, spawnResidualVent, step, render, reset, dispose: scope.dispose, stats, dustAt: wake.densityAt,
+    startAlienFluid: startRiftFluid,
+    syncAlienFluid: syncRiftFluid,
+    reboundAlienFluid: ev => { riftOverflow.delete(ev.id); return meteorField.reboundAlien(ev); },
+    stopAlienFluid: id => { riftOverflow.delete(id); meteorField.stopAlien(id); },
+    detachTripodFluid: meteorField.detachStride,
+    footContactFluid: contact => meteorField.footContact(contact) || overflowFoot(contact, false),
+    injectFluidBurst: burst => meteorField.injectBurst(burst) || overflowFoot(burst, true),
     // Probes: the GPU dust solver's targets and slots (read-only).
     fluid: meteorField.debug };
 }

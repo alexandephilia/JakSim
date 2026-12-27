@@ -85,7 +85,7 @@ test('2. ZERO synthetic Overture gapfill leaks across all 10 restricted compound
 
   for (let i = 1; i < raw.length; i++) {
     const r = raw[i];
-    if (!r || r.k !== 'b' || !r.ovId || r.siteRole === 'held' || r.siteRole === 'roof-child') continue;
+    if (!r || r.k !== 'b' || !r.ovId || (r.siteRole === 'held' && !r.siteSuppressReason) || r.siteRole === 'roof-child') continue;
     const flat = r.r?.[0];
     if (!flat || flat.length < 6) continue;
     const { area, cx, cz, ring } = ringStats(flat, q);
@@ -102,7 +102,8 @@ test('2. ZERO synthetic Overture gapfill leaks across all 10 restricted compound
       assert.equal(zpRes.quarantined, true, `ov building ${r.id} inside ${zp.id} leaked enforceZonePolicyOnRecord`);
       unnamedSuppressed++;
       compilerParsed.push({
-        r: { ...r },
+        // Replay the policy on the pre-decision record, including previously caught leaks.
+        r: { ...r, siteRole: undefined, siteSuppressReason: undefined },
         cx, cz, A: area, ring,
         inferredTyp: INFERRED_TYP.RUMAH,
         rdtrIdx: 0,

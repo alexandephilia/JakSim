@@ -127,6 +127,10 @@ export function stepPhysicsGait(h, dt, opts = null) {
   const isJogging   = Boolean(opts?.isJogging);
 
   const actualDs = Math.max(0, Number.isFinite(opts?.actualDs) ? opts.actualDs : (h._lastStepDist || 0));
+  h.prevLean = h.turnLean || 0;
+  h.prevPitch = h.slopePitch || 0;
+  h.prevUpper = h.upperWeight || 0;
+  h.prevBlend = h.clipBlend || 0;
   const stepDy   = Number.isFinite(opts?.stepDy) ? opts.stepDy : (h._lastStepDy || 0);
   const speed    = Number.isFinite(h.speed) ? h.speed : (actualDs / safeDt);
   const yawRate  = clamp(Number.isFinite(h.yawRate) ? h.yawRate : 0, -6.0, 6.0);
@@ -143,9 +147,12 @@ export function stepPhysicsGait(h, dt, opts = null) {
   h._slopeSmooth = (h._slopeSmooth || 0) + (rawSlope - (h._slopeSmooth || 0)) * kSlope;
 
   const suppressLean = isSeated || (inDisaster && disasterPose !== 'sprint' && disasterPose !== 'none');
+  // Anticipate the sidestep with the shoulders. Foot phase still follows
+  // committed distance and the normal exponential filter eases the return.
+  const dodge=h._avoidTime>0 && actualDs>0 ? (h._avoidSide||0)*Math.min(1,h._avoidTime/.4)*.065 : 0;
   const targetLean = suppressLean
     ? 0
-    : clamp(-yawRate * clamp(speed / 1.45, 0.20, 1.85) * 0.072, -0.22, 0.22);
+    : clamp(-yawRate * clamp(speed / 1.45, 0, 1.85) * 0.072 - dodge, -0.22, 0.22);
   h.turnLean = (h.turnLean || 0) + (targetLean - (h.turnLean || 0)) * kSmooth;
 
   const speedLean = speed > 1.75 ? clamp((speed - 1.75) * 0.055, 0, 0.085) : 0;
@@ -207,23 +214,24 @@ export function stepPhysicsGait(h, dt, opts = null) {
   if (targetClip !== h.clipB) {
     if ((h.clipBlend || 0) >= 0.55) h.clipA = h.clipB;
     h.clipB = targetClip;
+    h.prevBlend = 0;
     h.clipBlend = h.clipA === h.clipB ? 0 : 0.001;
     h._fadeDur = fadeDur;
-    if (CLIP_LOOPING[targetClip] === 0) h.animPhase = 0;
+    if (CLIP_LOOPING[targetClip] === 0) h.prevAnimPhase = h.animPhase = 0;
   }
   if (h.clipA !== h.clipB) {
     const dur = Math.max(0.08, h._fadeDur || fadeDur);
     h.clipBlend = Math.min(1, (h.clipBlend || 0) + safeDt / dur);
     if (h.clipBlend >= 0.999) {
       h.clipA = h.clipB;
-      h.clipBlend = 0;
+      h.prevBlend = h.clipBlend = 0;
     }
   } else {
     h.clipBlend = 0;
   }
 
   // 4) EXACT displacement-locked foot stride advancement (ZERO foot sliding on any height/speed!)
-  const activeClip = (h.clipBlend || 0) >= 0.5 ? h.clipB : h.clipA;
+  const activeClip = CLIP_LOOPING[h.clipB] === 0 || CLIP_STRIDE_CYCLE_M[h.clipB] > 0.05 || h.clipBlend >= 0.5 ? h.clipB : h.clipA;
   const worldScaleY = Math.max(0.55, (h.scaleY || 1.0) * PRESENTER_WORLD_SCALE);
   const rawStrideM = CLIP_STRIDE_CYCLE_M[activeClip] || 0;
   let dPhase = 0;
@@ -249,8 +257,12 @@ export function stepPhysicsGait(h, dt, opts = null) {
   const wantUpper = resolveUpperOverlay(h, { isBoarding, isWaiting, isSeated, inDisaster });
   const targetW = wantUpper > 0 ? (isBoarding ? 1.0 : 0.94) : 0;
   if (wantUpper > 0) {
-    h.upperClip = wantUpper;
-    h.upperWeight = (h.upperWeight || 0) + (targetW - (h.upperWeight || 0)) * Math.min(1, safeDt * 8.5);
+    if (wantUpper !== h.upperClip && h.prevUpper > 0.02) {
+      h.upperWeight = Math.max(0, h.prevUpper - safeDt * 8.5);
+    } else {
+      h.upperClip = wantUpper;
+      h.upperWeight = h.prevUpper + (targetW - h.prevUpper) * Math.min(1, safeDt * 8.5);
+    }
   } else {
     h.upperWeight = (h.upperWeight || 0) * Math.max(0, 1 - safeDt * 8.5);
     if (h.upperWeight < 0.015) { h.upperWeight = 0; h.upperClip = UPPER_NONE; }

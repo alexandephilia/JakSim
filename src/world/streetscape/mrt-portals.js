@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { registerParcelExclusion } from '../arch/parcel-ledger.js';
+import { ensureWorldSimRegistry } from '../arch/world-sim-registry.js';
 import { getRoadCorridorIntel } from '../road-corridor-intel.js';
 import { MRT_STATIONS, mrtBuildingBlocker, mrtPortalPlan } from './mrt-portals-plan.js';
 import { placeMrtPortals } from './istora-arrival.js';
@@ -33,8 +34,11 @@ export function initMrtPortals(ctx) {
   }
 
   // Keep street furniture, parcel aprons and stage-1 trees off the stair
-  // wells and lift doors (threshold apron 1.5 m, sides 0.6 m).
+  // wells and lift doors (threshold apron 1.5 m, sides 0.6 m), AND emit
+  // Single-Emitter MRT underground portals, descending stair links, and
+  // side glass parapet obstacles into Layer 0 WorldSimRegistry for citizens!
   const noTree = ctx.CUSTOM_NO_TREE_RECTS ||= [];
+  const simReg = ensureWorldSimRegistry(ctx);
   for (const p of plan.active) {
     const [cx, cz] = p.at(p.depth / 2 - 0.75, 0);
     registerParcelExclusion(ctx, cx, cz, p.depth / 2 + 0.75, p.hw + 0.6, p.angle, 'mrt-' + p.node);
@@ -44,6 +48,32 @@ export function initMrtPortals(ctx) {
       x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
     }
     noTree.push([x0, x1, z0, z1]);
+    if (simReg) {
+      const [inX, inZ] = p.at(0.25, 0);
+      const [outX, outZ] = p.at(-1.25, 0);
+      const [botX, botZ] = p.at(Math.max(2.4, p.depth - 0.6), 0);
+      simReg.emitPortal({
+        id: 'mrt_portal_' + p.node, owner: 'mrt-portals', kind: 'mrt_underground',
+        x: inX, y: 0.24, z: inZ, outX, outZ, widthM: Math.max(2.0, p.hw * 1.8),
+      });
+      simReg.emitStairLink({
+        id: 'mrt_stair_' + p.node, owner: 'mrt-portals',
+        x0: inX, y0: 0.24, z0: inZ, x1: botX, y1: -2.8, z1: botZ,
+        widthM: Math.max(1.8, p.hw * 1.6),
+      });
+      for (const side of [-1, 1]) {
+        const wA = p.at(0.1, side * (p.hw - 0.12));
+        const wB = p.at(p.depth, side * (p.hw - 0.12));
+        const wC = p.at(p.depth, side * (p.hw + 0.22));
+        const wD = p.at(0.1, side * (p.hw + 0.22));
+        simReg.emitSolidObstacle({
+          id: `mrt_wall_${p.node}_${side > 0 ? 'r' : 'l'}`, owner: 'mrt-portals', kind: 'wall',
+          x0: Math.min(wA[0], wB[0], wC[0], wD[0]), x1: Math.max(wA[0], wB[0], wC[0], wD[0]),
+          z0: Math.min(wA[1], wB[1], wC[1], wD[1]), z1: Math.max(wA[1], wB[1], wC[1], wD[1]),
+          y0: 0, y1: 2.4,
+        });
+      }
+    }
   }
   if (plan.skipped.length) console.info('[mrt-portals] skipped', plan.skipped);
   return plan;

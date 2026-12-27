@@ -1,3 +1,5 @@
+import { curatedGambirPlayground } from '../gambir-playground-anchors.js';
+import { landmarkBox as box } from './landmark-box.js';
 import { hatiSuciSchool, hatiSuciWing } from './hati-suci.js';
 import * as THREE from 'three';
 import { createJakartaUrbanProps } from './jakarta-urban-props.js';
@@ -23,7 +25,7 @@ import { createJakartaUrbanProps } from './jakarta-urban-props.js';
  * - Grounded plinths & posts embedded to y = -0.15 m.
  * - Never caps open-air courtyards (Kompleks Sekolah Hati Suci hollow quadrangle).
  */
-export function initTanahAbangSurroundings(ctx, shared) {
+export function* initTanahAbangSurroundings(ctx, shared) {
   const {
     frame, gable, hip, offR, safeInset, hollowParapet, polyLimasan,
     dominantWallAngle, safeRoofBox,
@@ -35,7 +37,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
     return sb ? { ...sb, L: sb.pw, W: sb.pd, a: sb.ang } : null;
   };
   const {
-    LMK, addDet, archSolidPBR, box, cyl, ext, goldM,
+    LMK, addDet, archSolidPBR, cyl, ext, goldM,
     matAndesite, matCoolGrey, matDarkCharc,
     matLeafD, matLeafL, matWhiteClean, placeSignOnEdge, pts2,
     spbuBlu, spbuRed, spbuYel, stoneLM, tileM, w1SkyGlass, woodLM,
@@ -265,6 +267,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
      ============================================================================ */
 
   /* 1) Gedung Dinas Teknis Abdul Muis / BAPENDA DKI Jakarta (w28934538, Jl. Abdul Muis No. 66, 52 m!) */
+  yield;
   addDet('w28934538', ({ r, fid, ring, cx, cz }) => {
     const H = Math.max(52.0, r.h || 52.0);
     const a = dominantWallAngle(ring);
@@ -331,6 +334,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
         for full official Pertamina livery, Bright Store, SSK-E EV charger & live Traffic.js fueling NPCs! */
 
   /* 3) Bank Danamon Jakarta Abdul Muis (w153748595, Verified white/silver ACP + blue-grey curtain wall + green/orange sign!) */
+  yield;
   addDet('w153748595', ({ r, fid, ring, cx, cz }) => {
     const H = Math.max(22.0, r.h || 22.0);
     const a = dominantWallAngle(ring);
@@ -408,6 +412,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
   });
 
   /* 5) BRI KC Tanah Abang (w153748598, Verified 4F white ACP + dark-blue central atrium + continuous blue/orange BANK BRI fascia + reddish-brown granite entry piers!) */
+  yield;
   addDet('w153748598', ({ r, fid, ring, cx, cz }) => {
     const H = Math.max(16.5, r.h || 16.5);
     const a = dominantWallAngle(ring);
@@ -507,6 +512,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
   });
 
   /* 8) Pasar Gandaria (w492944996 — Verified square market block with light-grey clerestory pitched upper roof & perimeter awnings!) */
+  yield;
   addDet('w492944996', ({ fid, ring, cx, cz }) => {
     const H = 6.2;
     const a = dominantWallAngle(ring);
@@ -566,6 +572,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
   /* East Wahid Hasyim / Kebon Kacang Raya surrounding hotels, school & commercial blocks */
   buildOfficeMidrise('w376203150', { wallMat: matSurIvory,   accentMat: matSurEmer,   awnMat: matSurEmer,   roofMat: matSurSlate, label: 'GREEN APPLE RESIDENCE', sub: 'KEBON SIRIH · JAKARTA PUSAT', signBg: '#166b47', minH: 13.5 });
   buildCivic('w494051900',         { wallMat: matSurIvory,   accentMat: matTaOrange,  label: 'RESTORAN SEDERHANA', sub: 'MASAKAN PADANG · KEBON KACANG', signBg: '#8c2d23', minH: 9.5 });
+  yield;
   buildCivic('w492945019',         { wallMat: matSurIvory,   accentMat: matSurEmer,   label: 'SMP & SMK AL IHSAN', sub: 'KEBON KACANG · TANAH ABANG', hasFlag: true, minH: 9.5 });
   buildMosque('w492945080',        { domeMat: matSurEmer,    hasLimasan: true });
   buildOfficeMidrise('w497054860', { wallMat: matTaCream,    accentMat: matSurSlate,  awnMat: matSurNavy,   roofMat: matSurSlate, minH: 16.0 });
@@ -623,6 +630,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
   });
 
   /* 11) Polsek Metropolitan Gambir (w492512034 — Verified 2F white/cream stucco + dark-grey hipped roof + cantilevered Police portico!) */
+  yield;
   buildCivic('w492512034', {
     wallMat: matSurIvory, accentMat: matSurNavy, roofMat: matSurSlate,
     label: 'POLSEK METRO GAMBIR', sub: 'POLRES METRO JAKARTA PUSAT · CIDENG BARAT',
@@ -718,6 +726,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
   });
 
   /* 14) Wisma Purna Batara / Dana Pensiun BTN (w497065021 — Verified light-grey rusticated stone base + teal-green glass + red vertical trim strips!) */
+  yield;
   addDet('w497065021', ({ r, fid, ring, cx, cz }) => {
     const H = Math.max(18.5, r.h || 18.5);
     const a = dominantWallAngle(ring);
@@ -765,6 +774,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
   buildMosque('w155115584',        { domeMat: matSurEmer,    hasLimasan: true });
 
   /* 11 large unowned Petojo Selatan / Jl. Tanah Abang I–III commercial & government office buildings (750–1150 m2) */
+  yield;
   buildOfficeMidrise('w497064839', { wallMat: matSurIvory,   accentMat: matSurSlate,  awnMat: matSurNavy,   roofMat: matSurSlate, minH: 15.0 });
   buildOfficeMidrise('w497065063', { wallMat: matWhiteClean, accentMat: matSurNavy,   awnMat: matSurNavy,   roofMat: matSurSlate, minH: 21.0 });
   buildOfficeMidrise('w497065025', { wallMat: matTaCream,    accentMat: matRusunCoral,awnMat: matRusunCoral,roofMat: matSurSlate, minH: 21.0 });
@@ -781,6 +791,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
      ENVIRONMENTAL ARCHITECTURE, WATERFRONT PROMENADE, VERIFIED PARKS & REUSABLE PROPS
      (100% mathematically pre-verified clear of roads, buildings & waterways!)
      ============================================================================ */
+  yield;
   {
     const jup = createJakartaUrbanProps(ctx, {
       matDkiGreen: matSurEmer, matDkiBlue: matSurNavy, matPlasterW: matSurIvory,
@@ -797,7 +808,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
 
     /* 2) VERIFIED RPTRA Tanah Abang 3 (w496643324 at [-1410.3, -741.5], Jl. Taman Tanah Abang III)
        Street View confirmed colorful children's playground + green-and-blue painted court + silver/blue wire-mesh fence! */
-    jup.putTamanRPTRA(-1410.3, -741.5, 0.04, 24.0, 15.0, { withPlayground: true, withFitness: true });
+    jup.putTamanRPTRA(-1410.3, -741.5, 0.04, 24.0, 15.0, { withPlayground: true, playgroundAnchor:curatedGambirPlayground('w496643324'), withGazebo:false, withFitness:true });
     {
       const fTa3 = frame(-1402.0, -741.5, 0.04);
       LMK.put(matCourtGreen, box(fTa3, 0, 0, 0.25, 8.6, 0.05, 6.4), -1);
@@ -806,30 +817,9 @@ export function initTanahAbangSurroundings(ctx, shared) {
     }
 
     /* 3) VERIFIED Taman Cideng / Taman Jatibaru (w28932377 at [-1721.8, -524.3], 27.5m x 56.5m N-S park!) */
-    jup.putTamanRPTRA(-1721.8, -524.3, Math.PI * 0.5, 36.0, 19.0, { withPlayground: true, withFitness: true });
+    jup.putTamanRPTRA(-1721.8, -524.3, Math.PI * 0.5, 36.0, 19.0, { withPlayground: true, playgroundAnchor:curatedGambirPlayground('w28932377'), withGazebo:false, withFitness:true });
 
-    /* 4) Curated Off-Street Parking Courts, Moto Shelters, ATM/Kiosks, Halte Feeder, Gapura & Pos Kamling
-          (Strictly seated inside mathematically verified open pockets: rd>=6.5 m, bd>=7.0 m, wd>=6.5 m!) */
-    // Abdul Muis / BAPENDA / Petojo Selatan pockets
-    jup.putOffStreetParkingBay(-1130.0, -556.0, 0.08, 18.0, 11.0, { withGate: true });
-    jup.putParkirGateAndMotoShelter(-1094.0, -556.0, 0.08, { withMotoShelter: true, shelterLen: 9.0 });
-    jup.putBilikAtmAndKiosk(-986.0, -556.0, 0.14, { withKiosk: true });
-    jup.putOffStreetParkingBay(-1328.0, -826.0, 0.04, 18.0, 10.5, { withGate: true });
-    jup.putBilikAtmAndKiosk(-1220.0, -826.0, 0.04, { withKiosk: true });
-    jup.putGarduPLN(-1598.0, -754.0, 0.08);
-    // Jatibaru North / Dinas Teknis / Polsek Gambir / Cideng pockets
-    jup.putOffStreetParkingBay(-1832.0, -268.0, 0.08, 20.0, 11.5, { withGate: true });
-    jup.putParkirGateAndMotoShelter(-1796.0, -268.0, 0.08, { withMotoShelter: true, shelterLen: 9.5 });
-    jup.putHalteFeeder(-1724.0, -268.0, 0.08);
-    jup.putBilikAtmAndKiosk(-1850.0, -340.0, 0.10, { withKiosk: true });
-    jup.putPosKamling(-1922.0, -430.0, 0.12);
-    jup.putGarduPLN(-1940.0, -862.0, 0.06);
-    // East Hati Suci / Kebon Sirih / Wahid Hasyim pockets
-    jup.putOffStreetParkingBay(-932.0, -16.0, 0.06, 18.0, 10.5, { withGate: true });
-    jup.putBilikAtmAndKiosk(-950.0, 38.0, 0.06, { withKiosk: true });
-    jup.putPosKamling(-914.0, -52.0, 0.08);
-    jup.putPosKamling(-1454.0, 506.0, 0.08);
-    jup.putWudhuPavilion(-1594.0, -642.0, 0.04);
+    /* 4) Clean verified heritage lamps only (removed floating ungrounded parking bays, kiosks, pos kamling & wudhu pavilions on bare concrete pockets!) */
     jup.putHeritageLamp(-1010.0, -594.0, 0.20, 0.22);
     jup.putHeritageLamp(-966.0, -692.0, 0.20, 0.22);
     jup.putHeritageLamp(-1398.0, -752.0, 0.20, 0.04);
@@ -866,6 +856,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
       [-972,  -61,'palem',1.02,0.1,3],         [-928, -523,'ketapang_tier',0.96,0.8,3],
       [-928, -347,'tabebuya_yel',0.94,0.5,3],  [-906, -435,'palem',1.02,1.1,3],
     ];
+    yield;
     for (const t of SUR_TREES) ctx.state.EXTRA_TREES.push(t);
 
     /* Sterile & no-tree exclusion rects for all new parks, inner Hati Suci court & parking bays */

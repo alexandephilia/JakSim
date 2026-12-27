@@ -15,6 +15,7 @@ import {
   CTRL_GIVE_WAY,
   CTRL_PRIORITY,
   classifyTurnKind,
+  approachTurn,
   parseOsmTurnLanes,
   isTurnRestricted,
   evaluateMovementConflict,
@@ -30,6 +31,7 @@ function makeLinePL(pts) {
   const L = c[c.length - 1];
   return {
     p: pts,
+    atInto(s, out) { out.set(this.at(s)); },
     c,
     L,
     at(s) {
@@ -46,6 +48,21 @@ function makeLinePL(pts) {
     },
   };
 }
+
+test('two drivers on one approach receive distinct permission during a protected right phase', () => {
+  const edge = { pl: makeLinePL([[-20,0],[0,0]]) };
+  const through = { pl: makeLinePL([[0,0],[20,0]]) };
+  const right = { pl: makeLinePL([[0,0],[0,20]]) };
+  const junction = { id: 0, control: CTRL_SIGNALIZED, arms: [{}], phaseIdx: 0, subState: 'G',
+    plan: { phases: [{ protectedArms: [0], protectedRightOnly: true }] } };
+  const ctrl = new UnifiedJunctionController({ junctions: [junction] });
+  const signal = v => ctrl.getMovementSignal(0, 0, approachTurn(edge, v));
+  assert.equal(signal({ nx: through }), 'r');
+  assert.equal(signal({ nx: right }), 'G');
+  assert.equal(signal({ nx: { ...through, _internalJuncId: 0 }, _compoundTurnKind: TURN_RIGHT }), 'G');
+  junction.subState = 'R';
+  assert.equal(signal({ nx: right }), 'r');
+});
 
 function buildFourWayIntersection({ signalized = true, withStopArm = false } = {}) {
   /* 4-way symmetric Indonesian LHT intersection centered at (0, 0):
@@ -384,7 +401,9 @@ test('6. Camera-Independent Simulation Invariants & Unified Synchronized 3D APIL
   assert.match(apill, /buildCantileverApillGeos/, 'apill-system.js must emit authentic Indonesian Tiang Siku cantilever APILL');
   assert.match(apill, /buildPedestrianApillGeos/, 'apill-system.js must emit synchronized 2-aspect pedestrian Pelican APILL');
   assert.match(fl, /ctx\.updateSignals\?\.\(\);/, 'frame-loop.js must sync 3D APILL lights every frame');
-  assert.match(peds, /ctx\.junctionController\.getPedestrianSignal/, 'trains-peds-life.js must obey authoritative pedestrian signal state');
+  const controller = fs.readFileSync(new URL('../src/sim/junction-control.js', import.meta.url), 'utf8');
+  assert.match(peds, /const jc = ctx\.junctionController;[\s\S]*jc\.queryPedestrianSignalAt\(px, pz, 16, _pedSigTmp\)/);
+  assert.match(controller, /const sig = this\.getPedestrianSignal\(bestJ, bestArm\);/, 'crossing coordinates must resolve to the authoritative junction and arm');
 
   /* OSM extractor preserves signal IDs, direction, stop/give_way, turn:lanes, and turn restrictions */
   assert.match(py, /traffic_signals:direction/, 'expand_jaksel_osm.py must preserve traffic_signals:direction');

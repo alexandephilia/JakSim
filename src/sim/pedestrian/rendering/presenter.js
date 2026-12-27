@@ -2,15 +2,12 @@
  * Pure Read-Only Pedestrian Visual Presenter (`pedestrian/rendering/presenter.js`).
  *
  * Strictly zero simulation mutation: reads interpolated snapshots from the pedestrian
- * engine and drives the 22-bone GPU BAT rig (`human-rig-bat.js`), all 13 bone-socketed
- * prop meshes (including zero-float crossbody sling bags, over-shoulder work bags,
- * briefcases, canvas totes, shopping bags, rolling suitcases, iced coffee, phones,
- * GoFood thermal bags, courier parcels, serving trays, guitars), hand-anchored umbrellas,
- * and soft contact shadows.
+ * engine and drives the 22-bone GPU BAT rig, socketed props and contact shadows.
  *
  * Zero new literal `patch()` keys, zero hot-loop allocations, `pedMacroMesh` permanently off.
  */
 import * as THREE from 'three';
+import { writeImpactPose } from '../locomotion/impact-joints.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HumanInterpPool } from '../../unified-agent-kernel.js';
 import {
@@ -38,7 +35,7 @@ import {
   PROP_SHOULDER_BAG,
 } from '../contracts/states.js';
 import { composePropWorldMatrix, composeUmbrellaWorldMatrix } from './prop-sockets.js';
-
+import { PRESENTER_WORLD_SCALE } from '../locomotion/gait-physics.js';
 function _uploadRange(attr, count) {
   if (!attr || !(count > 0)) return;
   const n = count * attr.itemSize;
@@ -48,14 +45,14 @@ function _uploadRange(attr, count) {
   }
   attr.needsUpdate = true;
 }
-
-function _lerpPhase01(a, b, alpha) {
-  let d = b - a;
-  if (d < -0.5) d += 1.0;
-  else if (d > 0.5) d -= 1.0;
-  const r = a + d * alpha;
-  return r < 0 ? r + 1.0 : (r >= 1.0 ? r - 1.0 : r);
+export function sampleGaitPhase(a, b, alpha) {
+  // Only a looping clip wraps backwards. One-shot falls hold the exact last frame.
+  if (b >= a) return a + (b - a) * alpha;
+  const r = a + (1 + b - a) * alpha;
+  return r >= 1 ? r - 1 : r;
 }
+
+export const poseAlpha = (phase, alpha, period = 4) => phase < 0 ? alpha : Math.min(1, (phase + alpha) / period);
 
 export function createHumanPresenter(ctx, opts = {}) {
   const { CFG, SLAB_CLIP, U, colorize, inView, patch, rep, scene } = ctx;
@@ -183,8 +180,8 @@ export function createHumanPresenter(ctx, opts = {}) {
   const pAnim1     = new Float32Array(maxPeds * 4);
   const pMeta      = new Float32Array(maxPeds * 4);
   const pPhPrev    = new Float32Array(maxPeds);
-  const pPhCurr    = new Float32Array(maxPeds);
-  const pUpperW    = new Float32Array(maxPeds);
+  const pPrev      = new Float32Array(maxPeds * 4);
+  const pPhase = new Int8Array(maxPeds), pPeriod = new Uint8Array(maxPeds);
   const pScaleX    = new Float32Array(maxPeds).fill(1);
   const pScaleY    = new Float32Array(maxPeds).fill(1);
   const pScaleZ    = new Float32Array(maxPeds).fill(1);
@@ -194,6 +191,7 @@ export function createHumanPresenter(ctx, opts = {}) {
   const pPropB     = new Float32Array(maxPeds);
   const pTumbleP   = new Float32Array(maxPeds);
   const pTumbleR   = new Float32Array(maxPeds);
+  const rigs = new Array(maxPeds);
 
   const _sample = { x: 0, y: 0, z: 0, yaw: 0, mv: 0, stride: 0, sit: 0, umb: 0, scale: 1 };
   const _M = new THREE.Matrix4(), _Q = new THREE.Quaternion();
@@ -201,16 +199,17 @@ export function createHumanPresenter(ctx, opts = {}) {
   const _P = new THREE.Vector3(), _S = new THREE.Vector3();
   const _col = new THREE.Color();
   const _batHalf = humanMats.bat?.halfData || null;
-  let lastAlpha = 1.0;
+  let lastAlpha = 1.0, _droppedPool = null;
+  const setDroppedProps = (pool) => { _droppedPool = pool; };
 
   function beginFrame() {
     pool.reset();
   }
 
-  function pushHuman(h) {
+  function pushHuman(h, phase = -1) {
     const idx = pool.count;
-    if (idx >= maxPeds) return -1;
-    const sc = 1.05 * (Number.isFinite(h._disScale) ? h._disScale : 1.0);
+    if (idx >= maxPeds || h._lostParts===63) return -1;
+    const sc = PRESENTER_WORLD_SCALE * (Number.isFinite(h._disScale) ? h._disScale : 1.0);
     pool.push(
       h.prevX, h.prevY, h.prevZ, h.prevYaw, h.prevMv, h.prevStride, h.prevSit, h.prevUmb, 0, sc,
       h.x, h.y, h.z, h.yaw, h.mv, h.stride, h.sit, h.umb, 0, sc,
@@ -229,10 +228,14 @@ export function createHumanPresenter(ctx, opts = {}) {
     pMeta[o4]      = h.seed24;
     pMeta[o4 + 1]  = h.ageBuildRain;
     pMeta[o4 + 2]  = h.traitWord;
-    pMeta[o4 + 3]  = packFreqCharAsh(h.freqJitter || 1.0, h._charAmt || 0, h._ashAmt || 0);
+    pMeta[o4 + 3]  = packFreqCharAsh(h.freqJitter || 1.0, h._charAmt || 0, h._ashAmt || 0, h);
     pPhPrev[idx]   = h.prevAnimPhase;
-    pPhCurr[idx]   = h.animPhase;
-    pUpperW[idx]   = h.upperWeight;
+    pPhase[idx] = phase;
+    pPeriod[idx] = h._posePeriod || 1;
+    pPrev[o4] = h.prevBlend ?? h.clipBlend;
+    pPrev[o4 + 1] = h.prevUpper ?? h.upperWeight;
+    pPrev[o4 + 2] = h.prevLean ?? pAnim1[o4 + 2];
+    pPrev[o4 + 3] = h.prevPitch ?? pAnim1[o4 + 3];
     pScaleX[idx]   = h.scaleX;
     pScaleY[idx]   = h.scaleY;
     pScaleZ[idx]   = h.scaleZ;
@@ -242,13 +245,14 @@ export function createHumanPresenter(ctx, opts = {}) {
     pPropB[idx]    = h.propB;
     pTumbleP[idx]  = h.tumblePitch || 0;
     pTumbleR[idx]  = h.tumbleRoll || 0;
+    rigs[idx] = (h._physActive || h._inVoidPull) ? h._impactRig : h._fallen??null;
     return idx;
   }
 
-  const _writeInstMat = (dst, mO, tp, tr, sx, sy, sz, cy, syaw) => {
-    if (Math.abs(tp) > 0.005 || Math.abs(tr) > 0.005) {
+  const _writeInstMat = (dst, mO, tp, tr, sx, sy, sz, cy, syaw, height=.9) => {
+    if (height!==.9 || Math.abs(tp) > 0.005 || Math.abs(tr) > 0.005) {
       _Eul.set(tr, _sample.yaw, tp, 'YXZ'); _Q.setFromEuler(_Eul);
-      _M.compose(_P.set(_sample.x, _sample.y + 0.90 * sy, _sample.z), _Q, _S.set(sx, sy, sz));
+      _M.compose(_P.set(_sample.x, _sample.y + height * sy, _sample.z), _Q, _S.set(sx, sy, sz));
       const me = _M.elements;
       me[12] -= me[4] * 0.90; me[13] -= me[5] * 0.90; me[14] -= me[6] * 0.90;
       for (let mi = 0; mi < 16; mi++) dst[mO + mi] = me[mi];
@@ -284,7 +288,8 @@ export function createHumanPresenter(ctx, opts = {}) {
     propCounts.fill(0);
 
     for (let i = 0; i < n; i++) {
-      pool.sampleInto(i, alpha, _sample);
+      const t = poseAlpha(pPhase[i], alpha, pPeriod[i]);
+      pool.sampleInto(i, t, _sample);
       if (_sample.scale <= 0.05) continue;
       if (inView && !inView(_sample.x, _sample.z, 18)) continue;
 
@@ -298,30 +303,32 @@ export function createHumanPresenter(ctx, opts = {}) {
       const srcO = i * 4;
       const clipA = pAnim0[srcO];
       const clipB = pAnim0[srcO + 2];
-      const clipBlend = pAnim0[srcO + 3];
-      const phNow = _lerpPhase01(pPhPrev[i], pPhCurr[i], alpha);
+      const clipBlend = pPrev[srcO] * (1 - t) + pAnim0[srcO + 3] * t;
+      const phNow = sampleGaitPhase(pPhPrev[i], pAnim0[srcO + 1], t);
       const upperClip = pAnim1[srcO] | 0;
-      const upperW = pUpperW[i];
-      const turnLean = pAnim1[srcO + 2];
-      const slopePitch = pAnim1[srcO + 3];
+      const upperW = pPrev[srcO + 1] * (1 - t) + pAnim1[srcO + 1] * t;
+      const turnLean = pPrev[srcO + 2] * (1 - t) + pAnim1[srcO + 2] * t;
+      const slopePitch = pPrev[srcO + 3] * (1 - t) + pAnim1[srcO + 3] * t;
       const seed24 = pMeta[srcO];
       const ageBuildRain = pMeta[srcO + 1];
       const traitWord = pMeta[srcO + 2];
       const freqJ = pMeta[srcO + 3];
       const rawFreqJ = freqJ >= 16.0 ? (0.80 + (freqJ - Math.floor(freqJ)) * 0.45) : freqJ;
-      const tp = pTumbleP[i], tr = pTumbleR[i];
-      const suppressGear = Math.abs(tp) > 0.25 || Math.abs(tr) > 0.25 || _sample.scale < 0.7;
+      const fallen=rigs[i]?.height!=null?rigs[i]:null;
+      const tp = fallen?.pitch ?? pTumbleP[i], tr = fallen?.roll ?? pTumbleR[i];
+      const suppressGear = rigs[i] || Math.abs(tp) > 0.25 || Math.abs(tr) > 0.25 || _sample.scale < 0.7;
 
-      if (isNear && visHi < maxPeds) {
-        const k = visHi++;
-        _writeInstMat(ma, k * 16, tp, tr, sx, sy, sz, cy, syaw);
-        const cO = k * 3;
-        mc[cO] = pool.colR[i]; mc[cO + 1] = pool.colG[i]; mc[cO + 2] = pool.colB[i];
-        const dstO = k * 4;
-        a0[dstO] = clipA; a0[dstO + 1] = phNow; a0[dstO + 2] = clipB; a0[dstO + 3] = clipBlend;
-        a1[dstO] = upperClip; a1[dstO + 1] = upperW; a1[dstO + 2] = turnLean; a1[dstO + 3] = slopePitch;
-        aM[dstO] = seed24; aM[dstO + 1] = ageBuildRain; aM[dstO + 2] = traitWord; aM[dstO + 3] = freqJ;
-
+      const k = isNear ? visHi++ : visLo++;
+      const pelvisHeight=fallen?.height ?? (.9+(rigs[i]?.lift||0));
+      _writeInstMat(isNear ? ma : mMa, k * 16, tp, tr, sx, sy, sz, cy, syaw,pelvisHeight);
+      const color = isNear ? mc : mMc, cO = k * 3, dstO = k * 4;
+      const pose = isNear ? a0 : mA0, body = isNear ? a1 : mA1, meta = isNear ? aM : mAM;
+      color[cO] = pool.colR[i]; color[cO + 1] = pool.colG[i]; color[cO + 2] = pool.colB[i];
+      pose[dstO] = clipA; pose[dstO + 1] = phNow; pose[dstO + 2] = clipB; pose[dstO + 3] = clipBlend;
+      body[dstO] = upperClip; body[dstO + 1] = upperW; body[dstO + 2] = turnLean; body[dstO + 3] = slopePitch;
+      meta[dstO] = seed24; meta[dstO + 1] = ageBuildRain; meta[dstO + 2] = traitWord; meta[dstO + 3] = freqJ;
+      if (rigs[i]) writeImpactPose(rigs[i],t,pose,body,dstO);
+      if (isNear) {
         // 1) Hand-anchored umbrella (tracks raised right hand!)
         if (!suppressGear && _sample.umb > 0.04 && nUmb < maxPeds && _batHalf) {
           composeUmbrellaWorldMatrix(
@@ -356,15 +363,6 @@ export function createHumanPresenter(ctx, opts = {}) {
             propCounts[pType] = pSlot + 1;
           }
         }
-      } else if (visLo < maxPeds) {
-        const k = visLo++;
-        _writeInstMat(mMa, k * 16, tp, tr, sx, sy, sz, cy, syaw);
-        const cO = k * 3;
-        mMc[cO] = pool.colR[i]; mMc[cO + 1] = pool.colG[i]; mMc[cO + 2] = pool.colB[i];
-        const dstO = k * 4;
-        mA0[dstO] = clipA; mA0[dstO + 1] = phNow; mA0[dstO + 2] = clipB; mA0[dstO + 3] = clipBlend;
-        mA1[dstO] = upperClip; mA1[dstO + 1] = upperW; mA1[dstO + 2] = turnLean; mA1[dstO + 3] = slopePitch;
-        mAM[dstO] = seed24; mAM[dstO + 1] = ageBuildRain; mAM[dstO + 2] = traitWord; mAM[dstO + 3] = freqJ;
       }
 
       if (!suppressGear && nShad < maxPeds) {
@@ -404,7 +402,7 @@ export function createHumanPresenter(ctx, opts = {}) {
     umbMesh.count = nUmb;
     umbMesh.visible = nUmb > 0;
     if (nUmb > 0) { _uploadRange(umbMesh.instanceMatrix, nUmb); _uploadRange(umbMesh.instanceColor, nUmb); }
-
+    if (_droppedPool?.activeCount > 0) { const items = _droppedPool.items; for (let i = 0; i < items.length; i++) { const dp = items[i]; if (!dp?.active || (inView && !inView(dp.x, dp.z, 18))) continue; const m = propByType[dp.type], slot = propCounts[dp.type]; if (m && slot < PROP_CAP) { _Eul.set(dp.pitch, dp.yaw, dp.roll, 'YXZ'); _Q.setFromEuler(_Eul); _M.compose(_P.set(dp.x, dp.y, dp.z), _Q, _S.set(dp.scale, dp.scale, dp.scale)); m.setMatrixAt(slot, _M); _col.setRGB(dp.r, dp.g, dp.b); m.setColorAt(slot, _col); propCounts[dp.type] = slot + 1; } } }
     for (let t = 1; t < propByType.length; t++) {
       const m = propByType[t];
       if (!m) continue;
@@ -416,6 +414,7 @@ export function createHumanPresenter(ctx, opts = {}) {
   }
 
   function dispose() {
+    ctx.contactMarks?.dispose();
     humanMats.dispose();
     pedGeo.dispose();
     pedGeoLo.dispose();
@@ -439,6 +438,7 @@ export function createHumanPresenter(ctx, opts = {}) {
     pedShoulderBagMesh,
     allPropMeshes,
     propCounts,
+    setDroppedProps,
     beginFrame,
     pushHuman,
     interpolate,

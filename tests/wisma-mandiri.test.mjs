@@ -58,6 +58,9 @@ test('Thamrin and Kebon Sirih entrances, court and return lanes: '+atlas+(lite?'
   ctx.ROADS=captured;ctx.RAILPL=[];ctx.toXZ=()=>[0,0];ctx.CFG.hour=9;
   const {edges,canUseEdge}=await initTraffic(ctx,{graphOnly:true});
   const route=(start,pin,ids)=>{
+    const privateLegs=new Set(edges.filter(e=>ids.includes(e.r.id)&&e.r.access==='private').map(e=>e.i));
+    const trip={mode:'parking',privateLegs};
+    for(const e of edges)if(privateLegs.has(e.i))assert.equal(canUseEdge('car',e),false);
     let e=edges.find(e=>e.r.id===start&&e.b===pin&&canUseEdge('car',e));
     assert.ok(e,'lost junction '+start+' '+pin);
     // Canonical includes extra split points on the same OSM way. Follow
@@ -66,7 +69,7 @@ test('Thamrin and Kebon Sirih entrances, court and return lanes: '+atlas+(lite?'
     const seen=new Set();
     while(step<ids.length){
       const prev=e;
-      const valid=e.out.filter(f=>f.a===e.b&&canUseEdge('car',f)&&!seen.has(f));
+      const valid=e.out.filter(f=>f.a===e.b&&canUseEdge('car',f,trip,e)&&!seen.has(f));
       // West approach continues south to the exit, not back to Kebon Sirih.
       let next=valid.find(f=>f.r.id===ids[step]&&f.r.id!==e.r.id&&
         (f.r.id!=='w458638479'||!f.rev));
@@ -182,7 +185,11 @@ test('Guided car actually returns to '+(west?'Thamrin':'Kebon Sirih')+' · '+atl
     }
     last=last.out.find(p=>p.r.id===way&&(way!=='w458638479'||!p.rev));points.push(last.i);
   }
-  v._routeOverride={waypoints:points,wpIdx:0,targetEdgeId:last.i};
+  const verifiedPrivateEdges=points.filter(i=>EDGES[i].r.access==='private');
+  assert.ok(verifiedPrivateEdges.length);
+  assert.ok(ctx.tripBridge.setVehicleRouteOverride(v.uid,{
+    mode:'parking',waypoints:points,verifiedPrivateEdges,targetEdgeId:last.i
+  }));
   v._noExit=false;v.nx=pool.chooseNext(v);
   let steps=0, trace=[v.e.r.id];
   ctx.state.simT=0;

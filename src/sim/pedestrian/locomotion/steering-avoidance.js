@@ -16,10 +16,13 @@
 import { clamp } from '../../unified-agent-kernel.js';
 import { MIN_HUMAN_SEP_M } from '../contracts/states.js';
 
-export function computeSteerCommand(h, dirX, dirZ, smpNow, spatialHash, dt, out, buddyPed = null) {
+const _STAT_AVOID_TMP = { active: false, steerX: 0, steerZ: 0, minDist: Infinity, side: 0 };
+
+export function computeSteerCommand(h, dirX, dirZ, smpNow, spatialHash, dt, out, buddyPed = null, localCrowdNav = null) {
   let sx = dirX;
   let sz = dirZ;
   let speedScale = 1.0;
+  let yielding = false;
 
   // Indonesian keep-left lateral tangent: left of (dirX, dirZ) in (+X=East, +Z=South) is (dirZ, -dirX)
   const keepLeftX = dirZ, keepLeftZ = -dirX;
@@ -123,9 +126,10 @@ export function computeSteerCommand(h, dirX, dirZ, smpNow, spatialHash, dt, out,
       if (tightCorridor && headOn && d < 1.15) {
         if (h.id > q.id) {
           oncomingBlock = true;
-          speedScale = Math.min(speedScale, 0.42);
-          sepX += (keepLeftX * 0.78 + nx * 0.22) * pen;
-          sepZ += (keepLeftZ * 0.78 + nz * 0.22) * pen;
+          yielding = true;
+          speedScale = Math.min(speedScale, 0.12);
+          sepX += (keepLeftX * 0.78 + nx * 0.14) * pen;
+          sepZ += (keepLeftZ * 0.78 + nz * 0.14) * pen;
         } else {
           sepX += (keepLeftX * 0.34) * pen;
           sepZ += (keepLeftZ * 0.34) * pen;
@@ -137,8 +141,19 @@ export function computeSteerCommand(h, dirX, dirZ, smpNow, spatialHash, dt, out,
     }
   });
 
+  // 3b) Predictive tangential weave around poles, signs, nameplates, lamps, APILL posts, trees & fences
+  if (localCrowdNav?.computeStaticAvoidance) {
+    const av = localCrowdNav.computeStaticAvoidance(h.x, h.z, h.y ?? 0.24, dirX, dirZ, 2.05, 0.26, _STAT_AVOID_TMP);
+    if (av.active) {
+      sx += av.steerX;
+      sz += av.steerZ;
+      if (av.minDist < 0.95) speedScale = Math.min(speedScale, 0.86);
+    }
+  }
+
   if (overtaking && !oncomingBlock) speedScale = Math.max(speedScale, 1.08);
   h._isOvertaking = overtaking;
+  out.yielding = yielding;
 
   sx += sepX;
   sz += sepZ;
@@ -169,4 +184,32 @@ export function computeSteerCommand(h, dirX, dirZ, smpNow, spatialHash, dt, out,
   }
   out.speedScale = speedScale;
   return out;
+}
+
+// Pick an approach before the feet reach the obstruction. The motion
+// committer still owns each step and validates vehicles and neighbours.
+function unsafe(s,y){return !s.walkable || s.isBusway || s.isRoad || s.isCrosswalk || Math.abs(s.y-y)>.55;}
+export function steerPastObstacle(h,nav,sim,ahead,tmp,out,dt){
+  h._avoidTime=Math.max(0,(h._avoidTime||0)-dt);
+
+  const dx=out.dirX,dz=out.dirZ;
+  if(ahead.isCrosswalk || (!unsafe(ahead,h.y) &&
+      !sim?.blocked?.(h.x+.75*dx,h.z+.75*dz,.25,h.y)))return;
+  const first=h._avoidTime>0?h._avoidSide:((h.id&1)?1:-1);
+  let best=-Infinity;
+  for(const side of [first,-first]){
+    const x=.6*dx-.8*side*dz,z=.6*dz+.8*side*dx;
+    let score=side===first && h._avoidTime>0?.35:0;
+    for(let i=1;i<=3;i++){
+      const px=h.x+x*.38*i,pz=h.z+z*.38*i;
+      nav.sample(px,pz,h.y,tmp);
+      if(unsafe(tmp,h.y)||sim?.blocked?.(px,pz,.25,tmp.y)){score=-Infinity;break;}
+      score+=Math.min(1,tmp.clearanceM??0);
+    }
+    if(score>best){
+      best=score;
+      out.dirX=x;out.dirZ=z;h._avoidSide=side;
+    }
+  }
+  if(best>-Infinity){h._avoidTime=.65;out.speedScale*=.83;}
 }

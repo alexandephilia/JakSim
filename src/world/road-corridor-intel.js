@@ -1045,10 +1045,10 @@ export function filletRoadPolyline(pts, opts = {}) {
 export function buildJunctionApronPolygon(center, arms, opts = {}) {
   if (!center || !Array.isArray(arms) || arms.length < 3) return null;
   const cx = center[0], cz = center[1];
-  const arcSteps = Math.max(2, Math.min(6, opts.arcSteps ?? 4));
-  const filletScale = opts.filletScale ?? 0.85;
-  const minFillet = opts.minFillet ?? 1.6;
-  const maxFillet = opts.maxFillet ?? 6.2;
+  const arcSteps = Math.max(2, Math.min(10, opts.arcSteps ?? 8));
+  const filletScale = opts.filletScale ?? 1.05;
+  const minFillet = opts.minFillet ?? 2.0;
+  const maxFillet = opts.maxFillet ?? 8.5;
   const maxReachMul = opts.maxReachMul ?? 2.35;
   const maxReachCap = opts.maxReachCap ?? 16.5;
 

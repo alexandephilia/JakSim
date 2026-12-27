@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as THREE from 'three';
 import { createGiantMeshSplitter, landmarkDrawGroups } from '../src/world/spatial-split.js';
+import { createLandmarkBatches } from '../src/world/landmarks/landmark-batches.js';
 
 const read = (p) => fs.readFileSync(p, 'utf8');
 
@@ -76,15 +77,25 @@ test('3. pipeline.js uses UnsignedByteType cloud/cirrus RTs, zero-cloud frustum 
 });
 
 test('4. toolkit.js splits all dense macro bins via landmarkDrawGroups', () => {
-  const tk = read('src/world/landmarks/toolkit.js');
-  assert.match(tk, /for \(const \[, part\] of landmarkDrawGroups\(macroCells, true\)\)/);
-  assert.match(tk, /const dense = true;/);
-  assert.doesNotMatch(tk, /const dense = bSet === bSolid \|\| bSet === bSolidDS;/);
+  for (const collapsed of [false, true]) {
+    const ctx = { scene: new THREE.Scene(), PICK: [], sanitizeGeometry() {} };
+    const parts = [0, 800].map(x => {
+      const g = mkSoup([[x, 0]], 18000);
+      g.computeBoundingBox();
+      return g;
+    });
+    const cells = { macro: new Map([['0,0', parts]]), fine: new Map(), med: new Map(), detail: new Map() };
+    const batches = createLandmarkBatches(ctx, [], null, null, true);
+    Array.from(batches.emit(cells, new THREE.MeshBasicMaterial(), null, collapsed));
+    assert.equal(ctx.PICK.length, 2);
+    assert.deepEqual(ctx.PICK, ctx.scene.children);
+    assert.ok(ctx.PICK.every(m => m.castShadow && m.geometry.boundingSphere.radius < 2));
+  }
 });
 
 test('5. frame-loop.js gates clear-weather volPass, applies aqDetMul LMK_DETAIL culling, and amortizes traffic matrix rebuilds', () => {
   const fl = read('src/loop/frame-loop.js');
-  assert.match(fl, /const clearCloseOrStressed = rainVol < 0\.01 && \(ENV\.stormT \|\| 0\) < 0\.05 && \(z >= 2\.2 \|\| AQ\.lvl >= 2\);/);
+  assert.match(fl, /const clearCloseOrStressed = rainVol < 0\.01 && \(ENV\.stormT \|\| 0\) < 0\.05 && \(CAM\.cur\.zoom >= 2\.2 \|\| AQ\.lvl >= 2\);/);
   assert.match(fl, /!clearCloseOrStressed/);
   assert.match(fl, /const aqDetMul = AQ\.lvl >= 2 \? 1\.75 : AQ\.lvl >= 1 \? 1\.35 : 1\.0;/);
   assert.match(fl, /m\.castShadow = vis && AQ\.lvl === 0/);

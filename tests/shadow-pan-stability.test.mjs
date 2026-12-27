@@ -3,6 +3,34 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import { initShadowsWindAQ } from '../src/loop/shadows-wind-aq.js';
 import { createResourceRegistry } from '../src/core/resource-registry.js';
+import { syncCaster, releaseCaster } from '../src/disaster/destruction-shadow.js';
+
+test('destruction casts at low zoom and leaves one owner across rest, wake and removal during pan', t=>{
+  const c=fixture(t), mesh=new T.Mesh();
+  mesh.castShadow=true;
+  c.state.frame=1;
+  c.U.uPpm.value=.3;
+  c.shadowFrame(); c.shadowFrameEnd();
+  c.scene.add(mesh);
+  for(const moving of [true,false,true,false]){
+    syncCaster(c,mesh,moving);
+    syncCaster(c,mesh,moving);
+    c.shadowFrame(); c.shadowFrameEnd();
+    assert.equal(c.DYN.dynCast.includes(mesh),moving);
+    assert.equal(c.DYN.staticCast.includes(mesh),!moving);
+    assert.equal(c.DYN.cast.filter(o=>o===mesh).length,1);
+    if(moving){
+      c.renderDynShadow();
+      assert.equal(c.U.uDynOn.value,1);
+    }else assert.ok(c.SH.refreshed);
+    c.state.frame++;
+  }
+  releaseCaster(c,mesh);
+  mesh.removeFromParent();
+  c.shadowFrame(); c.shadowFrameEnd();
+  assert.ok(c.SH.refreshed);
+  assert.ok(!c.DYN.cast.includes(mesh));
+});
 
 function fixture(t) {
   for (const [name, value] of Object.entries({localStorage:{},window:{},location:{search:''},addEventListener:()=>{}})) {

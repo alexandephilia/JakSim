@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { runRegionalSlices } from './regional-slices.js';
 import { mkOfficialLogoMat, mountLogoFlushOnRing, mountLogoOnFrame } from './official-logos.js';
 import { solveStationTrackEnvelope } from '../arch/rail-station-frame.js';
 import { initBlokmCivicCompounds } from './blokm-civic-compounds.js';
@@ -301,6 +302,10 @@ export const BLOKM_CSW_MBLOC_CURATION = {
 };
 
 export function initBlokmCswMbloc(ctx) {
+  return runRegionalSlices(ctx, emitBlokM(ctx));
+}
+
+function* emitBlokM(ctx) {
   const { frame, safeInset: _lkSafeInset } = ctx.LK;
   const safeInset = typeof _lkSafeInset === 'function' ? _lkSafeInset : (rg => {
     let cx = 0, cz = 0; for (let i = 0; i < rg.length; i++) { cx += rg[i][0]; cz += rg[i][1]; }
@@ -426,7 +431,7 @@ export function initBlokmCswMbloc(ctx) {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.85, 0.42, 0.22) * (0.10 + 1.75 * uNight);');
   });
   const matSkylight = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x4f7f9e, roughness: 0.08, metalness: 0.20 }), 'blokmSky', { floorH: 4, bayW: 3, envBoost: 1.9, nightLit: 0.65 });
-  const matGrassPark = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3b6e3c, roughness: 0.90, metalness: 0.0 }), 'litGrass', { scale: 0.42, wetK: 0.12 });
+  const matGrassPark = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x465d32, roughness: 0.90, metalness: 0.0 }), 'litGrass', { scale: 0.42, wetK: 0.12 });
 
   /* ---------- Official Logos via official-logos.js (ZERO floating text boxes!) ---------- */
   const logoMrt = mkOfficialLogoMat(ctx, 'mrt-jakarta', { mode: 'fascia', bg: '#0c4da2', invertDarkToWhite: true, wPx: 512, hPx: 140, padX: 0.12, padY: 0.14 });
@@ -669,6 +674,7 @@ export function initBlokmCswMbloc(ctx) {
         - Cordoba-inspired slender square-to-octagonal white minaret (48 m) with balcony & lantern
         - Ceremonial marble forecourt facing Jl. Sisingamangaraja (-X)
      ========================================================================= */
+  yield;
   addDet('w498482968', ({ fid, cx, cz, ring }) => {
     const H = 12.2;
     /* Stepped marble plinth & main prayer hall strictly honoring OSM ring (zero neighbor overlap) */
@@ -800,6 +806,7 @@ export function initBlokmCswMbloc(ctx) {
     mountLogoOnFrame(ctx, sf, 0, +(totalW * 0.5 + 0.34), 17.35, 15.0, 3.8, 0,       logoMrt, { mat: matMrtBlue, depth: 0.40, fid, label: 'MRT ASEAN East' });
   });
 
+  yield;
   addDet('r16738416', ({ r, fid }) => {
     /* =======================================================================
        SIMPANG TEMU CSW (CAKRA SELARAS WAHANA — REWORK 1:1 FOTO AERIAL ASLI!)
@@ -951,6 +958,7 @@ export function initBlokmCswMbloc(ctx) {
     }
   });
 
+  yield;
   addDet('w1225902150', ({ fid }) => {
     /* HALTE TRANSJAKARTA CSW 1 (KORIDOR 13 — HALTE TERTINGGI DI JAKARTA, y = 21.8 .. 26.8 m!)
        Duduk tepat di pulau tengah di antara jalur bypass utara (z=6216) & selatan (z=6227) — NOL bus tembus halte!
@@ -1105,6 +1113,7 @@ export function initBlokmCswMbloc(ctx) {
         - Lapangan Upacara Kejagung + Tiang Merah-Putih + Kolam Air Mancur Aktif + Masjid Baitul Adli + Gedung Parkir!
      ========================================================================= */
   const matKejagGreen = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1b4730, roughness: 0.42, metalness: 0.16 }), 'kejagGrn', { scale: 0.36, wetK: 0.18 });
+  yield;
   addDet('w973041724', ({ fid, cx, cz, ring, f }) => {
     /* Menara Utama Baru 22 Lantai (77 m) rising cleanly above w28715532 podium deck (y = 24.4 m -> ZERO 0..24.5 m coplanar Z-fighting!) */
     const H = 77;
@@ -1213,6 +1222,7 @@ export function initBlokmCswMbloc(ctx) {
     void o;
   });
 
+  yield;
   addDet('w227933877', ({ fid, cx, cz }) => {
     /* GEDUNG BUNDAR JAMPIDSUS (7 lantai, diresmikan renovasi modern):
        Rotunda silinder travertin & kaca gelap modern bertingkat dengan mahkota cincin datar (BUKAN kubah bola masjid!) */
@@ -1594,6 +1604,7 @@ export function initBlokmCswMbloc(ctx) {
   /* =========================================================================
      9) STASIUN MRT BLOK M BCA (w661773063) + PLAZA BLOK M (w121870309 — ZERO FLOATING ROOF!)
      ========================================================================= */
+  yield;
   addDet('w661773063', ({ fid, cx, cz, f, o }) => {
     /* STASIUN MRT BLOK M BCA — 100% OPEN-BAY RAIL-ALIGNED 3-JALUR (2 peron pulau + ruang luar bebas total untuk ke-3 rel MRT!) */
     const L = Math.max(154, Math.min(178, o.L));
@@ -1722,8 +1733,11 @@ export function initBlokmCswMbloc(ctx) {
     scaleR, ringWallBand, hollowRim, gableRoof, curvedCanopyRoof,
     addRealTree: _addRealTree, addBush: _addBush, addSeat: _addSeat,
   };
-  initBlokmCivicCompounds(ctx, blokmShared);
-  initBlokmMblocSquareDetail(ctx, blokmShared);
+  yield;
+  yield* initBlokmCivicCompounds(ctx, blokmShared);
+  yield;
+  yield* initBlokmMblocSquareDetail(ctx, blokmShared);
+  yield;
 
   /* =========================================================================
      12) PENGHIJAUAN FISIK MULTI-SPESIES & SEMAK TROTOAR KEBAYORAN BARU (CSW · KEJAGUNG · M BLOC · BULUNGAN · ASEAN)

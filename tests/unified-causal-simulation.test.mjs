@@ -191,6 +191,11 @@ test('(a) 3D stair/JPO separation, vertical elevation bands, and removal of blan
   nav.resolveStaticPoint(0, 0.24, 0, 0.32, out, false, NaN, NaN, 0.78, -0.5, 2.2);
   assert.equal(out.hit, true, 'ground ped must still collide with ground bollard');
 
+  const block = {};
+  assert.ok(nav.queryVehicleBlock(0, 0, .24, .32, block).hit);
+  assert.ok(!nav.queryVehicleBlock(0, 0, 5.4, .32, block).hit);
+  assert.equal(block.vehSpeed,0);
+  assert.equal(block.pushX,0);
   assert.ok(nav.measureVehicleClearance(0, 0.24, 0, 0.32) < 0, 'ground ped must detect ground vehicle');
   assert.ok(nav.measureVehicleClearance(0, 0.24 + 1.70, 0, 0.32) > 5, 'ped >= 1.65 m above vehicle must ignore it');
   assert.ok(nav.measureVehicleClearance(0, 0.24 + 1.55, 0, 0.32) < 0, 'ped < 1.65 m above vehicle must detect it');
@@ -365,6 +370,7 @@ test('(c) Zero timer-forced ghost boarding on TransJakarta & rail, causal patien
   assert.equal(tx.completeBusBoard(999, 1), false, 'missing/closed bus must reject completeBusBoard');
   tx.beginBusFrame([{ id: 600, x: 0, y: 0.24, z: 0, dwell: 5, doorOpen: true }]);
   for (let i = 0; i < MAX_BUS_CAPACITY; i++) {
+    assert.equal(tx.beginBusBoard(600, 1000 + i), true);
     assert.equal(tx.completeBusBoard(600, 1000 + i), true);
   }
   assert.equal(tx.completeBusBoard(600, 9999), false, 'full bus must reject overflow passenger');
@@ -375,7 +381,10 @@ test('(c) Zero timer-forced ghost boarding on TransJakarta & rail, causal patien
   assert.equal(tx.completeBusBoard(602, 2002), false, 'wrecked bus must reject completeBusBoard');
 
   /* 3) Full bus keeps overflow commuter queued with explicit waitReason */
-  for (let i = 0; i < MAX_BUS_CAPACITY; i++) ctrl.txMgr.completeBusBoard(501, 5000 + i);
+  for (let i = 0; i < MAX_BUS_CAPACITY; i++) {
+    assert.ok(ctrl.txMgr.beginBusBoard(501, 5000 + i));
+    assert.ok(ctrl.txMgr.completeBusBoard(501, 5000 + i));
+  }
   const overflowPed = {
     id: 88, citizenId: 88, x: 1.4, y: 1.15, z: 0, yaw: 0, v: 1.35,
     st: 'queue_door', stT: 30, deckId: 0, onDeck: true, seatIdx: -1,
@@ -1115,7 +1124,9 @@ test('(n) Clean human steering hysteresis, per-tick A* budget & traffic compound
     + '\n' + stripJsComments(read('src/sim/pedestrian/locomotion/steering-avoidance.js'))
     + '\n' + stripJsComments(read('src/sim/pedestrian/index.js'));
   assert.match(hSimCode, /dodgeSide/);
-  assert.match(hSimCode, /let pathBudget = (?:6|Math\.max\(\d+, Math\.ceil\(PEDS\.length \/ \d+\)\));/);
+  assert.match(hSimCode, /const astarCap = hasCityDis \? 14 : 6;\s*pathPlanner\.beginTick\(astarCap\);/);
+  assert.match(hSimCode, /let pathBudget = Math\.max\(astarCap, Math\.ceil\(PEDS\.length \/ \(hasCityDis \? 100 : 220\)\)\);/);
+  assert.match(hSimCode, /if \(pathBudget > 0\) \{\s*pathBudget--;/);
   assert.match(hSimCode, /h\.smDirX \+=/);
 
   const trCode = stripJsComments(read('src/sim/traffic.js'));

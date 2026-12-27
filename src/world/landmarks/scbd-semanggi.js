@@ -1,4 +1,5 @@
 import { buildPacificFrontage } from './scbd-pacific-frontage.js';
+import { runRegionalSlices } from './regional-slices.js';
 import { buildExchange } from './scbd-idx.js';
 import { putExchangeDisplay } from './scbd-exchange-media.js';
 import { putPacificDisplay } from './scbd-pacific-media.js';
@@ -21,7 +22,7 @@ import {
 } from '../arch/tectonic-kernel.js';
 import { mk3DChannelMat, put3DText } from './text-3d.js';
 import { mkCutoutWordmarkMat, mkOfficialLogoMat, mountLogoFlushOnRing, mountLogoOnFrame } from './official-logos.js';
-import { SCBD_ENV_CURATION, initScbdDistrictEnv } from './scbd-district-env.js';
+import { SCBD_ENV_CURATION, emitScbdDistrictEnv } from './scbd-district-env.js';
 import { PP_SKYLIGHT, PP_SOIL } from './scbd-pacific-roof.js';
 import { pacificPlaceKit, putPacificMedallion, ownPacificResidence } from './scbd-pacific-place.js';
 import { registerSitePack } from '../arch/site-context.js';
@@ -110,6 +111,10 @@ export const SCBD_SEMANGGI_CURATION = {
 };
 
 export async function initScbdSemanggi(ctx) {
+  return runRegionalSlices(ctx, emitScbdSemanggi(ctx));
+}
+
+function* emitScbdSemanggi(ctx) {
   const { frame, safeInset, hollowParapet, polyLimasan, edges, tris } = ctx.LK;
   const {
     LMK, REC, ROADS, addDet, addFeat, archGlassPBR, archSolidPBR, box, cyl, ext,
@@ -505,6 +510,7 @@ export async function initScbdSemanggi(ctx) {
            - Layer 3: Angled under-wing cantilevered concrete box-girder RGB wash + spaced black floodlight pods! */
     for (const rd of ROADS) {
       if (!semIds.has(rd.r?.id) || !rd.yfn) continue;
+      yield;
       const pl = rd.pl, nv = pl.normals();
       const hw = (rd.r.w || 6.5) * 0.5 + 0.38;
       const hwCapIn = (rd.r.w || 6.5) * 0.5 + 0.04;
@@ -561,6 +567,7 @@ export async function initScbdSemanggi(ctx) {
     const semSG = (x, z) => (x + 1673.0) * 0.562 + (z - 3958.0) * 0.827;
     for (const rd of ROADS) {
       if (!main1961Ids.has(rd.r?.id) || !rd.yfn) continue;
+      yield;
       const pl = rd.pl;
       const hw = (rd.r.w || 10.1) * 0.5;
       const latCols = rd.r.w > 11.5 ? [-hw * 0.68, 0, hw * 0.68] : [-hw * 0.62, hw * 0.62];
@@ -815,7 +822,7 @@ export async function initScbdSemanggi(ctx) {
         PROSPERITY (205 m), INFINITY & ETERNITY (205 m above ASHTA podium),
         RESIDENCE 8 A/B (188 m), & OFFICE 8 (fixed sculpted western tower + podium!)
      ========================================================================= */
-  if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
+  yield;
   const west = district8West(ctx,{
     glass:matIceGlass, smoke:matPewterGlass, cyan:matCyanGlass, black:matBlackGranite,
     dark:matScbdDark, cream:matScbdCream, steel:matScbdSilver, water:w1Pool, wood:woodLM,
@@ -860,6 +867,7 @@ export async function initScbdSemanggi(ctx) {
     }
   });
 
+  yield;
   addDet('w513330871', ({ fid, ring }) => {
     // THE LANGHAM: only the entrance spells the full name; not the crown.
     buildLanghamTower(ctx, fid, ring, D8_OUTDOOR_DECKS[1], {
@@ -915,6 +923,7 @@ export async function initScbdSemanggi(ctx) {
      shafts with a recessed vertical spine down the middle of each face and a dark recessed plant band at about 60 % of
      the height, the two reading as a cross; flat glass top. Spine width and band height are INFERRED from that photo. */
   for (const [id] of [['w513330880'], ['w513330878']]) {
+    yield;
     addDet(id, ({ fid, cx, cz, ring }) => {
       const rf = rectFrameOf(ring), H = 205, y0 = 20.0, yB = 122.0, bH = 6.0, sc = 0.92;
       recessedShell(ring, PLINTH_EMBED_Y, y0, matScbdSilver, matIceGlass, fid, {
@@ -968,11 +977,10 @@ export async function initScbdSemanggi(ctx) {
     return (g.index ? g.toNonIndexed() : g);
   };
 
-  await ctx.tick0?.();
+  yield true;
   /* =========================================================================
      3) PACIFIC PLACE. See docs/research/scbd-pacific-place.md.
      ========================================================================= */
-  if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
   const pp = pacificPlaceKit(ctx, {
     cream: matScbdCream, metal: matScbdSilver, bronze: w1Bronze, gold: w1Champ,
     wood: woodLM, warm: matScbdRimWarm, clear: matCyanGlass, shadow: matBlackGranite,
@@ -1106,6 +1114,7 @@ export async function initScbdSemanggi(ctx) {
     }
   });
 
+  yield;
   addDet('w1039442041', ({ fid, ring }) => {
     /* ONE PACIFIC PLACE & THE RITZ-CARLTON JAKARTA — ICONIC 190 m NORTH CURVED-BARREL + WINGED-DIAMOND TOWER!
        REBUILT 1:1 TO VERIFIED PHOTOS (step_106_shot_3_rc.png & final_step_126.png):
@@ -1206,6 +1215,7 @@ export async function initScbdSemanggi(ctx) {
     stone:matIdxGranite, pale:matScbdCream, trim:matScbdSilver, dark:matScbdDark, glass:ctx.w1SkyGlass,
   };
   for (const id of ['w1244589746', 'w1505405302', 'w1506002548']) {
+    yield;
     addDet(id, data => {
       pp.lobby(id, data);
       if (id==='w1244589746') {
@@ -1218,11 +1228,10 @@ export async function initScbdSemanggi(ctx) {
     addDet(id, data => pp.residences(id, ownPacificResidence(ctx, data), SCBD_SEMANGGI_CURATION[id].h, addHelipadClean));
   }
 
-  await ctx.tick0?.();
+  yield;
   /* =========================================================================
      4) BURSA EFEK INDONESIA / INDONESIA STOCK EXCHANGE. SCBD Lot 2.
      ========================================================================= */
-  if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
   const northBeds = scbdPlantingScope(ctx,'scbd-north-gate');
   const northGate = northGateKit(northBeds.ctx, {
     pale:matScbdWhite,stone:matIdxGranite,metal:matScbdSilver,gloss:matIdxGlass,
@@ -1259,7 +1268,7 @@ export async function initScbdSemanggi(ctx) {
     });
   });
 
-  await ctx.tick0?.();
+  yield;
   /* =========================================================================
      5) EQUITY TOWER (220 m + CORNER-ONLY CRYSTAL DIAGRID + GREEN H HELIPAD, ZERO ROOF LOGO!),
         THE ENERGY (217 m), SEQUIS TOWER (206 m, ZERO ROOF LOGO!), PACIFIC CENTURY PLACE
@@ -1328,7 +1337,7 @@ export async function initScbdSemanggi(ctx) {
     LMK.put(matScbdRimCool, hollowRim(ring, H - 0.35, H + 0.12, 0.865, 0.842), fid);
   });
 
-  if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
+  yield;
 
   const lot11 = {
     glass: matSequisGlass, fin: matSequisFin, energy: matEnergyGlass,
@@ -1399,6 +1408,7 @@ export async function initScbdSemanggi(ctx) {
       mountLogoOnFrame(ctx, df, 0, -0.30, 3.42, 2.74, 5.40, Math.PI, logoEnergyDir, { fid, label: 'Energy Visitor/Tenant B' });
     }
   });
+  yield;
   addDet('w656621443', b => buildEnergyArrival(ctx, b, lot11));
   const southwayBeds = scbdPlantingScope(ctx,'scbd-lot10-11');
   addDet('w656621444', b => buildEnergyGate(southwayBeds.ctx, b, lot11));
@@ -1430,7 +1440,7 @@ export async function initScbdSemanggi(ctx) {
     ...lot11,accent:mat3DEmerald,
   },putFrame3DText));
 
-  if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
+  yield;
   addDet('w513514530', b => {
     // The gate straddles w1293942611, not the solid ground east of it.
     const fSeqGt = frame(-2252, 4681, -.386);
@@ -1454,6 +1464,7 @@ export async function initScbdSemanggi(ctx) {
   };
   pcpMaterials.lobbyGlass.userData.damage=true;
   pcpMaterials.lobbyGlass.onBeforeCompile=sh=>{ installCraterShader(ctx,sh); installDamageShader(ctx,sh,DAMAGE_ROLE.glass); };
+  yield;
   addDet('w1244589742',site=>buildPcpBase(southwayBeds.ctx,site,pcpMaterials,putFrame3DText));
   addDet('w943484447',site=>buildPcpWestCanopy(southwayBeds.ctx,site));
   addDet('w498714773',site=>buildPcpShaft(southwayBeds.ctx,site,pcpMaterials));
@@ -1475,6 +1486,7 @@ export async function initScbdSemanggi(ctx) {
     glass:matCyanGlass, metal:matScbdSilver, paving:matScbdCream, dark:matScbdDark,
     roof:matRoofMech, stone:matAndesite, soil:matGreenTer, light:mat3DWhite,
   };
+  yield;
   addDet('w114060789', site=>mandiriHall(ctx,site,mandiriSite));
   addDet('w656621435', site=>mandiriLobby(ctx,site,mandiriSite));
   addDet('w656621436', site=>mandiriLink(ctx,site,mandiriSite));
@@ -1565,11 +1577,12 @@ export async function initScbdSemanggi(ctx) {
     matBlackGranite, matSequisFin, matD8GoldCrown,
     mat3DWhite, mat3DGold, mat3DRoyalBlue, mat3DRed, mat3DEmerald,
   };
-  if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
+  yield;
   initScbdUnderpass(ctx, sharedH);
-  if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
-  initScbdDistrictEnv(ctx, sharedH);
-  if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
-  initScbdSiteKit(ctx, sharedH);
+  yield;
+  yield* emitScbdDistrictEnv(ctx, sharedH);
+  yield;
+  yield* initScbdSiteKit(ctx, sharedH);
+  yield;
   buildGatotRefuge(ctx, sharedH);
 }

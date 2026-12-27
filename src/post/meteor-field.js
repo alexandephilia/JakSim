@@ -2,7 +2,9 @@
 // steps on the GPU (fine dust, coarse grit, heat per voxel), self-shadowed
 // toward the sun, clipped by opaque depth, plus the analytic contact flash,
 // vapour jet and ballistic curtain of the first seconds.
+import { RIFT_LIGHT_GLSL } from '../disaster/rift-light.js';
 export const meteorFieldGLSL = /* glsl */`
+${RIFT_LIGHT_GLSL}
 uniform sampler2D tMeteorVol;
 uniform vec4 uSweepEvent, uMushEvent;
 uniform vec4 uMeteorVolGrid;
@@ -183,7 +185,7 @@ vec3 meteorShadow(vec3 hdr, vec3 surface) {
   return hdr * mix(1., mix(amb, 1., T), dayK);
 }
 
-vec3 meteorField(vec3 hdr, vec3 surface, vec3 ray, float limit) {
+vec3 meteorField(vec3 hdr, vec3 surface, vec3 ray, float limit, float opaqueDomeDepth) {
   gDustT = 1.0; gDustDepth = 1e9;
   if (gInvMeteorVolSz.x <= 0.) gInvMeteorVolSz = 1. / max(vec2(1.), vec2(textureSize(tMeteorVol, 0)));
   vec3 inv = 1. / mix(vec3(.00001),ray,greaterThan(abs(ray),vec3(.00001)));
@@ -245,17 +247,28 @@ vec3 meteorField(vec3 hdr, vec3 surface, vec3 ray, float limit) {
     // Match active Alien ground-anchored dome for inward fluid void clipping & crimson ring HDR scattering
     vec3 alienC = box.xyz;
     float alienRx = max(1., info.w), alienRy = max(1., info.w * .76), alienStr = 0.;
-    if (isAlien > .5 && uRiftCount > 0) {
+    vec4 ringA = vec4(0.), ringB = vec4(0.);
+    // Released dry Frida keeps its original soot optics but cannot attach to a separate open Rift.
+    if (isAlien > .5 && info.x < 2.5 && uRiftCount > 0) {
+      float nearest = box.w*.35;
       for (int ri = 0; ri < 2; ri++) {
         if (ri >= uRiftCount) break;
         int rk = ri * 4;
-        if (uRift[rk].w > .15 && distance(box.xz, uRift[rk].xz) < box.w * .35) {
+        float candidate = distance(box.xz, uRift[rk].xz);
+        if (uRift[rk].w > .15 && candidate < nearest) {
+          nearest = candidate;
           alienC = uRift[rk].xyz;
           alienRx = uRift[rk].w;
           alienRy = max(.5, uRift[rk + 1].x);
           alienStr = uRift[rk + 2].w;
-          break;
         }
+      }
+      // Fluid and light slots have independent lifetimes and sorting. Match the
+      // authoritative center, not array indices, even for overlapping rifts.
+      for (int li=0; li<2; ++li) {
+        if (li>=uRiftLitCount) break;
+        vec4 a=uRiftLight[li*2], b=uRiftLight[li*2+1];
+        if (distance(a.xyz, alienC) < .1) { ringA=a; ringB=b; break; }
       }
     }
     float sizeK = clamp((crater - 19.) / 83., 0., 1.);
@@ -296,6 +309,7 @@ vec3 meteorField(vec3 hdr, vec3 surface, vec3 ray, float limit) {
     vec3 lo=min(a,b), hi=max(a,b);
     float vfBox=min(hi.x,min(hi.y,hi.z));
     float vn=max(0.,max(lo.x,max(lo.y,lo.z))), vf=min(limit,vfBox);
+    vf = min(vf, opaqueDomeDepth);
     float tn = 1e9, tf = -1.;
     if (vn < vf) {
       const int PROBES = METEOR_STEPS > 8 ? 24 : 8;
@@ -323,6 +337,7 @@ vec3 meteorField(vec3 hdr, vec3 surface, vec3 ray, float limit) {
       float cn=max(0.,max(lo.x,max(lo.y,lo.z))), cf=min(limit,min(hi.x,min(hi.y,hi.z)));
       if (cn < cf) { tn = min(tn, cn); tf = max(tf, cf); }
     }
+    tf = min(tf,opaqueDomeDepth);
     if (tn>=tf) continue;
     // The first seconds march the contact region too (jet, curtain, dome
     // shell): a longer ray through the densest, sharpest structure, so it
@@ -606,11 +621,15 @@ vec3 meteorField(vec3 hdr, vec3 surface, vec3 ray, float limit) {
       // Absorbing soot species pulls albedo deep dark and cuts multiple scattering (clears out as rebound smoke turns white!).
       float sootVis = sootShare * (isAlien > .5 ? .62 : .88) * (1.0 - 0.86 * alienWhiten);
       dustAlbedo = mix(dustAlbedo, MF.rgb, sootVis);
+      // B: charcoal folds on active infall only; keep settled ash and unrelated dust unchanged.
+      if (isAlien > .5) dustAlbedo *= mix(vec3(.24,.27,.30), vec3(.52,.55,.58), sunTrans);
       dustAlbedo *= uMeteorLook.z * nukeAsh;
       float scatterEff = 1. - .48 * sootShare;
-      float dustGlow = MA.w * exp(-age / max(.1, MB.w)) * smoothstep(.26, .92, temp) * temp;
+      // Sustained combustion has continuously renewed hot cells. Only a
+      // single blast cools according to the age of the whole domain.
+      float dustGlow = MA.w * (info.x == .75 ? 1. : exp(-age / max(.1, MB.w))) * smoothstep(.26, .92, temp) * temp;
       vec3 dustEmit = isAlien > .5
-        ? mix(vec3(1.05, 0.0, 0.22), vec3(1.95, 0.03, 0.42), smoothstep(.35, 1., temp)) * smoothstep(.18, .82, temp) * MA.w * (.26 / (1. + 1.05 * nightBoost)) * uAlienDbgA.z * uAlienOpt2.z
+        ? vec3(1.0, .036, .025) * smoothstep(.46, .92, temp) * MA.w * (.14 / (1. + nightBoost)) * uAlienDbgA.z * uAlienOpt2.z
         : mix(MB.rgb, MA.rgb, smoothstep(.50, 1., temp)) * dustGlow;
       if (nukeFk > .005) dustEmit = mix(dustEmit, nukeCol * dustGlow, min(1., nukeFk));
       vec3 curtAlbedo = mix(vec3(.24, .21, .18), vec3(.48, .43, .37), clamp((p.y - contactY) / max(8., curtCurH), 0., 1.));
@@ -631,16 +650,19 @@ vec3 meteorField(vec3 hdr, vec3 surface, vec3 ray, float limit) {
       // Spatial thermal emission + localized fireball / city-fire internal scattering.
       float nightGlow = 1.0 + 1.35 * nightBoost;
       lit += dustEmit * nightGlow * wind.z;
-      // HDR crimson scattering from the ground-anchored contact ring illuminating inward dust & dark smoke streams
-      if (isAlien > .5 && alienStr > .01 && ext > 1e-4 && uAlienDbgA.z > .5) {
-        vec3 dRing = wp - (alienC + vec3(0., 2.4, 0.));
-        float dRing2 = dot(dRing, dRing);
-        float ringS2 = max(64., alienRx * alienRx * 1.45);
-        float ringCut = clamp(1. - dRing2 / (ringS2 * 3.2), 0., 1.);
-        float ringAtt = (ringS2 / (ringS2 + dRing2)) * (ringCut * ringCut);
-        float toRing = .45 + .55 * max(0., dot(normalize((alienC + vec3(0., 2.0, 0.)) - wp + vec3(0., 1e-4, 0.)), -ray));
-        float dayNightR = mix(.22, .48, nightBoost);
-        lit += vec3(1.25, 0.0, 0.28) * alienStr * thermBounce * ringAtt * toRing * (1. - .35 * sootShare) * dayNightR * min(1., ext * 22.) * wind.z * uAlienOpt2.z;
+      // C: the same finite elliptical emitter that lights the actual world. Existing
+      // Beer-Lambert integration multiplies this by voxel optical depth exactly once.
+      if (ringB.w > .001 && ext > 1e-4) {
+        vec4 arc = sampleRiftArc(wp,ringA,ringB);
+        float facing = dot(arc.xyz,-ray) * inversesqrt(max(.001,dot(arc.xyz,arc.xyz)));
+        // A broad but thin local airlight, strongest in the low broken
+        // tongues. Darker fold interiors still absorb the red rim behind.
+        float aspect = max(1.,max(ringA.w,ringB.x));
+        float lowBand = 1.-smoothstep(.08,.78,max(0.,wp.y-ringA.y)/aspect);
+        float collar = mix(.28,1.,lowBand);
+        float relief = .38+.62*smoothstep(.18,.8,nMix);
+        float scatter = (.68+.32*max(0.,facing)) * (1.-.57*sootShare) * relief * collar;
+        lit += riftSpectrum * arc.w * scatter * mix(.047,.071,nightBoost) * thermBounce;
       }
       if (nukeFk > .005 && thermBounce > .001) {
         vec3 dfN = wp - nukeFc;

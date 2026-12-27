@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { encodePlaceCell, decodePlaceCell } from '../src/core/place-cell-cache.js';
+import { createPlaceCellCache, encodePlaceCell, decodePlaceCell } from '../src/core/place-cell-cache.js';
 import { PlaceStreamer } from '../src/world/buildings/place-streamer.js';
 import { createResourceRegistry } from '../src/core/resource-registry.js';
 import { createPredictiveWorldStreamer, REGION_STATE } from '../src/core/world-streamer.js';
@@ -10,6 +10,50 @@ import { CitywideAffordanceRegistry } from '../src/sim/citywide-world-intelligen
 import { createWorldContext } from '../src/sim/world-context.js';
 
 const drain = () => new Promise(resolve => setImmediate(resolve));
+
+test('a failed place write is never reported as a durable hit on retry', async () => {
+  const cache = createPlaceCellCache('no-storage');
+  const save = () => cache.save('0,0', 0, 1, { res: { matResults: [] } });
+  assert.deepEqual(await Promise.all([save(), save()]), [false, false]);
+  assert.equal(await save(), false);
+});
+
+test('an evicted facade returns from the cache written after the original miss', async () => {
+  const ctx = { scene: new THREE.Scene(), resources: createResourceRegistry(), state: {}, ptrs: new Set() };
+  const store = new Map();
+  let emits = 0;
+  const s = new PlaceStreamer(ctx, {
+    cellSize: 210, maxCells: 1, pre: {}, mats: {},
+    emitBuildingDetail() { emits++; },
+    cellCache: {
+      async load(key) { return store.get(key); },
+      async save(key, version, count, value) { store.set(key, value); return true; },
+    },
+  });
+  s._packPool = {
+    size: 1, cancelWhere: () => 0, dispose() {},
+    submit(_, job) { job.onDone({ ok: true, matResults: [{ mi: 0 }] }); },
+  };
+  s.indexBuildings([{ c: [105, 105] }, { c: [2205, 105] }]);
+  for (const x of [105, 2205, 105]) {
+    for (let i = 0; i < 6; i++) {
+      ctx.state._frameStreamBudgetMs = 4;
+      s.update(x, 105, 1.5, false, 720);
+      await drain();
+    }
+    assert.ok(s.active.has(`${Math.floor(x / 210)},0`));
+  }
+  assert.equal(emits, 2, 'returning to the same version must not rebuild the first cell');
+  assert.equal(s.stats().cacheHits, 1);
+  s.disposeAll();
+});
+
+test('parcel and site variants never alias behind a common world digest', () => {
+  const world = 'a'.repeat(64);
+  const revisions = ['base_0', 'base_120', '1234567890abcdef_120', '1234567890abcdef_121'];
+  const tags = revisions.map(v => createPlaceCellCache(`${world}_${v}`).revision);
+  assert.equal(new Set(tags).size, revisions.length);
+});
 
 test('encodePlaceCell/decodePlaceCell preserves all packed geometry, siteRes, brandData, and affordances bit-exact and rejects corruption or stale revisions', () => {
   const pos = new Float32Array([1, 2, 3, 4, 5, 6, 7, 8, 9]);

@@ -1,4 +1,6 @@
 import { clearance, inPoly } from './grogol-campus-plan.js';
+import { runRegionalSlices } from './regional-slices.js';
+import { regionalInputs } from './regional-inputs.js';
 
 /* Malls around Jl. Prof. Dr. Satrio, Mega Kuningan and Rasuna Epicentrum.
    VERIFIED (Google Street View April and May 2025, Google satellite 2026): Lotte glass wall, cream stone, red sign under the CIPUTRA WORLD 1 letters, planted parking decks on the west side;
@@ -16,10 +18,19 @@ export const ZONES = [{ x: [-620, 420], z: [4320, 4690] }, { x: [-460, -230], z:
 export const FESTIVAL_ROOFS = [[604, 4172, 34, 30, 0, 12], [583, 4118, 18, 17, 0, 8], [626, 4116, 20, 15, 0, 8], [651, 4163, 11, 11, 0, 5.5], [688, 4158, 11, 11, 0, 5.5]];
 const hash = (a, b) => { const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return s - Math.floor(s); };
 
+export function* planSatrioRegion(ctx) {
+  const { roads, blds, lots } = yield* regionalInputs(ctx, ZONES);
+  return yield* mallStreetSteps(roads, blds, lots, ZONES);
+}
+
 /* roads: {w, c, l}; blds: outer rings; lots: rings to leave alone */
-export function planMallStreets(roads, blds, lots = [], zones = ZONES) {
-  const out = { hedges: [], beds: [], trees: [], parterres: [] };
+export function planMallStreets(roads, blds, lots = [], zones = ZONES, out) {
+  return runRegionalSlices({}, mallStreetSteps(roads, blds, lots, zones, out));
+}
+
+export function* mallStreetSteps(roads, blds, lots, zones, out = { hedges: [], beds: [], trees: [], parterres: [] }) {
   for (const Z of zones) {
+    yield;
     const K = clearance(roads, blds, Z), cells = new Map(), near = roads.filter(r => r.l.some(p => p[0] > Z.x[0] - 200 && p[0] < Z.x[1] + 200 && p[1] > Z.z[0] - 200 && p[1] < Z.z[1] + 200));
     const own = lots.filter(W => W.some(p => p[0] > Z.x[0] && p[0] < Z.x[1] && p[1] > Z.z[0] && p[1] < Z.z[1])), boxes = own.map(W => [Math.min(...W.map(p => p[0])), Math.max(...W.map(p => p[0])), Math.min(...W.map(p => p[1])), Math.max(...W.map(p => p[1])), W]);
     const free = (x, z) => x > Z.x[0] && x < Z.x[1] && z > Z.z[0] && z < Z.z[1] && !boxes.some(q => x >= q[0] && x <= q[1] && z >= q[2] && z <= q[3] && inPoly(q[4], x, z));
@@ -28,6 +39,7 @@ export function planMallStreets(roads, blds, lots = [], zones = ZONES) {
     const mark = (x, z) => { const k = key(x, z).join(); (cells.get(k) || cells.set(k, []).get(k)).push([x, z]); };
     for (const r of near) {
       if (!/primary|secondary|tertiary|residential|unclassified/.test(r.c || '')) continue;
+      yield;
       const main = /primary|secondary/.test(r.c), off = r.w / 2 + (main ? 1.7 : 1.4);
       for (const s of [-1, 1]) { let left = 3, n = 0; for (let i = 1; i < r.l.length; i++) {
         const [a, b] = [r.l[i - 1], r.l[i]], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!L) continue;
@@ -44,6 +56,7 @@ export function planMallStreets(roads, blds, lots = [], zones = ZONES) {
       } }
     }
     for (let x = Z.x[0]; x < Z.x[1]; x += 10) for (let z = Z.z[0]; z < Z.z[1]; z += 10) {
+      if (z === Z.z[0]) yield;
       const h = hash(x, z), px = x + (h - 0.5) * 5, pz = z + (hash(z, x) - 0.5) * 5, rd = K.road(px, pz), bd = K.bld(px, pz);
       if (!free(px, pz) || !spaced(px, pz, 6.5)) continue;
       if (rd > 5 && bd > 4.5 && h < 0.16) { out.parterres.push([+px.toFixed(2), +pz.toFixed(2), h * 20, out.parterres.length]); mark(px, pz); }

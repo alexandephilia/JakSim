@@ -217,17 +217,17 @@ export function mkOfficialLogoMat(ctx, logoId, opts = {}) {
     transparent: false,
     alphaTest: isTransparent ? 0.16 : 0.0,
     alphaToCoverage: Boolean(isTransparent && (ctx.CFG?.msaa || 0) >= 2),
-    roughness: opts.roughness ?? 0.30,
-    metalness: opts.metalness ?? 0.14,
+    roughness: opts.roughness ?? 0.52,
+    metalness: opts.metalness ?? 0.08,
     side: opts.double ? THREE.DoubleSide : THREE.FrontSide,
     polygonOffset: true,
     polygonOffsetFactor: 0,
-    polygonOffsetUnits: -24,
+    polygonOffsetUnits: -6,
   });
   mat.userData.canvasAspect = w / h;
   mat.userData.uni = {
     uLogoGlowCol: { value: _pv3(glowCol) },
-    uLogoGlow: { value: new THREE.Vector2(dayGlow, nightGain) },
+    uLogoGlow: { value: new THREE.Vector2(0.0, nightGain) },
   };
 
   const patched = patch(mat, 'offLogo_shared', sh => {
@@ -242,10 +242,14 @@ export function mkOfficialLogoMat(ctx, logoId, opts = {}) {
         #endif
       #endif`);
     }
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
+      { float _lW = wetAt(vWPos.xz);
+        float _lGrime = 0.87 + 0.15 * vnoise(vWPos.xz * 0.38 + vWPos.y * 0.24);
+        diffuseColor.rgb *= _lGrime * (1.0 - 0.16 * _lW); }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       { float _lLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
         float _lCap = mix(1.0, 0.56, smoothstep(0.45, 0.85, _lLuma));
-        totalEmissiveRadiance += min(diffuseColor.rgb * uLogoGlowCol * mix(uLogoGlow.x, uLogoGlow.y * _lCap, smoothstep(0.06, 0.68, max(uNight, uStormDark * 0.90))), vec3(1.12)); }`);
+        totalEmissiveRadiance += min(diffuseColor.rgb * uLogoGlowCol * mix(0.0, uLogoGlow.y * _lCap, smoothstep(0.06, 0.68, max(uNight, uStormDark * 0.90))), vec3(1.12)); }`);
   });
 
   _matCache.set(cacheKey, patched);
@@ -336,7 +340,6 @@ export function mkCutoutWordmarkMat(ctx, text, opts = {}) {
   }
 
   const glowCol = opts.glowCol || 'vec3(1.0, 0.98, 0.94)';
-  const dayGlow = opts.dayGlow ?? 0.14;
   const nightGain = opts.nightGain ?? 1.45;
   const _pv3 = s => {
     const m = /vec3\s*\(\s*([^,]+),\s*([^,]+),\s*([^)]+)\)/.exec(s || '');
@@ -347,17 +350,17 @@ export function mkCutoutWordmarkMat(ctx, text, opts = {}) {
     transparent: false,
     alphaTest: 0.14,
     alphaToCoverage: Boolean((ctx.CFG?.msaa || 0) >= 2),
-    roughness: opts.roughness ?? 0.26,
-    metalness: opts.metalness ?? 0.28,
+    roughness: opts.roughness ?? 0.48,
+    metalness: opts.metalness ?? 0.14,
     side: opts.double ? THREE.DoubleSide : THREE.FrontSide,
     polygonOffset: true,
     polygonOffsetFactor: 0,
-    polygonOffsetUnits: -24,
+    polygonOffsetUnits: -6,
   });
   mat.userData.canvasAspect = w / h;
   mat.userData.uni = {
     uLogoGlowCol: { value: _pv3(glowCol) },
-    uLogoGlow: { value: new THREE.Vector2(dayGlow, nightGain) },
+    uLogoGlow: { value: new THREE.Vector2(0.0, nightGain) },
   };
   const patched = patch(mat, 'offLogo_shared', sh => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nuniform vec3 uLogoGlowCol;\nuniform vec2 uLogoGlow;');
@@ -371,10 +374,14 @@ export function mkCutoutWordmarkMat(ctx, text, opts = {}) {
         #endif
       #endif`);
     }
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
+      { float _lW = wetAt(vWPos.xz);
+        float _lGrime = 0.87 + 0.15 * vnoise(vWPos.xz * 0.38 + vWPos.y * 0.24);
+        diffuseColor.rgb *= _lGrime * (1.0 - 0.16 * _lW); }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       { float _lLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
         float _lCap = mix(1.0, 0.56, smoothstep(0.45, 0.85, _lLuma));
-        totalEmissiveRadiance += min(diffuseColor.rgb * uLogoGlowCol * mix(uLogoGlow.x, uLogoGlow.y * _lCap, smoothstep(0.06, 0.68, max(uNight, uStormDark * 0.90))), vec3(1.12)); }`);
+        totalEmissiveRadiance += min(diffuseColor.rgb * uLogoGlowCol * mix(0.0, uLogoGlow.y * _lCap, smoothstep(0.06, 0.68, max(uNight, uStormDark * 0.90))), vec3(1.12)); }`);
   });
   _matCache.set(cacheKey, patched);
   return patched;

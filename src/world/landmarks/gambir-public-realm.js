@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { registerParcelExclusion } from '../arch/parcel-ledger.js';
+import { ensureWorldSimRegistry } from '../arch/world-sim-registry.js';
 import { renderGambirStreetLinks } from './gambir-street-links.js';
 import { measure3DText, put3DText } from './text-3d.js';
 import { GAMBIR_COACH, GAMBIR_PORTICO, gambirFasciaSignPlan, gambirFrame, kaiRelief } from '../streetscape/gambir-station.js';
@@ -209,6 +210,40 @@ export function gambirPublicRealm(ctx, mat) {
   // Four short grey square concrete bollards at the outer curb lip strictly EAST of the yellow
   // tactile strip (v = -43.98: +0.27 m clear of yellow strip, +0.14 m clear of w29713020 asphalt; Mei 2025 SV).
   for(const bu of [5.6,7.4,9.6,11.4]) block(verge,stone,bu,-43.98,-.15,.22,1.18,.22,-1);
+  // Single-Emitter WorldSimRegistry: register Gambir East pedestrian plaza, waterfall solid obstacle,
+  // bollard posts, and verified station portals so both pedestrians & traffic read the exact same world!
+  {
+    const simReg = ensureWorldSimRegistry(ctx);
+    const emitBoxObs = (id, kind, u0, u1, v0, v1, y0, y1) => {
+      const c0 = verge.P(u0, v0), c1 = verge.P(u1, v0), c2 = verge.P(u1, v1), c3 = verge.P(u0, v1);
+      simReg?.emitSolidObstacle?.({
+        id, owner: 'gambir-public-realm', kind,
+        x0: Math.min(c0[0], c1[0], c2[0], c3[0]),
+        x1: Math.max(c0[0], c1[0], c2[0], c3[0]),
+        z0: Math.min(c0[1], c1[1], c2[1], c3[1]),
+        z1: Math.max(c0[1], c1[1], c2[1], c3[1]),
+        y0, y1,
+      });
+    };
+    // Open Pintu Timur pedestrian plaza walkable surface
+    const pA = verge.P(3.1, -42.9), pB = verge.P(13.5, -42.9), pC = verge.P(13.5, -31.5), pD = verge.P(3.1, -31.5);
+    simReg?.emitWalkSurface?.({
+      id: 'gambir_pintu_timur_plaza', owner: 'gambir-public-realm', kind: 'plaza',
+      x0: Math.min(pA[0], pB[0], pC[0], pD[0]), x1: Math.max(pA[0], pB[0], pC[0], pD[0]),
+      z0: Math.min(pA[1], pB[1], pC[1], pD[1]), z1: Math.max(pA[1], pB[1], pC[1], pD[1]),
+      y: 0.33, solidBelow: true,
+    });
+    // Waterfall feature wall + wing planter solid obstacles (blocks both pedestrians & vehicles!)
+    emitBoxObs('gambir_waterfall_wall_obs', 'wall', 13.7, 28.9, -41.4, -39.0, 0, 2.28);
+    emitBoxObs('gambir_north_hedge_border_obs', 'fence', -5.0, 2.6, -41.4, -40.2, 0, 1.15);
+    // Verified Stasiun Gambir pedestrian entrance portals
+    const [eInX, eInZ] = verge.P(8.4, -31.0);
+    const [eOutX, eOutZ] = verge.P(8.4, -43.2);
+    simReg?.emitPortal?.({
+      id: 'gambir_east_ped_portal', owner: 'gambir-public-realm', kind: 'station_entrance',
+      x: eInX, y: 0.33, z: eInZ, outX: eOutX, outZ: eOutZ, widthM: 8.0,
+    });
+  }
   // Dark-andesite tiered waterfall feature wall + KAI Gambir coping lettering strictly SOUTH
   // of the open entrance (u = +13.7..+23.3, never blocking w1376567027 crossing).
   block(verge,slate,18.5,-39.55,-.15,9.6,2.28,.96,-1);
@@ -269,10 +304,32 @@ export function gambirPublicRealm(ctx, mat) {
     plant(verge,s,-40.35,6.8,1.25,false,true);
   }
   // Grounded paved bench alcoves flanking the inner walk (zero lonely benches on raw grass!).
+  const wa = ctx.WORLD_ANCHORS;
   for(const s of [-56,-30,-17,34,47]) {
     block(verge,pave,s,-35.8,-.10,4.2,.38,1.55,-1);
     block(verge,stone,s,-35.8,-.15,3.6,.82,.68,-1);
     block(verge,ink,s,-35.8,.67,3.69,.10,.76,-1);
+    if (wa) {
+      if (!wa.seats) wa.seats = [];
+      if (!wa._seatKeys) wa._seatKeys = new Set();
+      for (const du of [-0.95, 0.95]) {
+        const [bx, bz] = verge.P(s + du, -35.8);
+        const [ax, az] = verge.P(s + du, -36.65);
+        const floorY = 0.28, seatY = 0.67;
+        const key = `${Math.round(bx * 4)},${Math.round(floorY * 4)},${Math.round(bz * 4)}`;
+        if (wa._seatKeys.has(key)) continue;
+        wa._seatKeys.add(key);
+        wa.seats.push({
+          x: bx, y: floorY, seatY, floorY, z: bz,
+          appX: ax, appZ: az,
+          yaw: verge.ry + Math.PI,
+          kind: 'bench', tableId: '', tableX: bx, tableZ: bz,
+          venueOsmId: 'gambir_east_plaza', cellKey: '',
+          streamedActive: true, damaged: false, elevated: false, occ: -1,
+        });
+        wa._anchorsVersion = (wa._anchorsVersion || 0) + 1;
+      }
+    }
   }
   // Straight, disciplined tropical hedge border seated inside the waterfall stone planter bed (Mei 2025 SV).
   for(const [i,wu] of [15.8,17.4,19.0,20.6,22.2,24.2,26.0,27.8].entries()) {
@@ -312,11 +369,22 @@ export function gambirPublicRealm(ctx, mat) {
     block(lf,light,0,1.16,6.14,.36,.09,.54,-1);
     return true;
   };
+  let _medianObsIdx = 0;
+  const _emitBedObstacle = (o, u, v, w, d, tag) => {
+    const sr = ctx.worldSimRegistry;
+    if (!sr?.emitSolidObstacle) return;
+    const hw = w * 0.5 + 0.14, hd = d * 0.5 + 0.14;
+    const pts = [o.P(u - hw, v - hd), o.P(u + hw, v - hd), o.P(u + hw, v + hd), o.P(u - hw, v + hd)];
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const [px, pz] of pts) { if (px < x0) x0 = px; if (px > x1) x1 = px; if (pz < z0) z0 = pz; if (pz > z1) z1 = pz; }
+    sr.emitSolidObstacle({ id: `${tag}_${_medianObsIdx++}`, owner: 'gambir_public_realm', kind: 'planter', x0, z0, x1, z1, y0: 0, y1: 0.95 });
+  };
   const addMedianBed=(o,u,v,w,d,hasPalm=true)=>{
     const [bx,bz]=o.P(u,v);
     if(roads.findGroundRoadAtFootprint(bx,bz,...o.u,w*.5,d*.5,.55,false)||ctx.inBld?.(bx,bz,d*.5+.5))return false;
     block(o,stone,u,v,-.15,w,.44,d,-1);
     block(o,lawn,u,v,.29,w-.22,.08,d-.22,-1);
+    _emitBedObstacle(o, u, v, w, d, 'gambir_median_bed');
     const n=Math.max(2,Math.floor(w/1.45));
     for(let k=0;k<n;k++){
       const [sx,sz]=o.P(u+w*((k+.5)/n-.5),v);
@@ -333,6 +401,7 @@ export function gambirPublicRealm(ctx, mat) {
     // Axial stone-curbed island garden (12.8 m long x 3.2 m wide, strictly inside triangle).
     block(triO,stone,0,0,-.15,12.8,.44,3.2,-1);
     block(triO,lawn,0,0,.29,12.56,.08,2.96,-1);
+    _emitBedObstacle(triO, 0, 0, 12.8, 3.2, 'gambir_tri_island');
     // Symmetrical 3-palm civic avenue spine along the island centerline.
     for(const pu of [-4.6,0,4.6]){
       const [px,pz]=triO.P(pu,0);

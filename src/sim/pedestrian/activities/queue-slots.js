@@ -42,7 +42,7 @@ export function createSpatialQueueManager(navWorld) {
    * Claim or look up a citizen's ordered spatial slot in queue `key`.
    * Returns `{ index, x, z, y, yaw, total }` or `null` if no walkable slot fits.
    */
-  function claimQueueSlot(key, pedId, ax, az, faceDirX, faceDirZ, out = null) {
+  function claimQueueSlot(key, pedId, ax, az, faceDirX, faceDirZ, out = null, level = 0.24) {
     const q = _getQueue(key, ax, az, faceDirX, faceDirZ);
     let idx = q.members.indexOf(pedId);
     if (idx < 0) {
@@ -57,13 +57,13 @@ export function createSpatialQueueManager(navWorld) {
     const candX = q.ax - q.fx * (row * SLOT_SPACING_M) + lx * lat;
     const candZ = q.az - q.fz * (row * SLOT_SPACING_M) + lz * lat;
 
-    let sx = candX, sz = candZ, sy = 0.24;
+    let sx = candX, sz = candZ, sy = level;
     if (navWorld) {
-      navWorld.sample(candX, candZ, 0.24, _qSmp);
+      navWorld.sample(candX, candZ, level, _qSmp);
       if (_qSmp.walkable && !_qSmp.isBusway && !_qSmp.isRoad && _qSmp.surf !== SURF_SOLID) {
         sy = _qSmp.y;
       } else {
-        navWorld.sample(q.ax, q.az, 0.24, _qSmp);
+        navWorld.sample(q.ax, q.az, level, _qSmp);
         if (!_qSmp.walkable || _qSmp.isBusway || _qSmp.isRoad || _qSmp.surf === SURF_SOLID) return null;
         sx = q.ax; sz = q.az; sy = _qSmp.y;
       }
@@ -141,7 +141,7 @@ export function createSpatialQueueManager(navWorld) {
       return false;
     }
 
-    const slot = claimQueueSlot(key, h.id, ax, az, fx, fz, _stepSlot);
+    const slot = claimQueueSlot(key, h.id, ax, az, fx, fz, _stepSlot, h.y);
     if (!slot) return false;
     h._queueKey = key;
     h.queueSlotIdx = slot.index;
@@ -153,9 +153,11 @@ export function createSpatialQueueManager(navWorld) {
       const step = Math.min(dist, 0.95 * dt);
       const nx = h.x + (dx / dist) * step;
       const nz = h.z + (dz / dist) * step;
-      const clearPeer = !spatialHash || !spatialHash.hasBodyCollision(h, nx, nz, slot.y, MIN_HUMAN_SEP_M * 0.94);
-      if (clearPeer && (!navWorld || (navWorld.sample(nx, nz, h.y, _qSmp), _qSmp.walkable && !_qSmp.isRoad && !_qSmp.isBusway && _qSmp.surf !== SURF_SOLID))) {
-        h.x = nx; h.z = nz; h.y = navWorld ? _qSmp.y : slot.y;
+      if (navWorld) navWorld.sample(nx, nz, h.y, _qSmp);
+      const floor = navWorld ? _qSmp.y : slot.y;
+      const clear = !navWorld || (_qSmp.walkable && !_qSmp.isRoad && !_qSmp.isBusway && _qSmp.surf !== SURF_SOLID);
+      if (clear && Math.abs(floor - h.y) <= 0.35 && !spatialHash?.hasBodyCollision(h, nx, nz, floor, MIN_HUMAN_SEP_M)) {
+        h.x = nx; h.z = nz; h.y = floor;
         h._lastStepDist = step;
         h.speed = step / Math.max(dt, 1e-3);
       }

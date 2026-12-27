@@ -113,7 +113,8 @@ test('building-mat.js drops redundant wp3 tap and grime/splash vnoise while pres
   assert.match(bm, /bldWallBase\(vInfo, vMeta\.z, vWPos, bWin\)/);
   assert.match(bm, /bldRoofSurf\(/);
   assert.match(bm, /\(1\.0 - wp1\.r\) \* 0\.58 \+ wp1\.a \* 0\.42/);
-  assert.match(bm, /isRoof > 1\.5 \? 0\.135/);
+  assert.match(bm, /isRoof > 1\.5 \? 0\.095 : \(isRoof > 0\.5 \? 0\.072 : 0\.088\)/);
+  assert.match(bm, /1\.0 - smoothstep\(0\.06, 0\.22, _fwBump\)/);
   const tk = read('src/world/landmarks/toolkit.js');
   assert.match(tk, /float _asBk = 0\.034 \* _asDet/);
 });

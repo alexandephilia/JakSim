@@ -50,13 +50,23 @@ function soilMaterial(ctx, clock) {
       float grain = fract((grit.x+grit.y)*grit.z);
       float detail = 1.0-smoothstep(0.1,0.7,length(fwidth(vRock)));
       if (vCrust.x < 0.35 + grain*0.2) discard;
+      float riftClosedAt = 0.0, riftEdge = 0.0, riftPhase = 0.0;
+      vec2 riftLocal = vec2(0.0);
       if (vCrust.x > 2.15 && uCraterCount > 0) {
         float soilEdge = 2.0;
         for (int ci = 0; ci < uCraterCount; ci++) {
           vec4 cut = uCraterCuts[ci];
           vec2 d = (vRock.xz - cut.xy) * cut.z;
           if (dot(d, d) > 2.89) continue;
-          soilEdge = min(soilEdge, craterEdgeAt(d, cut.w, uCraterShape[ci]));
+          vec4 shape = uCraterShape[ci];
+          float edge = craterEdgeAt(d, cut.w, shape);
+          if (edge < soilEdge) {
+            soilEdge = edge;
+            riftClosedAt = shape.w;
+            riftEdge = edge;
+            riftLocal = d;
+            riftPhase = cut.w;
+          }
         }
         if (soilEdge >= ${(CRATER_CUT_EDGE + 0.012).toFixed(3)}) discard;
       }
@@ -77,12 +87,42 @@ function soilMaterial(ctx, clock) {
       float fault = abs(sin(strata * .57 + 1.4*sin(vRock.z*.39) + .32*sin(vRock.x*1.7)));
       float line = 1. - smoothstep(.025, .085 + min(.2,fwidth(fault)), fault);
       diffuseColor.rgb *= 1. - .62 * line * (0.4 + 0.6 * detail);
-      // Dark carbonized slag mottling on intensely scorched crater interiors.
-      float charMottle = smoothstep(0.25, 0.85, abs(vCrust.w)) * (0.45 + 0.55 * broad);
+      // Dry Rift is a highly absorptive solid, not an emissive floor.
+      // Meteor/nuclear/wet terrain keep the shared cooling seam treatment.
+      float isRift = 1.0 - smoothstep(-1.16, -1.02, vCrust.w);
+      float heat = abs(vCrust.w) * (1.0 - isRift);
+      float charMottle = smoothstep(0.25, 0.85, heat) * (0.45 + 0.55 * broad);
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.32, 0.29, 0.27), charMottle * 0.65);
       vec3 emberCol = vCrust.w < 0.0 ? vec3(3.1, 0.08, 0.22) : vec3(3.8, .47, .045);
-      totalEmissiveRadiance += emberCol * abs(vCrust.w) * exp(-age*.085)
-        * (.08 + line * (.28 + .72*detail)) * (.7 + .3*grain);`);
+      totalEmissiveRadiance += emberCol * heat * exp(-age*.085)
+        * (.08 + line * (.28 + .72*detail)) * (.7 + .3*grain);
+      float lipExposure = smoothstep(.76, 1.03, riftEdge);
+      diffuseColor.rgb *= mix(1.0, mix(.52, 1.0, lipExposure), isRift);
+      if (isRift > .01 && riftEdge > .62) {
+        float t = max(0.0, uSoilTime - riftClosedAt + .001);
+        float a = atan(riftLocal.y, riftLocal.x);
+        // Seeded broken arcs and short side fissures. The cool residual is
+        // steady and lives in this same wall until the terrain cut is reset.
+        float breaks = sin(5.0*a+riftPhase) + .55*sin(9.0*a+1.8*riftPhase) - .31*cos(13.0*a-riftPhase);
+        float open = smoothstep(.37, .92, breaks);
+        float seam = .902 + .037*sin(7.0*a+riftPhase) + .018*sin(15.0*a-riftPhase*2.0);
+        float lip = 1.0 - smoothstep(.005, .022, abs(riftEdge-seam));
+        float wall = smoothstep(.62,.73,riftEdge) * (1.0-smoothstep(.81,.92,riftEdge));
+        float fissure = 1.0 - smoothstep(.075,.25,abs(sin(11.0*a + 7.0*riftEdge + riftPhase)));
+        // Before pinch, exposed shoulder fragments already catch local heat.
+        // After pinch it runs down the sheared wall; the floor stays dark.
+        float closed = step(.0005,riftClosedAt);
+        float residual = mix(.10,.23,closed);
+        float fresh = closed * .67 * exp(-t*.69) * (1.0-smoothstep(4.4,7.0,t)) * (.86 + .14 * sin(t*4.9 + a*5.0 + riftPhase));
+        float outerChip = (1.-smoothstep(.012,.048,abs(riftEdge-(1.015+.022*sin(7.*a+riftPhase)))))
+          * smoothstep(.18,.89,cos(18.*a+riftPhase));
+        float crack = max(max(lip * (.68 + .32 * grain),outerChip*(1.-.65*closed)), wall*fissure*line*.62);
+        totalEmissiveRadiance += vec3(1.14, .016, .047) * isRift * open * crack * (residual + fresh);
+      }`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+      // Keep the back and bottom black even under strong direct sun. Let the
+      // broken, high edge still catch the normal city lighting.
+      material.specularColor *= mix(1.0, mix(.10, 1.0, lipExposure), isRift);`);
   };
   return m;
 }
@@ -203,18 +243,22 @@ function relief(c, d, noise, dx, dz) {
     return c.depth * (-pit + buckle + outerSlab + 0.05 * n * smooth(d * 3));
   }
   if (c.implosion) {
-    // Gravitational implosion sinkhole: terraced inward subsidence with spiral
-    // scour grooves and ZERO raised outward ejecta lip or meteor rays.
-    if (d >= 1.24) return 0;
-    const rClamped = clamp(d / 1.02);
-    const bowl = (1 - rClamped ** 1.75) * 0.92 + 0.08 * (1 - smooth((d - 0.92) / 0.24));
+    // The same keyed terrain lattice owns the collapsed slabs. The rim stays
+    // below grade, with a sloping asphalt shoulder and a sharper, broken wall.
+    // Keep the cut's horizontal footprint and exact central depth unchanged.
+    if (d >= CRATER_CUT_EDGE) return 0;
     const theta = Math.atan2(dz, dx);
-    const spiral = Math.sin(4.0 * theta + 8.5 * Math.log(d + 0.12) + c.phase);
-    const stepShelf = Math.abs(Math.sin(rClamped * Math.PI * 3.0)) * smooth((d - 0.32) / 0.52) * (1 - smooth((d - 0.92) / 0.24));
-    const outerFade = 1 - smooth((d - 0.88) / 0.34);
-    const centerPin = smooth(d * 4.5);
-    const reliefY = -c.depth * bowl + c.depth * (0.042 * spiral * centerPin * outerFade - 0.08 * stepShelf + 0.025 * (n + 0.2 * noise) * centerPin * outerFade);
-    return Math.min(0, reliefY);
+    const wallStart = .675 + .061 * Math.sin(5 * theta + c.phase)
+      + .031 * Math.sin(11 * theta - 1.7 * c.phase) + .035 * n;
+    const mass = .72 * (1 - smooth((d - .31) / .63))
+      + .28 * (1 - smooth((d - wallStart) / .18));
+    const shoulder = (1 - smooth((d - .80) / .24)) * smooth((d - .55) / .24);
+    const splitPlate = Math.max(0, Math.cos(theta * 7 + c.phase + d * 4));
+    const sag = (.32 + splitPlate * .73) * shoulder;
+    const fractured = (.048 * n + .016 * noise - .051 * splitPlate) * smooth((d - .31) / .28)
+      * (1 - smooth((d - .78) / .23));
+    // Never flatten a surviving cut vertex onto the authored asphalt.
+    return Math.min(-Math.min(.12, c.depth), -c.depth * (mass + fractured) - sag);
   }
   if (c.nuclear) {
     // A deep excavated bowl: flat-bottomed, walls steepening to a raised
@@ -254,7 +298,8 @@ const SOIL = {
   glass: [.016, .018, .015], vitrified: [.046, .039, .034], lip: [.105, .092, .080],
   nukeEjecta: [.17, .15, .13],
   // Gravitational implosion sinkhole: dark abyssal floor, sheared concrete/clay foundation walls, asphalt edge.
-  voidFloor: [.018, .014, .019], shearWall: [.19, .18, .17],
+  voidFloor: [.010, .008, .012], voidWall: [.062, .055, .060], shearWall: [.19, .18, .17],
+  dryRiftFloor: [.0011, .0009, .00145], dryRiftWall: [.016, .012, .018],
 };
 function soilColor(out, n, edge, y, grain, bitumen, c) {
   let col;
@@ -266,9 +311,12 @@ function soilColor(out, n, edge, y, grain, bitumen, c) {
   else if (c.emergence) col = edge < .52 ? mix3(SOIL.floor, SOIL.clay, smooth((edge - .22) / .30))
     : edge < 1.08 ? mix3(SOIL.shearWall, SOIL.bitumen, smooth((edge - .65) / .43))
     : mix3(SOIL.ejecta, SOIL.top, clamp((edge - 1.08) * 1.8));
-  else if (c.implosion) col = edge < .42 ? mix3(SOIL.voidFloor, SOIL.shearWall, smooth((edge - .18) / .24))
-    : edge < .96 ? mix3(SOIL.shearWall, SOIL.clay, smooth((edge - .55) / .41))
-    : mix3(SOIL.bitumen, SOIL.top, clamp((edge - .96) * 3.5));
+  else if (c.implosion) {
+    if (c.water) col = edge < .71 ? mix3(SOIL.voidFloor, SOIL.voidWall, smooth((edge - .37) / .34))
+      : mix3(SOIL.voidWall, SOIL.bitumen, smooth((edge - .85) / .17));
+    else col = edge < .90 ? mix3(SOIL.dryRiftFloor, SOIL.dryRiftWall, smooth((edge - .57) / .33))
+      : mix3(SOIL.dryRiftWall, SOIL.bitumen, smooth((edge - .90) / .14));
+  }
   else if (c.nuclear) col = edge < .58 ? mix3(SOIL.glass, SOIL.vitrified, smooth((edge - .26) / .32))
     : edge < 1.04 ? mix3(SOIL.vitrified, SOIL.lip, smooth((edge - .66) / .38))
     : mix3(SOIL.lip, SOIL.nukeEjecta, smooth((edge - 1.04) / .38));
@@ -749,7 +797,7 @@ export function createTerrain(ctx, sim) {
     return !!owner;
   }
   const paved = (x, z, edge, grain) => edge > .76 && edge < 1.15 && grain < .65 && !!ctx.roadIntel?.isOnGroundCarriageway(x, z, .7);
-  const bump = (bitumen, edge, grain) => bitumen && edge < 1.08 ? .13 * (grain + 1) : 0;
+  const bump = (owner, bitumen, edge, grain) => !owner.implosion && bitumen && edge < 1.08 ? .13 * (grain + 1) : 0;
   function localTo(x0, z0, includePending = true) {
     return craters.filter(c => (includePending || !((c.cutPending ?? 0) > 0)) &&
       Math.abs(c.x - x0 - SIDE / 2) <= c.extent + SIDE / 2 &&
@@ -758,8 +806,8 @@ export function createTerrain(ctx, sim) {
   // Height of one lattice vertex as the finished tile will store it.
   function latticeY(x, z, local) {
     if (!shape(x, z, local, vtx)) return undefined;
-    const { y, edge, grain } = vtx;
-    return Math.fround(engine.getBaseY(x, z) + y + bump(paved(x, z, edge, grain), edge, grain));
+    const { owner, y, edge, grain } = vtx;
+    return Math.fround(engine.getBaseY(x, z) + y + bump(owner, paved(x, z, edge, grain), edge, grain));
   }
 
   function buildTileData(key, i, j, stageOnly = false) {
@@ -799,16 +847,16 @@ export function createTerrain(ctx, sim) {
       const ejectaFloor = owner.emergence ? 0.26 : 0.06;
       crust[k * 4] = sealed ? (noOuterBlanket ? 2.5 : 1.5) : (noOuterBlanket ? 0 : clamp((tileY - ejectaFloor) / .22));
       crust[k * 4 + 1] = bitumen ? 1 : 0;
-      pos[n + 1] = base + tileY + bump(bitumen, edge, grain);
+      pos[n + 1] = base + tileY + bump(owner, bitumen, edge, grain);
       soilColor(color, n, edge, y, grain, bitumen, owner);
       level = owner.nuclear ? null : (wetCandidate ? baseWater(x, z, true) : null) ?? (edge < .88 ? level : null);
       crust[k * 4 + 2] = owner.time;
-      crust[k * 4 + 3] = level == null ? (1 - smooth((edge - .32) / .59)) * (
+      const seamHeat = 1 - smooth((edge - .32) / .59);
+      crust[k * 4 + 3] = level == null && !(owner.implosion && owner.water) ? (owner.implosion ? -1.18 : seamHeat * (
         owner.footprint ? 0
         : owner.scorch ? -.55
         : owner.emergence ? -.28
-        : owner.implosion ? -.75
-        : owner.secondary ? .36 : 1) : 0;
+        : owner.secondary ? .36 : 1)) : 0;
       if (level == null) continue;
       wave ??= new Float32Array(COUNT * 4);
       wpos ??= new Float32Array(COUNT * 3);
@@ -933,7 +981,7 @@ export function createTerrain(ctx, sim) {
       const c = ready[i], r = c.radius * 1.7;
       cuts.set([c.x, c.z, 1 / c.radius, c.phase], i * 4);
       const cutTopY = c.footprint ? Math.max(2.0, (c.impactY ?? 0) + 3.2) : 0;
-      if (shapes) shapes.set([craterKind(c), c.yaw || 0, cutTopY, 0], i * 4);
+      if (shapes) shapes.set([craterKind(c), c.yaw || 0, cutTopY, c.closedAt == null ? 0 : c.closedAt + .001], i * 4);
       box[0] = i ? Math.min(box[0], c.x - r) : c.x - r;
       box[1] = i ? Math.min(box[1], c.z - r) : c.z - r;
       box[2] = i ? Math.max(box[2], c.x + r) : c.x + r;
@@ -1003,7 +1051,7 @@ export function createTerrain(ctx, sim) {
         if (y != null) level = level == null ? y : Math.min(level, y);
       }
     }
-    const c = { id: e.id, seed: e.seed, nuclear: !!e.nuclear, implosion: !!e.implode,
+    const c = { id: e.id, riftId: e.riftId, seed: e.seed, nuclear: !!e.nuclear, implosion: !!e.implode,
       emergence: !!e.emergence, footprint: !!e.footprint, scorch: !!e.scorch, yaw: e.yaw || 0,
       x, z, radius, depth, level, water: level != null,
       impactY: e.y, bearing: Math.atan2(e.vz || 0, e.vx || 0), time: e.time ?? sim.time, phase: rng(e.seed)() * Math.PI * 2, secondary: !!e.secondary };
@@ -1061,9 +1109,10 @@ export function createTerrain(ctx, sim) {
     for (let i = 0; i < broken.length; ++i) {
       const [basin, p] = broken[i], dist = Math.hypot(p.x - x, p.z - z);
       const angle = dist > .1 ? Math.atan2(p.z - z, p.x - x) : c.bearing + i;
-      const speed = Math.min(14, Math.sqrt(depth) * 3.6), len = Math.min(2.8, Math.max(.65, p.len));
+      const speed = Math.min(14, Math.sqrt(depth) * 3.6) * (c.implosion ? -.30 : 1);
+      const len = Math.min(2.8, Math.max(.65, p.len));
       sim.debris?.spawn?.({ x: p.x, y: basin.y + .16, z: p.z, sx: len, sy: .34, sz: .55,
-        vx: Math.cos(angle) * speed, vy: speed * .43, vz: Math.sin(angle) * speed, angle: p.angle,
+        vx: Math.cos(angle) * speed, vy: Math.abs(speed) * .43, vz: Math.sin(angle) * speed, angle: p.angle,
         material: 'masonry', color: 0x807c73, seed: (e.seed ^ Math.imul(basin.index + i, 31337)) >>> 0 });
     }
     clock.value = sim.time;
@@ -1213,8 +1262,34 @@ export function createTerrain(ctx, sim) {
     }
     return { craters: craters.length, publishedCraters: publishedCraters.length, txGen, tiles: tiles.size, wetTiles, triangles, heaves: heaves.length, alienRifts: alienRifts.length, scorches: scorches.length };
   }
+  function onRiftPinchOff(info) {
+    const c = craters.find(c => c.implosion && c.riftId != null && c.riftId === info?.id);
+    if (c && !c.water && c.closedAt == null) {
+      c.closedAt = sim.time;
+      // A few loose chips fall down the existing wall. Same pooled draw as
+      // ordinary debris; no rigid bodies, damage, settled obstacles or new cut.
+      const rand = rng(c.seed ^ 0x52ad);
+      const count = ctx.CFG?.mobileLite ? 7 : 14;
+      for (let i = 0; i < count; i++) {
+        const a = (i % 4) * Math.PI / 2 + c.phase + (rand() - .5) * .68;
+        const dx = Math.cos(a), dz = Math.sin(a);
+        const dist = c.radius * (.91 + .11 * rand());
+        const x = c.x + dx * dist, z = c.z + dz * dist;
+        if (baseWater(x, z, true) != null || x < west || x > east || z < north || z > south) continue;
+        const asphalt = !!ctx.roadIntel?.isOnGroundCarriageway(x, z, .6);
+        const speed = 1.4 + 3.1 * rand(), size = .24 + rand() * .62;
+        sim.debris?.spawn?.({ x, y: engine.getGroundY(x, z) + .26 + .4 * rand(), z,
+          vx: -dx * speed, vy: -.12 - .46 * rand(), vz: -dz * speed,
+          sx: size, sy: size * (asphalt ? .22 : .43), sz: size * .7, angle: a,
+          color: asphalt ? 0x474649 : 0x514244, material: asphalt ? 'asphalt' : 'rock',
+          seed: (rand() * 4294967296) >>> 0, visualUntil: sim.time + .65 + .65 * rand() });
+      }
+    }
+    syncCuts();
+  }
   const hasAlienRifts = () => alienRifts.length > 0;
-  return { impact, onRiftPinchOff: () => syncCuts(), heave, fracture, emergenceBreach, footprint, scorch, hasAlienRifts, blocked, waterAt, waterY, containedWaterAt, heightAt, reset, dispose: scope.dispose, stats,
+  const riftFlooded = id => craters.find(c => c.implosion && c.riftId === id)?.water;
+  return { impact, onRiftPinchOff, riftFlooded, heave, fracture, emergenceBreach, footprint, scorch, hasAlienRifts, blocked, waterAt, waterY, containedWaterAt, heightAt, reset, dispose: scope.dispose, stats,
     flush: () => drain(Infinity),
     render() {
       syncWaterSurfaces();

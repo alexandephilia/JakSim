@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Matrix4, OrthographicCamera, Vector2, Vector3, Vector4 } from 'three';
 import { setOrthoDepth } from '../src/post/pipeline.js';
+import { focusPlaneGLSL } from '../src/post/focus-plane.js';
 
 const read = (p) => fs.readFileSync(p, 'utf8');
 
@@ -91,16 +92,16 @@ test('desktop tilt-shift uses full BokehPass pyramid, matched optical roll-off, 
 
   assert.match(cap, /bokehMode: mobileUltra \? 'off' : \(mobileLite \? 'lite' : 'full'\),/);
   assert.match(sh, /const bq = \(CFG\.mobileLite \|\| l >= 3\) \? 0\.5 : 1\.0;/);
-  assert.match(pip, /this\.mode === 'lite' \? 0\.25 : 0\.38/);
-  assert.match(pip, /this\.mode === 'lite' \? 240 : 480/);
+  assert.match(pip, /this\.mode === 'lite' \? 0\.25 : 0\.44/);
+  assert.match(pip, /this\.mode === 'lite' \? 240 : 640/);
 
-  const scrimMatches = pip.match(/float scrimAt\(vec2 uv\)\{ float _s = smoothstep\(1\.0 - uTopH \* 1\.65, 1\.0, uv\.y\); return _s \* _s \* \(3\.0 - 2\.0 \* _s\); \}/g) || [];
-  assert.equal(scrimMatches.length, 2, 'BokehPass and GRADE must share identical smooth scrimAt curve');
-  assert.match(pip, /float rampM = max\(span \* 1\.18, 64\.0\);/);
-  assert.match(pip, /float rampMB = max\(spanB \* 1\.18, 64\.0\);/);
-  assert.match(pip, /pow\(t, 1\.45\)/);
-  assert.match(pip, /pow\(tB, 1\.45\)/);
-  assert.match(pip, /float mipK = uHasQtr > 0\.5 \? smoothstep\(2\.2, 8\.5, rad\) : 0\.0;/);
+  assert.equal(pip.split('${focusPlaneGLSL}').length, 3, 'prefilter and composite share a single optical model');
+  assert.match(pip, /return focusCoc\(wp, uStr/);
+  assert.match(pip, /signedCoc = focusCoc\(wpB, uStr/);
+  assert.match(focusPlaneGLSL, /dot\(wp - uFocusPos, uFocusNorm\)/);
+  assert.match(focusPlaneGLSL, /sign\(sd\) \* blur \* strength/);
+  assert.doesNotMatch(focusPlaneGLSL.split('float focusCoc')[1], /scrim/, 'a screen gradient must not blur the focused subject');
+  assert.match(pip, /float mipK = uHasQtr > 0\.5 \? smoothstep\(4\.5, 16\.0, rad\) : 0\.0;/);
   assert.match(pip, /float fgAlpha = fgCoc > 0\.012 \? smoothstep\(0\.01, 0\.85, fgCov \/ max\(maxTapW, 1e-4\)\) \* smoothstep\(0\.01, 0\.28, fgCoc\) : 0\.0;/);
   assert.match(pip, /float mr = clamp\(cocPx \* 0\.34, 0\.15, 1\.65\);/);
   assert.match(pip, /\) \* 0\.15 \+ \(/);
@@ -113,7 +114,7 @@ test('desktop temporal stabilizer (zero-jitter TAAPass) reprojects Orthographic 
   const fl = read('src/loop/frame-loop.js');
 
   assert.match(cap, /const useTaa = !fastMobile && !_qs\.has\('notaa'\);/);
-  assert.match(cap, /const deskDprCap = T4\(0\.85, 0\.88, 0\.90, 0\.90\);/);
+  assert.match(cap, /const deskDprCap = T4\(0\.90, 0\.95, 1\.00, 1\.00\);/);
   assert.match(cap, /projectionJitter: false,/);
   assert.match(cap, /const anisotropy = mobileLite \? 4 : 8;/);
   assert.match(fl, /if \(GRADE\.uniforms\.uFxaaOn\) GRADE\.uniforms\.uFxaaOn\.value = useT \? 0\.0 : 1\.0;/);

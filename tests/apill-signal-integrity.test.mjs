@@ -83,6 +83,21 @@ test('APILL: 2-axis opposing phasing raises green duty (>=33%), 0 sigStateCompat
   const avgDuty = (greenSum / Math.max(1, armCnt)) * 100;
   assert.ok(avgDuty >= 33.0, `average green duty cycle must be >= 33%, got ${avgDuty.toFixed(1)}%`);
   assert.equal(compatMismatch, 0, `sigStateCompat must have 0 mismatches, got ${compatMismatch}`);
+  for (const j of topo.signalizedJunctions) {
+    const { phaseIdx, subState } = j;
+    for (let i = 0; i < j.plan.phases.length; i++) {
+      j.phaseIdx = i;
+      for (const state of ['G', 'y', 'R']) {
+        j.subState = state;
+        for (const arm of j.arms) {
+          if (arm.isToll) continue;
+          const { sig, grp } = arm.edge.light;
+          assert.equal(ctrl.sigStateCompat(sig, grp), ctrl.getArmVisualState(j.id, arm.armIdx).veh);
+        }
+      }
+    }
+    Object.assign(j, { phaseIdx, subState });
+  }
   const thamrinKs = topo.signalizedJunctions.find(j => Math.hypot(j.x + 497, j.z + 34) < 50);
   assert.ok(thamrinKs && thamrinKs.arms.length >= 4, 'Thamrin×Kebon Sirih must be a unified multi-arm signalized junction');
   assert.equal(ctrl.verifyIntergreenSafety(), 0);

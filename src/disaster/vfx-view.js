@@ -282,7 +282,7 @@ export function createVfxView(ctx, root, scope, capacity, frontCount) {
             sheet ? sheet.phase : t, p.seed);
           continue;
         }
-        write(sprites.data, out++, p.x, p.y, p.z, p.radius, flame ? p.wx : p.kind === CROWN ? p.heat : p.vx, p.vy,
+        write(sprites.data, out++, p.x, p.y, p.z, p.radius, flame ? p.wx : p.kind === CROWN ? p.heat : p.vx, flame ? p.flameHeight : p.vy,
           flame ? p.wz : p.vz, p.age, p.kind, p.intensity, t, p.kind === CROWN ? p.haze :
             backend?.enabled && (p.kind === SPARK || p.kind === SPRAY) ? p.slot : p.seed);
       }

@@ -11,6 +11,7 @@ import {
 } from '../arch/component-builders.js';
 import { emitCommercialParcel, emitRearServiceElevation } from './parcel-composer.js';
 import { parkVehicle } from '../../sim/parked-cars.js';
+import { ensureWorldSimRegistry } from '../arch/world-sim-registry.js';
 
 /**
  * Dedicated Real-World Jakarta Brand & Commercial Architecture Kits (Layer 2 + 3 + 4 + 5).
@@ -286,6 +287,20 @@ export function emitStandaloneMinimarket({ frame, at, P, ang, l, mh, y1, fl, bra
 
   // Reserve pedestrian door corridor FIRST so bins, ATM booths, carts, and motos NEVER block the entrance!
   ledger.reserveForce(mid - 1.25, mid + 1.25, 0.0, Math.min(2.25, Math.max(1.4, apronD - 0.35)), 'door_corridor');
+  // Single-Emitter WorldSimRegistry: emit real minimarket sliding door entrance portal for citizens!
+  {
+    const mCtx = frame?.ctx || bld?.ctx || null;
+    const simReg = mCtx ? ensureWorldSimRegistry(mCtx) : null;
+    if (simReg) {
+      const [dInX, dInZ] = P(mid, 0.15);
+      const [dOutX, dOutZ] = P(mid, Math.min(1.6, Math.max(0.95, porchO)));
+      simReg.emitPortal({
+        id: `mini_door_${Math.round(dInX)}_${Math.round(dInZ)}`,
+        owner: 'commercial-kits', kind: 'retail_entrance',
+        x: dInX, y: deckY, z: dInZ, outX: dOutX, outZ: dOutZ, widthM: 1.8,
+      });
+    }
+  }
 
   if (isKonbini) {
     /* FamilyMart, Lawson, Circle K: a glass box on slim piers under a shallow bracketed canopy
@@ -659,6 +674,26 @@ function emitMinimarketLife({ frame, at, P, ang, l, mh, GF, porchO, deckY, brand
         bld.addPrim('motoSingle', x, mh, z, mYaw, 0.96, 0.96, 0.96, mCol);
       }
       placed++;
+    }
+  }
+  // Complete 1-Set Minimarket Forecourt: yellow parking bay stripes + yellow-black wheel stops ONLY on deep car-safe aprons (>= 5.8 m)
+  if (frame.vehicleAccess !== false && apronD >= 5.8 && l >= 6.8) {
+    const bayW = 2.45;
+    const nBays = Math.min(4, Math.floor((l - 1.4) / bayW));
+    const startU = (l - nBays * bayW) * 0.5;
+    const stripeO = apronD - 2.35;
+    const stopO = Math.max(porchO + 0.55, apronD - 4.25);
+    for (let bi = 0; bi <= nBays; bi++) {
+      const su = startU + bi * bayW;
+      if (Math.abs(su - mid) < 0.75) continue;
+      at('box', su, stripeO, mh + 0.012, 0.09, 0.018, 2.75, [0.92, 0.76, 0.14]);
+    }
+    for (let bi = 0; bi < nBays; bi++) {
+      const cu = startU + (bi + 0.5) * bayW;
+      if (Math.abs(cu - mid) < 1.25 || !ledger.tryReserve(cu - 0.75, cu + 0.75, stopO - 0.22, stopO + 0.22, 'wheel_stop', 0.02)) continue;
+      at('box', cu, stopO, mh + 0.01, 1.38, 0.11, 0.18, [0.16, 0.17, 0.19]);
+      at('box', cu - 0.34, stopO, mh + 0.015, 0.32, 0.115, 0.19, [0.94, 0.74, 0.12]);
+      at('box', cu + 0.34, stopO, mh + 0.015, 0.32, 0.115, 0.19, [0.94, 0.74, 0.12]);
     }
   }
 }

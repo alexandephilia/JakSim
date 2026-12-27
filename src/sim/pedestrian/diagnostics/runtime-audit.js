@@ -7,6 +7,8 @@ import { REGIONAL_CONNECTIVITY_GRAPH } from '../spatial/regional-graph.js';
 export function createPedestrianStats() {
   return {
     activeHumans: 0,
+    spawnShortfall: 0,
+    presentationMutations: 0,
     outdoorHumans: 0,
     indoorHumans: 0,
     outsideCertifiedRegion: 0,
@@ -42,6 +44,8 @@ export function createPedestrianStats() {
     parkingDepartures: 0,
     parkingArrivals: 0,
     seatsUsed: 0,
+    propsDropped: 0,
+    trapEscapes: 0,
     pathPlans: 0,
     pathFails: 0,
     stepRejects: 0,

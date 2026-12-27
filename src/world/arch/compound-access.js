@@ -3,6 +3,11 @@ import { difference } from 'polyclip-ts';
 // Measured local XZ corrections on the half-metre OSM grid. Match the original
 // junction location across ALL incident ways, including approaches from outside.
 const corrections = [
+  // Extra canonical samples: clear the full 3.5 m swept strip, not just its centre.
+  [-69, -1482.5, -68.5, -1481],
+  [634, -937, 633.5, -937],
+  [724, -1081, 724, -1082],
+  [553, -1668.5, 553, -1666.5],
   [-70, -1482, -70, -1481],
   [647, -1016, 646, -1017],
   [618, -978.5, 617, -979],
@@ -33,9 +38,13 @@ const corrections = [
   [-2348.5, 3599, -2348.5, 3598.5],
 ];
 
+// Match original segment endpoints, since the canonical atlas can split
+// a way at additional junctions. Keep every original node in travel order.
 const bends = new Map([
-  ['w717379801', [[-28,-1526.5],[-201.5,-1513.5],[-88,-1520.5],[-148,-1516]]],
-  ['w557219811', [[780,-1043.5],[694,-1101],[751,-1064],[719,-1085.5]]],
+  ['w473476133', [[330.5,-1563,315,-1518.5,315,-1521.5]]],
+  ['w717379801', [[-28,-1526.5,-201.5,-1513.5,-88,-1520.5,-148,-1516],
+                  [-67,-1523.5,-174,-1515.5,-88,-1520.5,-148,-1516]]],
+  ['w557219811', [[780,-1043.5,694,-1101,751,-1064,719,-1085.5]]],
 ]);
 
 export function prepareCompoundAccess(roads, q) {
@@ -44,18 +53,18 @@ export function prepareCompoundAccess(roads, q) {
   let changed=0;
   for (const r of roads) {
     if (!r.p || r.y || r.underpass || r.bridge) continue;
-    const bend=bends.get(r.id);
+    const segments=bends.get(r.id);
     let next;
     for (let i=0;i<r.p.length;i+=2) {
       const x=r.p[i], z=r.p[i+1];
       const move=edits.get(key(x,z));
-      const insert=bend && x*q===bend[0][0] && z*q===bend[0][1] &&
-        r.p[i+2]*q===bend[1][0] && r.p[i+3]*q===bend[1][1];
+      const insert=segments?.find(b=>x*q===b[0] && z*q===b[1] &&
+        r.p[i+2]*q===b[2] && r.p[i+3]*q===b[3]);
       if (!next && !move && !insert) continue;
       next ??= Array.from(r.p.slice(0,i));
       if (move) next.push(...move);
       else next.push(x,z);
-      if (insert) for (const [u,v] of bend.slice(2)) next.push(u/q,v/q);
+      if (insert) for (let j=4;j<insert.length;j++) next.push(insert[j]/q);
     }
     if (next) {
       r.p=next;

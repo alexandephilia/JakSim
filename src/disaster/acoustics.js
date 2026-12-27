@@ -1,5 +1,6 @@
 import { computeAirAbsorptionHz, computeAttenuation } from '../audio/acoustic-propagation.js';
 import { applyEqualPowerLoopCrossfade, clamp, safeSetTarget } from '../audio/event-director.js';
+import { groundArrival } from './energy.js';
 import { SOUND_SPEED } from '../audio/source-rules.js';
 import { hash, rng } from './random.js';
 import { createNuclearAudio } from './nuclear-audio.js';
@@ -242,7 +243,7 @@ export function createAcoustics(ctx, sim) {
       const big = e.size === 'raksasa' ? 2 : e.size === 'besar' ? 1 : 0;
       // 1) Seismic ground-wave rumble arrives ahead of airborne shock at distance.
       if (big >= 1 && dCam > 95 && Number.isFinite(e.speed) && e.speed > 0) {
-        const tGround = onset + dCam / (e.speed * 6);
+        const tGround = onset + groundArrival(e, dCam);
         const tAir = onset + dCam / SOUND_SPEED;
         if (tGround + 0.12 < tAir) {
           choreo.push({ kind: 'quake', at: tGround, x: e.x, y: e.y ?? 0, z: e.z,

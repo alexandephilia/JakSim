@@ -11,7 +11,99 @@ const MAX_PAGES = 16;
 // Keep each surface contiguous. A second strike only compacts the affected
 // page, not the entire district, and never leaves another copy at the old cut.
 export function createFractures(ctx) {
-  const pages = [], hosts = new Map();
+  const pages = [], hosts = new Map(), forming=new Set();
+  // Local triangle offsets survive compaction. Read live Y values as each
+  // layer accumulates, keeping the collision surface on the rendered mesh.
+  const cells=new Map();
+  let revision=0;
+  function indexHeap(slot){
+    revision++;
+    const a=slot.page.pos.array;
+    slot.bins=new Map();
+    for(let k=0;k<slot.length;k+=9){
+      const i=slot.offset+k;
+      const ax=a[i],az=a[i+2],bx=a[i+3],bz=a[i+5],cx=a[i+6],cz=a[i+8];
+      if(Math.abs((bx-ax)*(cz-az)-(cx-ax)*(bz-az))<1e-6)continue;
+      const x1=Math.floor(Math.max(ax,bx,cx)/8),z1=Math.floor(Math.max(az,bz,cz)/8);
+      for(let x=Math.floor(Math.min(ax,bx,cx)/8);x<=x1;x++){
+        for(let z=Math.floor(Math.min(az,bz,cz)/8);z<=z1;z++){
+          const key=x*65536+z;
+          if(!slot.bins.has(key)){
+            if(!cells.has(key))cells.set(key,new Set());
+            cells.get(key).add(slot);
+            slot.bins.set(key,[]);
+          }
+          slot.bins.get(key).push(k);
+        }
+      }
+    }
+  }
+  function heightAt(x,z){
+    const key=Math.floor(x/8)*65536+Math.floor(z/8);
+    const group=cells.get(key);
+    if(!group)return -Infinity;
+    let top=-Infinity;
+    for(const slot of group){
+      const a=slot.page.pos.array;
+      for(const k of slot.bins.get(key)){
+        const i=slot.offset+k,dx=x-a[i],dz=z-a[i+2];
+        const bx=a[i+3]-a[i],bz=a[i+5]-a[i+2],cx=a[i+6]-a[i],cz=a[i+8]-a[i+2];
+        const det=bx*cz-cx*bz,u=(dx*cz-dz*cx)/det,v=(dz*bx-dx*bz)/det;
+        if(u>=-1e-6 && v>=-1e-6 && u+v<=1.000001)
+          top=Math.max(top,(1-u-v)*a[i+1]+u*a[i+4]+v*a[i+7]);
+      }
+    }
+    return top;
+  }
+  let liveVertices=0;
+  function finish(slot){
+    if(forming.delete(slot)){
+      revision++;
+      liveVertices-=slot.length/3;
+      slot.deposit=null;
+    }
+  }
+  // Packed vertices of the non-rigid aggregate. A travelling front grows
+  // from the failed edge. Loose colliders are handled separately by debris.
+  function deposit(slot,record){
+    const count=slot.length/3;
+    if(liveVertices+count>(ctx.CFG?.mobileLite?15000:65000))return;
+    const e=record.entity;
+    const height=Math.max(1,e.y1-e.y0);
+    const time=Math.sqrt(2*height/9.81);
+    const pos=slot.page.pos.array;
+    const layer=slot.deposit=new Float32Array(count*3);
+    const width=Math.max(1,record.footprint||Math.hypot(e.x1-e.x0,e.z1-e.z0)||10);
+    for(let k=0;k<slot.length;k+=3){
+      const o=slot.offset+k,x=pos[o],z=pos[o+2];
+      layer[k]=pos[o+1];
+      layer[k+1]=Math.min(pos[o+1],ctx.getGroundY(x,z)+.025);
+      layer[k+2]=Math.min(1,Math.hypot(x-(record.contactX??x),z-(record.contactZ??z))/width);
+      pos[o+1]=layer[k+1];
+      slot.page.geo.boundingBox.min.y=Math.min(slot.page.geo.boundingBox.min.y,layer[k+1]);
+    }
+    slot.age=0; slot.duration=time*(record.material==='steel'?1.15:.87);
+    forming.add(slot);liveVertices+=count;
+  }
+  function step(dt){
+    for(const slot of forming){
+      const a=slot.deposit,attr=slot.page.pos;
+      slot.age+=dt;
+      const t=slot.age/slot.duration;
+      for(let k=0;k<a.length;k+=3){
+        const f=Math.max(0,Math.min(1,t-.32*a[k+2]));
+        const fill=f*f*(3-2*f);
+        attr.array[slot.offset+k+1]=a[k+1]+(a[k]-a[k+1])*fill;
+      }
+      const start=slot.offset,end=start+slot.length,range=attr.updateRanges[0];
+      if(range){
+        const last=Math.max(end,range.start+range.count);
+        range.start=Math.min(range.start,start);range.count=last-range.start;
+      }else attr.addUpdateRange(start,slot.length);
+      attr.needsUpdate=true;
+      if(t>=1.32){finish(slot);if(ctx.SH)ctx.SH.localCutDirty=ctx.SH.damageDirty=true;}
+    }
+  }
   let scope, material, depth, reduced = 0;
   function allocate() {
     if (!scope) {
@@ -32,13 +124,12 @@ export function createFractures(ctx) {
       };
       material.customProgramCacheKey = () => 'disaster-fracture-v2';
       depth = scope.trackMaterial(new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: DoubleSide }));
-      // Caster-side bias that holds at every cascade texel size: the slabs
-      // cast from 1.5 m below themselves, so a heap top can never shade its
-      // own surface, while a heap still shadows the ground around it.
+      // A fixed metre-scale offset buries low piles below the receiver.
       depth.onBeforeCompile = shader => {
-        installCraterShader(ctx, shader);
+        installCraterShader(ctx, shader, { debris: true });
+        shader.uniforms.uSlabTexelM = ctx.U?.uShadowTexM ?? {value:.25};
         shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', 'transformed.y -= SLAB_CAST_DROP;\n#include <project_vertex>');
-        shader.vertexShader = '#define SLAB_CAST_DROP 1.5\n' + shader.vertexShader;
+        shader.vertexShader = 'uniform float uSlabTexelM;\n#define SLAB_CAST_DROP clamp(0.18 * uSlabTexelM, 0.008, 0.08)\n' + shader.vertexShader;
       };
       depth.customProgramCacheKey = () => 'disaster-fracture-depth-v2';
     }
@@ -77,6 +168,13 @@ export function createFractures(ctx) {
     }
   }
   function remove(slot) {
+    finish(slot);
+    if(slot.bins)revision++;
+    if(slot.bins)for(const key of slot.bins.keys()){
+      const group=cells.get(key);
+      group.delete(slot);
+      if(!group.size)cells.delete(key);
+    }
     const { page, offset, length } = slot;
     for (const attr of [page.pos, page.tint]) attr.array.copyWithin(offset, offset + length, page.used);
     page.used -= length;
@@ -86,7 +184,7 @@ export function createFractures(ctx) {
     changed(page, offset);
   }
 
-  function replace(record) {
+  function replace(record,animate=false) {
     if (record.state < 2) return true;
     const old = hosts.get(record.id);
     const near = record.distance < 120 || record.floors >= 6;
@@ -124,6 +222,8 @@ export function createFractures(ctx) {
       min.x = Math.min(min.x, x); min.y = Math.min(min.y, y); min.z = Math.min(min.z, z);
       max.x = Math.max(max.x, x); max.y = Math.max(max.y, y); max.z = Math.max(max.z, z);
     }
+    if(record.state===4 && record.capturedBy==null && !record.excavated)indexHeap(slot);
+    if(animate && record.state===4) deposit(slot,record);
     page.geo.boundingBox.getBoundingSphere(page.geo.boundingSphere);
     return true;
   }
@@ -131,11 +231,17 @@ export function createFractures(ctx) {
   function reset() {
     scope?.dispose();
     scope = material = depth = null;
-    hosts.clear();
+    hosts.clear();cells.clear();forming.clear();liveVertices=0;revision++;
     pages.length = reduced = 0;
   }
   function stats() {
     return { surfaces: hosts.size, batches: pages.length, triangles: pages.reduce((n, p) => n + p.used / 9, 0), reduced };
   }
-  return { replace, reset, stats };
+  function erase(id) {
+    const slot=hosts.get(id);
+    if(!slot)return;
+    remove(slot);
+    hosts.delete(id);
+  }
+  return { replace, erase, reset, stats, step, heightAt,revision:()=>revision };
 }

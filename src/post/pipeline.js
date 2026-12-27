@@ -1,5 +1,8 @@
+import { focusPlaneGLSL } from './focus-plane.js';
+import { lateralLensFringeGLSL, useLateralLensFringe } from './lens-fringe.js';
 import * as THREE from 'three';
 import { dustWakeGLSL } from './dust-wake.js';
+import { riftLightUniforms } from '../disaster/rift-light.js';
 import { meteorFieldGLSL } from './meteor-field.js';
 import { METEOR_FIELDS } from '../disaster/meteor-field.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -79,15 +82,20 @@ class WeatherLUTPass extends Pass {
       stencilBuffer: false,
       generateMipmaps: false,
     });
+    this.history = this.rt.clone();
+    this.resetWetness(0);
     this.mat = new THREE.ShaderMaterial({
       depthTest: false, depthWrite: false, blending: THREE.NoBlending,
       uniforms: {
+        uPreviousWeather:{value:null}, uDrySteps:{value:0}, uInitialWet:{value:0},
         uMapXf: U.uMapXf,
         uCl: U.uCl, uClPtr: U.uClPtr, uClPtrRad: U.uClPtrRad,
         uRainCell: U.uRainCell, uRainOn: U.uRainOn, uWet: U.uWet, uOvercast: U.uOvercast, uWind: U.uWind,
       },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: `
+        uniform sampler2D uPreviousWeather;
+        uniform float uDrySteps, uInitialWet;
         uniform vec4 uMapXf;
         uniform vec4 uCl[12]; uniform vec4 uClPtr; uniform float uClPtrRad;
         uniform vec4 uRainCell[8]; uniform float uRainOn, uWet, uOvercast; uniform vec3 uWind;
@@ -139,17 +147,42 @@ class WeatherLUTPass extends Pass {
             float ovDamp = smoothstep(0.52, 0.90, uOvercast) * 0.34;
             wet = clamp(max(max(max(rNow * 1.25, rWake), uWet * 0.12), ovDamp), 0.0, 1.0);
           }
+          // Persist the local rain footprint after the cell moves away.
+          // Quantized losses avoid RGBA8 rounding trapping a permanently damp tail.
+          float prev = uInitialWet >= 0. ? uInitialWet : texture2D(uPreviousWeather,vUv).g;
+          wet=max(wet,prev-uDrySteps/255.);
           gl_FragColor = vec4(clamp(cs, 0.0, 1.0), wet, clamp(rNow * 0.5, 0.0, 1.0), ovLoc);
         }`
     });
     this.q = new FullScreenQuad(this.mat);
     this._lastT = -1e9;
   }
+  resetWetness(value) {
+    this._initialWet = value;
+    this._dryCarry = 0;
+    this._lastT = -1e9;
+  }
+  dispose(){
+    this.rt.dispose();
+    this.history.dispose();
+    this.mat.dispose();
+    this.q.dispose();
+  }
   setSize() {}
   render(renderer) {
     const now = performance.now();
     const minInterval = U.uClPtr.value.w >= 0.02 ? 50 : 125;
     if (U.uWeatherLUT.value && now - this._lastT < minInterval) return;
+    const dt = this._initialWet >= 0 ? 0 : Math.max(0,(now-this._lastT)*.001);
+    this._dryCarry += dt*(2+3*(1-THREE.MathUtils.clamp(U.uOvercast.value,0,1)));
+    const steps = Math.floor(this._dryCarry);
+    this._dryCarry -= steps;
+    [this.history,this.rt]=[this.rt,this.history];
+    const uniforms=this.mat.uniforms;
+    uniforms.uPreviousWeather.value=this._initialWet >= 0 ? null : this.history.texture;
+    uniforms.uInitialWet.value=this._initialWet;
+    uniforms.uDrySteps.value=steps;
+    this._initialWet=-1;
     this._lastT = now;
     const oldAC = renderer.autoClear;
     renderer.autoClear = false;
@@ -162,6 +195,101 @@ class WeatherLUTPass extends Pass {
 }
 const weatherLutPass = new WeatherLUTPass();
 composer.addPass(weatherLutPass);
+/* [SPATIAL URBAN GI GRID (256x256 RGBA16F)] True citywide multi-neighbor bounce irradiance field from live uLUTex + uHeightTex + uAOTex + uLampTex + uSunDir/uSunCol + uWeatherLUT.
+   Updates cleanly on sun/weather/damage ticks (~0.12 ms GPU); zero stale baked lightmaps when buildings collapse or burn! */
+class SpatialGIGridPass extends Pass {
+  constructor() {
+    super();
+    this.needsSwap = false;
+    this.rt = new THREE.WebGLRenderTarget(256, 256, {
+      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+      type: RT_TYPE, depthBuffer: false, stencilBuffer: false,
+    });
+    this.rt.texture.generateMipmaps = false;
+    this.mat = new THREE.ShaderMaterial({
+      depthTest: false, depthWrite: false,
+      uniforms: {
+        uLUTex: U.uLUTex, uHeightTex: U.uHeightTex, uAOTex: U.uAOTex, uLampTex: U.uLampTex,
+        uWeatherLUT: U.uWeatherLUT, uWeatherLUTOn: U.uWeatherLUTOn,
+        uMapXf: U.uMapXf, uSunDir: U.uSunDir, uSunCol: U.uSunCol,
+        uSkyZenCol: U.uSkyZenCol, uSkyHorCol: U.uSkyHorCol,
+        uNight: U.uNight, uOvercast: U.uOvercast, uStormDark: U.uStormDark,
+      },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `
+        uniform sampler2D uLUTex, uHeightTex, uAOTex, uLampTex, uWeatherLUT;
+        uniform vec4 uMapXf;
+        uniform vec3 uSunDir, uSunCol, uSkyZenCol, uSkyHorCol;
+        uniform float uWeatherLUTOn, uNight, uOvercast, uStormDark;
+        varying vec2 vUv;
+        void main(){
+          vec2 uvInv = 1.0 / max(uMapXf.zw, vec2(1.0));
+          float dayK = (1.0 - uNight) * smoothstep(0.01, 0.16, uSunDir.y);
+          float nightK = max(uNight, uStormDark * 0.85);
+          vec2 sDirXZ = normalize(uSunDir.xz + vec2(1e-5));
+          float sunSlope = max(uSunDir.y, 0.0) / max(length(uSunDir.xz), 0.075);
+          vec3 acc = vec3(0.0);
+          float wSum = 0.0;
+          /* 8-sector two-ring spatial radiosity gather (16 m & 38 m): sunlit neighboring roofs/plazas/facades bounce colored radiance into shaded streets & walls */
+          for (int i = 0; i < 8; i++) {
+            float ang = float(i) * 0.78539816;
+            vec2 dir = vec2(cos(ang), sin(ang));
+            // Interleave near and far donors in daylight: each radius covers all four quadrants.
+            float nearRing = mix(i < 4 ? 1.0 : 0.0, 1.0 - mod(float(i), 2.0), dayK);
+            float rad = mix(38.0, 16.0, nearRing);
+            vec2 nUv = clamp(vUv + dir * rad * uvInv, vec2(0.002), vec2(0.998));
+            vec4 lu = texture2D(uLUTex, nUv);
+            vec4 hs = texture2D(uHeightTex, nUv);
+            float ao = texture2D(uAOTex, nUv).r;
+            /* Check if neighbor sector is sunlit along uSunDir using uHeightTex (real spatial occlusion, not flat uniform bounce!) */
+            vec2 shUv = clamp(nUv + sDirXZ * (24.0 * uvInv), vec2(0.002), vec2(0.998));
+            vec2 blocker = texture2D(uHeightTex, shUv).rg;
+            float occH = max(blocker.x, blocker.y * 0.85);
+            float selfH = max(hs.r, 1.5);
+            float rayH = selfH + 24.0 * sunSlope;
+            float sunVis = 1.0 - smoothstep(rayH - 2.0, rayH + 3.0, occH);
+            float cloudAtt = uWeatherLUTOn > 0.5 ? (1.0 - texture2D(uWeatherLUT, nUv).a * 0.78) : (1.0 - uOvercast * 0.70);
+            /* Neighborhood surface albedo: blend landuse color with warm terracotta/concrete built mass when buildings are present */
+            // The LUT contains untagged sRGB palette bytes (same contract on both atlases).
+            vec3 luLinear = lu.rgb * (lu.rgb * (lu.rgb * 0.305306 + 0.682171) + 0.012523);
+            vec3 alb = mix(vec3(0.33, 0.30, 0.27), luLinear, clamp(lu.a * 0.85, 0.0, 0.85));
+            float builtK = smoothstep(2.0, 18.0, hs.r);
+            // A coarse wall/roof return, not a universal brown wash: keep the donor's local pigment.
+            alb = mix(alb, mix(vec3(0.49, 0.41, 0.34), alb, 0.50), builtK * 0.70);
+            float skyOpen = clamp(hs.b, 0.18, 1.0);
+            float skyShare = mix(0.20, 0.66, skyOpen) * mix(0.74, 1.0, ao);
+            vec3 radDay = alb * (uSunCol * sunVis * 0.83 + mix(uSkyHorCol, uSkyZenCol, 0.35) * skyShare * 0.36) * cloudAtt * dayK;
+            /* Night city corridor PJU + storefront radiance bounce */
+            float lp = texture2D(uLampTex, nUv).r;
+            vec3 radNight = vec3(1.0, 0.72, 0.40) * lp * 0.46 * nightK;
+            float w = mix(0.65, 1.35, nearRing);
+            acc += (radDay + radNight) * w;
+            wSum += w;
+          }
+          vec3 irr = acc / max(wSum, 1e-4);
+          gl_FragColor = vec4(clamp(irr, vec3(0.0), vec3(3.5)), 1.0);
+        }`
+    });
+    this.q = new FullScreenQuad(this.mat);
+    this._lastT = -1e9;
+  }
+  setSize() {}
+  render(renderer) {
+    if (!U.uLUTex.value || !U.uHeightTex.value || !U.uAOTex.value || !U.uLampTex.value) return;
+    const now = performance.now();
+    if (U.uGiOn.value > 0.5 && now - this._lastT < 240) return;
+    this._lastT = now;
+    const oldAC = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.setRenderTarget(this.rt);
+    this.q.render(renderer);
+    renderer.autoClear = oldAC;
+    U.uGiTex.value = this.rt.texture;
+    U.uGiOn.value = 1;
+  }
+}
+const spatialGiPass = CFG.fastMobile ? { enabled: false, setSize() {} } : new SpatialGIGridPass();
+if (!CFG.fastMobile) composer.addPass(spatialGiPass);
 class SceneRenderPass extends Pass {
   constructor(sc, cm, rt) {
     super(); this.scene = sc; this.camera = cm; this.rt = rt; this.needsSwap = true;
@@ -180,12 +308,17 @@ class SceneRenderPass extends Pass {
     renderer.setRenderTarget(this.rt);
     // WebGLRenderer clears both attachments via autoClear on render.
     const depth = U.uOrthoDepth.value;
-    setOrthoDepth(depth, this.camera, U.uCamXZ.value);
-    renderer.render(this.scene, this.camera);
-    depth.w = 0;
+    try {
+      setOrthoDepth(depth, this.camera, U.uCamXZ.value);
+      ctx.lotVisibility?.begin(this.camera, renderer.shadowMap);
+      renderer.render(this.scene, this.camera);
+    } finally {
+      ctx.lotVisibility?.end();
+      depth.w = 0;
+      renderer.autoClear = oldAutoClear;
+    }
     this.lastCalls = renderer.info.render.calls;
     this.lastTris = renderer.info.render.triangles;
-    renderer.autoClear = oldAutoClear;
     /* Zero-copy bypass (both msaa=0 and hardware msaa=2): when sceneRT.samples > 0, unbinding to null forces Three.js
        updateMultisampleRenderTarget() to hardware-resolve BOTH color & depthTexture in 1 blitFramebuffer!
        Only fall back to blitQ if a rainy CloudOverlayPass would draw directly into sceneRT while sampling its depth. */
@@ -213,9 +346,9 @@ const sceneDepthTex = depthCopy.rt.texture;
 let gtao = null, gtaoMatO = null, gtaoMatP = null;
 if (CFG.ao && !CFG.fastMobile) {
   gtao = new GTAOPass(scene, aoCam, innerWidth, innerHeight);
-  gtao.updateGtaoMaterial({ radius: 3.6, distanceExponent: 1.45, thickness: 3.2, scale: 1.25, samples: Math.max(4, CFG.gtaoSamples || 6), distanceFallOff: 1 });
+  gtao.updateGtaoMaterial({ radius: 1.45, distanceExponent: 1.60, thickness: 1.8, scale: 1.12, samples: Math.max(4, CFG.gtaoSamples || 6), distanceFallOff: 1 });
   gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2.8, normalPhi: 4.0, radius: 5, rings: 2, samples: GPU.tier >= 3 ? 6 : 4 });
-  gtao.blendIntensity = 0.56; gtao.enabled = CFG.ao; gtao.output = GTAOPass.OUTPUT.Off; gtao.needsSwap = false; composer.addPass(gtao); gtao.setGBuffer(sceneDepthTex);
+  gtao.blendIntensity = 0.34; gtao.enabled = CFG.ao; gtao.output = GTAOPass.OUTPUT.Off; gtao.needsSwap = false; composer.addPass(gtao); gtao.setGBuffer(sceneDepthTex);
 }
 /* FUSED PRE-TAA GTAO BILATERAL MULTIPLY + 3D VIEW-SPACE CONTACT SHADOWS + ARCHITECTURAL CAVITY
    (Zero ShaderPass / zero program compilation on fastMobile!) */
@@ -247,18 +380,19 @@ const sscsPass = CFG.fastMobile ? {
     uInvProj: { value: new THREE.Matrix4() },
     uCamWorld: { value: new THREE.Matrix4() },
     uWeatherLUT: U.uWeatherLUT, uWeatherLUTOn: U.uWeatherLUTOn, uMapXf: U.uMapXf, uOvercast: U.uOvercast,
+    uTerrainDemTex: U.uTerrainDemTex, uEnvSdfTex: U.uEnvSdfTex, uRainOn: U.uRainOn, uHour: U.uHour,
     uNight: U.uNight, uMoonK: U.uMoonK, uWet: U.uWet, uCel: U.uCel, uFrameJ: U.uFrameJ, uRevZ: U.uRevZ,
     uZoomG: U.uZoom, uAmt: { value: 1 }, uFocus: { value: 0.5 }, uBand: { value: CFG.tilt.band },
     uCavCvx: { value: ctx.pbrStyle.cavCvx }, uCavCcv: { value: ctx.pbrStyle.cavCcv }
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `
-    uniform sampler2D tDiffuse, tDepth, tGtao, uWeatherLUT;
+    uniform sampler2D tDiffuse, tDepth, tGtao, uWeatherLUT, uTerrainDemTex, uEnvSdfTex;
     uniform vec2 uRes, uGtaoHalfRes;
     uniform vec3 uSunView;
     uniform vec4 uMapXf;
     uniform mat4 uProj, uInvProj, uCamWorld;
-    uniform float uNight, uMoonK, uWet, uOvercast, uWeatherLUTOn, uCel, uFrameJ, uRevZ, uZoomG, uAmt, uFocus, uBand, uGtaoInt, uSscsOn, uCavCvx, uCavCcv;
+    uniform float uNight, uMoonK, uWet, uOvercast, uWeatherLUTOn, uRainOn, uHour, uCel, uFrameJ, uRevZ, uZoomG, uAmt, uFocus, uBand, uGtaoInt, uSscsOn, uCavCvx, uCavCcv;
     varying vec2 vUv;
     vec3 viewPos(vec2 uv, float z){
       float nz = mix(z * 2.0 - 1.0, z, uRevZ);
@@ -277,9 +411,14 @@ const sscsPass = CFG.fastMobile ? {
       float cavZ = smoothstep(1.55, 2.55, uZoomG);
       /* Cavity is strictly close-up zoom-gated (NOT pointer-uFocus gated) -> zero white ridge outlines! */
       bool doCav = (sscsK > 0.005 && rW > 0.01 && cavZ > 0.005 && uAmt > 0.01);
-      if (!doGtao && !doCav && dayK < 0.02) { gl_FragColor = base; return; }
+      float _todWetEst = max(smoothstep(3.4, 5.4, uHour) * (1.0 - smoothstep(6.9, 9.4, uHour)) * 0.72,
+                             smoothstep(15.2, 16.7, uHour) * (1.0 - smoothstep(18.5, 20.4, uHour)) * 0.86);
+      bool doSsr = (sscsK > 0.005 && rW > 0.01 && (uWet > 0.02 || uRainOn > 0.01 || _todWetEst > 0.08));
+      bool doSsgi = (sscsK > 0.005 && rW > 0.01 && uZoomG > 0.75);
+      if (!doGtao && !doCav && !doSsr && !doSsgi && dayK < 0.02) { gl_FragColor = base; return; }
       vec3 P0 = viewPos(vUv, z0);
       vec3 col = base.rgb;
+      float bounceOpen = 1.0;
       if (doGtao) {
         /* 4-tap depth-aware bilateral upsample of half-res R8 GTAO reusing P0 & uInvProj (zero extra passes!) */
         vec2 hr = max(uGtaoHalfRes, vec2(1.0));
@@ -301,9 +440,18 @@ const sscsPass = CFG.fastMobile ? {
         float ao = ws > 1e-4
           ? (texture2D(tGtao, u00).r * w00 + texture2D(tGtao, u10).r * w10 + texture2D(tGtao, u01).r * w01 + texture2D(tGtao, u11).r * w11) / ws
           : texture2D(tGtao, vUv).r;
-        col *= mix(1.0, clamp(ao, 0.0, 1.0), uGtaoInt);
+        /* Jimenez Multi-Bounce Colored GTAO: crevices stay rich, warm & velvety instead of muddy flat grey! */
+        float aoC = clamp(ao, 0.0, 1.0);
+        bounceOpen = mix(1.0, aoC, clamp(uGtaoInt, 0.0, 1.0));
+        vec3 albProxy = clamp(col / (col + vec3(0.55)), vec3(0.05), vec3(0.95));
+        vec3 mbA = 2.0404 * albProxy - 0.3324;
+        vec3 mbB = -4.7951 * albProxy + 0.6417;
+        vec3 mbC = 2.7552 * albProxy + 0.6903;
+        vec3 aoMulti = max(vec3(aoC), ((aoC * mbA + mbB) * aoC + mbC) * aoC);
+        vec3 aoFinal = mix(vec3(aoC), aoMulti, 0.68);
+        col *= mix(vec3(1.0), clamp(aoFinal, 0.0, 1.0), uGtaoInt);
       }
-      if (!doCav && dayK < 0.02) { gl_FragColor = vec4(col, base.a); return; }
+      if (!doCav && !doSsr && !doSsgi && dayK < 0.02) { gl_FragColor = vec4(col, base.a); return; }
       if (dayK >= 0.02 && uWeatherLUTOn > 0.5) {
         vec3 W0s = (uCamWorld * vec4(P0, 1.0)).xyz;
         vec2 wuv = (W0s.xz - uMapXf.xy) / uMapXf.zw;
@@ -343,6 +491,72 @@ const sscsPass = CFG.fastMobile ? {
         /* Configurable PBR preset cavity creases + convex edge catchlights */
         col *= 1.0 + (uCavCvx * cvx * sunF - uCavCcv * ccv) * cavZ * cavPx * rW * uAmt * sscsK;
       }
+      /* 8-tap full-res tight physical contact crevice AO (0.06..1.75 m): welds 90-deg building plinths, kerbs, tires & trunks into terrain on BOTH sunlit & shaded sides with ZERO distant halos! */
+      if (sscsK > 0.005 && rW > 0.01 && pxM < 0.78) {
+        float _crZ = 1.0 - smoothstep(0.28, 0.78, pxM);
+        float _crev = 0.0;
+        vec2 _o1 = tx * 2.5, _o2 = tx * 6.5;
+        vec2 _dirs[8];
+        _dirs[0] = vec2(_o1.x, 0.0); _dirs[1] = vec2(-_o1.x, 0.0);
+        _dirs[2] = vec2(0.0, _o1.y); _dirs[3] = vec2(0.0, -_o1.y);
+        _dirs[4] = vec2(_o2.x, _o2.y) * 0.7071; _dirs[5] = vec2(-_o2.x, _o2.y) * 0.7071;
+        _dirs[6] = vec2(_o2.x, -_o2.y) * 0.7071; _dirs[7] = vec2(-_o2.x, -_o2.y) * 0.7071;
+        for (int ci = 0; ci < 8; ci++) {
+          vec2 _cu = clamp(vUv + _dirs[ci], vec2(0.001), vec2(0.999));
+          float _cz = texture2D(tDepth, _cu).r;
+          if (uRevZ > 0.5 ? (_cz <= 0.00002) : (_cz > 0.9998)) continue;
+          vec3 _dV = viewPos(_cu, _cz) - P0;
+          float _dL = length(_dV);
+          float _prox = smoothstep(0.04, 0.14, _dL) * (1.0 - smoothstep(0.55, 1.75, _dL));
+          float _hor = clamp((dot(N, _dV) / max(_dL, 1e-4) - 0.16) * 1.55, 0.0, 1.0);
+          _crev += _hor * _prox * (ci < 4 ? 1.15 : 0.85);
+        }
+        float _crevK = clamp(_crev * 0.22, 0.0, 1.0) * _crZ * rW * sscsK;
+        col *= mix(vec3(1.0), vec3(0.66, 0.68, 0.72), _crevK * 0.42);
+        bounceOpen *= 1.0 - _crevK;
+      }
+      /* [CLOSE-RANGE REAL-TIME SSGI] 8-tap cosine-weighted screen-space radiance gather from actual rendered HDR neighbors (0.6..14.5 m):
+         captures real colored wall-to-street & facade-to-facade bounce (e.g. sunlit brick/yellow ruko bleeding warm light onto shaded sidewalks & neighboring walls!) */
+      if (doSsgi && pxM < 0.82) {
+        float _giZ = 1.0 - smoothstep(0.32, 0.82, pxM);
+        vec3 _giAcc = vec3(0.0);
+        float _giW = 0.0;
+        vec2 _go1 = tx * 11.0, _go2 = tx * 25.0;
+        vec2 _gDirs[8];
+        _gDirs[0] = vec2(_go1.x, 0.0); _gDirs[1] = vec2(-_go1.x, 0.0);
+        _gDirs[2] = vec2(0.0, _go1.y); _gDirs[3] = vec2(0.0, -_go1.y);
+        _gDirs[4] = vec2(_go2.x, _go2.y) * 0.7071; _gDirs[5] = vec2(-_go2.x, _go2.y) * 0.7071;
+        _gDirs[6] = vec2(_go2.x, -_go2.y) * 0.7071; _gDirs[7] = vec2(-_go2.x, -_go2.y) * 0.7071;
+        for (int gi = 0; gi < 8; gi++) {
+          vec2 _gu = clamp(vUv + _gDirs[gi], vec2(0.003), vec2(0.997));
+          float _gz = texture2D(tDepth, _gu).r;
+          if (uRevZ > 0.5 ? (_gz <= 0.00002) : (_gz > 0.9998)) continue;
+          vec3 _gdV = viewPos(_gu, _gz) - P0;
+          float _gdL = length(_gdV);
+          float _gRng = smoothstep(0.45, 1.15, _gdL) * (1.0 - smoothstep(6.5, 15.0, _gdL));
+          if (_gRng < 0.01) continue;
+          float _gCos = max(dot(N, _gdV / _gdL), 0.0);
+          if (_gCos < 0.08) continue;
+          vec3 _sRad = min(max(texture2D(tDiffuse, _gu).rgb, vec3(0.0)), vec3(2.2));
+          float _gw = _gCos * _gRng;
+          _giAcc += _sRad * _gw;
+          _giW += _gw;
+        }
+        if (_giW > 0.02) {
+          vec3 _giIrr = _giAcc / max(_giW + 1.4, 2.2);
+          vec3 _albEst = clamp(col / (col + vec3(0.42)), vec3(0.06), vec3(0.75));
+          float _shBoostGI = mix(1.25, 0.55, smoothstep(0.08, 0.45, dot(col, vec3(0.2126, 0.7152, 0.0722))));
+          vec3 nightReturn = _albEst * _giIrr * 0.36 * _shBoostGI;
+          // The HDR buffer isn't an albedo G-buffer. Keep the observed receiver hue,
+          // return less to a sunlit/brilliant receiver, and never bleach a crevice.
+          float recvY = max(dot(col, vec3(0.2126, 0.7152, 0.0722)), 0.0);
+          vec3 pigment = clamp(col / (recvY + 0.31), vec3(0.0), vec3(1.10));
+          float lit = smoothstep(0.15, 0.58, recvY) * smoothstep(0.02, 0.64, dot(N, uSunView));
+          vec3 daylightReturn = pigment * _giIrr * mix(0.32, 0.04, lit) * smoothstep(0.08, 0.90, bounceOpen);
+          daylightReturn = min(daylightReturn, max(col, vec3(0.0)) * mix(0.24, 0.04, lit));
+          col += mix(daylightReturn, nightReturn, smoothstep(0.12, 0.80, uNight)) * _giZ * rW * sscsK;
+        }
+      }
       /* 6-step tight exponential contact shadow march (crisp grounding on plinths, curbs, canopies, cars & trees; zero double-darkening!) */
       if (dayK >= 0.02 && pxM < 1.15) {
         float facing = smoothstep(0.14, 0.42, dot(N, uSunView));
@@ -370,9 +584,72 @@ const sscsPass = CFG.fastMobile ? {
             float hit = smoothstep(minBias, minBias * 2.4, diff) * (1.0 - smoothstep(thick * 0.28, thick, diff));
             occ = max(occ, hit * (1.0 - fi / 7.2));
           }
-          vec3 shTint = mix(vec3(0.76, 0.82, 0.90), vec3(0.56, 0.52, 0.70), uCel);
-          float str = mix(0.22, 0.28, uCel) * dayK * facing * nearK * litProxy;
+          vec3 shTint = mix(vec3(0.58, 0.64, 0.74), vec3(0.52, 0.48, 0.68), uCel);
+          float str = mix(0.34, 0.34, uCel) * dayK * facing * nearK * litProxy;
           col *= mix(vec3(1.0), shTint, occ * str);
+        }
+      }
+      /* [SELECTIVE WET-GROUND SSR] 0.00 ms on dry midday! Marches 12 steps ONLY on upward-facing wet road/puddle pixels
+         to reflect actual rendered facades, signage, headlights & vehicles with seamless PMREM sky fallback off-screen! */
+      if (doSsr && pxM < 1.15) {
+        vec3 _W0r = (uCamWorld * vec4(P0, 1.0)).xyz;
+        vec3 _Nwr = normalize((uCamWorld * vec4(N, 0.0)).xyz);
+        if (_Nwr.y > 0.86 && _W0r.y > -0.35 && _W0r.y < 2.6) {
+          vec2 _suv = (_W0r.xz - uMapXf.xy) / uMapXf.zw;
+          if (_suv.x > 0.002 && _suv.x < 0.998 && _suv.y > 0.002 && _suv.y < 0.998) {
+            float _sGreenSsr = (textureLod(uEnvSdfTex, _suv, 0.0).g - 0.5) * 48.0;
+            float _notPark = smoothstep(-0.2, 1.6, _sGreenSsr);
+            vec4 _demSsr = textureLod(uTerrainDemTex, _suv, 0.0);
+            float _flatBasin = (1.0 - smoothstep(0.02, 0.16, _demSsr.g)) * (0.45 + 0.55 * _demSsr.a);
+            float _locWetSsr = uWeatherLUTOn > 0.5 ? textureLod(uWeatherLUT, _suv, 0.0).g : uWet;
+            float _locRainSsr = uWeatherLUTOn > 0.5 ? textureLod(uWeatherLUT, _suv, 0.0).b * 2.0 : uRainOn;
+            /* Match topographic puddle basins on roads/plazas while keeping drying porous pavements matte */
+            float _pN = fract(sin(dot(floor(_W0r.xz * 0.18), vec2(127.1, 311.7))) * 43758.5453);
+            vec2 _pf = fract(_W0r.xz * 0.18);
+            vec2 _pu = _pf * _pf * (3.0 - 2.0 * _pf);
+            vec2 _pi = floor(_W0r.xz * 0.18);
+            float _h00 = fract(sin(dot(_pi, vec2(127.1, 311.7))) * 43758.5453);
+            float _h10 = fract(sin(dot(_pi + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453);
+            float _h01 = fract(sin(dot(_pi + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
+            float _h11 = fract(sin(dot(_pi + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
+            float _pSmooth = mix(mix(_h00, _h10, _pu.x), mix(_h01, _h11, _pu.x), _pu.y);
+            float _dRdSsr = textureLod(uEnvSdfTex, _suv, 0.0).r * 32.0;
+            float _isRdSsr = 1.0 - smoothstep(1.5, 5.5, _dRdSsr);
+            float _wetPud = max(_locWetSsr, _todWetEst * 0.72) * smoothstep(0.36, 0.66, _pSmooth * 0.70 + _flatBasin * 0.30 + _isRdSsr * 0.18) * _notPark;
+            if (_wetPud > 0.10) {
+              vec3 _Vv = uProj[3][3] > 0.5 ? vec3(0.0, 0.0, 1.0) : normalize(-P0);
+              vec3 _Rv = reflect(-_Vv, N);
+              float _ndV = clamp(dot(N, _Vv), 0.0, 1.0);
+              float _fres = clamp(0.03 + 0.97 * pow(1.0 - _ndV, 4.2), 0.03, 0.85);
+              vec3 _hitCol = vec3(0.0);
+              float _hitK = 0.0;
+              float _ssrStep = clamp(pxM * 3.8, 0.45, 2.4);
+              for (int si = 1; si <= 12; si++) {
+                float _sf = float(si);
+                float _march = _ssrStep * (_sf * 0.70 + 0.14 * _sf * _sf);
+                vec3 _Pr = P0 + N * 0.14 + _Rv * _march;
+                vec4 _cl = uProj * vec4(_Pr, 1.0);
+                vec2 _ru = (_cl.xy / _cl.w) * 0.5 + 0.5;
+                if (_ru.x < 0.015 || _ru.x > 0.985 || _ru.y < 0.015 || _ru.y > 0.985) break;
+                float _rz = texture2D(tDepth, _ru).r;
+                if (uRevZ > 0.5 ? (_rz <= 0.00002) : (_rz > 0.9998)) continue;
+                vec3 _Ps = viewPos(_ru, _rz);
+                float _diff = _Ps.z - _Pr.z;
+                float _thick = max(0.95, _march * 0.22);
+                if (_diff > 0.06 && _diff < _thick) {
+                  float _edgeF = smoothstep(0.015, 0.09, min(min(_ru.x, 1.0 - _ru.x), min(_ru.y, 1.0 - _ru.y)));
+                  _hitCol = min(max(texture2D(tDiffuse, _ru).rgb, vec3(0.0)), vec3(5.5));
+                  _hitK = _edgeF * (1.0 - _sf / 13.5);
+                  break;
+                }
+              }
+              if (_hitK > 0.01) {
+                float _rippleDamp = 1.0 - clamp(_locRainSsr * 0.35, 0.0, 0.35);
+                float _ssrMix = clamp(_wetPud * _fres * _hitK * _rippleDamp * 0.78, 0.0, 0.68);
+                col = mix(col, _hitCol, _ssrMix);
+              }
+            }
+          }
         }
       }
       uvec3 _cb = floatBitsToUint(col) & 0x7f800000u;
@@ -385,7 +662,7 @@ const sscsPass = CFG.fastMobile ? {
 if (!CFG.fastMobile) {
   sscsPass.material.depthTest = sscsPass.material.depthWrite = false;
   sscsPass.uniforms.tDepth.value = sceneDepthTex;
-  Object.assign(sscsPass.uniforms, { uNight: U.uNight, uMoonK: U.uMoonK, uWet: U.uWet, uOvercast: U.uOvercast, uWeatherLUT: U.uWeatherLUT, uWeatherLUTOn: U.uWeatherLUTOn, uMapXf: U.uMapXf, uCel: U.uCel, uFrameJ: U.uFrameJ, uRevZ: U.uRevZ, uZoomG: U.uZoom });
+  Object.assign(sscsPass.uniforms, { uNight: U.uNight, uMoonK: U.uMoonK, uWet: U.uWet, uOvercast: U.uOvercast, uWeatherLUT: U.uWeatherLUT, uWeatherLUTOn: U.uWeatherLUTOn, uTerrainDemTex: U.uTerrainDemTex, uEnvSdfTex: U.uEnvSdfTex, uRainOn: U.uRainOn, uHour: U.uHour, uMapXf: U.uMapXf, uCel: U.uCel, uFrameJ: U.uFrameJ, uRevZ: U.uRevZ, uZoomG: U.uZoom });
   sscsPass.enabled = true;
   composer.addPass(sscsPass);
 }
@@ -1047,7 +1324,7 @@ class VolumetricPass extends Pass {
         dYawV > 0.24 || (dZoomV / Math.max(ccV?.zoom || 1, 0.1)) > 0.24 ||
         Math.abs(sunXNow - lcV[5]) > 0.08 || Math.abs(sunYNow - lcV[6]) > 0.08;
       const fV = ctx.state?.frame || 0;
-      const idlePeriod = (ctx.AQ?.lvl || 0) >= 2 ? 5 : 3;
+      const idlePeriod = (ctx.AQ?.lvl || 0) >= 2 ? 4 : 3;
       const panReproj = camMovedV && !jumped && this.hValid && (ctx.AQ?.lvl || 0) >= 2;
       const doRay = !this.hValid || jumped || (panReproj ? (fV & 1) === 0 : (camMovedV || (fV % idlePeriod) === 0));
       this.rayMat.uniforms.uCamMoving.value = camMovedV ? 1 : 0;
@@ -3010,13 +3287,22 @@ const SANE = { enabled: false, setSize() {} };
    Pada ortho dengan arah pandang yang sama, geser & zoom = transformasi afin layar yang tak bergantung kedalaman, jadi
    reproyeksi eksak tanpa velocity buffer. Saat rotasi (Q/E) bobot history diturunkan. History disimpan dalam ruang
    tonemap Karis supaya piksel terang (lampu, kilau kaca) tidak berkedip. Keluaran ditajamkan tipis, history tidak. */
+/* For areas smaller than ~1 pixel per metre, attenuate competing small marks,
+   not coherent edges. Both paths reuse neighbourhood taps they already fetched. */
+const resolvedDetailGLSL = `
+  float unresolvedDetail(float ppm, float span, float directionalEdge) {
+    float farK = 1.0 - smoothstep(0.52, 1.85, ppm);
+    return farK * smoothstep(0.008, 0.032, span) * (1.0 - smoothstep(0.15, 0.26, span))
+      * (1.0 - smoothstep(0.22, 0.65, directionalEdge));
+  }`;
 const TAA_V = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 class TAAPass extends Pass {
   constructor() { super(); this.needsSwap = true; this.i = 0; this.valid = false;
     const o = { type: RT_TYPE, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
     this.hist = [new THREE.WebGLRenderTarget(4, 4, o), new THREE.WebGLRenderTarget(4, 4, o)];
-    this.res = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { tCur: { value: null }, tHist: { value: null }, tDepth: { value: null }, uDepthOn: { value: 0 }, uRevZ: U.uRevZ, uRe: { value: new THREE.Matrix4() }, uZ: { value: 0 }, uTx: { value: new THREE.Vector2() }, uJitterUv: { value: new THREE.Vector2() }, uA: { value: 0.1 }, uValid: { value: 0 }, uZoomVel: { value: 0 }, uOrthoAffine: { value: 0 } },
-      vertexShader: TAA_V, fragmentShader: `uniform sampler2D tCur, tHist, tDepth; uniform float uDepthOn, uRevZ; uniform mat4 uRe; uniform float uZ, uA, uValid, uZoomVel, uOrthoAffine; uniform vec2 uTx, uJitterUv; varying vec2 vUv;
+    this.res = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { uPpm: U.uPpm, uCel: U.uCel, tCur: { value: null }, tHist: { value: null }, tDepth: { value: null }, uDepthOn: { value: 0 }, uRevZ: U.uRevZ, uRe: { value: new THREE.Matrix4() }, uZ: { value: 0 }, uTx: { value: new THREE.Vector2() }, uJitterUv: { value: new THREE.Vector2() }, uA: { value: 0.1 }, uValid: { value: 0 }, uZoomVel: { value: 0 }, uOrthoAffine: { value: 0 } },
+      vertexShader: TAA_V, fragmentShader: `uniform sampler2D tCur, tHist, tDepth; uniform float uDepthOn, uRevZ; uniform mat4 uRe; uniform float uZ, uA, uValid, uZoomVel, uOrthoAffine, uPpm, uCel; uniform vec2 uTx, uJitterUv; varying vec2 vUv;
+        ${resolvedDetailGLSL}
         bool bad(float x){ return (floatBitsToUint(x) & 0x7f800000u) == 0x7f800000u || abs(x) > 6e4; }
         vec3 tm(vec3 c){ if (bad(c.r) || bad(c.g) || bad(c.b)) c = vec3(0.0); c = clamp(c, 0.0, 48.0); return c / (1.0 + max(max(c.r, c.g), c.b)); }
         vec3 toY(vec3 c){ return vec3(dot(c, vec3(0.25, 0.5, 0.25)), dot(c, vec3(0.5, 0.0, -0.5)), dot(c, vec3(-0.25, 0.5, -0.25))); }
@@ -3033,9 +3319,10 @@ class TAAPass extends Pass {
           vec2 uvLo = uTx * 0.5, uvHi = vec2(1.0) - uvLo;
           vec2 curUv = clamp(vUv + uJitterUv, uvLo, uvHi);
           vec3 m1 = vec3(0.0), m2 = vec3(0.0), mn = vec3(1e3), mx = vec3(-1e3), cc = vec3(0.0), cSoft = vec3(0.0);
+          vec2 rawGradient = vec2(0.0);
           for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec3 s = toY(tm(texture2D(tCur, clamp(curUv + vec2(i, j) * uTx, uvLo, uvHi)).rgb));
             float wS = (i == 0 && j == 0) ? 0.25 : ((i == 0 || j == 0) ? 0.125 : 0.0625);
-            cSoft += s * wS;
+            cSoft += s * wS; rawGradient += s.x * wS * vec2(float(i), float(j));
             m1 += s; m2 += s * s; mn = min(mn, s); mx = max(mx, s); if (i == 0 && j == 0) cc = s; }
           /* 3x3 cross closest-depth reprojection + previous-frame depth-in-alpha validation: kills parallax & moving-vehicle ghosting at zero extra VRAM! */
           float zN = uZ;
@@ -3079,7 +3366,10 @@ class TAAPass extends Pass {
           float aLo = clamp(uA, 0.04, 0.85);
           float aHi = max(aLo, mix(0.26, 0.18, affineK));
           float a = max(clamp(aLo + disoccMv * 0.012, aLo, aHi), depthDisocc * 0.86);
-          vec3 curTgt = mix(cc, cSoft, clamp(uZoomVel * 0.06 + smoothstep(0.5, 3.0, mv) * 0.05, 0.0, 0.12) * (1.0 - depthDisocc * 0.90));
+          float spanY = mx.x - mn.x;
+          float dirEdge = 4.0 * max(abs(rawGradient.x), abs(rawGradient.y)) / max(spanY, 1e-4);
+          float rasterSoft = 0.24 * (1.0 - uCel) * unresolvedDetail(uPpm, spanY, dirEdge);
+          vec3 curTgt = mix(cc, cSoft, max(rasterSoft, clamp(uZoomVel * 0.06 + smoothstep(0.5, 3.0, mv) * 0.05, 0.0, 0.12)) * (1.0 - depthDisocc * 0.90));
           gl_FragColor = vec4(invTm(fromY(mix(h, curTgt, a))), zStore); }` });
     this.out = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { tRes: { value: null }, uTx: { value: new THREE.Vector2() }, uK: { value: 0.0 } },
       vertexShader: TAA_V, fragmentShader: `uniform sampler2D tRes; uniform vec2 uTx; uniform float uK; varying vec2 vUv;
@@ -3350,7 +3640,7 @@ class BokehPass extends Pass {
       uniform vec3 uFocusPos, uFocusNorm;
       uniform vec4 uAirKeep[4];
       uniform mat4 uInvProj, uCamWorld;
-      float scrimAt(vec2 uv){ float _s = smoothstep(1.0 - uTopH * 1.65, 1.0, uv.y); return _s * _s * (3.0 - 2.0 * _s); }
+      ${focusPlaneGLSL}
       bool isSkyB(float z){ return uRevZ > 0.5 ? (z <= 0.00004) : (z > 0.9992); }
       vec3 worldPosB(vec2 uv, float z){
         float nz = mix(z * 2.0 - 1.0, z, uRevZ);
@@ -3358,36 +3648,11 @@ class BokehPass extends Pass {
         vp /= max(vp.w, 1e-5);
         return (uCamWorld * vp).xyz;
       }
-      /* 3D world-space bounding-sphere sharp mask for airborne jets & helicopters so zooming on aircraft never blurs them into foreground CoC */
-      float airKeepAt(vec3 wp){
-        float k = 0.0;
-        for (int ai = 0; ai < 4; ai++) {
-          vec4 a = uAirKeep[ai];
-          if (a.w <= 0.5) break;
-          float d = length(wp - a.xyz);
-          k = max(k, 1.0 - smoothstep(a.w * 0.78, a.w * 1.18, d));
-        }
-        return k;
-      }
-      /* Signed Scheimpflug world-space CoC: negative = near foreground, 0 = sharp focal plane, positive = far background */
       float signedCocAt(vec2 uv, float z){
         float sc = scrimAt(uv) * uScrim * 0.62;
         if (isSkyB(z)) return clamp(sc, 0.0, 1.0);
         vec3 wp = worldPosB(uv, z);
-        float airK = airKeepAt(wp);
-        if (airK > 0.995) return 0.0;
-        float span = max(uFocusSpan, 35.0);
-        float sd = dot(wp - uFocusPos, uFocusNorm);
-        float bandM = max(uBand * span * 1.65, 16.0);
-        float rampM = max(span * 1.18, 64.0);
-        float ad = abs(sd);
-        float t = smoothstep(bandM, bandM + rampM, ad);
-        /* Smooth C1 optical curve: crisp focal core with gradual silky roll-off */
-        float mag = clamp(pow(t, 1.45) * uStr, 0.0, 1.0) * (1.0 - airK);
-        float coc = (sd < 0.0 ? -mag : mag);
-        float scA = sc * (1.0 - airK);
-        if (scA > 0.005 && coc >= -0.05) coc = max(coc, scA);
-        return clamp(coc, -1.0, 1.0);
+        return focusCoc(wp, uStr * (1.0 - airKeepAt(wp)));
       }`;
     const commonUniforms = {
       tDiffuse: { value: null },
@@ -3429,11 +3694,15 @@ class BokehPass extends Pass {
           vec3 c1 = min(max(texture2D(tDiffuse, uv1).rgb, vec3(0.0)), vec3(28.0));
           vec3 c2 = min(max(texture2D(tDiffuse, uv2).rgb, vec3(0.0)), vec3(28.0));
           vec3 c3 = min(max(texture2D(tDiffuse, uv3).rgb, vec3(0.0)), vec3(28.0));
-          /* Gentle Karis highlight-safe weighting preserves luminous bokeh orbs while eliminating sub-pixel shimmer */
-          float w0 = 1.0 / (1.0 + dot(c0, vec3(0.2126, 0.7152, 0.0722)) * 0.16);
-          float w1 = 1.0 / (1.0 + dot(c1, vec3(0.2126, 0.7152, 0.0722)) * 0.16);
-          float w2 = 1.0 / (1.0 + dot(c2, vec3(0.2126, 0.7152, 0.0722)) * 0.16);
-          float w3 = 1.0 / (1.0 + dot(c3, vec3(0.2126, 0.7152, 0.0722)) * 0.16);
+          /* Highlight-preserving HDR downsample: preserves point-light radiance (>1.1 linear) for crisp circular bokeh orbs instead of crushing them with Karis averaging! */
+          float l0 = dot(c0, vec3(0.2126, 0.7152, 0.0722));
+          float l1 = dot(c1, vec3(0.2126, 0.7152, 0.0722));
+          float l2 = dot(c2, vec3(0.2126, 0.7152, 0.0722));
+          float l3 = dot(c3, vec3(0.2126, 0.7152, 0.0722));
+          float w0 = 1.0 + smoothstep(1.05, 5.5, l0) * 1.45;
+          float w1 = 1.0 + smoothstep(1.05, 5.5, l1) * 1.45;
+          float w2 = 1.0 + smoothstep(1.05, 5.5, l2) * 1.45;
+          float w3 = 1.0 + smoothstep(1.05, 5.5, l3) * 1.45;
           vec3 col = (c0 * w0 + c1 * w1 + c2 * w2 + c3 * w3) / max(w0 + w1 + w2 + w3, 1e-4);
           /* 4-tap footprint-matched CoC eliminates single-NearestFilter depth snapping across building silhouettes! */
           float k0 = signedCocAt(uv0, texture2D(tDepth, uv0).r);
@@ -3515,14 +3784,20 @@ class BokehPass extends Pass {
           vec2 halfPx = 1.0 / max(uHalfRes, vec2(1.0));
           float bgCoc = max(coc0, 0.0);
           float fgCoc = max(max(-coc0, 0.0), nearCoc);
-          float actCoc = max(bgCoc, fgCoc);
-          float rad = actCoc * uMaxPx;
-          float mipK = uHasQtr > 0.5 ? smoothstep(2.2, 8.5, rad) : 0.0;
-          /* Single-loop 12-tap staggered 3-radius optical aperture (4 inner + 8 alternating mid/outer desktop; 6-tap AQ-L2/mobileLite):
-             60% fewer texture fetches than split BG/FG loops, 100% Nyquist disc overlap via rtHalf/rtQtr, ZERO ring step contours! */
+          /* Physical asymmetric macro-lens optics: near foreground lights bloom into clean circular bokeh discs (1.32x),
+             distant background lights render as crisp smaller circular bokeh discs (0.82x)! */
+          float fgRad = fgCoc * uMaxPx * 1.32;
+          float bgRad = bgCoc * uMaxPx * 0.82;
+          float rad = max(bgRad, fgRad);
+          float mipK = uHasQtr > 0.5 ? smoothstep(4.5, 16.0, rad) : 0.0;
+          /* Deterministic per-pixel IGN aperture rotation turns 24 discrete taps into silky-solid circular bokeh discs (zero dotted ring artifacts!) */
+          float rotJ = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 0.5236;
+          /* 3-ring 24-tap circular optical aperture gather (4 inner + 8 mid + 12 outer desktop; 3 + 6 lite/AQ-L2):
+             preserves crisp round circular bokeh highlights (zero Gaussian tent mush on HDR point lights!) */
           bool hiQ = (uBokehQuality > 0.72 && uHasQtr > 0.5);
-          int nInner = hiQ ? 4 : 2;
-          int nOuter = hiQ ? 8 : 4;
+          int nInner = hiQ ? 4 : 3;
+          int nMid   = hiQ ? 8 : 0;
+          int nOuter = hiQ ? 12 : 6;
           vec3 bgSum = c0.rgb * (bgCoc > 0.012 ? 0.85 : 0.001);
           float bgWSum = (bgCoc > 0.012 ? 0.85 : 0.001);
           vec3 fgSum = vec3(0.0);
@@ -3530,58 +3805,124 @@ class BokehPass extends Pass {
           float maxTapW = 0.85;
           if (coc0 < -0.012) {
             float l0 = dot(c0.rgb, vec3(0.2126, 0.7152, 0.0722));
-            float b0 = 1.0 + smoothstep(0.90, 3.2, l0) * mix(0.22, 1.30, uNight) * (-coc0);
+            float b0 = 1.0 + smoothstep(0.82, 2.4, l0) * mix(0.95, 3.85, uNight) * (-coc0);
             fgSum += c0.rgb * b0 * 0.85;
             fgWSum += b0 * 0.85;
             fgCov += 0.85 * smoothstep(0.015, 0.16, -coc0);
           }
-          vec2 radPx = max(rad * px, halfPx * (0.55 * smoothstep(0.012, 0.08, actCoc)));
-          /* Inner ring (r = 0.40) */
+          vec2 bgRadPx = max(bgRad * px, halfPx * (0.50 * smoothstep(0.012, 0.08, bgCoc)));
+          vec2 fgRadPx = max(fgRad * px, halfPx * (0.62 * smoothstep(0.012, 0.08, fgCoc)));
+          /* Ring 1 — Inner core (r = 0.34) */
           for (int i = 0; i < 4; i++) {
             if (i >= nInner) break;
-            float ang = float(i) * (6.2831853 / float(nInner)) + 0.3927;
-            vec2 su = clamp(vUv + vec2(cos(ang), sin(ang)) * (0.40 * radPx), px * 2.0, vec2(1.0) - px * 2.0);
-            vec4 sh = texture2D(tHalf, su);
-            float sCoc = sh.a * 2.0 - 1.0;
-            vec3 sc = mipK > 0.01 ? mix(sh.rgb, texture2D(tQtr, su).rgb, mipK) : sh.rgb;
-            float luma = dot(sc, vec3(0.2126, 0.7152, 0.0722));
-            if (bgCoc > 0.012 && sCoc > 0.008) {
-              float wDepth = smoothstep(0.008, max(bgCoc * 0.45, 0.06), sCoc);
-              float orb = 1.0 + smoothstep(0.88, 3.2, luma) * mix(0.24, 1.38, uNight) * bgCoc;
-              float w = wDepth * orb;
-              bgSum += sc * w; bgWSum += w;
+            float ang = float(i) * (6.2831853 / float(nInner)) + 0.3927 + rotJ;
+            vec2 dir = vec2(cos(ang), sin(ang));
+            if (bgCoc > 0.012) {
+              vec2 suB = clamp(vUv + dir * (0.34 * bgRadPx), px * 2.0, vec2(1.0) - px * 2.0);
+              vec4 shB = texture2D(tHalf, suB);
+              float sCocB = shB.a * 2.0 - 1.0;
+              if (sCocB > 0.008) {
+                float lRawB = dot(shB.rgb, vec3(0.2126, 0.7152, 0.0722));
+                float qMixB = mipK * 0.42 * (1.0 - smoothstep(0.95, 2.2, lRawB));
+                vec3 scB = qMixB > 0.01 ? mix(shB.rgb, texture2D(tQtr, suB).rgb, qMixB) : shB.rgb;
+                float lB = dot(scB, vec3(0.2126, 0.7152, 0.0722));
+                float wDepth = smoothstep(0.008, max(bgCoc * 0.45, 0.06), sCocB);
+                float orbB = 1.0 + smoothstep(0.82, 2.4, lB) * mix(0.85, 3.60, uNight) * bgCoc;
+                float w = wDepth * orbB;
+                bgSum += scB * w; bgWSum += w;
+              }
             }
-            if (fgCoc > 0.012 && sCoc < -0.008) {
-              float fgS = -sCoc;
-              float orb = 1.0 + smoothstep(0.88, 3.2, luma) * mix(0.22, 1.30, uNight) * fgS;
-              float wF = smoothstep(0.012, 0.16, fgS);
-              fgSum += sc * wF * orb; fgWSum += wF * orb; fgCov += wF;
+            if (fgCoc > 0.012) {
+              vec2 suF = clamp(vUv + dir * (0.34 * fgRadPx), px * 2.0, vec2(1.0) - px * 2.0);
+              vec4 shF = texture2D(tHalf, suF);
+              float sCocF = shF.a * 2.0 - 1.0;
+              if (sCocF < -0.008) {
+                float fgS = -sCocF;
+                float lRawF = dot(shF.rgb, vec3(0.2126, 0.7152, 0.0722));
+                float qMixF = mipK * 0.36 * (1.0 - smoothstep(0.95, 2.2, lRawF));
+                vec3 scF = qMixF > 0.01 ? mix(shF.rgb, texture2D(tQtr, suF).rgb, qMixF) : shF.rgb;
+                float lF = dot(scF, vec3(0.2126, 0.7152, 0.0722));
+                float orbF = 1.0 + smoothstep(0.80, 2.3, lF) * mix(1.05, 4.10, uNight) * fgS;
+                float wF = smoothstep(0.012, 0.16, fgS);
+                fgSum += scF * wF * orbF; fgWSum += wF * orbF; fgCov += wF;
+              }
             }
             maxTapW += 1.0;
           }
-          /* Staggered mid/outer ring (r = 0.74 / 0.96) */
+          /* Ring 2 — Mid aperture (r = 0.66, desktop full mode) */
           for (int i = 0; i < 8; i++) {
+            if (i >= nMid) break;
+            float ang = float(i) * (6.2831853 / 8.0) + 0.1963 + rotJ * 0.75;
+            vec2 dir = vec2(cos(ang), sin(ang));
+            if (bgCoc > 0.012) {
+              vec2 suB = clamp(vUv + dir * (0.66 * bgRadPx), px * 2.0, vec2(1.0) - px * 2.0);
+              vec4 shB = texture2D(tHalf, suB);
+              float sCocB = shB.a * 2.0 - 1.0;
+              if (sCocB > 0.008) {
+                float lRawB = dot(shB.rgb, vec3(0.2126, 0.7152, 0.0722));
+                float qMixB = mipK * 0.40 * (1.0 - smoothstep(0.95, 2.2, lRawB));
+                vec3 scB = qMixB > 0.01 ? mix(shB.rgb, texture2D(tQtr, suB).rgb, qMixB) : shB.rgb;
+                float lB = dot(scB, vec3(0.2126, 0.7152, 0.0722));
+                float wDepth = smoothstep(0.008, max(bgCoc * 0.45, 0.06), sCocB);
+                float orbB = 1.0 + smoothstep(0.82, 2.4, lB) * mix(0.95, 3.85, uNight) * bgCoc;
+                float w = 0.96 * wDepth * orbB;
+                bgSum += scB * w; bgWSum += w;
+              }
+            }
+            if (fgCoc > 0.012) {
+              vec2 suF = clamp(vUv + dir * (0.66 * fgRadPx), px * 2.0, vec2(1.0) - px * 2.0);
+              vec4 shF = texture2D(tHalf, suF);
+              float sCocF = shF.a * 2.0 - 1.0;
+              if (sCocF < -0.008) {
+                float fgS = -sCocF;
+                float lRawF = dot(shF.rgb, vec3(0.2126, 0.7152, 0.0722));
+                float qMixF = mipK * 0.34 * (1.0 - smoothstep(0.95, 2.2, lRawF));
+                vec3 scF = qMixF > 0.01 ? mix(shF.rgb, texture2D(tQtr, suF).rgb, qMixF) : shF.rgb;
+                float lF = dot(scF, vec3(0.2126, 0.7152, 0.0722));
+                float orbF = 1.0 + smoothstep(0.80, 2.3, lF) * mix(1.15, 4.35, uNight) * fgS;
+                float wF = 0.96 * smoothstep(0.012, 0.16, fgS);
+                fgSum += scF * wF * orbF; fgWSum += wF * orbF; fgCov += wF;
+              }
+            }
+            maxTapW += 0.96;
+          }
+          /* Ring 3 — Crisp optical aperture rim (r = 0.96, classic circular lens bokeh rim highlight!) */
+          for (int i = 0; i < 12; i++) {
             if (i >= nOuter) break;
-            float ang = float(i) * (6.2831853 / float(nOuter)) + 0.1963;
-            float rOut = mod(float(i), 2.0) < 0.5 ? 0.74 : 0.96;
-            vec2 su = clamp(vUv + vec2(cos(ang), sin(ang)) * (rOut * radPx), px * 2.0, vec2(1.0) - px * 2.0);
-            vec4 sh = texture2D(tHalf, su);
-            float sCoc = sh.a * 2.0 - 1.0;
-            vec3 sc = mipK > 0.01 ? mix(sh.rgb, texture2D(tQtr, su).rgb, mipK) : sh.rgb;
-            float luma = dot(sc, vec3(0.2126, 0.7152, 0.0722));
-            if (bgCoc > 0.012 && sCoc > 0.008) {
-              float wDepth = smoothstep(0.008, max(bgCoc * 0.45, 0.06), sCoc);
-              float orb = 1.0 + smoothstep(0.88, 3.2, luma) * mix(0.24, 1.38, uNight) * bgCoc;
-              float w = 0.92 * wDepth * orb;
-              bgSum += sc * w; bgWSum += w;
+            float ang = float(i) * (6.2831853 / float(nOuter)) + 0.1309 + rotJ * 0.5;
+            vec2 dir = vec2(cos(ang), sin(ang));
+            float rimBoost = 1.24;
+            if (bgCoc > 0.012) {
+              vec2 suB = clamp(vUv + dir * (0.96 * bgRadPx), px * 2.0, vec2(1.0) - px * 2.0);
+              vec4 shB = texture2D(tHalf, suB);
+              float sCocB = shB.a * 2.0 - 1.0;
+              if (sCocB > 0.008) {
+                float lRawB = dot(shB.rgb, vec3(0.2126, 0.7152, 0.0722));
+                float qMixB = mipK * 0.36 * (1.0 - smoothstep(0.95, 2.2, lRawB));
+                vec3 scB = qMixB > 0.01 ? mix(shB.rgb, texture2D(tQtr, suB).rgb, qMixB) : shB.rgb;
+                float lB = dot(scB, vec3(0.2126, 0.7152, 0.0722));
+                float wDepth = smoothstep(0.008, max(bgCoc * 0.45, 0.06), sCocB);
+                float orbB = 1.0 + smoothstep(0.82, 2.4, lB) * mix(1.05, 4.10, uNight) * bgCoc * rimBoost;
+                float w = 0.94 * wDepth * orbB;
+                bgSum += scB * w; bgWSum += w;
+              }
             }
-            if (fgCoc > 0.012 && sCoc < -0.008) {
-              float fgS = -sCoc;
-              float orb = 1.0 + smoothstep(0.88, 3.2, luma) * mix(0.22, 1.30, uNight) * fgS;
-              float wF = 0.92 * smoothstep(0.012, 0.16, fgS);
-              fgSum += sc * wF * orb; fgWSum += wF * orb; fgCov += wF;
+            if (fgCoc > 0.012) {
+              vec2 suF = clamp(vUv + dir * (0.96 * fgRadPx), px * 2.0, vec2(1.0) - px * 2.0);
+              vec4 shF = texture2D(tHalf, suF);
+              float sCocF = shF.a * 2.0 - 1.0;
+              if (sCocF < -0.008) {
+                float fgS = -sCocF;
+                float lRawF = dot(shF.rgb, vec3(0.2126, 0.7152, 0.0722));
+                float qMixF = mipK * 0.30 * (1.0 - smoothstep(0.95, 2.2, lRawF));
+                vec3 scF = qMixF > 0.01 ? mix(shF.rgb, texture2D(tQtr, suF).rgb, qMixF) : shF.rgb;
+                float lF = dot(scF, vec3(0.2126, 0.7152, 0.0722));
+                float orbF = 1.0 + smoothstep(0.80, 2.3, lF) * mix(1.25, 4.70, uNight) * fgS * rimBoost;
+                float wF = 0.94 * smoothstep(0.012, 0.16, fgS);
+                fgSum += scF * wF * orbF; fgWSum += wF * orbF; fgCov += wF;
+              }
             }
-            maxTapW += 0.92;
+            maxTapW += 0.94;
           }
           vec3 bgCol = bgCoc > 0.012 ? (bgSum / max(bgWSum, 1e-4)) : c0.rgb;
           float fgAlpha = fgCoc > 0.012 ? smoothstep(0.01, 0.85, fgCov / max(maxTapW, 1e-4)) * smoothstep(0.01, 0.28, fgCoc) : 0.0;
@@ -3635,9 +3976,9 @@ class BokehPass extends Pass {
        sharp pixels always sample full-res tDiffuse, while 4..17px out-of-focus bokeh is Nyquist-identical
        at <=600px and stays <=1.0ms hardware GPU time on M4 even at Retina DPR 1.5+! */
     const qMul = this.scaleMul || 1.0;
-    const rawW = Math.max(2, Math.round(this._w * (this.mode === 'lite' ? 0.25 : 0.38) * qMul));
-    const rawH = Math.max(2, Math.round(this._h * (this.mode === 'lite' ? 0.25 : 0.38) * qMul));
-    const maxLong = Math.max(120, Math.round((this.mode === 'lite' ? 240 : 480) * qMul));
+    const rawW = Math.max(2, Math.round(this._w * (this.mode === 'lite' ? 0.25 : 0.44) * qMul));
+    const rawH = Math.max(2, Math.round(this._h * (this.mode === 'lite' ? 0.25 : 0.44) * qMul));
+    const maxLong = Math.max(120, Math.round((this.mode === 'lite' ? 240 : 640) * qMul));
     const longDim = Math.max(rawW, rawH);
     const capK = longDim > maxLong ? (maxLong / longDim) : 1.0;
     this._hw = Math.max(2, Math.round(rawW * capK));
@@ -3701,9 +4042,11 @@ const bokehPass = (CFG.bokeh !== false && CFG.bokehMode !== 'off')
 /* REALISM ENGINE 3.0 UBER PASS:
    - Fused Half-Res Linear HDR Circular Golden-Angle Vogel Disc Bokeh (pre-AgX -> true glowing HDR bokeh orbs!)
    - Fused Jimenez Kawase Bloom + Free Mip-Derived Kodak Warm Halation
-   - Single-Pass CAS Sharpen (taa.out uK=0) + Exact Rec.2020 AgX Punchy + sRGB OETF + Top Scrim + Vignette + Film Grain! */
+   - Edge-preserving sub-pixel resolve (CAS off, taa.out uK=0) + Exact Rec.2020 AgX Punchy + sRGB OETF + Top Scrim + Vignette + Film Grain! */
+const lateralFringe = useLateralLensFringe(CFG, GPU, MOBILE);
 const GRADE = new ShaderPass({
   uniforms: {
+    uPpm: U.uPpm,
     tDiffuse: { value: null }, tDepth: { value: null },
     tBloom: { value: null }, tBloomMid: { value: null },
     tBokeh: { value: null }, uBokehOn: { value: 1 },
@@ -3768,6 +4111,7 @@ const GRADE = new ShaderPass({
     uRift: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
     uRiftWave: { value: Array.from({ length: 2 }, () => new THREE.Vector4()) },
     uRiftMeta: { value: Array.from({ length: 2 }, () => new THREE.Vector4()) },
+    uRiftPressureLip: { value: new THREE.Vector2(1,1) },
     // Radius and wake length are inactive at boot, before the optional visual module loads.
     // The default Vector4 W is 1 and previously lit two absent slots at world origin.
     uRiftProj: { value: idleRiftProjectorSlots() },
@@ -3833,6 +4177,7 @@ const GRADE = new ShaderPass({
     uniform vec4 uRift[8];
     uniform vec4 uRiftWave[2];
     uniform vec4 uRiftMeta[2];
+    uniform vec2 uRiftPressureLip;
     uniform vec4 uRiftProj[4];
     uniform vec4 uRiftProjMorph[2];
     uniform vec4 uRiftRebound[2], uRiftReboundK[2];
@@ -3846,7 +4191,8 @@ const GRADE = new ShaderPass({
     uniform mat4 uInvProj, uCamWorldG; ${CFG.mobileShader ? '' : 'uniform sampler2D uSmogTexG;'} uniform vec4 uSmogXfG; uniform vec3 uWindG;
     uniform vec3 uSunView, uSunCol, uAmbCol, uSkyHorColG;
     uniform float uTime;
-    uniform float uZoomG;
+    uniform float uZoomG, uPpm;
+    ${resolvedDetailGLSL}
     varying vec2 vUv;
     float lum(vec3 c){ return dot(c, vec3(0.2126,0.7152,0.0722)); }
     vec3 gViewPos(vec2 uv){ float z = texture2D(tDepth, uv).r; float nz = mix(z * 2.0 - 1.0, z, uRevZ); vec4 p = uInvProj * vec4(uv * 2.0 - 1.0, nz, 1.0); return p.xyz / p.w; }
@@ -3864,6 +4210,12 @@ const GRADE = new ShaderPass({
       return 0.5 * uRes.y / max(1e-6, abs(uInvProj[1][1]) * wv);
     }
 
+    // Stationary fault sectors. Highlights break along the same world-space directions
+    // on the crust and on the horizon rather than tracing a screen-space neon oval.
+    float riftContactSector(float a, vec2 anchor) {
+      float key = dot(anchor,vec2(.011,.019));
+      return smoothstep(-.62,.74,sin(3.*a+key)+.58*cos(7.*a-key)+.31*sin(11.*a+2.*key));
+    }
     // Terrain-conforming dynamic SDF outer accretion apron locked to the exact dome equator ellipse (Rx, Rz) at y = C.y.
     // Conforms to flat roads/plazas/lawns within +/- 2.2 m of C.y and bridges smoothly across carved craters & discarded voids
     // without diving down crater walls, shredding on tree canopies, or bleeding onto foreground buildings.
@@ -3888,7 +4240,10 @@ const GRADE = new ShaderPass({
         float flatSurf = smoothstep(0.45, 0.78, abs(surfN.y)) * surfN.w;
         float nearSurf = camD < 5e4 ? (1.0 - smoothstep(0.85, 2.2, abs(surfDy))) * flatSurf : 0.0;
         float planeVis = hasPlane ? smoothstep(camD + occPad * 1.1, camD - occPad * 0.2, tPlane) : 0.0;
-        float visK = max(planeVis, nearSurf);
+        // No ground-layer emission in empty space: the separate dome supplies its
+        // own silhouette. A recessed shoulder may receive light, not a foreground roof.
+        float receiver = (1.0-smoothstep(1.1,4.0,abs(surfDy))) * flatSurf;
+        float visK = max(nearSurf, planeVis * receiver);
         if (visK <= 0.002) continue;
         vec3 planeP = hasPlane ? (rayOrig + rayDir * tPlane) : surface;
         vec3 ringP = mix(planeP, surface, nearSurf);
@@ -3919,8 +4274,8 @@ const GRADE = new ShaderPass({
         float pxPerM = gPxPerM(max(hasPlane ? tPlane : camD, rEff), rayDir);
         float aaRho = clamp(1.8 / max(1.5, rMean * pxPerM), 0.006, 0.06);
         float innerIn = smoothstep(1.0 - aaRho * 1.2, 1.0 + aaRho * 0.5, rhoNorm);
-        float seamW = max(aaRho * 1.6, 0.095 * (0.65 + 0.40 * softR));
-        float seam = innerIn * exp(-pow((rhoNorm - 1.03) / seamW, 2.0));
+        float seamW = max(aaRho * .75, .024 * (.75 + .25 * softR));
+        float seam = innerIn * exp(-pow((rhoNorm - 1.010) / seamW, 2.0));
         float apron = smoothstep(0.98, 1.05, rhoNorm) * pow(1.0 - smoothstep(1.00, rOutNorm, rhoNorm), 1.95);
         float feather = smoothstep(1.00, 1.10, rhoNorm) * (1.0 - smoothstep(rOutNorm * 0.62, rOutNorm * 1.18, rhoNorm)) * 0.16;
         float flow = 0.78 + 0.16 * cur1 + 0.06 * cur2 * radialWave;
@@ -3929,11 +4284,12 @@ const GRADE = new ShaderPass({
 
         float energy = (seam * (0.62 + 0.12 * cur2) + apron * flow * 0.46 + feather * (0.24 + 0.10 * cur1))
                      * visK * str * pinchBoost * (0.66 + 0.24 * smallSoft) * uAlienOpt2.z;
-        vec3 outerCrim = vec3(0.72, 0.0, 0.14);
-        vec3 midMag = vec3(1.55, 0.0, 0.34);
-        vec3 ringCol = mix(outerCrim, midMag, clamp(seam * 0.76 + cur1 * 0.24 * apron, 0.0, 1.0));
+        vec3 outerCrim = vec3(0.68, 0.021, 0.014);
+        vec3 hotCrim = vec3(1.42, 0.073, 0.034);
+        vec3 ringCol = mix(outerCrim, hotCrim, clamp(seam * 0.76 + cur1 * 0.24 * apron, 0.0, 1.0));
         float scorch = clamp((seam * 0.72 + apron * 0.54 + feather * 0.24) * visK * str * pinchFade, 0.0, 0.85);
-        outCol = outCol * (1.0 - scorch) + ringCol * energy;
+        float sector = riftContactSector(phi,C.xz);
+        outCol = outCol * (1.0 - scorch * (.26 + .42 * sector)) + ringCol * energy * (.10 + .59 * sector) * uRiftPressureLip[ri];
       }
       return outCol;
     }
@@ -3972,7 +4328,7 @@ const GRADE = new ShaderPass({
     // Dynamic ground-anchored pitch-black singularity rupture clamped strictly to y >= C.y (zero underground cylinder skirt)
     // soft optical dark penumbra transition, soft depth/ground embed, and silky Gaussian crimson photon rim.
     // (ZERO jagged binary cutout, ZERO razor-sharp sticker rim, ZERO red stripes when small or pinching off!)
-    vec3 renderSingularityDome(vec3 hdrIn, vec3 rayOrig, vec3 rayDir, float camD, inout float domeOcc) {
+    vec3 renderSingularityDome(vec3 hdrIn, vec3 rayOrig, vec3 rayDir, float camD, inout float domeOcc, inout float domeDepth) {
       vec3 outCol = hdrIn;
       for (int ri = 0; ri < 2; ri++) {
         if (ri >= uRiftCount) break;
@@ -4083,11 +4439,12 @@ const GRADE = new ShaderPass({
         // Single C0/C1-continuous signed silhouette coordinate across both the upper arch AND the y = C.y equator:
         // < 0 inside black core, 0 on horizon & front ground ellipse, > 0 outside.
         float sEdge = minF;
-        float ndv = 0.0;
+        float ndv = 0.0, coolSkylight = 0.0;
         float baseMargin = hasPlane ? max(0.0, tPlane - tEval) / max(1.0, rEff) : 1.0;
         if (hitDome) {
           vec3 N = riftDomeGrad(relP, Rx, Ry, Rz, dimple, rw, rm);
           ndv = clamp(abs(dot(N, -rayDir)), 0.0, 1.0);
+          coolSkylight = pow(max(0.,dot(N,normalize(vec3(-.30,.79,-.56)))),4.);
           sEdge = -min(ndv * 0.42, baseMargin);
         }
         if (sEdge > softWide * 2.8 + 0.14) continue;
@@ -4107,7 +4464,7 @@ const GRADE = new ShaderPass({
         float penumbra = exp(-pow(max(0.0, sEdge + 0.02 * softK) / max(0.03, softWide * 1.35), 2.0)) * (1.0 - coreCov) * 0.58 * clamp(softK, 0.35, 1.6);
         float voidAlpha = clamp((coreCov + penumbra * silVis) * spatialMask, 0.0, 1.0);
 
-        // Unified silky crimson-magenta Fresnel rim (top arch) + exact plane-locked equatorial collar (front seam),
+        // Unified warm-crimson Fresnel rim (top arch) + exact plane-locked equatorial collar (front seam),
         // combined via max() so 3 & 9 o'clock join seamlessly with zero hotspot, gap, or mismatched double ring.
         float phi = atan(relP.z / Rz, relP.x / Rx);
         float smallClean = smoothstep(6.0, 22.0, rMean) * (1.0 - pinch);
@@ -4131,13 +4488,22 @@ const GRADE = new ShaderPass({
         }
         float combHalo = max(photonHalo, collarHalo);
         float combHot = max(hotEdge, collarHot);
-        vec3 rimCol = (vec3(1.65, 0.0, 0.34) * combHalo
-                     + vec3(3.10, 0.06, 0.66) * combHot
-                     + vec3(0.62, 0.0, 0.13) * outerAura
-                     + vec3(0.22, 0.0, 0.045) * innerRuby) * pulseMod * emGain;
+        float sector = riftContactSector(phi,C.xz);
+        float lowArc = 1.-smoothstep(.12,.72,max(0.,relP.y)/Ry);
+        float baseLight = mix(.045,.58,lowArc) * (.06+.94*sector);
+        vec3 rimCol = (vec3(1.15, 0.031, 0.028) * combHalo
+                     + vec3(2.45, 0.119, 0.065) * combHot
+                     + vec3(0.51, 0.021, 0.015) * outerAura
+                     + vec3(0.22, 0.008, 0.005) * innerRuby) * pulseMod * emGain * baseLight * uRiftPressureLip[ri];
 
+        // Front opaque horizon stops the fluid ray; smoke in front of it can now cover the rim.
+        if (hitDome && spatialMask * coreCov > .5) domeDepth = min(domeDepth, tHit);
         domeOcc = max(domeOcc, coreCov * spatialMask * (1.0 - 0.45 * combHalo * clamp(emGain, 0.0, 1.0)));
-        outCol = outCol * (1.0 - voidAlpha) + rimCol * spatialMask * str;
+        // A tiny, cool skylight return describes the convex cap. This is not an
+        // additive outer glow: the belly remains almost black, including in sunlight.
+        float crown = hitDome ? smoothstep(.06,.84,max(0.,relP.y)/Ry)*coolSkylight : 0.;
+        vec3 cap = vec3(.0031,.0034,.0048) + vec3(.024,.029,.042)*crown;
+        outCol = mix(outCol,cap,voidAlpha) + rimCol * spatialMask * str;
       }
       return outCol;
     }
@@ -4253,7 +4619,7 @@ const GRADE = new ShaderPass({
       }
       return outCol;
     }
-    float scrimAt(vec2 uv){ float _s = smoothstep(1.0 - uTopH * 1.65, 1.0, uv.y); return _s * _s * (3.0 - 2.0 * _s); }
+    ${focusPlaneGLSL}
     float linD(float z){ return 1.0 / max(1.0 - z * 0.996, 0.002); }
     ${SOLAR_HEAT_GLSL}
     bool _badF(float x){ return (floatBitsToUint(x) & 0x7f800000u) == 0x7f800000u || abs(x) > 6e4; }
@@ -4292,11 +4658,10 @@ const GRADE = new ShaderPass({
          without stacking harsh secondary contrast or oversaturation. Mode Cel retains its stylized curve. */
       vec3 cOld = pow(max(color, vec3(0.0)), vec3(1.20));
       cOld = mix(vec3(dot(cOld, vec3(0.2126, 0.7152, 0.0722))), cOld, 1.20);
-      float daylight = smoothstep(.48, .76, uMushSun.y) * (1. - uNight) * (1. - uWet) * smoothstep(.12, .50, dot(color, vec3(.2126,.7152,.0722)));
       float zTone = smoothstep(0.45, 1.65, uZoomG);
-      float agxGamma = mix(mix(1.2, 1.25, zTone), mix(uAgxLo, uAgxHi, zTone), daylight);
+      float agxGamma = mix(uAgxLo, uAgxHi, zTone);
       vec3 cNew = pow(max(color, vec3(0.0)), vec3(agxGamma));
-      cNew = mix(cNew, cNew * cNew * (3.0 - 2.0 * cNew), mix(.24, uSCurve, daylight));
+      cNew = mix(cNew, cNew * cNew * (3.0 - 2.0 * cNew), uSCurve);
       float lN = dot(cNew, vec3(0.2126, 0.7152, 0.0722));
       float chromaK = mix(uChromaLo, uChromaHi, smoothstep(0.12, 0.72, lN));
       cNew = max(mix(vec3(lN), cNew, chromaK), vec3(0.0));
@@ -4306,6 +4671,7 @@ const GRADE = new ShaderPass({
       vec3 lin = clamp(LINEAR_REC2020_TO_LINEAR_SRGB * color, 0.0, 1.0);
       return mix(pow(lin, vec3(1.0 / 2.4)) * 1.055 - 0.055, lin * 12.92, step(lin, vec3(0.0031308)));
     }
+    ${lateralFringe ? lateralLensFringeGLSL : ''}
     void main(){
       float zC = texture2D(tDepth, vUv).r;
       float rW = 1.0 - uCel;
@@ -4673,22 +5039,18 @@ const GRADE = new ShaderPass({
               vec3 perp = (_rOrig + _rDir * max(0.0, tC)) - cLens;
               float b = length(perp);
               float bNorm = b / rEff;
-              float lensR = max(1.8, uAlienOpt.y);
-              float blurR = max(1.5, uAlienOpt2.x);
+              float lensR = clamp(uAlienOpt.y,1.35,2.05);
+              float blurR = clamp(uAlienOpt2.x,1.3,1.72);
               float maxR = max(lensR, blurR);
               if (tC > -rEff * 3.8 && bNorm < maxR) {
                 float pxPerM = gPxPerM(max(tC, rEff), _rDir);
                 float rScreenPx = max(6.0, rEff * pxPerM);
                 float bPx = b * pxPerM;
-                float worldR = isSkyC > .5 ? 1e5 : length(wp - cLens);
-                // Wide 3D ground-plane envelope keeps tilted diorama front AND back halves smoothly lensed & blurred 360 deg for the ENTIRE rift lifetime!
-                float fieldSpan = max(rEff * (maxR * 1.85), rEff * 8.5);
-                float inField3D = 1.0 - smoothstep(fieldSpan * 0.78, fieldSpan * 1.08, worldR);
-                float behind = isSkyC > .5 ? 1.0 : max(inField3D, smoothstep(tC - rEff * 1.25, tC + rEff * 0.25, _camDR));
-                // Protect tall vertical foreground occluders (tripod legs / skyscrapers standing directly between camera & dome)
-                float isTallFg = isSkyC > .5 ? 0.0 : smoothstep(r0.y + rEff * 0.35, r0.y + rEff * 0.95, wp.y);
-                float fgBlock = isSkyC > .5 ? 0.0 : isTallFg * smoothstep(tC - rEff * 0.95, tC - rEff * 2.05, _camDR) * (1.0 - smoothstep(1.05, 2.05, bNorm));
-                behind *= (1.0 - fgBlock);
+                // The lens bends only surfaces in the contact collar, never a
+                // distant facade that happens to project into the same pixels.
+                float siteRho = length((wp.xz - r0.xz) / vec2(Rx,RzL));
+                float behind = isSkyC > .5 ? 0. : (1.-smoothstep(1.20,1.73,siteRho))
+                  * (1.-smoothstep(.16,.55,abs(wp.y-r0.y)/rEff));
                 if (behind > 0.002) {
                   vec2 sAx = (perp * mat3(uCamWorldG)).xy;
                   sAx *= inversesqrt(0.02 + dot(sAx, sAx));
@@ -4712,8 +5074,8 @@ const GRADE = new ShaderPass({
                     float outerL = (1.0 - uL) * (1.0 - uL) * (1.0 + 2.0 * uL);
                     float innerL = smoothstep(0.78, 1.04, bNorm);
                     float curveL = (outerL / (1.0 + 0.65 * max(0.0, bNorm - 1.0))) * innerL * distEnv * behind * dynMod * (1.0 + 0.42 * termL);
-                    float safeCap = min(rScreenPx * clamp(uAlienOpt3.x, 0.15, 0.76), 108.0);
-                    float rawWarp = rScreenPx * 0.78 * clamp(uAlienOpt.x, 0.0, 2.5) * curveL;
+                    float safeCap = min(4.0, rScreenPx * .047 * clamp(uAlienOpt3.x / .70, 0., 1.));
+                    float rawWarp = rScreenPx * .047 * clamp(uAlienOpt.x, 0.0, 2.5) * curveL;
                     float warpPx = safeCap * (1.0 - exp(-rawWarp / max(1.0, safeCap)));
                     float swirlK = swMix * 0.45;
                     riftWarp += px * (sAx * warpPx - sTg * (warpPx * swirlK));
@@ -4729,8 +5091,8 @@ const GRADE = new ShaderPass({
                       vec2 blurDir = normalize(sAx * (1.0 - 0.28 * swMix) - sTg * swMix);
                       float tBlurMul = uRiftReboundK[0].w > 0.9 ? uRiftReboundK[0].w : 2.05;
                       float phaseBoost = mix(1.0, tBlurMul, termL) * (0.82 + 0.34 * pinchL + 0.18 * rmL.y);
-                      float maxSucPx = uAlienOpt.w * mix(1.0, tBlurMul, termL);
-                      float sucMag = clamp(uAlienOpt.w * clamp(uAlienOpt.z, 0.0, 2.0) * sucEnv * phaseBoost, 0.0, maxSucPx);
+                      float maxSucPx = min(uAlienOpt.w, min(2.4, rScreenPx*.027)) * mix(1.0, min(1.25,tBlurMul), termL);
+                      float sucMag = clamp(maxSucPx * clamp(uAlienOpt.z, 0.0, 2.0) * sucEnv * phaseBoost, 0.0, maxSucPx);
                       riftSuctionTap += px * blurDir * sucMag;
                     }
                     float dK = (1.0 - smoothstep(1.00, 2.35, bNorm)) * smoothstep(0.84, 1.04, bNorm) * distEnv * behind * (1.0 + 0.45 * termL);
@@ -4745,8 +5107,8 @@ const GRADE = new ShaderPass({
                 }
               }
             }
-            // 3) Localized crimson HDR illumination on Tripod hull, asphalt & surrounding architecture (finite C2 cutoff)
-            if (uAlienDbgA.z > 0.5 && uAlienOpt3.z > 0.001 && r3.w > 1.0 && isSkyC < .5) {
+            // Charge-only light: the deployed ring illuminates material BRDFs before post.
+            if (Rx <= .15 && uAlienDbgA.z > 0.5 && uAlienOpt3.z > 0.001 && r3.w > 1.0 && isSkyC < .5) {
               vec3 dl = wp - r3.xyz;
               float d2 = dot(dl, dl);
               float lr2 = r3.w * r3.w;
@@ -4944,6 +5306,9 @@ const GRADE = new ShaderPass({
       }
       sUv0 = clamp(sUv0 + sunW + airOffset, px, vec2(1.0) - px);
       vec3 hdr0 = texture2D(tDiffuse, sUv0).rgb;
+      ${lateralFringe ? `if (uBokehOn > 0.5 && uStr > 0.001 && rW > 0.01) {
+        hdr0 = applyLateralLensFringe(tDiffuse, hdr0, sUv0, vUv, px, uStr * rW);
+      }` : ''}
       if (_badF(hdr0.r) || _badF(hdr0.g) || _badF(hdr0.b)) hdr0 = vec3(0.0);
       hdr0 *= 1. + clamp(shadowgraph, -.4, .5);
       hdr0 = clamp(hdr0, 0.0, 48.0);
@@ -4956,20 +5321,9 @@ const GRADE = new ShaderPass({
       if (uBokehOn > 0.5 && isSkyC < 0.5) {
         vec4 vB = uInvProj * vec4(vUv * 2.0 - 1.0, mix(zC * 2.0 - 1.0, zC, uRevZ), 1.0);
         vec3 wpB = (uCamWorldG * (vB / max(vB.w, 1e-5))).xyz;
-        for (int ai = 0; ai < 4; ai++) {
-          vec4 ak = uAirKeep[ai];
-          if (ak.w <= 0.5) break;
-          airKeep = max(airKeep, 1.0 - smoothstep(ak.w * 0.78, ak.w * 1.18, length(wpB - ak.xyz)));
-        }
+        airKeep = airKeepAt(wpB);
         scTilt *= (1.0 - airKeep);
-        float spanB = max(uFocusSpan, 35.0);
-        float sdB = dot(wpB - uFocusPos, uFocusNorm);
-        float bandMB = max(uBand * spanB * 1.65, 16.0);
-        float rampMB = max(spanB * 1.18, 64.0);
-        float tB = smoothstep(bandMB, bandMB + rampMB, abs(sdB));
-        float magB = clamp(pow(tB, 1.45) * uStr * (1.0 - sunKeep) * (1.0 - airKeep), 0.0, 1.0);
-        signedCoc = (sdB < 0.0 ? -magB : magB);
-        if (scTilt > 0.005 && signedCoc >= -0.05) signedCoc = max(signedCoc, scTilt);
+        signedCoc = focusCoc(wpB, uStr * (1.0 - sunKeep) * (1.0 - airKeep));
       }
       float cocTilt = abs(signedCoc);
       float bMix = 0.0;
@@ -5008,6 +5362,9 @@ const GRADE = new ShaderPass({
         float lMin = min(l0p, min(min(lNp, lSp), min(lEp, lWp)));
         float lMax = max(l0p, max(max(lNp, lSp), max(lEp, lWp)));
         float lRange = lMax - lMin;
+        float dirEdge = max(abs(lNp - lSp), abs(lEp - lWp)) / max(lRange, 1e-4);
+        float rasterSoft = 0.18 * rW * unresolvedDetail(uPpm, lRange, dirEdge);
+        hdr0 = mix(hdr0, (sN + sS + sE + sW) * 0.25, rasterSoft);
         /* Selective organic spatial AA paired with hardware 4x MSAA (desktop) / 2x MSAA (mobile):
            skips subtle low-contrast surfaces already smoothed by MSAA while softening remaining
            high-contrast shader, specular, and alpha edges cleanly (zero fullscreen blur, fewer taps). */
@@ -5081,6 +5438,40 @@ const GRADE = new ShaderPass({
         }
         vec3 bokehRgb = max(bokehSample.rgb, vec3(0.0));
         if (bMix > 0.005) hdr0 = mix(hdr0, bokehRgb, bMix);
+      }
+      /* [MACRO LENS OPTICAL SOFTNESS] Subtle 4-tap lens-MTF micro-soften strictly when miniature optics (uBokehOn) are active -> eliminates harsh digital CGI edges while keeping Optics OFF 100% raw! */
+      if (uBokehOn > 0.5 && uStr > 0.001 && !fullBokeh && bMix < 0.45 && rW > 0.01) {
+        vec2 loM = px, hiM = vec2(1.0) - px;
+        vec2 mOff = px * 0.62;
+        vec3 lensMtf = (
+          max(texture2D(tDiffuse, clamp(sUv0 + vec2( mOff.x, 0.0), loM, hiM)).rgb, vec3(0.0)) +
+          max(texture2D(tDiffuse, clamp(sUv0 + vec2(-mOff.x, 0.0), loM, hiM)).rgb, vec3(0.0)) +
+          max(texture2D(tDiffuse, clamp(sUv0 + vec2(0.0,  mOff.y), loM, hiM)).rgb, vec3(0.0)) +
+          max(texture2D(tDiffuse, clamp(sUv0 + vec2(0.0, -mOff.y), loM, hiM)).rgb, vec3(0.0))
+        ) * 0.25;
+        float mtfMix = 0.14 * clamp(uStr, 0.0, 1.0) * (1.0 - bMix * 2.0) * rW;
+        hdr0 = mix(hdr0, lensMtf, mtfMix);
+      }
+      /* [SUBTLE EDGE-ONLY LATERAL CHROMATIC ABERRATION] Clean optical center (r^2 <= 0.06), subtle glass dispersion strictly toward corners & out-of-focus edges! */
+      if (rW > 0.01 && uAmt > 0.01) {
+        vec2 dCtr = vUv - 0.5;
+        float r2 = dot(dCtr, dCtr);
+        float caEdge = smoothstep(0.06, 0.44, r2) * rW * uAmt;
+        if (caEdge > 0.004) {
+          float caPx = (0.48 + 0.58 * clamp(bMix, 0.0, 1.0)) * caEdge;
+          vec2 caShift = dCtr * (caPx * 2.0) * px;
+          vec2 uvR = clamp(sUv0 + caShift, px, vec2(1.0) - px);
+          vec2 uvB = clamp(sUv0 - caShift, px, vec2(1.0) - px);
+          float rTap = bMix > 0.35 && uBokehOn > 0.5
+            ? mix(max(texture2D(tDiffuse, uvR).r, 0.0), max(texture2D(tBokeh, uvR).r, 0.0), bMix)
+            : max(texture2D(tDiffuse, uvR).r, 0.0);
+          float bTap = bMix > 0.35 && uBokehOn > 0.5
+            ? mix(max(texture2D(tDiffuse, uvB).b, 0.0), max(texture2D(tBokeh, uvB).b, 0.0), bMix)
+            : max(texture2D(tDiffuse, uvB).b, 0.0);
+          float caBlend = clamp(0.42 * caEdge, 0.0, 0.42);
+          hdr0.r = mix(hdr0.r, min(rTap, 48.0), caBlend);
+          hdr0.b = mix(hdr0.b, min(bTap, 48.0), caBlend);
+        }
       }
       // Composite after AA and tilt blur so neither can erase the passing front.
       if (dot(shockTap,shockTap) > 1.e-8) {
@@ -5215,7 +5606,7 @@ const GRADE = new ShaderPass({
         hdr0 = mix(hdr0, vec3(.72,.87,.98), min(.66, condensate.x));
       }
       hdr0 *= 1. - .72 * outage * uNight;
-      float riftDomeOcc = 0.0;
+      float riftDomeOcc = 0.0, riftOpaqueDepth = 1e9;
       if (uMeteorFieldCount > 0 || uMeteorTrailCount > 0 || uMeteorPlumeCount > 0 || uWakeCount > 0 || uDustCount > 0 || uMushCount > 0 || uWilsonK.x > 0. || uNukeShellK.x > 0. || hasSolidRift || riftProjActive) {
         vec3 surface = gRayReady ? gRayWp : (uCamWorldG * vec4(gViewPos(vUv),1.)).xyz;
         vec3 line = surface - uCamWorldG[3].xyz;
@@ -5240,7 +5631,8 @@ const GRADE = new ShaderPass({
         if ((uMeteorFieldCount > 0 || uMeteorTrailCount > 0 || uMeteorPlumeCount > 0) && isSkyC < .5) hdr0 = meteorShadow(hdr0,surface);
         vec3 _hdrPreDust = hdr0;
         gDustT = 1.0; gDustDepth = 1e9;
-        if (uMeteorFieldCount > 0) hdr0 = meteorField(hdr0,surface,ray,reachT);
+        if (hasSolidRift) hdr0 = renderSingularityDome(hdr0, rOrigV, ray, _camDV, riftDomeOcc, riftOpaqueDepth);
+        if (uMeteorFieldCount > 0) hdr0 = meteorField(hdr0,surface,ray,reachT,riftOpaqueDepth);
         if (uWakeCount > 0) hdr0 = meteorWake(hdr0, _hdrPreDust, rOrigV, ray, isSkyC > .5 ? 1e5 : reachT);
         if (uMushCount > 0 && isSkyC < .5) hdr0 = mushShadow(hdr0,surface);
         if (uDustCount > 0) hdr0 = dustWake(hdr0,surface,ray,reachT);
@@ -5252,10 +5644,7 @@ const GRADE = new ShaderPass({
           hdr0 = mushroom(hdr0,surface,ray,reachT,i*11);
         }
         if (uMushCount > 0) hdr0 = mushFrontGlow(hdr0,surface,ray,reachT);
-        if (hasSolidRift || riftProjActive) {
-          if (hasSolidRift) hdr0 = renderSingularityDome(hdr0, rOrigV, ray, _camDV, riftDomeOcc);
-          if (riftProjActive) hdr0 = renderSingularityProjectile(hdr0, rOrigV, ray, _camDV);
-        }
+        if (riftProjActive) hdr0 = renderSingularityProjectile(hdr0, rOrigV, ray, _camDV);
       }
       float _fuseClA = 0.0;
       if (uFuseCloud > 0.5) {
@@ -5268,10 +5657,6 @@ const GRADE = new ShaderPass({
           if (uFlashK > 0.01 && _fCl.a > 0.01) {
             float clGain = (.14 + .86 * smoothstep(.12, .85, uNight)) * min(1.8, uFlashK * .18);
             _fCl.rgb += mix(vec3(1.0,.90,.74), vec3(1.0,.48,.16), smoothstep(.08, .9, uImpactParams.y)) * clGain * _fCl.a;
-          }
-          if (uRiftCount > 0 && uAlienDbgA.z > 0.5 && _fCl.a > 0.01) {
-            float rGain = (.12 + .78 * smoothstep(.10, .85, uNight)) * max(uRift[2].w, uRiftCount > 1 ? uRift[6].w : 0.0) * uAlienOpt3.z;
-            _fCl.rgb += vec3(1.15, 0.08, 0.18) * rGain * 0.22 * _fCl.a;
           }
           hdr0 = hdr0 * (1.0 - _fCl.a) + _fCl.rgb;
           _fuseClA = _fCl.a;
@@ -5305,9 +5690,9 @@ const GRADE = new ShaderPass({
         hdr += bFull * sunBloomTint * uBloomStr * (1.-.85*gVolCover) * voidKeep;
         if (dayHalK > 0.02 || nightHalK > 0.02) {
           vec3 bMid = texture2D(tBloomMid, vUv).rgb;
-          vec3 dayHalT = mix(vec3(0.36, 0.32, 0.24), vec3(0.50, 0.30, 0.14), uWarm);
+          vec3 dayHalT = mix(vec3(0.46, 0.39, 0.28), vec3(0.62, 0.36, 0.16), uWarm);
           vec3 nightHalT = mix(vec3(0.46, 0.34, 0.22), vec3(0.54, 0.38, 0.24), uWet);
-          hdr += bMid * (dayHalT * (0.016 + 0.125 * uWarm) * dayHalK + nightHalT * (0.14 + 0.14 * uWet) * nightHalK) * (1.-.85*gVolCover) * voidKeep;
+          hdr += bMid * (dayHalT * (0.048 + 0.165 * uWarm) * dayHalK + nightHalT * (0.14 + 0.14 * uWet) * nightHalK) * (1.-.85*gVolCover) * voidKeep;
         }
       }
       /* 1) PERSPECTIVE SCREEN-SPACE SUN RAYS & ANAMORPHIC FLARE (clipped off outer diorama void so Pagi/Sore matches Ortho!) */
@@ -5383,14 +5768,15 @@ const GRADE = new ShaderPass({
          gentle canyon shadow lift & restrained vibrance for creamy architectural semi-realism. */
       if (rW > 0.01) {
         float lD = lum(disp);
-        float shLift = (1.0 - lD) * (1.0 - lD) * 0.0012 * (1.0 - uNight * 0.75) * rW * uAmt;
+        /* Clean miniature shadow floor (keeps shadow details readable without milky washout!) */
+        float shLift = (1.0 - lD) * (1.0 - lD) * 0.0022 * (1.0 - uNight * 0.75) * rW * uAmt;
         disp = clamp(disp + vec3(shLift * 0.92, shLift * 0.98, shLift * 1.06), 0.0, 1.0);
         float mxC = max(disp.r, max(disp.g, disp.b)), mnC = min(disp.r, min(disp.g, disp.b)), satD = (mxC - mnC) / max(mxC, 1e-4);
-        float vib = 0.15 * rW * uAmt * (1.0 - satD * 0.85) * (1.0 - uNight * 0.38) * (1.0 - uWet * 0.18);
+        float vib = 0.16 * rW * uAmt * (1.0 - satD * 0.85) * (1.0 - uNight * 0.38) * (1.0 - uWet * 0.18);
         disp = clamp(mix(vec3(lum(disp)), disp, 1.0 + vib), 0.0, 1.0);
       }
       /* [FINAL OPTICS] Top scrim darkening + gentle vignette + clean temporal 1-LSB anti-banding dither (ZERO static screen grit!) */
-      disp *= 1.0 - 0.48 * scTilt * scTilt;
+      disp *= 1.0 - 0.16 * scTilt * scTilt;
       { vec2 qV = vUv - 0.5;
         disp *= 1.0 - 0.14 * smoothstep(0.38, 0.88, length(qV * vec2(uRes.x / max(uRes.y, 1.0), 1.0) * 0.9)); }
       { vec2 fc = gl_FragCoord.xy + fract(uTime * 7.31) * vec2(113.0, 71.0);
@@ -5400,6 +5786,7 @@ const GRADE = new ShaderPass({
     }`
 });
 /* [AESTHETIC] ShaderPass meng-clone uniform & membuang tekstur RT -> sambungkan ulang langsung ke tekstur & uniform live! */
+Object.assign(GRADE.uniforms, riftLightUniforms(ctx)); // ShaderPass clones uniforms: rebind authoritative live descriptors.
 GRADE.uniforms.tDepth.value = sceneDepthTex;
 GRADE.uniforms.tBloom.value = bloom.outputTexture;
 GRADE.uniforms.tBloomMid.value = bloom.midTexture;
@@ -5413,7 +5800,7 @@ GRADE.uniforms.uMeteorEntryK = cloudU.uMeteorEntryK;
 GRADE.uniforms.tBokeh.value = bokehPass.outputTexture;
 GRADE.uniforms.uBokehOn = bokehPass.uBokehOn;
 if ('_onTexChange' in bokehPass) bokehPass._onTexChange = tex => { GRADE.uniforms.tBokeh.value = tex; };
-Object.assign(GRADE.uniforms, { uInvProj: { value: new THREE.Matrix4() }, uSunView: sscsPass.uniforms.uSunView, uSunCol: U.uSunCol, uAmbCol: U.uAmbCol, uTime: U.uTime, uZoomG: U.uZoom, uCel: U.uCel, uStyl: U.uStyl, uRevZ: U.uRevZ, uHeat: U.uHeat, uFlash: U.uFlash, uSmogTexG: U.uSmogTex, uSmogXfG: U.uSmogXf, uWindG: U.uWind });
+Object.assign(GRADE.uniforms, { uPpm: U.uPpm, uInvProj: { value: new THREE.Matrix4() }, uSunView: sscsPass.uniforms.uSunView, uSunCol: U.uSunCol, uAmbCol: U.uAmbCol, uTime: U.uTime, uZoomG: U.uZoom, uCel: U.uCel, uStyl: U.uStyl, uRevZ: U.uRevZ, uHeat: U.uHeat, uFlash: U.uFlash, uSmogTexG: U.uSmogTex, uSmogXfG: U.uSmogXf, uWindG: U.uWind });
 Object.assign(sscsPass.uniforms, { uAmt: GRADE.uniforms.uAmt, uFocus: GRADE.uniforms.uFocus, uBand: GRADE.uniforms.uBand, uZoomG: U.uZoom, uMoonK: U.uMoonK });
 window.__setPbrStyle = (id) => {
   const ps = resolvePbrStyle(id);

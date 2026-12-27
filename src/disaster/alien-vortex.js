@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { syncRiftLight } from './rift-light.js';
 import { rng } from './random.js';
 import { craterUniforms } from './crater-shader.js';
 import { basinUniforms } from './fountain-basins.js';
@@ -7,6 +8,13 @@ import { ALIEN_TUNING } from './alien-tuning.js';
 const MAX_GPU_RIFTS = 2;
 const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
 const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+
+// Two readable pressure beats, a dark gap and a thinner dome at handoff.
+export function riftPressurePose(t) {
+  const u = clamp(t, 0, 1);
+  const pulse = .105*smooth(1-Math.abs(u-.24)/.19) + .14*smooth(1-Math.abs(u-.68)/.21);
+  return { pulse, lip: .22 + .78*smooth(pulse/.095), radius: 1-.16*smooth(u)+pulse };
+}
 
 // Authoritative JS mirror of evalDynamicVoidSDF (crater-shader.js & pipeline.js).
 // Returns <= 0 inside the evolving event horizon, > 0 outside.
@@ -478,6 +486,7 @@ export function createAlienVortex(ctx, sim, scope) {
     // Authoritative world-space gravity attractor shared across physics, cages, fluid, debris, vehicles, trees
     rift.well = {
       id: `rift:${id}`,
+      riftId:id, captureX:rift.anchorX, captureZ:rift.anchorZ, captureR:0,
       mode: 'gravity_inward',
       implode: true,
       x: rift.x,
@@ -560,6 +569,11 @@ export function createAlienVortex(ctx, sim, scope) {
     if (!r || r.terminal || r.collapsing) return;
     r.terminal = true;
     r.terminalStart = sim.time;
+    r.terminalPressure = !(sim.terrain?.riftFlooded?.(r.id) ?? sim.terrain?.waterAt?.(r.x, r.z) ?? r.hasWater);
+    if (r.well) r.well.terminalPressure = r.terminalPressure;
+    r.terminalEntryRx = r.Rx;
+    r.terminalEntryRz = r.Rz;
+    r.terminalEntryRy = r.Ry;
     r.phase = 'TERMINAL_INFALL';
     if (r.pulsesFired < 4) { r.pulsesFired = 4; emitGravityStage(r, 4); }
   }
@@ -568,6 +582,7 @@ export function createAlienVortex(ctx, sim, scope) {
   function beginPinchOff(r) {
     if (!r || r.collapsing) return;
     r.terminal = false;
+    r.pressureLip = 1;
     r.terminalK = 1.0;
     r.collapsing = true;
     if (r.well) r.well.collapsing = true;
@@ -603,9 +618,9 @@ export function createAlienVortex(ctx, sim, scope) {
       size: spec.kind || 'colossus',
       seed: (r.seed ^ Math.imul(stage, 0x9e3779b1)) >>> 0,
       time: sim.time,
-      x: r.x,
+      x: crater ? r.anchorX : r.x,
       y: r.groundY,
-      z: r.z,
+      z: crater ? r.anchorZ : r.z,
       vx: 0,
       vy: 0,
       vz: 0,
@@ -619,12 +634,15 @@ export function createAlienVortex(ctx, sim, scope) {
       crater,
       depth,
       domeRx: r.targetRx,
+      captureR: Math.min(reach,r.well.clearR),
+      captureX: r.anchorX, captureZ: r.anchorZ,
       reach,
       outer: Math.min(spec.outer || reach * 1.2, reach * 1.25),
       speed: 2200,
       strength,
       radius: Math.max(4, (crater || r.targetRx) * 0.55),
     };
+    if(ALIEN_TUNING.dbgClip>.5) r.well.captureR=Math.max(r.well.captureR,e.captureR);
     sim.applyAlienGravityStage?.(e);
   }
 
@@ -659,11 +677,11 @@ export function createAlienVortex(ctx, sim, scope) {
       r.wavePhase += dt * (2.6 + 1.4 * r.strength + 1.8 * r.gulpEnv) * r.spinSign;
 
       if (!r.collapsing) {
-        let goalRx, goalRy, goalRz, goalRingR, goalDimple, kRx, cRx, kRy, cRy;
+        let goalRx, goalRy, goalRz, goalRingR, goalDimple, kRx, cRx, kRy, cRy, pressurePose, terminalReady = false;
         const sOff = (r.seed & 1023) * 0.017;
         // Subtle damped Lissajous lateral drift locked coherently to the terrain surface
         const driftEnv = smooth(clamp((r.age - contactDur) / Math.max(0.15, formDur), 0, 1));
-        const driftMag = r.targetRx * 0.095 * driftEnv;
+        const driftMag = Math.min(1.1, r.targetRx * .018) * driftEnv;
         const dX = Math.sin(r.age * 2.38 + sOff) * driftMag;
         const dZ = Math.cos(r.age * 3.82 - sOff * 0.7) * driftMag * 0.85;
         r.x = r.anchorX + dX;
@@ -708,7 +726,7 @@ export function createAlienVortex(ctx, sim, scope) {
         } else if (r.terminal) {
           // PHASE 02 — TERMINAL_INFALL: dome stays taut (subtle 10% tightening), pull & suction blur surge dramatically, rebound stays strictly 0!
           r.phase = 'TERMINAL_INFALL';
-          const termDur = Math.max(0.10, ALIEN_TUNING.terminalDur ?? 0.24);
+          const termDur = Math.max(r.terminalPressure ? .60 : .10, ALIEN_TUNING.terminalDur ?? .24);
           const tu = clamp((sim.time - r.terminalStart) / termDur, 0, 1);
           r.terminalK = smooth(tu);
           const taut = 1.0 - 0.16 * r.terminalK;
@@ -724,7 +742,12 @@ export function createAlienVortex(ctx, sim, scope) {
           r.strength = 1.0;
           r.distortionEnv = 1.0 + 0.35 * r.terminalK;
           r.waveAmp = clamp(0.036 + 0.024 * r.terminalK, 0.02, 0.068);
-          if (tu >= 1) beginPinchOff(r);
+          if (r.terminalPressure) {
+            pressurePose = riftPressurePose(tu);
+            r.pressureLip = pressurePose.lip;
+          }
+          terminalReady = tu >= 1;
+          if (terminalReady && !r.terminalPressure) beginPinchOff(r);
         } else {
           // PHASE 01 — ACTIVE_ACCRETION: objects pull straight inward and vanish on contact (no orbiting or pile-up)
           r.phase = 'ACTIVE_ACCRETION';
@@ -756,6 +779,12 @@ export function createAlienVortex(ctx, sim, scope) {
         r.ringOuterR = Math.max(Math.max(r.Rx, r.Rz) * 1.25, r.ringOuterR + r.ringVel * dt);
         r.dimple += (goalDimple - r.dimple) * Math.min(1, dt * 7.5);
         r.collapsePinch = 0;
+        if (pressurePose) {
+          r.Rx = Math.max(.35,r.terminalEntryRx*pressurePose.radius);
+          r.Rz = Math.max(.35,r.terminalEntryRz*pressurePose.radius);
+          r.Ry = Math.max(.30,r.terminalEntryRy*(1-.08*r.terminalK+1.18*pressurePose.pulse));
+          if (terminalReady) beginPinchOff(r);
+        }
 
         r.metrics.peakRx = Math.max(r.metrics.peakRx, r.Rx);
         r.metrics.peakRy = Math.max(r.metrics.peakRy, r.Ry);
@@ -803,17 +832,21 @@ export function createAlienVortex(ctx, sim, scope) {
           r.well.strength = 0;
           const wi = sim.gravityWells?.indexOf(r.well) ?? -1;
           if (wi >= 0) sim.gravityWells.splice(wi, 1);
+          const settleOnly = !(sim.terrain?.riftFlooded?.(r.id) ?? sim.terrain?.waterAt?.(r.x, r.z) ?? r.hasWater);
+          const pressureRelease = settleOnly && r.terminalPressure === true;
           if (ALIEN_TUNING.dbgClip > 0.5 && ALIEN_TUNING.dbgAttraction > 0.5) {
             sim.onRiftPinchOff?.({
               id: r.id, x: r.anchorX, y: r.groundY, z: r.anchorZ,
               Rx: r.targetRx, Ry: r.targetRy, crater: r.spec.crater || 0,
               reach: (r.spec.reach || 210) * 0.72, clearR: r.well.clearR || Math.max((r.spec.crater || 24) * 1.4, r.targetRx * 2.8),
-              strength: r.spec.power || 1, seed: r.seed,
+              strength: r.spec.power || 1, seed: r.seed, pressureRelease,
             });
           }
 
-          // PHASE 04 — IMMEDIATE_VOLUMETRIC_REBOUND -> PHASE 05 TURBULENT_AFTERMATH (strictly after pinch-off, ZERO fluid reset!)
+          // The dry shove releases the current slot's air only, with no
+          // outward hazard, extra emitter, camera warp or water retune.
           const reboundEvent = {
+            settleOnly, pressureRelease,
             id: r.id,
             phase: 'IMMEDIATE_VOLUMETRIC_REBOUND',
             x: r.x,
@@ -826,7 +859,7 @@ export function createAlienVortex(ctx, sim, scope) {
             born: sim.time,
             age: 0,
             dur: Math.max(0.12, ALIEN_TUNING.reboundDur || 0.48),
-            relaxLife: Math.max(3.0, ALIEN_TUNING.relaxLife || 38.0),
+            relaxLife: settleOnly ? 8.5 : Math.max(3.0, ALIEN_TUNING.relaxLife || 38.0),
             strength: Math.max(0, ALIEN_TUNING.reboundStrength ?? 4.40),
             radiusMul: Math.max(1.2, ALIEN_TUNING.reboundRadiusMul || 3.2),
           };
@@ -836,8 +869,8 @@ export function createAlienVortex(ctx, sim, scope) {
           else sim.effects?.stopAlienFluid?.(r.id);
           sim.optics?.addTremor?.({
             x: r.x, y: r.groundY, z: r.z,
-            amp: 0.015 * Math.min(1.5, reboundEvent.strength),
-            hz: 6.5, dur: 0.75, reach: 650 + r.targetRx * 8, kind: 'vacuum', delay: 0,
+            amp: (settleOnly ? 0.0035 : 0.015) * Math.min(1.5, reboundEvent.strength),
+            hz: 6.5, dur: settleOnly ? .36 : .75, reach: settleOnly ? r.targetRx * 2.2 : 650 + r.targetRx * 8, kind: 'vacuum', delay: 0,
           });
 
           r.unsubHazard?.();
@@ -877,6 +910,7 @@ export function createAlienVortex(ctx, sim, scope) {
   }
 
   function render() {
+    syncRiftLight(ctx, rifts, ALIEN_TUNING);
     visual?.sync(sim.time, rifts);
   }
 
@@ -902,6 +936,7 @@ export function createAlienVortex(ctx, sim, scope) {
     if (sim.gravityWells) sim.gravityWells.length = 0;
     lastVoidCount = -1;
     syncVoidUniforms();
+    syncRiftLight(ctx, rifts, ALIEN_TUNING);
     visual?.sync(0, rifts);
   }
 

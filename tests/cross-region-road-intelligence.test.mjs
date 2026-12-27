@@ -310,3 +310,23 @@ test('3. Source contracts lock zero new patch() keys for vehMacroMesh, anti-zipp
   assert.ok(trafficSrc.includes('turnChord < 64.0'), '_assignTurnArc must cover wide Jakarta divided intersections up to 64 m');
   assert.ok(trafficSrc.includes('if (tkL === TURN_LEFT) return 0;'), 'LHT curb-to-curb left turn lane mapping must be locked');
 });
+
+test('off-camera car stops for an occupied stripe on its road and releases after the citizen clears it',async(t)=>{
+  const ctx=await bootFullJakartaTraffic(t,-3100,0),tick=()=>{
+    ctx.state.simT+=.05;ctx.stepTraffic(.05);
+  };
+  for(let i=0;i<32;i++)tick();
+  const v=ctx.VEH.find(v=>v.type==='car'&&!v.portal&&!v._wreck&&!v._turnArc&&v.e&&!v.e._vis&&
+    !v.e.light&&!v.e.isToll&&!v.e.cfdClosed&&!v.e.jpls?.length&&v.s>3&&v.e.pl.L-v.s>40&&
+    Math.hypot(v.e.midX+3100,v.e.midZ)>2600&&
+    !v.e.veh.some(l=>l.some(o=>o!==v&&o.s>v.s-4&&o.s<v.s+32)));
+  assert.ok(v,'camera-independent physical vehicle fixture');
+  const e=v.e,start=v.s, anchor={activePeds:1,w:3.2};
+  e.xws=[{s:start+12,xw:anchor}];v.v=6;
+  const stop=start+12-1.6-.9-2.38;
+  for(let i=0;i<140;i++){tick();assert.equal(v.e,e);assert.ok(v.s<=stop+.02,'must never cross before release');}
+  assert.ok(!e._vis&&v.s>start+3&&v.v<.45,'actually approached and held off-camera');
+  const before=v.s;anchor.activePeds=0;
+  for(let i=0;i<60;i++)tick();
+  assert.ok(v.s>before+1||v.e!==e,'moves again without moving camera');
+});

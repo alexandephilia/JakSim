@@ -135,20 +135,40 @@ export const INFERRED_TYP = Object.freeze({
   KANOPI: 11,
   ANCILLARY: 12,
   HELD: 13,
+  INDUSTRI: 14,
 });
 
 export const INFERRED_TYP_NAME = Object.freeze([
   '', 'kampung', 'rumah', 'rumah', 'ruko', 'komersial',
   'kantor', 'apartemen', 'hotel', 'institusi', 'stasiun', 'kanopi',
-  'ancillary', 'held',
+  'ancillary', 'held', 'industri',
 ]);
 
 export const INFERRED_TYP_LABEL = Object.freeze([
   'Bangunan', 'Rumah kampung', 'Rumah hunian', 'Rumah vila / pekarangan', 'Ruko / rumah toko',
   'Bangunan komersial', 'Perkantoran', 'Apartemen / hunian bertingkat', 'Hotel',
   'Institusi / fasilitas umum', 'Stasiun', 'Atap / kanopi',
-  'Struktur / fungsi belum pasti', 'Ditahan untuk pemeriksaan',
+  'Struktur / fungsi belum pasti', 'Ditahan untuk pemeriksaan', 'Bangunan industri',
 ]);
+
+// Exact source tags: neither a nearby tenant nor "house" inside "warehouse"
+// may change the use of a mapped shell. Subzone still describes the parcel.
+export function explicitNonResidentialType(t) {
+  switch (t) {
+    case 'warehouse': case 'industrial': case 'factory': case 'hangar': case 'storage_tank':
+      return 'industri';
+    case 'museum': case 'sports_hall': case 'sports_centre': case 'grandstand':
+    case 'fire_station': case 'police': case 'police_station': case 'temple':
+      return 'institusi';
+    case 'pumping_station': case 'power_substation': case 'substation':
+      return 'ancillary';
+    default: return '';
+  }
+}
+
+export function isResidentialShellTag(t) {
+  return /^(?:house|residential|detached|semidetached(?:_house)?|terrace|townhouse|villa|bungalow)$/.test(t);
+}
 
 /** Urban-graph inferred landuse / zoning class enum (packed in JKP5 byte 37). */
 export const INFERRED_LU = Object.freeze({
@@ -373,7 +393,7 @@ export function classifyOvertureCategory(cat = '', cls = '', name = '', brand = 
   } else if (/(restaurant|cafe|coffee|bakery|fast_food|bar\b|pub\b|food|retail|shop|store|salon|barber|spa\b|gym|fitness|auto|car_|motorcycle|laundry|print|hardware|electronics|clothing|furniture|book|florist|pet_|travel|cinema|entertainment)/.test(c)) {
     typ = INFERRED_TYP.KOMERSIAL;
     lu = INFERRED_LU.COM_STRIP;
-  } else if (/(house|residential|detached|terrace|villa|bungalow)/.test(bCls)) {
+  } else if (isResidentialShellTag(bCls)) {
     typ = INFERRED_TYP.RUMAH;
     lu = INFERRED_LU.RES_SUBURBAN;
   } else if (/(industrial|warehouse|factory|storage)/.test(bCls) || /(industrial|warehouse|factory|manufacturing)/.test(c)) {

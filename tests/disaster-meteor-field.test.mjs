@@ -99,9 +99,8 @@ test('without a float-capable WebGL2 renderer the volume stands down and the spr
 
 // Opt in with a local Chrome: runs the real solver on the GPU and reads the
 // grid back. Requests are served from the repo in memory.
-test('GPU dust volume: thick rolling surge, sheared by wind, blocked by buildings, distinct per size', {
-  skip: !process.env.JAKSIM_DAMAGE_CHROME, timeout: 240000,
-}, async t => {
+const gpuOptions={skip:!process.env.JAKSIM_DAMAGE_CHROME,timeout:240000};
+async function dustFixture(t) {
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({ executablePath: process.env.JAKSIM_DAMAGE_CHROME,
     args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
@@ -149,7 +148,30 @@ test('GPU dust volume: thick rolling surge, sheared by wind, blocked by building
     const R = e.crater * .5, bowl = (x, z) => { const q = Math.hypot(x, z) / R; return q < 1 ? -e.depth * (1 - q * q) : 0; };
     const fx = createMeteorField({ renderer, GRADE: { uniforms: u }, CFG: { mobileLite: !!spec.lite }, getGroundY: bowl,
       terrain: { getBaseY: () => 0 } }, sim, scope, weather);
-    const ok = fx.start(e, spec.nuclear ? {} : createDustSheet(e));
+    let fire;
+    if(spec.fire){
+      const {firePlume}=await import('/src/disaster/fire-plume.js');
+      fire={x:0,y:0,z:0,radius:5,intensity:1,age:1,life:60,seed:.32,wx:spec.wind,wz:0,rain:0,fuelKind:spec.fire};
+      firePlume(fire,'timber');
+      fx.fuel([fire]);
+      const {createVfxView,FLAME}=await import('/src/disaster/vfx-view.js');
+      const scene=new THREE.Scene(),cam=new THREE.OrthographicCamera(-10,10,14,-6,.1,100);
+      cam.position.set(0,5,28);cam.lookAt(0,5,0);cam.updateMatrixWorld();
+      const root=new THREE.Group();
+      const view=createVfxView({state:{cam},CFG:{}},root,scope,16,2);
+      scene.add(root);
+      fire.kind=FLAME;
+      view.render({...sim,projectiles:[]},1,[],[],[fire],[]);
+      const target=new THREE.WebGLRenderTarget(64,64);
+      renderer.setRenderTarget(target);
+      renderer.render(scene,cam);
+      const pixels=new Uint8Array(64*64*4);
+      renderer.readRenderTargetPixels(target,0,0,64,64,pixels);
+      renderer.setRenderTarget(null);
+      target.dispose();
+      if(!pixels.some((v,i)=>i%4===0 && v>80))throw new Error('No flame emission');
+    }
+    const ok = fire?fire.frida:fx.start(e, spec.nuclear ? {} : createDustSheet(e));
     if (spec.overlap) fx.startAlien({ id: 21, x: 0, z: 0, Rx: 38, Ry: 26, targetRx: 38, targetRy: 26,
       strength: 1, spinSign: 1, spec: { reach: 180 } });
     const out = { ok, frames: [] };
@@ -204,6 +226,7 @@ test('GPU dust volume: thick rolling surge, sheared by wind, blocked by building
     }
     for (let t = 1 / 30, f = 0; t <= spec.until + 1e-6; t += spec.dt || 1 / 30) {
       sim.time = t;
+      if(fire)fx.fuel([fire]);
       if (spec.overlap && f === 90) fx.reboundAlien({ id: 21, refRx: 38, x: 0, z: 0, strength: 4.4, seed: 11, relaxLife: 40 });
       fx.step(); fx.render();
       if (spec.at.some(a => Math.abs(a - t) < 1 / 60)) out.frames.push({ t, clock: fx.debug().clock, ...read() });
@@ -213,6 +236,26 @@ test('GPU dust volume: thick rolling surge, sheared by wind, blocked by building
     return out;
   }, spec);
 
+  return {run,errors};
+}
+
+test('GPU fire smoke: fuel changes actual soot column height in the projected grid',gpuOptions,async t=>{
+  const {run,errors}=await dustFixture(t);
+  const sample=async fire=>{
+    const result=await run({fire,size:'kecil',wind:1.2,lite:true,until:3,at:[1,3]});
+    assert.ok(result.ok);
+    const [a,b]=result.frames;
+    assert.ok(a.mass>0 && b.mass>0 && b.cy>a.cy,JSON.stringify(result.frames));
+    return b;
+  };
+  const oil=await sample('vehicle'),wood=await sample('tree');
+  t.diagnostic(JSON.stringify({oil:oil.cy,wood:wood.cy}));
+  assert.ok(wood.cy>oil.cy);
+  assert.deepEqual(errors,[]);
+});
+
+test('GPU dust volume: thick rolling surge, sheared by wind, blocked by buildings, distinct per size', gpuOptions, async t => {
+  const {run,errors}=await dustFixture(t);
   const calm = await run({ size: 'besar', wind: 0, until: 20, at: [2, 6, 20] });
   assert.ok(calm.ok, 'float render targets available');
   const [early, mid, late] = calm.frames;
@@ -250,6 +293,11 @@ test('GPU dust volume: thick rolling surge, sheared by wind, blocked by building
   // Compared at like times (18 vs 20 s): the crater smoke keeps climbing.
   assert.ok(giant[1].top > 2 * late.top && late.top > small[1].top, `tops ${small[1].top} ${late.top} ${giant[1].top}`);
 
+  assert.deepEqual(errors, []);
+});
+
+test('GPU ejecta: mobile budget, airborne curtain and transport beyond the domain',gpuOptions,async t=>{
+  const {run,errors}=await dustFixture(t);
   const lite = await run({ size: 'besar', wind: 0, until: 6, at: [6], lite: true });
   const cOn = (await run({ size: 'besar', wind: 6, until: 14, at: [4, 14] })).frames;
   const cOff = (await run({ size: 'besar', wind: 6, until: 14, at: [4, 14], tune: { curtainDust: 0 } })).frames;
@@ -265,6 +313,11 @@ test('GPU dust volume: thick rolling surge, sheared by wind, blocked by building
   const residual = (await run({ size: 'kecil', wind: 15, until: 36, at: [18, 36] })).frames;
   assert.ok(residual[1].shifts > 0 && residual[1].mass > 0 && residual[1].cx > 191.1 && residual[1].mass < residual[0].mass,
     'suspended dust crosses the original eastern edge and outlives the 24 s carrier');
+  assert.deepEqual(errors, []);
+});
+
+test('GPU dust: nuclear transport and capture of an overlapping meteor plume',gpuOptions,async t=>{
+  const {run,errors}=await dustFixture(t);
   const nuclear = (await run({ size: 'besar', nuclear: true, wind: 20, dt: 1 / 6,
     until: 130.04, at: [60 + 1 / 30, 130 + 1 / 30] })).frames;
   assert.ok(nuclear[1].shifts > 0 && nuclear[1].cx > 1184 && nuclear[1].mass < nuclear[0].mass,

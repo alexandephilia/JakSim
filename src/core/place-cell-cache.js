@@ -300,9 +300,9 @@ async function writeStore(key, u8) {
   return await new Promise((resolve) => {
     try {
       const tx = db.transaction(IDB_STORE, 'readwrite');
-      tx.objectStore(IDB_STORE).put(u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength), key);
+      tx.objectStore(IDB_STORE).put(u8.buffer, key);
       tx.oncomplete = () => resolve(true);
-      tx.onerror = () => resolve(false);
+      tx.onabort = tx.onerror = () => resolve(false);
     } catch (_) { resolve(false); }
   });
 }
@@ -343,9 +343,10 @@ export async function clearPlaceCellCache() {
  * Automatically prunes entries from previous build revisions in the background.
  */
 export function createPlaceCellCache(revision = 'v1') {
-  const revTag = sanitizeKey(revision || 'v1').slice(0, 24);
+  // The world hash comes first; truncating it to 24 dropped every site variant.
+  const revTag = sanitizeKey(revision || 'v1');
   const prefix = `p_${revTag}_`;
-  const memSaved = new Set();
+  const writing = new Map();
   let pruned = false;
 
   const makeKey = (cellKey, version, count) => `${prefix}${sanitizeKey(cellKey)}_v${version}_n${count}`;
@@ -376,6 +377,7 @@ export function createPlaceCellCache(revision = 'v1') {
   async function load(cellKey, version, count) {
     if (isCacheDisabled()) return null;
     const key = makeKey(cellKey, version, count);
+    if (writing.has(key)) await writing.get(key);
     const raw = await readStore(key);
     if (!raw) return null;
     const decoded = decodePlaceCell(raw, revTag);
@@ -383,15 +385,10 @@ export function createPlaceCellCache(revision = 'v1') {
       await deleteStore(key);
       return null;
     }
-    memSaved.add(key);
     return decoded;
   }
 
-  async function save(cellKey, version, count, payload) {
-    if (isCacheDisabled()) return false;
-    const key = makeKey(cellKey, version, count);
-    if (memSaved.has(key)) return true;
-    memSaved.add(key);
+  async function persist(key, payload) {
     try {
       const blob = encodePlaceCell(payload, revTag);
       const ok = await writeStore(key, blob);
@@ -401,9 +398,16 @@ export function createPlaceCellCache(revision = 'v1') {
       }
       return ok;
     } catch (_) {
-      memSaved.delete(key);
       return false;
     }
+  }
+
+  function save(cellKey, version, count, payload) {
+    if (isCacheDisabled()) return Promise.resolve(false);
+    const key = makeKey(cellKey, version, count);
+    // A pending write is not a hit. Share its actual result, including failure.
+    if (!writing.has(key)) writing.set(key, persist(key, payload).finally(() => writing.delete(key)));
+    return writing.get(key);
   }
 
   return { load, save, revision: revTag };

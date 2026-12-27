@@ -2,8 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { pickEvictions } from '../src/core/geo-codec.js';
-import { createGeometryColdStore } from '../src/world/geometry-cold-store.js';
+import { createGeometryColdStore, pickSpillCandidates } from '../src/world/geometry-cold-store.js';
 import { attachCpuDropOnUpload } from '../src/world/tile-stream-manager.js';
+
+test('bounded spill selection matches the largest eligible blobs and respects camera radius and ownership', () => {
+  const blob = (blobBytes, x = 500) => ({ blob: [], blobBytes, world: { center: { x, z: 100 }, radius: 15 } });
+  const eligible = Array.from({ length: 1031 }, (_, i) => blob((i * 71) % 113 + 1));
+  const blocked = ['busy', 'staged', 'spilling', 'needed', 'gpu', 'arrays', 'pinned', 'dead']
+    .map(flag => ({ ...blob(999), [flag]: true }));
+  const entries = [...blocked, blob(999, 214), ...eligible, { ...blob(999), blob: null }];
+  const sorted = eligible.slice().sort((a, b) => b.blobBytes - a.blobBytes);
+  for (const limit of [0, 1, 6, 8, 12]) {
+    const picked = pickSpillCandidates(entries, 100, 100, 100, limit);
+    assert.equal(picked.length, limit);
+    picked.forEach((e, i) => assert.strictEqual(e, sorted[i]));
+  }
+});
 
 test('worker constructor failure leaves build-field texture ownership unchanged', t => {
   const previous = globalThis.Worker; globalThis.Worker = class { constructor() { throw Error('worker blocked'); } };
@@ -69,6 +83,99 @@ test('drag prefetch never enables shader growth', t => {
   assert.equal(ctx.U.uBuildAnimOn.value,0);
 });
 
+test('regional residency respects unsafe aliases without adopting unrelated roots', t => {
+  const previous = globalThis.Worker;
+  globalThis.Worker = class { postMessage() {} terminate() {} };
+  t.after(() => { if (previous) globalThis.Worker = previous; else delete globalThis.Worker; });
+  const mesh = () => new THREE.Mesh(attachCpuDropOnUpload(new THREE.BoxGeometry()));
+  const scene = new THREE.Scene(), group = new THREE.Group();
+  const current = mesh(), other = mesh(), shared = mesh(), detached = mesh();
+  const alias = new THREE.Mesh(shared.geometry);
+  alias.userData.dyn = true;
+  group.add(current, shared, alias);
+  scene.add(other, group);
+  const store = createGeometryColdStore({ scene, state: {} });
+  t.after(() => store.dispose());
+  assert.equal(store.scan(new Set([group, detached])), 1);
+  assert.ok(store.residency(current));
+  assert.equal(store.residency(shared), undefined);
+  assert.equal(store.residency(other), undefined);
+  assert.equal(store.residency(detached), undefined);
+  assert.equal(store.scan(), 1);
+  assert.ok(store.residency(other));
+});
+
+test('desktop skyline warmup uses bounded hidden-loader batches without pinning or publishing', t => {
+  const previous = globalThis.Worker;
+  globalThis.Worker = class { postMessage() {} terminate() {} };
+  t.after(() => { if (previous) globalThis.Worker = previous; else delete globalThis.Worker; });
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera();
+  const skyline = Array.from({length: 7}, () => {
+    const mesh = new THREE.Mesh(attachCpuDropOnUpload(new THREE.BoxGeometry()));
+    mesh.visible = false;
+    mesh.userData.unit = 'bldLod2';
+    scene.add(mesh);
+    return mesh;
+  });
+  const state = { cam, presentationReady: false };
+  const ctx = {scene, state, OVERVIEW_SKYLINE: skyline};
+  const store = createGeometryColdStore(ctx, {maxStageCountPerFrame: 2});
+  t.after(() => store.dispose());
+  store.scan();
+  const uploaded = new Set();
+  ctx.uploadArchitecture = mesh => {
+    assert.ok(!uploaded.has(mesh) && !mesh.visible);
+    uploaded.add(mesh);
+    for (const attr of store.residency(mesh).attrs) attr.onUploadCallback();
+    return true;
+  };
+  store.update(1);
+  assert.equal(uploaded.size, 2);
+  store.update(2);
+  assert.equal(uploaded.size, 4);
+  state.presentationReady = true;
+  store.update(3);
+  assert.equal(uploaded.size, 4);
+  for (const mesh of uploaded) {
+    const e = store.residency(mesh);
+    assert.ok(e.gpu && !e.pinned && !mesh.visible);
+  }
+});
+
+test('loader shares its skyline limit with permanent assets, counting aliases once until disposal', t => {
+  const previous = globalThis.Worker;
+  globalThis.Worker = class { postMessage() {} terminate() {} };
+  t.after(() => { if (previous) globalThis.Worker = previous; else delete globalThis.Worker; });
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(), uploads = [];
+  const sky = new THREE.Mesh(attachCpuDropOnUpload(new THREE.BoxGeometry()));
+  sky.userData.unit = 'bldLod2';
+  const geo = attachCpuDropOnUpload(new THREE.PlaneGeometry(10, 10, 96, 96));
+  geo.userData.noCold = true;
+  const rail = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial(), 1);
+  rail.material.userData.patchKey = 'krl';
+  const alias = new THREE.Mesh(geo, rail.material);
+  scene.add(sky, rail, alias);
+  const store = createGeometryColdStore({scene, state:{cam, presentationReady:false}, OVERVIEW_SKYLINE:[sky],
+    uploadArchitecture(m) {
+      uploads.push(m);
+      for (const a of [...Object.values(m.geometry.attributes), m.geometry.index]) a.onUploadCallback();
+      return true;
+    }}, {maxStageCountPerFrame:1});
+  t.after(() => store.dispose());
+  store.scan();
+  store.update(1);
+  assert.deepEqual(uploads, [sky]);
+  store.update(2);
+  store.scan();
+  store.update(3);
+  assert.deepEqual(uploads, [sky, rail]);
+  assert.equal(store.getStats().permanentMB, 0.4);
+  assert.equal(store.getStats().gpuMB, 0.4);
+  assert.equal(geo.attributes.position.array, null);
+  geo.dispose();
+  assert.equal(store.getStats().gpuMB, 0);
+});
+
 test('overview CPU fallback allows GPU eviction and releases its reservation on removal', t => {
   const previous = globalThis.Worker;
   globalThis.Worker = class { postMessage() {} terminate() {} };
@@ -92,6 +199,42 @@ test('overview CPU fallback allows GPU eviction and releases its reservation on 
   scene.remove(mesh);
   store.update(3);
   assert.equal(store.getStats().overviewMB,0);
+});
+
+test('mobile jump frees the old view before the new draw even across many small buffers', t => {
+  const previous = globalThis.Worker;
+  globalThis.Worker = class { postMessage() {} terminate() {} };
+  t.after(() => { if (previous) globalThis.Worker = previous; else delete globalThis.Worker; });
+  const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-80,80,80,-80,1,1000);
+  const make = x => {
+    const g = new THREE.BoxGeometry(4,4,4);
+    g.setAttribute('payload', new THREE.BufferAttribute(new Uint8Array(1048576), 1));
+    const mesh = new THREE.Mesh(attachCpuDropOnUpload(g));
+    mesh.position.x = x;
+    scene.add(mesh);
+    return mesh;
+  };
+  const old = Array.from({length:26},()=>make(0));
+  const next = Array.from({length:20},()=>make(4000));
+  const store = createGeometryColdStore({scene,state:{cam},CFG:{mobileLite:true}}, {gpuBudgetBytes:32*1048576});
+  t.after(()=>store.dispose());
+  store.scan();
+  const upload = mesh => {
+    const e = store.residency(mesh);
+    e.blob = [new ArrayBuffer(8)];
+    for (const a of e.attrs) a.onUploadCallback();
+  };
+  cam.position.z = 100;
+  cam.updateMatrixWorld();
+  old.forEach(upload);
+  assert.ok(store.gpuBytes >= 26*1048576, 'the draw must be counted before the next update');
+  cam.position.x = 4000;
+  cam.updateMatrixWorld();
+  store.update(1);
+  next.forEach(upload);
+  assert.ok(store.gpuBytes <= store.gpuBudgetBytes);
+  assert.ok(next.every(m=>store.residency(m).gpu));
+  assert.ok(old.some(m=>store.residency(m).gpu), 'preserve reusable capacity outside the new view');
 });
 
 test('hidden in-frustum GPU meshes age out for eviction and OPFS-backed entries remain evictable', t => {

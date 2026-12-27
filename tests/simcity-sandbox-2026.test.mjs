@@ -33,6 +33,8 @@ import {
 } from '../src/sim/traffic/physics/three-brain-controller.js';
 import { createWorldEventDirector, EVENT_ACTIVE, EVENT_RESOLVING, EVENT_CLEARED } from '../src/sim/events/world-event-director.js';
 import { registerTrafficIncidentHandlers, AFF_HELP_PUSH_CAR, MOGOK_SHOULDER_SLIDE_M } from '../src/sim/events/traffic-incidents.js';
+import { createEventParticipationHook } from '../src/sim/pedestrian/activities/event-participation.js';
+import { createPedestrianSpatialHash } from '../src/sim/pedestrian/spatial/spatial-hash.js';
 import { registerVenueLifeHandlers, isCourtActiveWindow, OUTDOOR_SPORTS_COURTS, SUGBK_CENTER, sugbkRoofTopY, evaluateGbkChoreography } from '../src/sim/events/venue-life-events.js';
 import {
   CERTIFIED_REGIONS,
@@ -157,6 +159,50 @@ test('2. Phase 2 Clean Road Metadata (<120 KB) + 3-Brain Vehicle AI invariants',
   assert.ok(busOut.targetDwellS > 6 && busOut.targetDwellS <= 14.0);
 });
 
+test('camera motion cannot select an incident victim or a shelter, nor can a recycled car inherit an incident', () => {
+  function run(x, z) {
+    const VEH = [0, 1].map(uid => ({
+      uid, type: 'car', lane: 0, s: 20, v: 8, _vehIdx: uid,
+      e: makeEdge(uid, 0, uid * 100, 150, uid * 100),
+    }));
+    const director = createWorldEventDirector({ ctx: { VEH, CAM: { cur: { x, z } } } });
+    registerTrafficIncidentHandlers(director);
+    const incident = director.triggerEvent('mogok_push');
+    const shelter = director.triggerEvent('rain_underpass_shelter');
+    const car = incident.data.vehRef;
+    car.uid = 999;
+    car._worldEvent = { eventId: 99 };
+    car.v = 7;
+    director.step(0.1);
+    assert.equal(incident.state, EVENT_CLEARED);
+    assert.equal(car._worldEvent.eventId, 99);
+    assert.equal(car.v, 7);
+    return [incident.data.vehUid, shelter.data.shelterName];
+  }
+  assert.deepEqual(run(345, -760), run(-492, 340));
+});
+
+test('automatic incidents require reachable helpers or actual overspeed on a tight curve', () => {
+  const veh = { uid: 11, type: 'car', lane: 0, s: 20, v: 7, _vehIdx: 0, e: makeEdge(0, 0, 0, 100, 0) };
+  const spatialHash = createPedestrianSpatialHash();
+  const navWorld = { isInCertifiedRegion: () => true, isSegmentWalkable: () => false };
+  const director = createWorldEventDirector({ ctx: { VEH: [veh], humanSim: { spatialHash }, navWorld } });
+  registerTrafficIncidentHandlers(director);
+  assert.equal(director.triggerEvent('mogok_push'), null);
+  spatialHash.rebuild([{ active: true, st: 'walk_surface', x: 12, z: 0 }]);
+  assert.equal(director.triggerEvent('mogok_push'), null);
+  navWorld.isSegmentWalkable = () => true;
+  assert.ok(director.triggerEvent('mogok_push'));
+  director.clearAll();
+  veh.v = 7;
+  assert.equal(director.triggerEvent('speed_rollover'), null);
+  veh._nxCurveV = 7;
+  assert.equal(director.triggerEvent('speed_rollover'), null);
+  veh.v = 8;
+  assert.ok(director.triggerEvent('speed_rollover'));
+  director.clearAll();
+});
+
 test('3. Phase 3 WorldEventDirector + real Layer 0/1 obstacle revert + mogok_push + smooth rollover recovery', () => {
   // Use REAL WorldSimRegistry + WorldSpatialIndex + NavField (no mock!) to guarantee zero ghost obstacle leaks
   const reg = createWorldSimRegistry();
@@ -194,12 +240,40 @@ test('3. Phase 3 WorldEventDirector + real Layer 0/1 obstacle revert + mogok_pus
   const affs = director.getActiveEventAffordances(ev.x, ev.z, 30);
   assert.equal(affs.length, 1);
   assert.equal(affs[0].kind, AFF_HELP_PUSH_CAR);
-  assert.equal(affs[0].onClaim(101), true);
-  assert.equal(affs[0].onClaim(102), true);
-  assert.equal(affs[0].onClaim(103), false, 'mogok_push helper cap must stay at 2 citizens');
+  ctx.worldEvents = director;
+  const spatialHash = createPedestrianSpatialHash();
+  const hook = createEventParticipationHook({ ctx, navWorld, spatialHash });
+  const helpers = [101, 102].map((id, i) => ({
+    id, st: 'walk_surface', active: true, x: 45, y: 0.24, z: -840 + (i ? 0.4 : -0.4),
+  }));
+  spatialHash.rebuild(helpers);
+  for (const h of helpers) assert.equal(hook.evaluatePedEventStep(h, 0.1), true);
+  assert.equal(affs[0].onClaim(103, { id: 103 }), false, 'mogok_push helper cap must stay at 2 citizens');
+  for (let i = 0; i < 160; i++) director.step(0.25);
+  assert.equal(ev.state, EVENT_ACTIVE, 'elapsed time alone cannot remove the obstruction');
+  assert.equal(reg.solidObstacles.length, 1);
+  assert.equal(veh.s, 20);
+  assert.equal(veh.laneSlide, 0, 'reserving a position is not contact');
+  assert.equal(veh._worldEvent.helpers, 0);
 
   // Step until citizens physically push the stalled car to the shoulder and event clears
-  for (let i = 0; i < 40; i++) director.step(0.1);
+  let peak = 0;
+  for (let i = 0; i < 60; i++) {
+    for (const h of helpers) {
+      hook.evaluatePedEventStep(h, 0.1);
+      assert.ok(navWorld.sample(h.x, h.z, h.y).walkable);
+    }
+    assert.ok(Math.hypot(helpers[0].x - helpers[1].x, helpers[0].z - helpers[1].z) >= 0.56);
+    const before = veh.laneSlide;
+    director.step(0.1);
+    if (veh.laneSlide !== before) {
+      assert.ok(veh._worldEvent.helpers > 0);
+      assert.ok(Math.abs(ev.z - (-840 - veh.laneSlide)) < 1e-6);
+    }
+    peak = Math.max(peak, veh._worldEvent.helpers);
+  }
+  assert.equal(peak, 2);
+  assert.equal(veh.v, 0);
   assert.ok(veh.laneSlide >= MOGOK_SHOULDER_SLIDE_M - 0.05, `stalled car must slide to shoulder (got ${veh.laneSlide})`);
   assert.equal(ev.state, EVENT_RESOLVING);
   for (let i = 0; i < 70; i++) director.step(0.1);

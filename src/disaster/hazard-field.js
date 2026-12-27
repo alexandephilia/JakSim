@@ -1,7 +1,32 @@
-import { meteorThermalRadius } from './energy.js';
+import { meteorThermalRadius, groundPulse, primaryMeteor } from './energy.js';
 
 const clamp01 = x => (x < 0 ? 0 : x > 1 ? 1 : x);
 const COLLAPSE_CELL = 32;
+const COLLAPSE_PAD = 10;
+
+// Broad-phase rectangles include empty corners and courtyards. Use parity
+// and nearest edge in the same traversal so a rotated slab cannot close
+// the entire street beside it. No per-query scratch arrays.
+function distanceToCollapse(b, x, z, range) {
+  const mx = Math.max(b.x0 - x, 0, x - b.x1);
+  const mz = Math.max(b.z0 - z, 0, z - b.z1);
+  if (mx > range || mz > range) return Infinity;
+  if (!b.rings?.[0]?.length) return Math.sqrt(mx * mx + mz * mz);
+  let inside = false, nearest = Infinity;
+  for (let k = 0; k < b.rings.length; k++) {
+    const ring = b.rings[k];
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const a = ring[j], end = ring[i];
+      const dx = end[0] - a[0], dz = end[1] - a[1];
+      const u = x - a[0], v = z - a[1];
+      if ((a[1] > z) !== (end[1] > z) && u < dx * v / dz) inside = !inside;
+      const t = clamp01((u * dx + v * dz) / (dx * dx + dz * dz || 1));
+      const rx = u - t * dx, rz = v - t * dz;
+      nearest = Math.min(nearest, rx * rx + rz * rz);
+    }
+  }
+  return inside ? 0 : Math.sqrt(nearest);
+}
 
 export const HAZARD_THRESHOLDS = Object.freeze({
   overpressureDanger: 0.025,
@@ -25,6 +50,7 @@ export const HAZARD_THRESHOLDS = Object.freeze({
 
 export function createHazardSample() {
   return {
+    blastId: null, blastX: NaN, blastZ: NaN, blastNuclear: false, thermalNuclear: false,
     overpressure: 0,
     windX: 0,
     windZ: 0,
@@ -51,6 +77,10 @@ function resetSample(out) {
   out.windX = 0;
   out.windZ = 0;
   out.thermalFlux = 0;
+  out.blastId = null;
+  out.blastX = out.blastZ = NaN;
+  out.thermalX = out.thermalZ = out.gustX = out.gustZ = NaN;
+  out.blastNuclear = out.thermalNuclear = false;
   out.fireHeat = 0;
   out.groundPga = 0;
   out.mmi = 0;
@@ -115,9 +145,9 @@ export function createHazardField(sim) {
       existing.time = record.time ?? sim.time;
       return;
     }
-    const entry = { id, state: record.state, x: cx, z: cz, x0, x1, z0, z1, radius, time: record.time ?? sim.time };
+    const entry = { id, state: record.state, x: cx, z: cz, x0, x1, z0, z1, rings: e.rings, radius, time: record.time ?? sim.time };
     collapsedById.set(id, entry);
-    const pad = 8;
+    const pad = COLLAPSE_PAD;
     const ix0 = Math.floor((x0 - pad) / COLLAPSE_CELL);
     const ix1 = Math.floor((x1 + pad) / COLLAPSE_CELL);
     const iz0 = Math.floor((z0 - pad) / COLLAPSE_CELL);
@@ -149,15 +179,15 @@ export function createHazardField(sim) {
     const ix = Math.floor(x / COLLAPSE_CELL);
     const iz = Math.floor(z / COLLAPSE_CELL);
     let risk = 0;
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dz = -1; dz <= 1; dz++) {
+    // The index already includes the 8 m falloff plus ordinary agent radii.
+    const span = Math.max(0, Math.ceil((8 + pad - COLLAPSE_PAD) / COLLAPSE_CELL));
+    for (let dx = -span; dx <= span; dx++) {
+      for (let dz = -span; dz <= span; dz++) {
         const list = collapsedCells.get((ix + dx) * 65536 + (iz + dz));
         if (!list) continue;
         for (let i = 0; i < list.length; i++) {
           const b = list[i];
-          const mx = Math.max(b.x0 - x, 0, x - b.x1);
-          const mz = Math.max(b.z0 - z, 0, z - b.z1);
-          const dist = Math.hypot(mx, mz);
+          const dist = distanceToCollapse(b, x, z, 8 + pad);
           if (dist <= pad) {
             risk = Math.max(risk, b.state >= 4 ? 1.0 : 0.78);
           } else if (dist <= 8 + pad) {
@@ -235,10 +265,12 @@ export function createHazardField(sim) {
     if (fires?.length) {
       for (let i = 0; i < fires.length; i++) {
         const f = fires[i];
+        if (f.fuelKind === 'ash' || f.fuelKind === 'fire') continue;
         const coreR = Math.max(1.5, f.radius || 3) * 1.15 + 1.0 + pad;
         if (Math.abs(x - f.x) > coreR || Math.abs(z - f.z) > coreR) continue;
         const dx = x - f.x, dz = z - f.z;
-        if (dx * dx + dz * dz <= coreR * coreR) return true;
+        const dy = y - (f.y ?? y);
+        if (dx * dx + dz * dz + dy * dy <= coreR * coreR) return true;
       }
     }
     if (sources.size) {
@@ -274,14 +306,19 @@ export function createHazardField(sim) {
 
     // 1. Live blast wave & trailing wind (Meteor + Nuclear extending cleanly to e.outer)
     if (sim.field) {
-      sim.field(x, z, blast);
+      sim.field(x, z, blast, y);
       if (blast.p > 0) {
         res.overpressure = blast.p;
         const ev = blast.source;
-        const evId = ev ? (ev.id != null ? `impact:${ev.id}` : 'impact') : 'impact';
+        const evId = typeof ev?.id === 'string' && ev.id.startsWith('rift:') ? ev.id : ev ? (ev.id != null ? `impact:${ev.id}` : 'impact') : 'impact';
+        res.blastId = evId;
+        res.blastX = ev?.x ?? NaN; res.blastZ = ev?.z ?? NaN;
+        res.blastNuclear = !!ev?.nuclear;
         setDominant(clamp01(blast.p / 0.45), evId, ev?.x ?? NaN, ev?.z ?? NaN);
       }
       if (blast.wind > 0) {
+        res.gustX = blast.windSource?.x ?? NaN;
+        res.gustZ = blast.windSource?.z ?? NaN;
         res.windX += blast.wx;
         res.windZ += blast.wz;
       }
@@ -294,10 +331,16 @@ export function createHazardField(sim) {
         const e = impacts[i];
         const span = eventSpanOf(e);
         const dx = x - e.x, dz = z - e.z;
-        if (Math.abs(dx) > span && Math.abs(dz) > span) continue;
+        if (Math.abs(dx) > span || Math.abs(dz) > span) continue;
         const d = Math.hypot(dx, dz);
         const age = sim.time - (e.time ?? 0);
         if (age < 0) continue;
+
+        const tremor = groundPulse(e,d,age);
+        if (tremor > res.groundPga) {
+          res.groundPga = tremor;
+          setDominant(clamp01(tremor), e.id != null ? `impact:${e.id}` : 'ground', e.x, e.z);
+        }
 
         // Peak pressure still felt if wave already passed within recent hazard window (e.g. nuclear outer annulus)
         if (e.nuclear && d < span && sim.wave && sim.wave(e) >= d && sim.pressure) {
@@ -306,22 +349,28 @@ export function createHazardField(sim) {
             const tailP = sim.pressure(e, x, z) * Math.exp(-arrivalAge * 1.1);
             if (tailP > res.overpressure) {
               res.overpressure = tailP;
+              res.blastId = e.id != null ? `impact:${e.id}` : 'nuclear';
+              res.blastX = e.x; res.blastZ = e.z;
+              res.blastNuclear = true;
               setDominant(clamp01(tailP / 0.45), e.id != null ? `impact:${e.id}` : 'nuclear', e.x, e.z);
             }
           }
         }
 
         // Thermal radiation flash & fireball/crater residual heat
-        if (!e.water && !e.secondary) {
+        if (!e.water && !e.secondary && !e.implode) {
           const thermR = e.nuclear ? e.reach * 1.36 : meteorThermalRadius(e);
-          if (d < thermR) {
+          const heatD = primaryMeteor(e) ? Math.hypot(dx,dz,y-(e.y ?? 0)) : d;
+          if (heatD < thermR) {
             const tau = e.nuclear ? (e.regional ? 14 : 9) : 6;
-            let flux = ((1 - d / thermR) ** 1.5) * Math.exp(-age / tau) * (e.nuclear ? 1.2 : 0.85);
-            if (e.crater > 0 && d < e.crater * 1.2 && age < 45) {
-              flux = Math.max(flux, (1 - d / (e.crater * 1.2)) * Math.exp(-age / 30));
+            const heat = primaryMeteor(e) ? .85 * (.55 + .65 * (e.energy?.thermal ?? .7)) : e.nuclear ? 1.2 : .85;
+            let flux = ((1 - heatD / thermR) ** 1.5) * Math.exp(-age / tau) * heat;
+            if (e.crater > 0 && heatD < e.crater * 1.2 && age < 45) {
+              flux = Math.max(flux, (1 - heatD / (e.crater * 1.2)) * Math.exp(-age / 30));
             }
             if (flux > res.thermalFlux) {
-              res.thermalFlux = flux;
+              res.thermalFlux = flux; res.thermalX = e.x; res.thermalZ = e.z;
+              res.thermalNuclear = !!e.nuclear;
               setDominant(clamp01(flux), e.id != null ? `impact:${e.id}` : 'thermal', e.x, e.z);
             }
           }
@@ -379,10 +428,11 @@ export function createHazardField(sim) {
     if (fires?.length) {
       for (let i = 0; i < fires.length; i++) {
         const f = fires[i];
+        if (f.fuelKind === 'ash' || f.fuelKind === 'fire') continue;
         const r = Math.max(1.5, f.radius || 3);
         const heatR = r * 3.2 + 4;
         if (Math.abs(x - f.x) > heatR || Math.abs(z - f.z) > heatR) continue;
-        const d = Math.hypot(x - f.x, z - f.z);
+        const d = Math.hypot(x - f.x, z - f.z, y - (f.y ?? y));
         if (d >= heatR) continue;
         const heat = (1 - d / heatR) * (f.intensity ?? 1);
         if (heat > res.fireHeat) {
@@ -435,10 +485,15 @@ export function createHazardField(sim) {
         const blk = !!(d.blocked ?? acc.blocked);
         const sevIn = d.severity ?? acc.severity ?? 0;
 
-        if (ovp > res.overpressure) res.overpressure = ovp;
+        if (ovp > res.overpressure) {
+          res.overpressure = ovp;
+          res.blastId = d.eventId ?? acc.eventId ?? src.id;
+          res.blastX = d.sourceX ?? acc.sourceX; res.blastZ = d.sourceZ ?? acc.sourceZ;
+          res.blastNuclear = !!d.blastNuclear;
+        }
         res.windX += wx;
         res.windZ += wz;
-        if (thf > res.thermalFlux) res.thermalFlux = thf;
+        if (thf > res.thermalFlux) { res.thermalFlux = thf; res.thermalX = res.thermalZ = NaN; res.thermalNuclear = !!d.thermalNuclear; }
         if (fht > res.fireHeat) res.fireHeat = fht;
         if (pga > res.groundPga) res.groundPga = pga;
         if (mmi > res.mmi) res.mmi = mmi;
@@ -493,7 +548,7 @@ export function createHazardField(sim) {
   // Checks if (x, z) lies inside a ruined or hazardous aftermath zone (crater,
   // rift, active fire, contamination, collapsed building, rubble/fallen tree,
   // wreck, or active custom hazard source). Zero-alloc when `out` is provided.
-  function queryDestroyedZone(x, z, pad = 0, out = null) {
+  function queryDestroyedZone(x, z, pad = 0, out = null, y = 0) {
     if (!hasActiveHazards()) return null;
     const fill = (reason, severity) => {
       if (out) {
@@ -511,19 +566,20 @@ export function createHazardField(sim) {
     if (fires?.length) {
       for (let i = 0; i < fires.length; i++) {
         const f = fires[i];
+        if (f.fuelKind === 'ash' || f.fuelKind === 'fire') continue;
         const fireR = Math.max(1.5, f.radius || 3) * 2.2 + 3 + pad;
         if (Math.abs(x - f.x) > fireR || Math.abs(z - f.z) > fireR) continue;
-        const d = Math.hypot(x - f.x, z - f.z);
+        const d = Math.hypot(x - f.x, z - f.z, y - (f.y ?? y));
         if (d <= fireR) return fill('fire', clamp01((1 - d / fireR) * (f.intensity ?? 1)));
       }
     }
     if (sim.contaminated?.(x, z)) return fill('contaminated', 0.85);
     const cRisk = collapsedRiskAt(x, z, pad);
     if (cRisk >= 0.78) return fill('collapsed', cRisk);
-    if (sim.rubbleBlocked?.(x, 0, z, pad)) return fill('rubble', 0.6);
-    if (sim.vehicleWrecks?.blocked?.(x, 0, z, pad)) return fill('wreck', 0.55);
+    if (sim.rubbleBlocked?.(x, y, z, pad)) return fill('rubble', 0.6);
+    if (sim.vehicleWrecks?.blocked?.(x, y, z, pad)) return fill('wreck', 0.55);
     if (sources.size) {
-      sampleHazard(x, 0, z, probe);
+      sampleHazard(x, y, z, probe);
       if (probe.blocked || probe.severity >= HAZARD_THRESHOLDS.severityDanger) {
         const reason = probe.waterDepth >= HAZARD_THRESHOLDS.waterDanger ? 'flood'
           : probe.toxicLevel >= HAZARD_THRESHOLDS.toxicDanger ? 'contaminated'

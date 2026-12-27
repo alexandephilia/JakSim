@@ -2,6 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { packBuffer, pickEvictions, unpackBuffer } from '../src/core/geo-codec.js';
 
+test('a GPU burst releases one large hidden mesh without evicting active or irreplaceable buffers', () => {
+  const entries = Array.from({ length: 40 }, (_, i) => ({ gpu: true, arrays: true, bytes: 1, last: i }));
+  const large = { gpu: true, skyline: {}, bytes: 100, last: 100 };
+  entries.push(large, ...[{ needed: true }, { pinned: true }, { busy: 'pack' }, { skyline: null }]
+    .map(flags => ({ ...large, last: 0, bytes: 200, ...flags })));
+  assert.deepEqual(pickEvictions(entries, 940, 850, 100, 0), [large]);
+});
+
 test('vertex data survives the at-rest codec byte for byte and repetitive attributes shrink', async () => {
   // 3000 box-like vertices: a constant per-material tuple (as aArchM is) next to varying positions.
   const pos = new Float32Array(9000), mat = new Float32Array(12000);

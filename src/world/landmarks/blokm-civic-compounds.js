@@ -10,7 +10,7 @@ import { safeInset, safeRoofBox, dominantWallAngle } from '../arch/tectonic-kern
  * in `blokm-csw-mbloc.js` so Vite `?curation-only`, `osm-buildings.js`, and `who-owns.mjs`
  * stay single-source while keeping heavy 3D compound builders cleanly modular.
  */
-export function initBlokmCivicCompounds(ctx, shared) {
+export function* initBlokmCivicCompounds(ctx, shared) {
   const { frame } = ctx.LK;
   const {
     LMK, addDet, box, cyl, edges, ext, goldM, matAndesite, matTerra,
@@ -199,6 +199,7 @@ export function initBlokmCivicCompounds(ctx, shared) {
     });
   });
 
+  yield;
   addDet('w525856294', ({ fid, ring, f }) => {
     /* Ditjen Sumber Daya Air (SDA) Kementerian PUPR (24.5 m, 94x49 m — strictly on true OSM polygon, ZERO overlap with Masjid As-Salam!) */
     buildModernWing(ring, fid, {
@@ -261,6 +262,7 @@ export function initBlokmCivicCompounds(ctx, shared) {
     }
   });
 
+  yield;
   addDet('w519511042', ({ fid, cx, cz, ring, f, o }) => {
     /* MASJID AS-SALAM KEMENTERIAN PUPR (-2884, 5899 — web-verified!):
        Modernist minimalist white walls + traditional 3-tier Javanese limasan/joglo pyramid roof
@@ -344,6 +346,7 @@ export function initBlokmCivicCompounds(ctx, shared) {
         Gedung Presisi 35 m, Sayap Utama Utara U-ring (112x55 m), Masjid Al-Ikhlas,
         Gedung Bhayangkara, SPB Dinas POLRI, & Jl. Trunojoyo Ceremonial Gate!
      ========================================================================= */
+  yield;
   addDet('w750298724', ({ fid, cx, cz, ring, f }) => {
     /* Gedung Presisi Mabes POLRI (35 m, 25x77 m): contemporary smart command tower */
     buildModernWing(ring, fid, {
@@ -428,6 +431,7 @@ export function initBlokmCivicCompounds(ctx, shared) {
   /* =========================================================================
      5) KEJAGUNG ANNEXES, SMAN 70 JAKARTA (OPEN COURTYARDS!) & MASJID GELANGGANG REMAJA
      ========================================================================= */
+  yield;
   addDet('w498423498', ({ fid, ring, f }) => {
     /* Pusat Penerangan Hukum (Puspenkum) Kejagung (22.8 m) */
     buildModernWing(ring, fid, {
@@ -506,6 +510,7 @@ export function initBlokmCivicCompounds(ctx, shared) {
     });
   });
 
+  yield;
   addDet('w539176976', ({ fid, cx, cz, ring }) => {
     /* McDonald's Melawai / Falatehan (-2811, 6487): charcoal-timber QSR + 3D Golden Arches + official logo */
     const H = 8.4;
@@ -617,6 +622,7 @@ export function initBlokmCivicCompounds(ctx, shared) {
     ['w539176975', 11.5, matSqCream, matCswWhite, woodLM],      // D'Cozie Hotel
   ];
   for (const [hid, hH, wM, fM, accM] of melawaiHotels) {
+    yield;
     addDet(hid, ({ fid, ring, f }) => {
       buildModernWing(ring, fid, {
         H: hH, podH: 4.2, wallMat: wM, glassMat: matAseanGlass,

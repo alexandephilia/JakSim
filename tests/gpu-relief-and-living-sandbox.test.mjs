@@ -197,6 +197,8 @@ test('WebGL2 ?debugShader compile gate: bld, gnd0, gnd1, gndLite compile with 0 
     await initGround(ctx);
 
     const { renderer, scene, U } = ctx;
+    const base = scene.children.find(m => m.material?.userData?.patchKey === 'gnd0' && m.userData.noCold);
+    const attrs = Object.keys(base.geometry.attributes).sort();
     scene.clear();
     const sun = new THREE.DirectionalLight(0xffffff, 2.0);
     sun.position.set(30, 60, 20);
@@ -249,6 +251,20 @@ test('WebGL2 ?debugShader compile gate: bld, gnd0, gnd1, gndLite compile with 0 
     topCam.lookAt(0, 0, 0);
     U.uHour.value = 13.5; U.uNight.value = 0;
     const gnd = {};
+    const compact = new THREE.Mesh(new THREE.PlaneGeometry(80,80).rotateX(-Math.PI / 2), base.material);
+    let mismatches = 0;
+    for (const night of [0, 1]) {
+      U.uHour.value = night ? 21 : 13.5;
+      U.uNight.value = night;
+      const original = new THREE.Mesh(gGeo, ctx.groundMat(0));
+      countOpaque(original, topCam);
+      const reference = raw.slice();
+      countOpaque(compact, topCam);
+      for (let i = 0; i < raw.length; i++) mismatches += raw[i] !== reference[i];
+      original.material.dispose();
+    }
+    compact.geometry.dispose();
+    U.uHour.value = 13.5; U.uNight.value = 0;
     for (const k of [0, 1, 4]) {
       const gm = new THREE.Mesh(gGeo, ctx.groundMat(k));
       gnd['gnd' + k] = countOpaque(gm, topCam);
@@ -256,10 +272,12 @@ test('WebGL2 ?debugShader compile gate: bld, gnd0, gnd1, gndLite compile with 0 
     }
     gGeo.dispose();
     target.dispose();
-    return { bldDay, bldNightOcc, ...gnd };
+    return { bldDay, bldNightOcc, attrs, mismatches, ...gnd };
   });
   assert.deepEqual(errors, [], `WebGL2 shader compile errors: ${errors.join('\n')}`);
   assert.ok(result.bldDay > 0, `expected bldDay pixels > 0, got ${result.bldDay}`);
+  assert.deepEqual(result.attrs, ['normal', 'position']);
+  assert.equal(result.mismatches, 0);
   assert.ok(result.bldNightOcc > 0, `expected bldNightOcc pixels > 0, got ${result.bldNightOcc}`);
   assert.ok(result.gnd0 > 0 && result.gnd1 > 0 && result.gnd4 > 0, `expected ground pixels > 0, got ${JSON.stringify(result)}`);
 });

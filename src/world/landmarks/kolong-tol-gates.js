@@ -9,7 +9,7 @@ import * as THREE from 'three';
      rambu batas tinggi (4.2 M), serta Taman Kolong Tol (kanstin, pot beton,
      semak botani wind-animated, bollard, & bangku komuter) tanpa menembus dek!
    ============================================================================ */
-export function initKolongTolAndGates(ctx, shared) {
+export function* initKolongTolAndGates(ctx, shared) {
   const { frame } = ctx.LK;
   const {
     FLY_DECKS, LMK, PIERS, RAILPL, REC, ROADS, WORLD_ANCHORS, box, cyl, lbGlow,
@@ -52,7 +52,11 @@ export function initKolongTolAndGates(ctx, shared) {
       const k = gx + ',' + gz; let arr = grid.get(k); if (!arr) { arr = []; grid.set(k, arr); } arr.push(seg);
     }
   };
+  const roadById = new Map();
+  let scanned = 0;
   for (const rd of ROADS) {
+    if ((++scanned & 255) === 0) yield;
+    if (!roadById.has(rd.r.id)) roadById.set(rd.r.id, rd);
     if (rd.r.y && rd.r.bk === 'fly') continue;
     if (rd.r.bk === 'jpo') continue;
     const cls = rd.r.c || '';
@@ -70,14 +74,16 @@ export function initKolongTolAndGates(ctx, shared) {
     for (let i = 0; i < p.length - 1; i++) addSeg(watGrid, p[i], p[i + 1], hw);
   }
   for (const br of REC.b) {
+    if ((++scanned & 511) === 0) yield;
     if (!br.r || !br.r[0]) continue;
-    const p = pts2(br.r[0]);
-    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
-    for (let i = 0; i < p.length; i++) {
-      if (p[i][0] < x0) x0 = p[i][0]; if (p[i][0] > x1) x1 = p[i][0];
-      if (p[i][1] < z0) z0 = p[i][1]; if (p[i][1] > z1) z1 = p[i][1];
+    const boxB = br._bb || [Infinity, Infinity, -Infinity, -Infinity];
+    if (!br._bb) {
+      for (const [x, z] of pts2(br.r[0])) {
+        boxB[0] = Math.min(boxB[0], x); boxB[2] = Math.max(boxB[2], x);
+        boxB[1] = Math.min(boxB[1], z); boxB[3] = Math.max(boxB[3], z);
+      }
     }
-    const boxB = [x0, z0, x1, z1];
+    const [x0, z0, x1, z1] = boxB;
     for (let gx = Math.floor((x0 - 2) / CELL); gx <= Math.floor((x1 + 2) / CELL); gx++)
       for (let gz = Math.floor((z0 - 2) / CELL); gz <= Math.floor((z1 + 2) / CELL); gz++) {
         const k = gx + ',' + gz; let arr = bldGrid.get(k); if (!arr) { arr = []; bldGrid.set(k, arr); } arr.push(boxB);
@@ -139,7 +145,8 @@ export function initKolongTolAndGates(ctx, shared) {
 
   const builtGates = [];
   for (const sp of GATE_SPECS) {
-    const rd = ROADS.find(x => x.r.id === sp.id);
+    yield;
+    const rd = roadById.get(sp.id);
     if (!rd || !rd.pl || rd.pl.L < 16) continue;
     const sPos = rd.pl.L * sp.frac;
     const [gx, gz, tx, tz] = rd.pl.at(sPos);
@@ -273,6 +280,7 @@ export function initKolongTolAndGates(ctx, shared) {
   const matPierBand = patch(new THREE.MeshStandardMaterial({ color: 0x1d3f7a, roughness: 0.44, metalness: 0.18 }), 'kolPierBand');
   let pierUpgrades = 0;
   for (let i = 0; i < PIERS.length; i++) {
+    if ((i & 31) === 0) yield;
     const [px, pz, ang, h, hw] = PIERS[i];
     if (h < 4.2 || h > 24) continue;
     /* Lewati pilar di atas air kali, koridor rel KRL, atau mepet aspal jalan (extra defense-in-depth!) */
@@ -316,9 +324,10 @@ export function initKolongTolAndGates(ctx, shared) {
   let nSoffitLamps = 0, nClearSigns = 0, nTamanKolong = 0;
 
   for (let fi = 0; fi < FLY_DECKS.length; fi++) {
+    yield;
     const fd = FLY_DECKS[fi];
     if (!fd || !fd.pl || fd.pl.L < 22) continue;
-    const rdObj = ROADS.find(x => x.r.id === fd.id);
+    const rdObj = roadById.get(fd.id);
     if (rdObj && rdObj.r.bk === 'tol_merak') continue; // Tol Jakarta–Merak adalah tanggul beton solid, bukan flyover berkolong!
     const cls = rdObj ? (rdObj.r.c || '') : '';
     const isTolOrMajor = /^(motorway|trunk|primary|busway)/.test(cls);

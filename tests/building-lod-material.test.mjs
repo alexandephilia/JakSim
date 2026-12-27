@@ -86,7 +86,8 @@ test('overview proxy matches the near shell colour for the same identity', {
     const px = new Float32Array(N * N * 4), raw = new Uint8Array(N * N * 4);
     renderer.setRenderTarget(target);
     const near = ctx.buildingMat(), far = createOverviewSkylineMaterial(ctx);
-    const S = 24, Y = 20;
+    const S = 24, Y = 20, fid = 65537;
+    const occupancy = new THREE.DataTexture(new Uint8Array(512 * 512 * 4), 512, 512);
     function shoot(mesh, cam) {
       scene.add(mesh); renderer.setClearColor(0, 0); renderer.clear(); renderer.render(scene, cam); scene.remove(mesh);
       renderer.readRenderTargetPixels(target, 0, 0, N, N, raw);
@@ -101,7 +102,7 @@ test('overview proxy matches the near shell colour for the same identity', {
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
       g.setAttribute('normal', f(nrm, 3)); g.setAttribute('aUvW', new THREE.BufferAttribute(new Float32Array(uv), 2));
       g.setAttribute('aTan', f([1, 0, 0], 3)); g.setAttribute('aInfo', f(info, 4)); g.setAttribute('aFloor', f([3.4], 1));
-      g.setAttribute('aMeta', f([0, 0, packed, yBase], 4));
+      g.setAttribute('aMeta', f([fid, 0, packed, yBase], 4));
       return g;
     }
     const ring = [[-S, -S], [S, -S], [S, S], [-S, S]];
@@ -109,7 +110,13 @@ test('overview proxy matches the near shell colour for the same identity', {
     top.position.set(0, Y + 50, 0); top.up.set(0, 0, -1); top.lookAt(0, Y, 0);
         const out = [];
     const CONDS = { day: { uHour: 14, uNight: 0, uWet: 0, uRainOn: 0 }, night: { uHour: 21, uNight: 1, uWet: 0, uRainOn: 0 }, rain: { uHour: 14, uNight: 0, uWet: 1, uRainOn: 1 } };
-    for (const [cond, uv] of Object.entries(CONDS)) {
+    for (const [cond, uv] of Object.entries({ ...CONDS, empty: CONDS.night, occupied: CONDS.night })) {
+    if (cond === 'empty' || cond === 'occupied') {
+      U.uBldgOccOn.value = 1;
+      U.uBldgOccTex.value = occupancy;
+      if (cond === 'occupied') occupancy.image.data.set([150, 255, 160, 255], fid * 4);
+      occupancy.needsUpdate = true;
+    }
     for (const k in uv) U[k].value = uv[k];
     const roofs = [[0, 3.1, 1], [0, 17.7, 1], [0, 29.4, 1], [0, 44.2, 1], [2, 12.3, 1], [4, 8.8, 1], [5, 21.0, 1]];
     for (const sty of [6.0, 6.1, 6.18, 6.26, 6.3, 6.4, 6.52, 6.6, 6.8]) for (const seed of [5.5, 19.25, 33.3, 47.9]) roofs.push([sty, seed, 2]);
@@ -117,7 +124,7 @@ test('overview proxy matches the near shell colour for the same identity', {
       const pos = [-S, Y, S, S, Y, S, S, Y, -S, -S, Y, S, S, Y, -S, -S, Y, -S];
       const uv = [-S, S, S, S, S, -S, -S, S, S, -S, -S, -S];
       const a = shoot(new THREE.Mesh(nearGeo(pos, [0, 1, 0], uv, [seed, sty, kind, Y], -1, 0), near), top);
-      const sg = new SkyGB(); sg.owners.push(0, 1); sg.id(seed, sty);
+      const sg = new SkyGB(); sg.owners.push(0, fid + 1); sg.id(seed, sty);
       sg.addFlatCap([ring], Y, 0, 0, 0, kind === 2 ? SKY_PITCH : SKY_FLAT, 60, 0, Y);
       const b = shoot(new THREE.Mesh(sg.build(), far), top);
       out.push({ cond, surf: kind === 2 ? 'pitched' : 'flat', sty, seed, near: a, far: b });
@@ -132,12 +139,13 @@ test('overview proxy matches the near shell colour for the same identity', {
       const cam = new THREE.OrthographicCamera(-S * 0.8, S * 0.8, H * 0.9, H * 0.1, 1, 200);
       cam.position.set(0, 0, S + 60); cam.lookAt(0, 0, 0);
       const a = shoot(new THREE.Mesh(nearGeo(pos, [0, 0, 1], uv, [seed, sty, 0, H], hex, 0), near), cam);
-      const sg = new SkyGB(); sg.owners.push(0, 1); sg.id(seed, sty);
+      const sg = new SkyGB(); sg.owners.push(0, fid + 1); sg.id(seed, sty);
       sg.addWalls([[S, S], [-S, S], [-S, -S], [S, -S]], 0, H, (hex >> 16) & 255, (hex >> 8) & 255, hex & 255, (hex >= 0 ? 1 : 0) | (typ << 3), 60, 0, Math.ceil(H));
       const b = shoot(new THREE.Mesh(sg.build(), far), cam);
       out.push({ cond, surf: 'wall', sty, seed, H, typ, near: a, far: b });
     }
     }
+    occupancy.dispose();
     return out;
   });
   assert.deepEqual(errors.filter(e => /error|ERROR/.test(e)), []);
@@ -149,13 +157,17 @@ test('overview proxy matches the near shell colour for the same identity', {
   };
   const de = (a, b) => { const p = lab(a), q = lab(b); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
   const report = rows.map(r => ({ ...r, dE: r.near && r.far ? +de(r.near, r.far).toFixed(2) : null }));
+  for (const tier of ['near', 'far']) {
+    const sum = cond => rows.filter(r => r.cond === cond && r.surf === 'wall').reduce((s, r) => s + r[tier][0], 0);
+    assert.ok(sum('occupied') > sum('empty') + 40, `${tier} must respond to its own occupancy texel`);
+  }
   if (process.env.JAKSIM_LOD_REPORT) console.log(JSON.stringify(report.filter(r => r.surf === 'wall' || r.dE > 0.5).map(({ cond, surf, sty, seed, H, typ, near, far, dE }) => [cond, surf, sty, seed, H, typ, near && near.map(Math.round), far && far.map(Math.round), dE])));
   for (const r of report) {
     assert.ok(r.near && r.far, `${r.cond} ${r.surf} ${r.sty}/${r.seed} rendered`);
     // A wrong palette row is ΔE 15..40; a JND is ~2.3.
     // Night walls carry the staged lit-window cells: a small quad samples only a few of them, so its mean
     // wanders around the far-limit row average even when both sides run the same bldMacroNight.
-    const lim = r.surf !== 'wall' ? 2.5 : (r.cond === 'night' ? 6.5 : 4);
+    const lim = r.surf !== 'wall' ? 2.5 : (['night', 'empty', 'occupied'].includes(r.cond) ? 6.5 : 4);
     assert.ok(r.dE < lim, `${r.cond} ${r.surf} style ${r.sty} seed ${r.seed}: near ${r.near.map(Math.round)} vs proxy ${r.far.map(Math.round)} (ΔE ${r.dE})`);
   }
 });

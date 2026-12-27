@@ -1,4 +1,6 @@
 import { createGbkWalkClearance } from './gbk-walk-clearance.js';
+import { runRegionalSlices } from './regional-slices.js';
+import { collectLocalFootprints } from './regional-inputs.js';
 import { gerbangMappedOuterSide } from './gerbang-pemuda-frontage.js';
 import { inGate6Apron } from './gbk-pintu6-plan.js';
 import { isGbkSouthParkingStrip } from '../streetscape/gbk-south-access.js';
@@ -233,6 +235,10 @@ function distToRingEdge(x, z, ring) {
 }
 
 export function initGbkRoadCorridorEngine(ctx) {
+  return runRegionalSlices(ctx, emitGbkRoads(ctx));
+}
+
+function* emitGbkRoads(ctx) {
   const { frame } = ctx.LK;
   const { LMK, REC, archSolidPBR, box, cyl, pts2 } = ctx;
   const DET = LMK;
@@ -249,6 +255,7 @@ export function initGbkRoadCorridorEngine(ctx) {
   const targetWays = [];
 
   for (let i = 0; i < REC.r.length; i++) {
+    if ((i & 511) === 0) yield;
     const r = REC.r[i];
     if (!r || !r.p || !VEH_ROAD_RE.test(r.c || '')) continue;
     if ((r.y || 0) > 0.6 || (r.y || 0) < -0.5 || r.underpass) continue;
@@ -322,18 +329,9 @@ export function initGbkRoadCorridorEngine(ctx) {
   // Building footprint spatial grid so ZERO curbs, fences, shelters, or trees ever intersect a building!
   const bldGrid = new Map();
   if (Array.isArray(REC.b)) {
-    for (let i = 0; i < REC.b.length; i++) {
-      const b = REC.b[i];
-      if (!b || !b.r?.[0]) continue;
-      const ring = pts2(b.r[0]);
-      if (ring.length < 3) continue;
-      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-      for (let k = 0; k < ring.length; k++) {
-        const px = ring[k][0], pz = ring[k][1];
-        if (px < x0) x0 = px; if (px > x1) x1 = px;
-        if (pz < z0) z0 = pz; if (pz > z1) z1 = pz;
-      }
-      if (x1 < GBK_BOUNDS.x0 - 20 || x0 > GBK_BOUNDS.x1 + 20 || z1 < GBK_BOUNDS.z0 - 20 || z0 > GBK_BOUNDS.z1 + 20) continue;
+    yield* collectLocalFootprints(ctx, GBK_BOUNDS.x0 - 20, GBK_BOUNDS.z0 - 20,
+      GBK_BOUNDS.x1 + 20, GBK_BOUNDS.z1 + 20, (b, ring, x0, x1, z0, z1) => {
+      if (ring.length < 3) return;
       const rec = { ring, x0, x1, z0, z1 };
       const gx0 = Math.floor((x0 - 6) / CELL), gx1 = Math.floor((x1 + 6) / CELL);
       const gz0 = Math.floor((z0 - 6) / CELL), gz1 = Math.floor((z1 + 6) / CELL);
@@ -345,7 +343,7 @@ export function initGbkRoadCorridorEngine(ctx) {
           arr.push(rec);
         }
       }
-    }
+    });
   }
 
   const istora = istoraApproach(ctx.roadIntel);
@@ -494,6 +492,7 @@ export function initGbkRoadCorridorEngine(ctx) {
   const speciesCycle = [11, 13, 3, 11, 8];
 
   for (let wIdx = 0; wIdx < targetWays.length; wIdx++) {
+    yield;
     const way = targetWays[wIdx];
     // The Pintu 5 walk owns lamp, tree, seating and drain offsets here.
     if (way.id === 'w1109613969') continue;

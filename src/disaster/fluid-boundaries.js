@@ -14,7 +14,9 @@ export function rasterizeObstacles(ctx, sim, f, grid, data, slot) {
     }
   }
   for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
-    interval(i, k, base, ctx.getGroundY?.(x0 + (i + .5) * dx, z0 + (k + .5) * dx) ?? 0);
+    const x=x0+(i+.5)*dx,z=z0+(k+.5)*dx;
+    const y=ctx.getGroundY?.(x,z)??0;
+    interval(i,k,base,plan.fire?Math.max(y,sim.rubbleHeight?.(x,z)??-Infinity):y);
   }
   const bodies = sim.query?.(plan.cx, plan.cz, plan.L * .72) || [];
   for (const b of bodies) {

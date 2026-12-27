@@ -236,7 +236,8 @@ test('Streaming architecture invariants: zero blanket preload, per-fid LMK dedup
 
   assert.doesNotMatch(mainSrc, /setTimeout\(\(\)\s*=>\s*\{\s*\n\s*districts\.request\('west'\)/, 'main.js must NEVER blanket-preload west+south on a 450ms timer');
   assert.match(mainSrc, /createPredictiveWorldStreamer\(/, 'main.js must wire PredictiveWorldStreamer');
-  assert.match(tkSrc, /for \(const grp of byFid\.values\(\)\)/, 'LMK._flushGen must yield per-fid during cleanCoplanarAndInternalFaces');
+  assert.match(tkSrc, /yield\* \(allowYield \? faceStream\.clean\(byFid\)/, 'async LMK flush must delegate to the budgeted face stream');
+  assert.match(read('src/world/arch/face-stream.js'), /for \(const grp of byFid\.values\(\)\) \{\s*yield;/, 'LMK must checkpoint between features');
   assert.match(csSrc, /createBoundedWorkerPool\(/, 'geometry-cold-store must use a bounded multi-worker codec pool');
   assert.match(csSrc, /stageQueue/, 'geometry-cold-store must use a frame-budgeted GPU staging activation queue');
   assert.match(psSrc, /geo-pack\.worker\.js/, 'PlaceStreamer must offload vertex baking to geo-pack.worker.js');

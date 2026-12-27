@@ -24,6 +24,7 @@ export function measureTargets(ctx, city, dyn, sh, rows) {
   add('composer.rt2', composer?.renderTarget2);
   add('sceneRT', ctx.renderPass?.rt); // depthCopy aliases sceneRT.depthTexture
   add('weatherLUT', ctx.weatherLutPass?.rt);
+  add('weatherHistory', ctx.weatherLutPass?.history);
   add('gtao.rt', gtao?.gtaoRenderTarget);
   add('gtao.pdRt', gtao?.pdRenderTarget);
   add('vol.rt', vol?.rt);

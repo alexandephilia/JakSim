@@ -999,12 +999,21 @@ export function packAgeBuildRain(ageNorm = 0.45, buildNorm = 0.5, rainGear = 0) 
   return ((ageQ << 4) | buildQ) + clamp(rainGear, 0, 1) * 0.99;
 }
 
-export function packFreqCharAsh(freqJitter = 1.0, charAmt = 0, ashAmt = 0) {
-  if (!(charAmt > 0.001) && !(ashAmt > 0.001)) return freqJitter;
+// Bits above the original char/ash byte carry the contact zone and strength.
+// The fractional gait jitter and original thermal flags remain independent.
+export function packFreqCharAsh(freqJitter = 1.0, charAmt = 0, ashAmt = 0, h = null) {
+  let wound = 0;
+  if (h?._injuryZone && h._impactDose >= .1) {
+    const region = h._injuryZone === 'head' ? 3 : h._injuryZone === 'legs' ? 1 : 2;
+    const level = Math.min(4, Math.ceil(Math.min(1, h._impactDose) * 4));
+    wound = region + 3 * (level - 1);
+  }
+  wound += 16 * (h?._lostParts||0);
+  if (!wound && !(charAmt > 0.001) && !(ashAmt > 0.001)) return freqJitter;
   const charQ = clamp(Math.round(charAmt * 15), 0, 15);
   const ashQ = clamp(Math.round(ashAmt * 15), 0, 15);
   const jFrac = clamp((freqJitter - 0.80) / 0.45, 0.001, 0.998);
-  return 16 + ((charQ << 4) | ashQ) + jFrac;
+  return 16 + 256 * wound + ((charQ << 4) | ashQ) + jFrac;
 }
 
 /**
@@ -2474,7 +2483,38 @@ void _pedFetchClipBone(int clipId, float phase01, int boneIdx, out vec4 outR, ou
   outD -= outR * dot(outR, outD);
 }
 
+void _pedHinge(float angle, vec3 pivot, inout vec4 rot, inout vec3 offset) {
+  vec4 nextQ = _pedQMul(rot,vec4(0.,0.,sin(angle*.5),cos(angle*.5)));
+  offset += _pedQRot(rot,pivot) - _pedQRot(nextQ,pivot);
+  rot = nextQ;
+}
 void _pedSampleBlendedBone(int boneIdx, float basePh, uint tr, int uTrack, float uW, float uPh, vec3 chestDelta, out vec4 outR, out vec4 outD) {
+  if (aAnim0.x < -4.0) {
+    // Compose proximal and distal rotations around their bind pivots.
+    // The inherited translation keeps the elbow/knee attached at every angle.
+    outR = vec4(0.,0.,0.,1.);
+    outD = vec4(0.);
+    if (boneIdx == 0) return;
+    vec3 pa=floor(aAnim0.yzw*.125+.5), pb=floor(aAnim1.xyz*.125+.5);
+    vec3 upper=pa/512.-1., lower=pb/512.-1.;
+    vec3 offset=vec3(0.);
+    if (boneIdx < 13 || boneIdx == 21) _pedHinge(upper.x,vec3(0.,.9,0.),outR,offset);
+    if (boneIdx == 3 || boneIdx == 4) _pedHinge(upper.y,vec3(0.,1.46,0.),outR,offset);
+    if (boneIdx>=6 && boneIdx!=9 && boneIdx!=21) {
+      bool arm=boneIdx<13;
+      bool left=boneIdx<(arm?9:17);
+      int root=arm?(left?6:10):(left?13:17);
+      vec4 qa=vec4(aAnim0.x+8.,aAnim0.yzw-8.*pa);
+      vec4 qb=vec4(aAnim1.xyz-8.*pb,aAnim1.w);
+      vec2 angles=arm?(left?qa.xy:qa.zw):(left?qb.xy:qb.zw);
+      float tip=arm?(left?upper.z:lower.x):(left?lower.y:lower.z);
+      _pedHinge(angles.x,vec3(0.,arm?1.405:.9,0.),outR,offset);
+      if(boneIdx>root) _pedHinge(angles.y,vec3(0.,arm?1.15:.48,0.),outR,offset);
+      if(boneIdx>root+1) _pedHinge(tip,vec3(0.,arm?.9:.085,0.),outR,offset);
+    }
+    outD = .5 * _pedQMul(vec4(offset,0.),outR);
+    return;
+  }
   int cA = clamp(int(floor(aAnim0.x + 0.5)), 0, ${FULL_CLIP_COUNT - 1});
   int cB = clamp(int(floor(aAnim0.z + 0.5)), 0, ${FULL_CLIP_COUNT - 1});
   float rawBl = clamp(aAnim0.w, 0.0, 1.0);
@@ -2561,7 +2601,7 @@ void _pedEvalSkin(out vec4 dqR, out vec4 dqD, out float zoomK, out float bagVis)
   float basePh = ((tr & 0x400000u) != 0u) ? fract(aAnim0.y + uTime * max(0.35, _freqJ)) : aAnim0.y;
   // Conditional 3D wardrobe sub-mesh visibility (zero extra draw calls; inactive zones collapse cleanly to bone pivot!)
   int cA = clamp(int(floor(aAnim0.x + 0.5)), 0, ${FULL_CLIP_COUNT - 1});
-  float hideBag = (cA == 8 || cA == 11 || cA == 15 || cA >= 17) ? 1.0 : 0.0;
+  float hideBag = (aAnim0.x < -4.0 || cA == 8 || cA == 11 || cA == 15 || cA >= 17) ? 1.0 : 0.0;
   int stIdV = int(tr & 31u);
   uint patV = (tr >> 5u) & 7u;
   uint headV = (tr >> 8u) & 7u;
@@ -2585,7 +2625,7 @@ void _pedEvalSkin(out vec4 dqR, out vec4 dqD, out float zoomK, out float bagVis)
   float uW = clamp(aAnim1.y, 0.0, 1.0);
   float uPh = 0.0;
   vec3 chestDelta = vec3(0.0);
-  if (uTrack > 0 && uW > 0.005) {
+  if (aAnim0.x >= 0.0 && uTrack > 0 && uW > 0.005) {
     float uFreq = max(0.5, _freqJ);
     float uDur = (uTrack == 3) ? 0.92 : (uTrack == 5 ? 1.15 : (uTrack == 6 ? 3.20 : (uTrack == 7 ? 2.40 : (uTrack == 8 ? 2.00 : (uTrack == 9 ? 2.20 : (uTrack == 10 ? 2.60 : (uTrack == 11 ? 2.80 : (uTrack == 12 ? 1.60 : 2.60))))))));
     // Lossless [0..1) phase offset from s24 (fixes IEEE-754 uTime precision collapse!)
@@ -2608,6 +2648,14 @@ void _pedEvalSkin(out vec4 dqR, out vec4 dqD, out float zoomK, out float bagVis)
   }
 
   vec4 r0, d0;
+  // Same removal mask for colour, meso and shadow. Keep the lower
+  // twelve bits for burn, ash and wound intensity.
+  int lost = int(floor(max(0., aMeta.w-16.)/4096.));
+  if (lost!=0) {
+    int part = (b0==3 || b0==4) ? 4 : (b0>=6 && b0<=8) ? 0 :
+      (b0>=10 && b0<=12) ? 1 : (b0>=13 && b0<=16) ? 2 : (b0>=17 && b0<=20) ? 3 : 5;
+    if ((lost & (1<<part))!=0) bagVis=0.;
+  }
   _pedSampleBlendedBone(b0, basePh, tr, uTrack, uW, uPh, chestDelta, r0, d0);
   if (w1 > 0.005 && b1 != b0) {
     vec4 r1, d1;
@@ -2689,6 +2737,7 @@ vec3 _pedMorphBindPose(vec3 p) {
 }
 
 vec3 _pedApplyPosture(vec3 p, float lean, float pitch, float isProne) {
+  if (aAnim0.x < -4.0) return p;
   // Smooth turning lateral banking + accel/stair pitch lean above waist, plus slope foot IK height offset
   float upperK = smoothstep(0.85, 1.45, p.y) * (1.0 - isProne);
   p.z += lean * upperK * 0.42;
@@ -2712,9 +2761,9 @@ export const PED_BAT_NORMAL_CHUNK = `#include <beginnormal_vertex>
   _pedEvalSkin(_pedDqR, _pedDqD, _pedZoomK, _pedBagVis);
   float _pedProne = _pedIsProneClip(aAnim0.x) * (1.0 - aAnim0.w) + _pedIsProneClip(aAnim0.z) * aAnim0.w;
   objectNormal = normalize(_pedQRot(_pedDqR, objectNormal));
-  if (_pedProne < 0.5) {
+  if (aAnim0.x >= 0.0 && _pedProne < 0.5) {
     float _nUpper = smoothstep(0.85, 1.45, position.y);
-    objectNormal = normalize(objectNormal + vec3(aAnim1.w * 0.28, 0.0, aAnim1.z * 0.32) * _nUpper);
+    if(aAnim0.x>=-4.) objectNormal = normalize(objectNormal + vec3(aAnim1.w * 0.28, 0.0, aAnim1.z * 0.32) * _nUpper);
   }`;
 
 export const PED_BAT_POS_CHUNK = `#include <begin_vertex>
@@ -2727,11 +2776,13 @@ export const PED_BAT_POS_CHUNK = `#include <begin_vertex>
     float _mwAf = aMeta.w;
     float _enAf = step(16.0, _mwAf);
     float _bAf = max(0.0, floor(_mwAf) - 16.0) * _enAf;
+    float _wound = mod(floor(_bAf / 256.0),16.0);
+    _bAf = mod(_bAf, 256.0);
     vec3 _wnAf = objectNormal;
     #ifdef USE_INSTANCING
     _wnAf = mat3(instanceMatrix) * _wnAf;
     #endif
-    vPedAf = vec3(floor(_bAf / 16.0) / 15.0, mod(_bAf, 16.0) / 15.0, clamp(normalize(_wnAf + vec3(0.0, 1e-4, 0.0)).y, 0.0, 1.0));
+    vPedAf = vec3(floor(_bAf / 16.0) / 15.0, mod(_bAf, 16.0) / 15.0, 2.0 * _wound + clamp(normalize(_wnAf + vec3(0.0, 1e-4, 0.0)).y, 0.0, 1.0));
   }
   transformed = _pedMorphBindPose(transformed);
   transformed = _pedDqPoint(_pedDqR, _pedDqD, transformed);
@@ -2967,8 +3018,23 @@ export const PED_BAT_FRAG_COLOR_CHUNK = `#include <color_fragment>
       }
       diffuseColor.rgb = skC;
     }
+    float contactCode = floor(vPedAf.z * 0.5);
+    if (contactCode > 0.0 && pZone < 4.5) {
+      float regionId = mod(contactCode - 1.0, 3.0);
+      float strength = 0.25 * (1.0 + floor((contactCode - 1.0) / 3.0));
+      float centerY = regionId < 0.5 ? 0.47 : regionId < 1.5 ? 1.1 : 1.56;
+      float lateral = sin(vPedSeed * 3.1) * 0.085;
+      float radius = (0.06 + 0.13 * strength) * (regionId > 1.5 ? 0.65 : 1.0);
+      float grain = sin(lp.y*91.0 + lp.x*66.0) * cos(lp.z*74.0 - lp.y*28.0);
+      vec2 impactUV = vec2(lp.y - centerY, lp.z - lateral);
+      float dist = length(impactUV) + 0.024 * grain;
+      float trail = abs(impactUV.y + 0.012 * sin(lp.y*53.0+vPedSeed));
+      float runoff = (1.0 - smoothstep(0.004,0.021,trail)) * smoothstep(-radius*2.6,-radius,impactUV.x) * step(impactUV.x,0.0);
+      float stain = (1.0 - smoothstep(radius*0.42, radius, dist)) * (0.42 + strength*0.52);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15+0.035*grain,0.006,0.004), max(stain,runoff*strength));
+    }
     if (vPedAf.y > 0.01) {
-      float _ashW = clamp((0.45 + 0.55 * vPedAf.z) * vPedAf.y, 0.0, 0.92);
+      float _ashW = clamp((0.45 + 0.55 * (vPedAf.z - 2.0 * contactCode)) * vPedAf.y, 0.0, 0.92);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.54, 0.51, 0.47), _ashW);
     }
     if (vPedAf.x > 0.01) {

@@ -9,8 +9,9 @@ import { alienReboundFront, alienReboundSourcesAt, alienRingsAt, alienSourcesAt,
 import { ALIEN_TUNING } from './alien-tuning.js';
 import { createSurgeLayer } from './surge-layer.js';
 import { DUST_MATERIAL, writeColour } from './dust-material.js';
+import {fireDomain,feedFireDomain,fireSources} from './fire-plume.js';
 
-const ringsAt = (plan, age, f, now) => plan.stride ? strideRingsAt(plan, age)
+const ringsAt = (plan, age, f, now) => plan.fire ? plan.ambient : plan.stride ? strideRingsAt(plan, age)
   : plan.alien ? (f?.rebound ? riftAftermathRingsAt(plan, f.rebound, Math.max(0, (now ?? age) - f.rebound.t0)) : alienRingsAt(plan, age))
   : plan.nuclear ? nuclearRingsAt(plan, age) : meteorRingsAt(plan, age);
 const sourcesAt = (plan, age, out, f, now, ox = null, oz = null) => {
@@ -249,7 +250,7 @@ void main() {
     vec3 dirIn = d3 > .5 ? toSink / d3 : vec3(0., -1., 0.);
     vec2 tang = vec2(-rd.y, rd.x) * spin;
     float pullR = max(28., sk.x * 2.9);
-    float swirlK = clamp(uCtl[s].w, 0., 1.);
+    float swirlK = clamp(uCtl[s].w, 0., 2.);
     float radAcc = 108. * pull * froudeK / (1. + (d3 / pullR) * (d3 / pullR) * .48);
     float swirlAcc = 68. * pull * froudeK * swirlK * exp(-r / max(26., sk.x * 3.4)) * smoothstep(sk.x * .4, sk.x * 1.3, r);
     a += dirIn * radAcc;
@@ -265,6 +266,16 @@ void main() {
       v *= exp(-dt * 12.);
       a = dirIn * (28. * pull * froudeK);
     }
+  } else if (uRbFront[s].w < -.001) {
+    // A dry Rift releases its own captured air after the core is gone. The
+    // floor lobe leads; vorticity and delayed head lift roll the same voxels.
+    vec4 shove = uRbFront[s];
+    float low = 1.-smoothstep(shove.z*.27,shove.z,hgt);
+    float band = exp(-pow((r-shove.x)/shove.y,2.));
+    float env = low*band*min(1.65,-shove.w);
+    v.xz += rd * max(0.,86. - dot(v.xz,rd)) * (1.-exp(-dt*8.5*env));
+    float rollover = smoothstep(-.04,.50,(shove.x-r)/max(1.,shove.y));
+    a.y += (8.+44.*rollover)*env;
   } else if (sk.x < -0.5 && (sk.z > 0.5 || sk.w > 0.005)) {
     // PHASE 3: Hollow decompression piston (in-place handoff after pinch-off).
     // Reverses leftover inward radial suction on substep 0 and pushes compressed residual dust radially OUT and UP
@@ -508,7 +519,9 @@ void main() {
   float dt = uDom2[s].w;
   vec3 v = at(tVel, c, s).xyz, cs = cellSize(s);
   float fine, grit, heat, soot;
-  if ((uCoupled & (1 << s)) != 0) {
+  // A narrow flame jet can be smaller than the next cell's backtrace.
+  // Advect its heat and soot through shared cell faces even in still air.
+  if (uCtl[s].x > 1.5 || (uCoupled & (1 << s)) != 0) {
     vec4 transported = transportFlux(c, s, v, dt / cs);
     fine = transported.r; grit = transported.g; heat = transported.b; soot = transported.a;
   } else {
@@ -742,22 +755,24 @@ export function createMeteorField(ctx, sim, scope, weather) {
   }
 
   function claimPrimarySlot() {
-    let i = slots.findIndex(f => !f);
-    if (i >= 0) return i;
-    const isProtected = f => !!((f?.lastFade ?? 1) >= 0.08 && (f?.aftermath || (f?.priorityUntil != null && sim.time < f.priorityUntil)));
-    // Primary disasters yield unprotected stride slots first before evicting death aftermath or active rebounding rifts.
-    i = slots.findIndex(f => f?.plan?.stride && !isProtected(f));
-    if (i >= 0) { slots[i] = null; return i; }
-    i = -1;
-    for (let k = 0; k < slots.length; k++) {
-      if (!isProtected(slots[k]) && (i < 0 || slots[k].e.time < slots[i].e.time)) i = k;
+    const empty = slots.findIndex(f => !f);
+    if (empty >= 0) return empty;
+    const fire=slots.findIndex(f=>f.plan.fire);
+    if(fire>=0){
+      for(const p of slots[fire].sources)p.frida=false;
+      slots[fire]=null;
+      return fire;
     }
-    if (i < 0) {
-      i = 0;
-      for (let k = 1; k < slots.length; k++) if (slots[k].e.time < slots[i].e.time) i = k;
-    }
+    // Once visible, an alien field owns its slice through the end of its fade.
+    // Only recycle a nearly transparent tail; never move another unit's smoke
+    // to a new coordinate or clear it to admit a louder event.
+    const isProtected = f => (f.lastFade ?? 1) >= .025
+      || (f.rebound && !(sim.time > f.rebound.t0 + 4.0));
+    const i = slots.findIndex(f => !isProtected(f) && (f.aftermath || f.detached || f.transport || f.stopAt < Infinity));
+    if (i < 0) return -1;
     if (slots[i].sheet) slots[i].sheet.visual = false;
     surge.detach(i);
+    slots[i] = null;
     return i;
   }
 
@@ -766,6 +781,7 @@ export function createMeteorField(ctx, sim, scope, weather) {
     if (!sheet || !(nuclear || isMeteorRoll(e)) || !supports()) return false;
     gpu ??= build();
     const i = claimPrimarySlot();
+    if (i < 0) return false;
     air.x = e.x; air.z = e.z;
     weather?.(air);
     const plan = (nuclear ? nuclearVolumePlan : meteorVolumePlan)(e, { x: air.wx, z: air.wz });
@@ -782,9 +798,11 @@ export function createMeteorField(ctx, sim, scope, weather) {
   }
   function startAlien(rift) {
     if (!rift || !supports()) return false;
+    if (slots.some(f => f?.alienId === rift.id)) return true;
     gpu ??= build();
     if (!active()) clock = sim.time;
     const i = claimPrimarySlot();
+    if (i < 0) return false;
     air.x = rift.x; air.z = rift.z;
     weather?.(air);
     const plan = alienVolumePlan(rift, { x: air.wx, z: air.wz });
@@ -800,35 +818,6 @@ export function createMeteorField(ctx, sim, scope, weather) {
     };
     obstacles(i);
     return true;
-  }
-  function claimStrideSlot(priority = false, excludeUnitId = null) {
-    const i = slots.findIndex(f => !f);
-    if (i >= 0) return i;
-    const scoreOf = (tier, f) => tier * 1e9 + Math.round((f.lastFade ?? 1) * 1e5) * 1e3 + ((f.e?.time ?? 0) % 1e3);
-    let best = -1, bestScore = Infinity;
-    for (let k = 0; k < slots.length; k++) {
-      const f = slots[k];
-      if (!f) continue;
-      if (excludeUnitId != null && f.aftermath && f.unitId === excludeUnitId) continue;
-      const fade = f.lastFade ?? 1;
-      const isLiveStride = !!(f.plan?.stride && !f.aftermath);
-      const isFadingRift = !!(f.plan?.alien && (f.rebound || f.stopAt < Infinity) && (priority || (f.rebound && sim.time > f.rebound.t0 + 4.0) || fade < 0.14));
-      const isAftermath = !!(f.plan?.stride && f.aftermath);
-      let tier = -1;
-      if (fade < 0.08) tier = 0;
-      else if (priority && isLiveStride) tier = 1;
-      else if (isFadingRift) tier = 2;
-      else if (priority && isAftermath && (sim.time - (f.aftermathAt ?? f.e?.time ?? 0) > 4.0)) tier = 3;
-      if (tier < 0) continue;
-      const sc = scoreOf(tier, f);
-      if (sc < bestScore) { bestScore = sc; best = k; }
-    }
-    if (best >= 0) {
-      if (slots[best].sheet) slots[best].sheet.visual = false;
-      surge.detach(best);
-      slots[best] = null;
-    }
-    return best;
   }
   function createStrideSlot(idx, cx0, cz0, src, isAft, life, priority) {
     air.x = cx0; air.z = cz0;
@@ -850,10 +839,10 @@ export function createMeteorField(ctx, sim, scope, weather) {
     const surfaceRgb = writeColour(initHex, new Vector4(), 1);
     const pushClock = wasActive ? clock : sim.time;
     const slot = {
-      e: { id: 'alien-stride', time: sim.time, x: plan.cx, y: ground, z: plan.cz,
+      e: { id: `alien-stride:${src.unitId ?? 'ambient'}`, time: sim.time, x: plan.cx, y: ground, z: plan.cz,
         reach: plan.L * 0.5, crater: plan.padR, seed: plan.seed, stride: true },
       sheet: null, plan, stridePool: pool,
-      unitId: isAft ? (src.unitId ?? null) : null,
+      unitId: src.unitId ?? null,
       surfaceHex: initHex, surfaceTargetHex: initHex, surfaceRgb,
       emergeLockUntil: (!isAft && src.emergence) ? sim.time + 14.0 : 0,
       impactPush: (isAft && src.impactPush) ? { ...src.impactPush, t0: pushClock, kickLeft: 1 } : null,
@@ -872,78 +861,50 @@ export function createMeteorField(ctx, sim, scope, weather) {
     obstacles(idx);
     return slot;
   }
-  function applyStrideDomainUpdate(f, idx, tx, tz, domainL, domainH, isAft, life, allowGrow, allowShift, fallbackIdle, unitId = null) {
-    const sameUnit = isAft && f.aftermath && unitId != null && f.unitId === unitId;
-    const sharedOther = isAft && f.aftermath && unitId != null && f.unitId != null && f.unitId !== unitId;
-    const nextL = domainL ? Math.max(f.plan.L, domainL) : f.plan.L;
-    const nextH = domainH ? Math.max(f.plan.H, domainH) : f.plan.H;
-    const grew = nextL > f.plan.L + 1e-3 || nextH > f.plan.H + 1e-3;
-    // Never reset an already-live carcass aftermath slot on follow-up impacts or shared-slot fallback (prevents wiping death smoke!).
-    if (allowGrow && grew && !sameUnit && !sharedOther) {
-      f.plan.L = nextL; f.plan.H = nextH;
-      f.plan.cx = tx; f.plan.cz = tz;
-      f.e.x = tx; f.e.z = tz; f.e.reach = nextL * 0.5;
-      f.recenter = null; f.pendingShift = null; f.reset = true; f.fadeInAt = sim.time;
-      if (gpu) { f.obsStamp = obstacleStamp(); obstacles(idx); }
-    } else if (!sharedOther) {
-      if (domainH && !allowGrow) f.plan.H = nextH;
-      if (allowShift && Math.hypot(tx - f.plan.cx, tz - f.plan.cz) > f.plan.L * 0.14) {
-        const cell = f.plan.L / L.nx;
-        const di = Math.round((tx - f.plan.cx) / cell);
-        const dk = Math.round((tz - f.plan.cz) / cell);
-        if (Math.abs(di) < L.nx - 2 && Math.abs(dk) < L.nz - 2 && (di || dk)) {
-          f.plan.cx += di * cell; f.plan.cz += dk * cell;
-          f.e.x = f.plan.cx; f.e.z = f.plan.cz; f.recenter = null;
-          f.pendingShift = { di: (f.pendingShift?.di || 0) + di, dk: (f.pendingShift?.dk || 0) + dk };
-          if (gpu) { f.obsStamp = obstacleStamp(); obstacles(idx); }
-        }
-      }
-    }
-    if (isAft) {
-      if (!f.aftermath) {
-        f.unitId = unitId;
-        f.recenter = null;
-      } else if (f.unitId == null && unitId != null) {
-        f.unitId = unitId;
+  function detachField(f, life = 10) {
+    if (f.detached || f.aftermath) return;
+    f.detached = true;
+    f.recenter = null;
+    f.idleUntil = Math.min(f.idleUntil, sim.time + life);
+    f.idleFadeDur = life;
+  }
+
+  function detachStride(unitId) {
+    if (unitId == null) return;
+    for (const f of slots) if (f?.plan?.stride && f.unitId === unitId) detachField(f);
+  }
+
+  function findStrideSlotFor(x, z, isAft, unitId = null) {
+    return slots.findIndex(f => f?.plan?.stride && !f.detached && f.unitId === unitId &&
+      (!f.aftermath || isAft) && (unitId != null || Math.hypot(x - f.plan.cx, z - f.plan.cz) < f.plan.L * .44));
+  }
+
+  function applyStrideDomainUpdate(f, x, z, isAft, life) {
+    // Keep this populated lattice in its current coordinates and units. New
+    // bursts can source the same grid, not replace/rescale it beneath old smoke.
+    if (isAft && !f.aftermath) {
+      if (Math.hypot(x - f.plan.cx, z - f.plan.cz) > f.plan.L * .42) {
+        detachField(f);
+        return false;
       }
       f.aftermath = true;
-      f.aftermathAt = f.aftermathAt ?? sim.time;
-      f.idleFadeDur = Math.max(14, life * 0.44);
-      f.priorityUntil = Math.max(f.priorityUntil || 0, sim.time + life * 0.85);
-      f.windAccX = f.windAccX || 0; f.windAccZ = f.windAccZ || 0; f.shiftClock = f.shiftClock ?? sim.time;
-      if (gpu && !sharedOther) {
-        const curObs = obstacleStamp();
-        if (curObs !== f.obsStamp) { f.obsStamp = curObs; obstacles(idx); }
-      }
+      f.aftermathAt = sim.time;
+      f.recenter = null;
+      f.idleFadeDur = Math.max(14, life * .44);
     }
-    f.idleUntil = Math.max(f.idleUntil, sim.time + (isAft ? life : fallbackIdle));
+    f.idleUntil = Math.max(f.idleUntil, sim.time + (isAft ? life : 24));
+    return true;
   }
-  function findNearestAftermath(x, z, maxDist = Infinity) {
-    let best = -1, bestD = maxDist;
-    for (let k = 0; k < slots.length; k++) {
-      const f = slots[k];
-      if (!f?.plan?.stride || !f.aftermath) continue;
-      const d = Math.hypot(x - f.plan.cx, z - f.plan.cz);
-      if (d < bestD) { bestD = d; best = k; }
-    }
-    return best;
+
+  function resolveStride(x, z, src, isAft, life) {
+    const i = findStrideSlotFor(x, z, isAft, src.unitId ?? null);
+    if (i >= 0 && applyStrideDomainUpdate(slots[i], x, z, isAft, life)) return slots[i];
+    const idx = claimPrimarySlot();
+    if (idx < 0) return null;
+    gpu ??= build();
+    return createStrideSlot(idx, x, z, src, isAft, life, !!src.priority);
   }
-  // Keep every dead tripod isolated by unitId (preferring an empty slot before stealing the live stride slot).
-  function findStrideSlotFor(x, z, isAft, unitId = null) {
-    if (!isAft) return slots.findIndex(f => f?.plan?.stride && !f.aftermath);
-    if (unitId != null) {
-      const byUnit = slots.findIndex(f => f?.plan?.stride && f.aftermath && f.unitId === unitId);
-      if (byUnit >= 0) return byUnit;
-      if (slots.some(f => !f)) return -1;
-      const liveStride = slots.findIndex(f => f?.plan?.stride && !f.aftermath);
-      if (liveStride >= 0) return liveStride;
-      return -1;
-    }
-    const sameCarcass = slots.findIndex(f => f?.plan?.stride && f.aftermath && Math.hypot(x - f.plan.cx, z - f.plan.cz) <= f.plan.L * 0.48);
-    if (sameCarcass >= 0) return sameCarcass;
-    if (slots.some(f => !f)) return -1;
-    return slots.findIndex(f => f?.plan?.stride && !f.aftermath);
-  }
+
   function footContact(contact) {
     if (!contact || !supports() || (ALIEN_TUNING.footSmokeEnabled < 0.5 && !contact.priority)) return false;
     gpu ??= build();
@@ -956,25 +917,8 @@ export function createMeteorField(ctx, sim, scope, weather) {
     const tx = Number.isFinite(contact.centerX) ? contact.centerX : domX;
     const tz = Number.isFinite(contact.centerZ) ? contact.centerZ : domZ;
     const dLife = Math.max(10, contact.deathLife || ALIEN_TUNING.deathSmokeLife || 44.0);
-    let i = findStrideSlotFor(tx, tz, isAft, unitId);
-    if (i < 0) {
-      i = claimStrideSlot(!!contact.priority || isAft, isAft ? unitId : null);
-      if (i < 0) {
-        // Never hijack a dead tripod's aftermath slot for an ordinary walking footstep.
-        if (!isAft && !contact.priority) return false;
-        i = isAft ? findNearestAftermath(tx, tz) : slots.findIndex(f => f?.plan?.stride && !f.aftermath);
-      }
-      if (i < 0) return false;
-      if (!slots[i]) {
-        const created = createStrideSlot(i, tx, tz, contact, isAft, dLife, !!contact.priority);
-        const dist0 = Math.hypot(contact.x - created.plan.cx, contact.z - created.plan.cz);
-        strideIngest(created.stridePool, contact, sim.time, created.ground, Math.max(contact.padR * 2, created.plan.L * 0.46 - dist0), created.plan.L / L.nx, sim.time);
-        return true;
-      }
-    }
-    const f = slots[i];
-    if (isAft) applyStrideDomainUpdate(f, i, tx, tz, contact.domainL, contact.domainH, true, dLife, true, true, 24, unitId);
-    else f.idleUntil = Math.max(f.idleUntil, sim.time + 24);
+    const f = resolveStride(tx, tz, contact, isAft, dLife);
+    if (!f) return false;
     // Preserve earthy brown soil tint across subterranean emergence; never let a water fountain splash or single step snap the entire cloud white.
     if (!isAft && contact.emergence) {
       f.emergeLockUntil = Math.max(f.emergeLockUntil || 0, sim.time + 14.0);
@@ -993,6 +937,7 @@ export function createMeteorField(ctx, sim, scope, weather) {
       const distPend = Math.hypot(contact.x - f.recenter.x, contact.z - f.recenter.z);
       if (distPend <= f.plan.L * keepFrac) {
         const gY = ctx.terrain?.getBaseY?.(contact.x, contact.z) ?? f.ground;
+        if (f.recenter.queued.length >= MAX_SOURCES) return false;
         f.recenter.queued.push({ contact: { ...contact, crushedPos: contact.crushedPos ? contact.crushedPos.map(p => ({ ...p })) : null }, gY });
         return true;
       }
@@ -1019,6 +964,12 @@ export function createMeteorField(ctx, sim, scope, weather) {
       const dDom = Math.hypot(f.plan.cx - cam.x, f.plan.cz - cam.z);
       if (dNew > dDom * 1.35 + f.plan.L * 0.5) return false;
     }
+    // Do not teleport a field farther than its lattice can roll. Leave its
+    // old particles behind and admit the detached emitter at its new location.
+    if (Math.hypot(domX - f.plan.cx, domZ - f.plan.cz) > f.plan.L * .68) {
+      detachField(f, 7);
+      return footContact(contact);
+    }
     f.recenter = {
       x: domX, z: domZ, t0: sim.time, at: sim.time + 0.35,
       contact: { ...contact, crushedPos: contact.crushedPos ? contact.crushedPos.map(p => ({ ...p })) : null },
@@ -1041,60 +992,33 @@ export function createMeteorField(ctx, sim, scope, weather) {
     fractureBursts.push(entry);
   }
   function injectBurst(burst) {
-    if (!burst || !Number.isFinite(burst.x + burst.z)) return false;
-    const priority = !!burst.priority;
-    const isAft = !!burst.aftermath;
-    const unitId = burst.unitId ?? null;
-    const bLife = Math.max(10, burst.deathLife || ALIEN_TUNING.deathSmokeLife || 44.0);
-    if (supports() && (ALIEN_TUNING.footSmokeEnabled >= 0.5 || priority)) {
-      const tx = Number.isFinite(burst.centerX) ? burst.centerX : burst.x;
-      const tz = Number.isFinite(burst.centerZ) ? burst.centerZ : burst.z;
-      // Never mark an aftermath death burst covered by a rift slot (or a different unit's aftermath slot).
-      const covered = slots.some(f => f && (
-        isAft
-          ? (f.plan?.stride && f.aftermath && (unitId != null ? f.unitId === unitId : Math.hypot(burst.x - f.plan.cx, burst.z - f.plan.cz) <= f.plan.L * 0.44))
-          : ((f.plan?.alien || (f.plan?.stride && !f.aftermath)) && Math.hypot(burst.x - f.plan.cx, burst.z - f.plan.cz) <= f.plan.L * 0.44)
-      ));
-      if (!covered) {
-        let si = findStrideSlotFor(tx, tz, isAft, unitId);
-        if (si < 0) {
-          si = claimStrideSlot(priority || isAft, isAft ? unitId : null);
-          if (si >= 0) {
-            gpu ??= build();
-            createStrideSlot(si, tx, tz, burst, isAft, bLife, priority || isAft);
-          } else if (isAft) {
-            const near = findNearestAftermath(tx, tz);
-            if (near >= 0) applyStrideDomainUpdate(slots[near], near, tx, tz, burst.domainL, burst.domainH, true, bLife, false, false, 34, unitId);
-          }
-        } else if (priority || isAft || burst.emergence) {
-          if (priority || isAft) applyStrideDomainUpdate(slots[si], si, tx, tz, burst.domainL, burst.domainH, isAft, bLife, true, true, 34, unitId);
-          if (!isAft && burst.emergence) {
-            slots[si].emergeLockUntil = Math.max(slots[si].emergeLockUntil || 0, sim.time + 14.0);
-            slots[si].surfaceTargetHex = strideSurface('soil').col;
-            slots[si].surfaceHex = slots[si].surfaceTargetHex;
-            if (slots[si].reset && slots[si].surfaceRgb) writeColour(slots[si].surfaceTargetHex, slots[si].surfaceRgb, 1);
-          }
-          if (isAft && burst.impactPush && !slots[si].impactPush && (slots[si].unitId == null || slots[si].unitId === unitId)) {
-            slots[si].impactPush = { ...burst.impactPush, t0: clock, kickLeft: 1 };
-          }
-        }
-      } else if (priority || isAft || burst.emergence) {
-        const si = findStrideSlotFor(tx, tz, isAft, unitId);
-        if (si >= 0 && slots[si]) {
-          if (priority || isAft) applyStrideDomainUpdate(slots[si], si, tx, tz, burst.domainL, burst.domainH, isAft, bLife, isAft, isAft, 34, unitId);
-          if (!isAft && burst.emergence) {
-            slots[si].emergeLockUntil = Math.max(slots[si].emergeLockUntil || 0, sim.time + 14.0);
-            slots[si].surfaceTargetHex = strideSurface('soil').col;
-            slots[si].surfaceHex = slots[si].surfaceTargetHex;
-          }
-          if (isAft && burst.impactPush && !slots[si].impactPush && (slots[si].unitId == null || slots[si].unitId === unitId)) {
-            slots[si].impactPush = { ...burst.impactPush, t0: clock, kickLeft: 1 };
-          }
-        }
+    if (!burst || !Number.isFinite(burst.x + burst.z) || !supports() ||
+      (ALIEN_TUNING.footSmokeEnabled < .5 && !burst.priority)) return false;
+    const unitId = burst.unitId ?? null, isAft = !!burst.aftermath;
+    const x = Number.isFinite(burst.centerX) ? burst.centerX : burst.x;
+    const z = Number.isFinite(burst.centerZ) ? burst.centerZ : burst.z;
+    const life = Math.max(10, burst.deathLife || ALIEN_TUNING.deathSmokeLife || 44);
+    // Anonymous fracture dust may be entrained by a nearby live volume.
+    // Tagged tripod events always go directly to their own field, even within
+    // another tripod or Rift's AABB.
+    let f = null;
+    if (unitId == null && !isAft && !burst.emergence) {
+      let best = Infinity;
+      for (const near of slots) {
+        if (!(near?.plan?.alien && !near.rebound) && !(near?.plan?.stride && !near.detached && !near.aftermath)) continue;
+        const d = Math.hypot(burst.x - near.plan.cx, burst.z - near.plan.cz);
+        if (d <= near.plan.L * .44 && d < best) { best = d; f = near; }
       }
     }
+    f ??= resolveStride(x, z, burst, isAft, life);
+    if (!f || Math.hypot(burst.x - f.plan.cx, burst.z - f.plan.cz) > f.plan.L * .46) return false;
+    if (!isAft && burst.emergence) {
+      f.emergeLockUntil = Math.max(f.emergeLockUntil || 0, sim.time + 14);
+      f.surfaceTargetHex = f.surfaceHex = strideSurface('soil').col;
+    }
+    if (isAft && burst.impactPush && !f.impactPush) f.impactPush = { ...burst.impactPush, t0: clock, kickLeft: 1 };
     const startT = Math.min(burst.time ?? sim.time, clock || (burst.time ?? sim.time));
-    pushFractureBurst({ ...burst, until: Math.max(sim.time, startT) + (burst.dur ?? 1.35) });
+    pushFractureBurst({ ...burst, field: f, until: Math.max(sim.time, startT) + (burst.dur ?? 1.35) });
     return true;
   }
   function syncAlien(rift) {
@@ -1109,7 +1033,8 @@ export function createMeteorField(ctx, sim, scope, weather) {
       f.ground = rift.groundY ?? f.ground;
       f.sink.Rx = 0.5 * (rift.Rx + (rift.Rz || rift.Rx));
       f.sink.Ry = rift.Ry;
-      f.sink.pull = rift.strength * (1 + 1.25 * (rift.terminalK || 0) + 0.75 * (rift.collapsePinch || 0) + 0.25 * (rift.gulpEnv || 0));
+      const tighten = rift.terminalPressure && rift.terminal ? .65*(rift.terminalK || 0) : 0;
+      f.sink.pull = rift.strength * (1 + 1.25 * (rift.terminalK || 0) + 0.75 * (rift.collapsePinch || 0) + 0.25 * (rift.gulpEnv || 0) + tighten);
       f.sink.spinSign = rift.spinSign;
       return;
     }
@@ -1120,22 +1045,23 @@ export function createMeteorField(ctx, sim, scope, weather) {
       const f = slots[i];
       if (!f || f.alienId !== ev.id) continue;
       // Opsi 1 in-place handoff (NEVER f.reset = true!): keep 100% of compressed Phase 1-2 dust at exact voxel
-      // coordinates, switch plan.C to meteor-grade heavy rolling character, and arm kickLeft=1 to flip inward
-      // velocity outward and clear the stale negative vacuum pressure well on substep 0.
+      // coordinates; dry sites can push the retained dust without a new
+      // source, wet sites retain the original outward rebound.
       const aft = riftAftermathCharacter(ev.refRx || f.e.crater, ev.seed ?? f.e.seed ?? 1);
-      f.plan.C = aft.C;
+      f.plan.C = ev.pressureRelease ? { ...aft.C, settleFine: .24, settleCoarse: 1.74, spread: .42, vorticity: .87 } :
+        ev.settleOnly ? { ...aft.C, settleFine: .46, settleCoarse: 2.7, spread: .42, vorticity: .56 } : aft.C;
       f.plan.lobes = aft.lobes;
       f.plan.aftermathTravel = aft.travel;
       if (Number.isFinite(ev.x) && Number.isFinite(ev.z)) { f.e.x = ev.x; f.e.z = ev.z; }
       f.e.reach = Math.min(f.plan.L * 0.44, Math.max((ev.refRx || 36) * 3.8, f.e.reach * 0.92));
-      f.rebound = { ...ev, born: ev.born ?? sim.time, t0: clock, kickLeft: 1 };
+      f.rebound = { ...ev, born: ev.born ?? sim.time, t0: clock, kickLeft: ev.pressureRelease || !ev.settleOnly ? 1 : 0 };
       f.sink.pull = 0;
       f.sink.Rx = 0;
       f.sink.Ry = 0;
       f.rift = null;
       const relax = Math.max(6.0, ev.relaxLife || ALIEN_TUNING.relaxLife || 40.0);
       f.stopAt = sim.time + relax;
-      f.relaxFadeDur = Math.max(12.0, relax * 0.42);
+      f.relaxFadeDur = ev.settleOnly ? 5.8 : Math.max(12.0, relax * 0.42);
       f.priorityUntil = sim.time + relax * 0.85;
       f.windAccX = 0; f.windAccZ = 0; f.shiftClock = sim.time; f.lastFade = 1;
       f.plan.life = Math.max(f.plan.life, (f.stopAt - f.e.time) + 2.0);
@@ -1177,7 +1103,7 @@ export function createMeteorField(ctx, sim, scope, weather) {
       if (!f) { ctl.set(0, 0, 0, 0); S.uSink.value[i].set(0, 0, 0, 1); S.uRbFront.value[i].set(0, 1, 1, 0); continue; }
       const { e, plan } = f, C = plan.C, age = clock - e.time;
       const isRiftAftermath = !!(plan.alien && f.rebound);
-      if (plan.alien && (f.rift || (f.rebound && clock - f.rebound.t0 < 5))) {
+      if (plan.alien && (f.rift || (f.rebound && !f.rebound.pressureRelease && clock - f.rebound.t0 < 5))) {
         S.uRifts.value |= 1 << i;
         for (let j = 0; j < slots.length; j++) {
           const other = slots[j];
@@ -1187,14 +1113,32 @@ export function createMeteorField(ctx, sim, scope, weather) {
               f.base < other.base + other.plan.H && other.base < f.base + plan.H) S.uCoupled.value |= 1 << j;
         }
       }
+      const pressureInfall = !!(f.rift?.terminalPressure && (f.rift.terminal || f.rift.collapsing));
       const alienSwirl = (plan.alien && !f.rebound)
-        ? (f.rift?.collapsing ? 0 : ALIEN_TUNING.activeSwirl * (1 - 0.90 * (f.rift?.terminalK || 0)))
+        ? pressureInfall
+          ? 2*(f.rift.collapsing ? 1-.55*f.rift.collapsePinch : .82+.18*f.rift.terminalK)
+          : (f.rift?.collapsing ? 0 : ALIEN_TUNING.activeSwirl * (1 - 0.90 * (f.rift?.terminalK || 0)))
         : (C.spread ?? 1);
-      ctl.set(1, f.reset ? 1 : 0, plan.nuclear ? 1 : 0, alienSwirl);
+      ctl.set(plan.fire?2:1, f.reset ? 1 : 0, plan.nuclear ? 1 : 0, alienSwirl);
       S.uRbFront.value[i].set(0, 1, 1, 0);
       const rings = ringsAt(plan, age, f, clock);
       let activePush = null;
-      if (isRiftAftermath) {
+      if (isRiftAftermath && f.rebound.settleOnly) {
+        const rb = f.rebound;
+        S.uSink.value[i].set(0, 0, 0, 0);
+        f.reboundFront = null;
+        if (rb.pressureRelease && rb.strength > .01) {
+          const t = Math.max(0, clock-rb.t0), rx = rb.refRx || 44;
+          const envelope = t < .86 ? (1-Math.pow(t/.86,1.85))*Math.min(1.35,rb.strength/3.4) : 0;
+          if (envelope > .001) {
+            const frontR = rx*(.36+1.76*(1-Math.exp(-t/.38)));
+            S.uRbFront.value[i].set(frontR,Math.max(8,rx*.70),Math.max(5,rx*.31),-envelope);
+            // Clear negative residual pressure in the released slot on its
+            // first substep, but never couple this dry impulse to another slot.
+            S.uSink.value[i].set(-rx,0,rb.kickLeft > 0 ? 1 : 0,0);
+          }
+        }
+      } else if (isRiftAftermath) {
         const rb = f.rebound;
         const rbAge = Math.max(0, clock - rb.t0);
         const refRx = Math.max(12, rb.refRx || 36);
@@ -1234,7 +1178,9 @@ export function createMeteorField(ctx, sim, scope, weather) {
         S.uSink.value[i].set(0, 0, 0, plan.stride ? 2 : 0);
       }
       S.uDom.value[i].set(plan.cx - plan.L / 2, f.base, plan.cz - plan.L / 2, plan.L / L.nx);
-      const scourOn = (plan.alien && !f.rebound) ? (f.rift?.collapsing ? 0.40 : f.rift?.terminal ? Math.max(0.55, 1 - (f.rift.terminalK || 0) * 0.45) : 1) : 1;
+      // Once the dry collar closes, advect the retained cloud. Fresh ground
+      // injection across the old footprint masks its contraction and recoil.
+      const scourOn = pressureInfall ? 0 : (plan.alien && !f.rebound) ? (f.rift?.collapsing ? 0.40 : f.rift?.terminal ? Math.max(0.55, 1 - (f.rift.terminalK || 0) * 0.45) : 1) : 1;
       S.uDom2.value[i].set(plan.H / L.ny, scourOn, age, dt);
       const impX = activePush ? activePush.x : e.x;
       const impZ = activePush ? activePush.z : e.z;
@@ -1276,17 +1222,15 @@ export function createMeteorField(ctx, sim, scope, weather) {
       const cu = rings.curtain;
       if (cu) { S.uCurt.value[i].set(cu.base, cu.h, cu.slope, cu.w); S.uCurt2.value[i].set(cu.lip, cu.fine, cu.coarse, 0); }
       else S.uCurt.value[i].set(0, 0, 0, 1);
-      let n = sourcesAt(plan, age, srcScratch, f, clock, impX, impZ);
+      let n = plan.fire?fireSources(f,srcScratch,L):sourcesAt(plan, age, srcScratch, f, clock, impX, impZ);
       // Solid-to-fluid fracture coupling: splice live building/asphalt/death bursts by priority (newest first!).
       // Never overwrite priority head/spine bursts with older pelvis bursts via bi % 2!
-      if ((plan.alien || plan.stride) && fractureBursts.length) {
+      if ((plan.alien || plan.stride) && !f.rebound?.pressureRelease && !pressureInfall && fractureBursts.length) {
         const eligible = [];
         for (let bi = fractureBursts.length - 1; bi >= 0; bi--) {
           const b = fractureBursts[bi];
           if (clock > b.until) { fractureBursts.splice(bi, 1); continue; }
-          if (b.aftermath && plan.alien) continue;
-          if (b.aftermath && b.unitId != null && plan.stride && f.aftermath && f.unitId != null && b.unitId !== f.unitId
-            && slots.some(o => o && o !== f && o.plan?.stride && o.aftermath && o.unitId === b.unitId)) continue;
+          if (b.field !== f) continue;
           if (Math.hypot(b.x - plan.cx, b.z - plan.cz) > plan.L * 0.48) continue;
           eligible.push(b);
         }
@@ -1399,6 +1343,26 @@ export function createMeteorField(ctx, sim, scope, weather) {
   }
 
   // Slot bookkeeping on the simulation clock; the GPU work runs in render().
+  function fuel(fires){
+    for(const p of fires)p.frida=false;
+    let f=slots.find(s=>s?.plan.fire);
+    if(!f){
+      const i=slots.indexOf(null);
+      if(i<0 || !fires.length || !supports())return;
+      let main,peak=0;
+      for(const p of fires){
+        const flux=p.radius*p.radius*(p.heat+p.soot);
+        if(flux>peak && p.intensity>=.04){main=p;peak=flux;}
+      }
+      if(!main)return;
+      gpu??=build();
+      if(!active())clock=sim.time;
+      slots[i]=f=fireDomain(main,sim.time);
+      f.obsStamp=obstacleStamp();
+      obstacles(i);
+    }
+    feedFireDomain(f,fires,MAX_SOURCES,sim.time);
+  }
   function step() {
     for (let i = 0; i < slots.length; i++) {
       const f = slots[i];
@@ -1414,29 +1378,20 @@ export function createMeteorField(ctx, sim, scope, weather) {
         const rec = f.recenter;
         f.recenter = null;
         const freshPlan = strideVolumePlan(rec.contact, { x: f.windX, z: f.windZ });
-        const nextL = Math.max(f.plan.L, freshPlan.L);
-        const nextH = Math.max(f.plan.H, freshPlan.H);
-        const sizeGrew = nextL > f.plan.L + 1e-3 || nextH > f.plan.H + 1e-3;
+        // Freezing lattice dimensions avoids treating a bigger footprint as
+        // a teleport. The source's physical extent is independent of grid size.
         const cell = f.plan.L / L.nx;
         const di = Math.round((rec.x - f.plan.cx) / cell);
         const dk = Math.round((rec.z - f.plan.cz) / cell);
-        const canRoll = !sizeGrew && Math.abs(di) < L.nx - 2 && Math.abs(dk) < L.nz - 2 && (di !== 0 || dk !== 0);
-        if (canRoll) {
+        if (Math.abs(di) < L.nx - 2 && Math.abs(dk) < L.nz - 2 && (di || dk)) {
           // Seamless rolling voxel shift snapped to exact integer cell multiples (preserves 100% of trailing smoke!).
           f.plan.cx += di * cell;
           f.plan.cz += dk * cell;
           f.pendingShift = { di: (f.pendingShift?.di || 0) + di, dk: (f.pendingShift?.dk || 0) + dk };
-        } else {
-          f.plan.cx = rec.x; f.plan.cz = rec.z;
-          f.plan.L = nextL; f.plan.H = nextH;
-          f.pendingShift = null;
-          f.reset = true;
-          f.fadeInAt = sim.time;
         }
         f.plan.padR = freshPlan.padR;
         f.e.x = f.plan.cx; f.e.z = f.plan.cz; f.e.reach = f.plan.L * 0.5;
-        f.ground = ctx.terrain?.getBaseY?.(f.plan.cx, f.plan.cz) ?? ctx.getGroundY?.(f.plan.cx, f.plan.cz) ?? f.ground;
-        f.base = f.ground + f.plan.floor;
+        // Keep the vertical origin fixed too: copying only X/Z preserves smoke in world space.
         const all3 = ALIEN_TUNING.footSmokeAll3 > 0.5;
         for (const s of f.stridePool) {
           if (!all3 || !s.live || Math.hypot(s.x - f.plan.cx, s.z - f.plan.cz) > f.plan.L * 0.44) s.live = false;
@@ -1489,7 +1444,7 @@ export function createMeteorField(ctx, sim, scope, weather) {
       }
       if (f.ticks % 18 === 0) {
         const curObs = obstacleStamp();
-        if (curObs !== f.obsStamp) {
+        if (curObs !== f.obsStamp || (f.plan.fire && f.ticks%90===0)) {
           f.obsStamp = curObs;
           if (gpu) obstacles(i);
           if (surge.live?.slot === i) surge.live.rebuilt = false;
@@ -1587,7 +1542,7 @@ export function createMeteorField(ctx, sim, scope, weather) {
     u.uMeteorFx?.value.set(1, METEOR_LOOK.jet, METEOR_LOOK.trail);
     for (let i = 0; i < slots.length; i++) {
       const f = slots[i];
-      if (!f) continue;
+      if (!f || f.reset) continue; // Do not show the previous owner's atlas contents before the first substep.
       const { e, plan } = f, age = clock - e.time;
       // How far the ambient wind has carried the cloud: places the entry
       // trail and plume relative to the dust.
@@ -1599,7 +1554,9 @@ export function createMeteorField(ctx, sim, scope, weather) {
       const amb = isRiftAft ? ringsAt(plan, age, f, clock).ambient : (plan.stride ? 0.68 : ringsAt(plan, age, f, clock).ambient);
       f.driftX += effWx * dt * amb; f.driftZ += effWz * dt * amb;
       let fade;
-      if (f.plan.stride) {
+      if (plan.fire) {
+        fade=Math.min(1,Math.max(0,(f.stopAt-sim.time)/4));
+      } else if (f.plan.stride) {
         const fadeIn = Math.max(0, Math.min(1, (sim.time - (f.fadeInAt || 0)) / 0.25));
         const idleSpan = Math.max(4, f.idleFadeDur || 12);
         const idleRaw = f.idleUntil < Infinity ? Math.max(0, Math.min(1, (f.idleUntil - sim.time) / idleSpan)) : 1;
@@ -1617,17 +1574,25 @@ export function createMeteorField(ctx, sim, scope, weather) {
       u.uMeteorFieldBox.value[n].set(e.x, f.ground, e.z, plan.L / 2);
       // x: 1 = nuclear, 2 = rift Phase 3-4 aftermath (meteor raymarch path, zero kinetic jet/curtain/fire);
       // y: 1 = alien active inward suction, 2 = colossal stride fluid, 3 = tripod death aftermath.
-      u.uMeteorFieldInfo.value[n].set(isRiftAft ? 2 : plan.nuclear ? 1 : 0, (plan.stride && f.aftermath) ? 3 : plan.stride ? 2 : (plan.alien && !f.rebound) ? 1 : 0, isRiftAft ? Math.max(0, clock - f.rebound.t0) : age, plan.alien ? (isRiftAft ? (f.rebound.refRx || e.crater) : (f.sink?.Rx ?? e.crater)) : plan.stride ? (plan.padR || 12) : e.crater);
+      // Dry A keeps the original soot transport and shader material after
+      // the pinhole goes out; reclassifying it as pale aftermath would pop.
+      const releasedFrida = !!f.rebound?.pressureRelease;
+      u.uMeteorFieldInfo.value[n].set(
+        plan.fire ? .75 : isRiftAft ? (releasedFrida ? 3 : 2) : plan.nuclear ? 1 : 0,
+        (plan.stride && f.aftermath) ? 3 : plan.stride ? 2 : (plan.alien && (!f.rebound || releasedFrida)) ? 1 : 0,
+        isRiftAft && !releasedFrida ? Math.max(0, clock - f.rebound.t0) : age,
+        plan.alien ? (isRiftAft ? (f.rebound.refRx || e.crater) : (f.sink?.Rx ?? e.crater)) : plan.stride ? (plan.padR || 12) : e.crater
+      );
       u.uMeteorFieldDrift.value[n].set(f.driftX, f.driftZ, ctx.REDUCED ? .58 : 1, ((e.seed ?? 0) % 997) * .019);
       u.uMeteorFieldDir?.value[n].set(plan.hx, plan.hz, plan.skew, ((e.seed ?? 0) % 360) * .0174532925);
       u.uMeteorFieldAir?.value[n].set(effWx, effWz);
       u.uMeteorContactY?.value.setComponent(n, (e.y ?? f.ground) - f.ground);
       u.uMeteorCurtain?.value.setComponent(n, plan.C.curtain ?? .7);
       u.uMeteorVolBox.value[n].set(plan.cx - plan.L / 2, f.base, plan.cz - plan.L / 2, plan.L);
-      const M = DUST_MATERIAL[plan.stride ? 'stride' : isRiftAft ? 'rift_aftermath' : plan.alien ? 'alien_vortex' : plan.nuclear ? 'nuclear' : 'meteor'];
+      const M = DUST_MATERIAL[plan.fire?'fire':plan.stride ? 'stride' : isRiftAft && !releasedFrida ? 'rift_aftermath' : plan.alien ? 'alien_vortex' : plan.nuclear ? 'nuclear' : 'meteor'];
       u.uMeteorVolInfo.value[n].set(plan.H, i, fade, M.matCoolTau);
       if (u.uMeteorMatA) {
-        const coolCrimsonK = isRiftAft ? 0 : 1;
+        const coolCrimsonK = isRiftAft && !releasedFrida ? 0 : 1;
         const whitenK = (plan.stride && f.aftermath)
           ? (ALIEN_TUNING.deathAshBlend ?? 0.72) * (1 - Math.exp(-Math.max(0, sim.time - (f.aftermathAt ?? sim.time)) / 5.5))
           : 0;
@@ -1664,5 +1629,5 @@ export function createMeteorField(ctx, sim, scope, weather) {
     if (u?.uMeteorFieldCount) u.uMeteorFieldCount.value = 0;
   }
   scope.trackCleanup(() => { reset(); if (u?.tMeteorVol) u.tMeteorVol.value = null; });
-  return { start, startAlien, syncAlien, reboundAlien, stopAlien, footContact, injectBurst, step, render, reset, supports, layout: L, debug: () => gpu && { ...gpu, slots, clock, shiftCount, surge: surge.debug() } };
+  return { start, fuel, startAlien, syncAlien, reboundAlien, stopAlien, detachStride, footContact, injectBurst, step, render, reset, supports, layout: L, debug: () => gpu && { ...gpu, slots, clock, shiftCount, surge: surge.debug() } };
 }

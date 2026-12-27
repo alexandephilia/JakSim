@@ -5,6 +5,7 @@ import { initArjunaCorridorDetails } from './arjuna-corridor-details.js';
 import { initKemanggisanJayaOverhaul } from './kemanggisan-jaya-overhaul.js';
 import { initArjunaResidentialOverhaul } from './arjuna-residential-overhaul.js';
 import { initArjunaMegaRearOverhaul } from './arjuna-mega-rear-overhaul.js';
+import { initKemanggisanCivicLandmarks } from './kemanggisan-civic-landmarks.js';
 import { parkVehicle } from '../../sim/parked-cars.js';
 
 /**
@@ -15,7 +16,7 @@ import { parkVehicle } from '../../sim/parked-cars.js';
  * sehingga tembok penahan, pagar wire-mesh, guardrail W-beam, median Jersey planter,
  * lampu PJU tol lengan ganda, semak berbunga, dan chevron kuning-hitam menyatu 0.000 m celah!
  */
-export function initTolMerakArjunaCorridor(ctx) {
+export function* initTolMerakArjunaCorridor(ctx) {
   const { frame, ext, hip, polyLimasan, safeInset, hollowParapet } = ctx.LK;
   const {
     LMK, ROADS, U, addDet, archSolidPBR, box, centroid, cyl, edges, flatPoly, getGroundY, groundMat, lbGlow,
@@ -217,6 +218,7 @@ export function initTolMerakArjunaCorridor(ctx) {
   /* 2) PAGAR PANJANG KIRI & KANAN TOL (W-BEAM GUARDRAIL + WIRE-MESH SECURITY FENCE + CHEVRON BAHU + KANSTIN BAWAH) */
   const allTolRoads = [...tolNRoads, ...tolSRoads];
   for (const rd of allTolRoads) {
+    yield;
     const pl = rd.pl, yfn = rd.yfn || (() => rd.y0), L = pl.L;
     const step = 3.0;
     for (let s = 0; s < L - 0.5; s += step) {
@@ -295,6 +297,7 @@ export function initTolMerakArjunaCorridor(ctx) {
 
   let medAcc = 0, lampAcc = 12, shIdx = 0;
   for (const rdN of tolNRoads) {
+    yield;
     const pl = rdN.pl, yfn = rdN.yfn || (() => rdN.y0), L = pl.L;
     const step = 4.0;
     for (let s = 0; s < L - 0.5; s += step) {
@@ -411,6 +414,7 @@ export function initTolMerakArjunaCorridor(ctx) {
   finalizeBatched(fenceP, fenceN, fenceUV, fenceI, matWireMesh, false);
   finalizeBatched(chevP,  chevN,  chevUV,  chevI,  matChevron,  false);
   finalizeBatched(jersP,  jersN,  jersUV,  jersI,  matJerseyEmb, true);
+  yield;
   if (poolP.length) {
     const gPool = new THREE.BufferGeometry();
     gPool.setAttribute('position', new THREE.Float32BufferAttribute(poolP, 3));
@@ -949,6 +953,7 @@ export function initTolMerakArjunaCorridor(ctx) {
   }
 
   /* Billboard komersial tepi utara Jl. Arjuna Utara (di tepi properti utara, bebas jalan & dinding tol, sesuai Street View Apr 2025!) */
+  yield;
   for (const [bx, bz, bang, title] of [
     [-3944.0,  6.8, -0.58, 'JAKARTA BARAT'],
     [-4056.0, 32.0, -0.36, 'JL. ARJUNA UTARA'],
@@ -1410,7 +1415,9 @@ export function initTolMerakArjunaCorridor(ctx) {
     mBelt.receiveShadow = true; mBelt.castShadow = false; mBelt.userData.staticFreeze = true;
     scene.add(mBelt);
   };
+  yield;
   addDet('w156918981', ({ fid, ring }) => buildMegaAnggrekWing(ring, fid, false));
+  yield;
   addDet('w156917674', ({ fid, ring }) => buildMegaAnggrekWing(ring, fid, true));
 
   /* 7B) PT PUPUK INDONESIA (PERSERO) / GEDUNG PUSRI (w156917691 — ZERO z-fighting recessed glass core!) + LAPANGAN PARKIR */
@@ -1519,6 +1526,7 @@ export function initTolMerakArjunaCorridor(ctx) {
   const matParanet    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x26292d, roughness: 0.90, metalness: 0.06 }), 'tmParanet', { scale: 0.36, wetK: 0.22 });
   const matDustYard   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x8f8a7f, roughness: 0.92, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -1 }), 'tmDustYrd', { scale: 0.52, wetK: 0.32 });
 
+  yield;
   addDet('w514054339', ({ fid, ring }) => {
     const c0 = centroid(ring), H = 8.4;
     const core = safeInset(ring, 0.46) || ring;
@@ -1627,6 +1635,7 @@ export function initTolMerakArjunaCorridor(ctx) {
   });
 
   /* 44 JL. ARJUNA UTARA (w521154263 — ZERO z-fighting recessed glass core + detailed motorbike/car parcel!) */
+  yield;
   addDet('w521154263', ({ fid, ring }) => {
     const c0 = centroid(ring), H = 13.8;
     const core = safeInset(ring, 0.52) || ring;
@@ -2007,6 +2016,7 @@ export function initTolMerakArjunaCorridor(ctx) {
       }
     }
   };
+  yield;
   addDet('w505188143', ({ fid, ring }) => buildSetnegCrossWing(ring, fid));
   addDet('w505188142', ({ fid, ring }) => buildSetnegCrossWing(ring, fid));
 
@@ -2073,6 +2083,7 @@ export function initTolMerakArjunaCorridor(ctx) {
          - w500599448:  Masjid Ainul Hikmah (Her Pramtama 2021 — 44 pilar marmer akar beringin)
          - Gerbang Selatan (-3614.2, 117.5): Pylon Kuning Golkar berlogo beringin + BRI ATM + kanstin kuning-hitam (sv_07)
          - Gerbang Utara (-3633.0, 6.5): Pos Satpam krem atap datar + palang portal kuning-hitam + pylon kuning Golkar (sv_08) */
+  yield;
   addDet('w1331903094', ({ fid, ring }) => {
     const H = 15.2, c0 = centroid(ring);
     const core = safeInset(ring, 0.46) || ring;
@@ -2220,6 +2231,7 @@ export function initTolMerakArjunaCorridor(ctx) {
   };
 
   /* 8C) GOR SASANA KRIDA (w156921628) + LAPANGAN TENIS BIRU-HIJAU & LAPANGAN TENIS KOMPLEK BI (VERIFIED sv_09 & 03_kemanggisan_jaya_utama_z19.jpg!) */
+  yield;
   addDet('w156921628', ({ fid, ring }) => {
     const H = 6.2;
     const core = safeInset(ring, 0.44) || ring;
@@ -2228,13 +2240,26 @@ export function initTolMerakArjunaCorridor(ctx) {
     LMK.put(matMegaCream, ext([ring],  0.55, 3.20), fid);
     LMK.put(matDarkCharc, ext([ring],  H - 0.55, H + 0.05), fid);
     LMK.put(matBaySilver, polyLimasan(ring, H + 0.05, 2.9, 0.26), fid); // Atap pelana metal perak-putih persis satelit z19!
-    // Lapangan tenis outdoor biru berbingkai hijau tepat di barat GOR Sasana Krida
+    // Lapangan tenis outdoor biru berbingkai hijau tepat di barat GOR Sasana Krida (step_12_shot_1.png!)
     emitOutdoorTennisCourt(-4131.5, 424.5, 0.0, 17.5, 33.5, w1Green, spbuBlu, -1);
-    // Lapangan basket/badminton beton tepat di selatan GOR Sasana Krida
+    // Lapangan Bola Voli Sasana Krida Handayani (tepat selatan GOR, paved court + garis putih + tiang net!)
     const fBsk = frame(-4108.5, 453.0, 0.0);
     const yB = (getGroundY ? getGroundY(-4108.5, 453.0) : 0.10) + 0.075;
-    LMK.put(matCoolGrey,   box(fBsk, 0, 0, yB - 0.12, 14.5, 0.15, 20.0), -1);
-    LMK.put(matWhiteClean, box(fBsk, 0, 0, yB + 0.04, 12.2, 0.015, 0.10), -1);
+    LMK.put(matAndesite,   box(fBsk, 0, 0, yB - 0.14, 18.0, 0.16, 24.0), -1);
+    LMK.put(w1Green,       box(fBsk, 0, 0, yB + 0.01, 14.5, 0.04, 20.0), -1);
+    LMK.put(spbuBlu,       box(fBsk, 0, 0, yB + 0.03, 11.0, 0.04, 17.2), -1);
+    LMK.put(matWhiteClean, box(fBsk, 0, 0, yB + 0.055, 11.0, 0.015, 0.12), -1);
+    LMK.put(matWhiteClean, box(fBsk, 0, -8.55, yB + 0.055, 11.0, 0.015, 0.12), -1);
+    LMK.put(matWhiteClean, box(fBsk, 0,  8.55, yB + 0.055, 11.0, 0.015, 0.12), -1);
+    LMK.put(matGalvSteel,  box(fBsk, -5.8, 0, yB + 0.04, 0.10, 2.45, 0.10), -1);
+    LMK.put(matGalvSteel,  box(fBsk,  5.8, 0, yB + 0.04, 0.10, 2.45, 0.10), -1);
+    LMK.put(matWhiteClean, box(fBsk,  0,   0, yB + 2.25, 11.6, 0.12, 0.05), -1);
+    // Twin dense tall tree alleys flanking east & west sides of GOR Sasana Krida (1:1 Google Maps step_12_shot_1.png!)
+    const extraT = (ctx.state.EXTRA_TREES ||= []);
+    for (let tz = 398; tz <= 466; tz += 9.5) {
+      extraT.push([-4144.5, tz, tz % 2 ? 0 : 7, 1.05, 0.85, 2]);
+      extraT.push([-4091.5, tz, tz % 2 ? 7 : 11, 1.02, 0.85, 2]);
+    }
     // Lapangan Tenis Outdoor Komplek BI di timur TK Yasporbi (persis Street View sv_09_zoneB_komplek_bi_gor.png!)
     emitOutdoorTennisCourt(-4311.5, 294.5, 0.0, 16.0, 29.0, w1Green, spbuBlu, -1);
   });
@@ -2312,11 +2337,18 @@ export function initTolMerakArjunaCorridor(ctx) {
     gg, rdById, matConcEmb, matGalvSteel, matMegaCream, matMegaStone, matMegaRidge, matPusriDark,
     matRoofWeath, matShopRust, matArjCoral, matTollGlow, mkMatteTile,
   };
+  yield;
   initArjunaCorridorDetails(ctx, arjShared);
+  yield;
   /* 10) OVERHAUL MENYELURUH GANG & KAWASAN JL. KEMANGGISAN JAYA – JL. ARJUNA I A – JL. TAMAN ANGGREK */
   initKemanggisanJayaOverhaul(ctx, arjShared);
+  yield;
   /* 11) OVERHAUL KAWASAN PERUMAHAN SEKITAR JL. ARJUNA (TANJUNG DUREN SELATAN & KOMPLEK BI KEMANGGISAN) */
   initArjunaResidentialOverhaul(ctx, arjShared);
+  yield;
   /* 12) OVERHAUL BLOK BELAKANG HOTEL MEGA ANGGREK (VILA/ESTATE, KOLAM RENANG, MASJID AL-AMIN, TAMAN SAKU) */
   initArjunaMegaRearOverhaul(ctx, arjShared);
+  yield;
+  /* 13) BESPOKE CIVIC LANDMARKS KEMANGGISAN ILIR & KOMPLEK BI (Masjid Al-Hidayah, Aula BI, TK Yasporbi III, GBI, RW 08) */
+  initKemanggisanCivicLandmarks(ctx, arjShared);
 }

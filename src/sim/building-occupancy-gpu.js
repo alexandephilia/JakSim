@@ -476,6 +476,16 @@ export function createBuildingOccupancyGpu(ctx, registry) {
     if (!registry || !ctx?.BID) return;
     const items = registry.items;
     if (items.length === lastIndexedLen && mappedCount > 0) return;
+    // Transit stops, parks and street vendors do not own a window texel.
+    // Only rebuild groups if a new owner or sub-venue can change a mapped fid.
+    if (lastIndexedLen && items.length > lastIndexedLen) {
+      let i = lastIndexedLen;
+      for (; i < items.length; i++) {
+        const aff = items[i];
+        if (aff && (ctx.BID.has(aff.osmId) || (aff.parentOsmId && ctx.BID.has(aff.parentOsmId)))) break;
+      }
+      if (i === items.length) { lastIndexedLen = i; return; }
+    }
     lastIndexedLen = items.length;
     const tmpA = [];
     const tmpF = [];

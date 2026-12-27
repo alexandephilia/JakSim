@@ -1,3 +1,5 @@
+import { landmarkBox as box } from './landmark-box.js';
+import { runRegionalSlices } from './regional-slices.js';
 import * as THREE from 'three';
 import { civicKit } from './civic-kit.js';
 import { createJakartaUrbanProps } from './jakarta-urban-props.js';
@@ -11,7 +13,11 @@ import { PARTS } from './rasuna-epicentrum-plan.js';
    LKPP wedge; MMC white walls and blue cornice; Al-Bakrie brick red domes; Elite Club leaning columns; Usmar Ismail red portal.
    INFERRED: storey heights, roof plant, Harmony and Serenity walls, The H Tower, the data centre, Universitas Bakrie and the two DKI offices. */
 export function initRasunaBuildings(ctx) {
-  const { LMK, LMSKIP, REC, addDet, archGlassPBR, box, cyl, edges, ext, lampLM, orient, patch, pts2, rep, spireM, stoneLM, w1PO } = ctx, { frame, hollowParapet, offR, safeInset } = ctx.LK;
+  return runRegionalSlices(ctx, emitRasunaBuildings(ctx));
+}
+
+function* emitRasunaBuildings(ctx) {
+  const { LMK, LMSKIP, REC, addDet, archGlassPBR, cyl, edges, ext, lampLM, orient, patch, pts2, rep, spireM, stoneLM, w1PO } = ctx, { frame, hollowParapet, offR, safeInset } = ctx.LK;
   const K = civicKit(ctx), { civicBlock, hedge, iron, outward, solid, text, white } = K;
   const props = createJakartaUrbanProps(ctx);
   const glassM = (color, key, floorH, bayW, night = 1.1) => archGlassPBR(new THREE.MeshStandardMaterial({ color, roughness: 0.07, metalness: 0.2, ...w1PO }), key, { floorH, bayW, envBoost: 1.8, nightLit: night });
@@ -37,6 +43,7 @@ export function initRasunaBuildings(ctx) {
   };
 
   /* Bakrie Tower: the mapped six-lobed outline lofted upward, pinched at the waist, leaning and opening into a sloping glass crown */
+  yield;
   addDet('w121129239', ({ fid, ring }) => {
     const put = (m, g) => LMK.put(m, g, fid), [cx, cz] = mid(ring), N = 96, M = 52, H = 208, V0 = 7, D0 = 196;
     const per = []; let total = 0; for (let i = 0; i < ring.length; i++) { const a = ring[i], b = ring[(i + 1) % ring.length]; per.push([a, b, total]); total += Math.hypot(b[0] - a[0], b[1] - a[1]); }
@@ -66,6 +73,7 @@ export function initRasunaBuildings(ctx) {
   });
 
   /* Generali Tower: dark glass behind staggered bronze fins, open lattice crown */
+  yield;
   addDet('w228912086', ({ fid, ring }) => {
     const put = (m, g) => LMK.put(m, g, fid), H = 88, fh = 3.9;
     put(gDark, ext([safeInset(ring, 1.1)], 8, H)); put(gDark, ext([safeInset(ring, 3)], -0.15, 8.2)); put(stoneLM, ext([ring], -0.15, 0.25)); put(bronze, ext([safeInset(ring, 0.2)], 7.6, 8.5));
@@ -98,27 +106,49 @@ export function initRasunaBuildings(ctx) {
     const F = facing(ring, Math.cos(seed * 2.4), Math.sin(seed * 2.4), 3); if (F) { put(S.wall, box(F.f, 0, 3, 4.4, 8, 0.4, 6)); for (const u of [-3.4, 3.4]) put(S.accent, box(F.f, u, 5.4, 0, 0.5, 4.4, 0.5)); put(lampLM, box(F.f, 0, 3, 4.32, 6, 0.05, 0.2)); }
     return top;
   };
+  yield;
   addDet('w121129287', b => apartment(b, 112, TAMAN, 0));
+  yield;
   addDet('w180537075', b => apartment(b, 112, TAMAN, 1));
+  yield;
   addDet('w121129321', b => apartment(b, 101.5, TAMAN, 2));
+  yield;
   addDet('w121129236', b => apartment(b, 112, TAMAN, 3));
+  yield;
   addDet('w121129306', b => apartment(b, 112, TAMAN, 4));
+  yield;
   addDet('w121129264', b => apartment(b, 98, TAMAN, 5));
+  yield;
   addDet('w121129303', b => apartment(b, 105, TAMAN, 6));
+  yield;
   addDet('w121129254', b => apartment(b, 105, TAMAN, 7));
+  yield;
   addDet('w121129232', b => apartment(b, 105, TAMAN, 8));
+  yield;
   addDet('w228952240', b => apartment(b, 112, TAMAN, 9));
+  yield;
   addDet('w125586129', b => apartment(b, 101.5, TAMAN, 10));
+  yield;
   addDet('w121129307', b => apartment(b, 112, TAMAN, 11));
+  yield;
   addDet('w121129282', b => apartment(b, 101.5, TAMAN, 12));
+  yield;
   addDet('w176638809', b => apartment(b, 98, TAMAN, 13));
+  yield;
   addDet('w176638810', b => apartment(b, 112, TAMAN, 14));
+  yield;
   addDet('w121129214', b => apartment(b, 98, TAMAN, 15));
+  yield;
   addDet('w121129286', b => apartment(b, 112, TAMAN, 16));
+  yield;
   addDet('w161264735', b => apartment(b, 112, EPI, 21));
+  yield;
   addDet('w485762767', b => apartment(b, 133, SAND, 22));
+  yield;
   addDet('w485762768', b => apartment(b, 112, SAND, 23));
+  yield;
   addDet('r17448027', b => { const top = apartment(b, 42, EPI, 24), F = facing(b.ring, 0.7, -0.7); if (F) { text(tD, 'THE GROVE SUITES', F.f, 0, 0.6, top + 0.9, 1.5, b.fid, 0.2); for (let i = 0; i < 9; i++) { const a = Math.PI * (i + 0.5) / 9, u = Math.cos(a) * 13, v = Math.sin(a) * 8; LMK.put(gDark, box(F.f, u, v - 1, 5.2, 3.6, 0.15, 3.4), b.fid); LMK.put(white, cyl(...F.f.P(u, v), 0, 5.4, 0.28, 0.28, 8), b.fid); } LMK.put(white, box(F.f, 0, 4, 5.4, 26, 0.5, 9), b.fid); } });
+  yield;
   addDet('r17448026', b => {
     apartment(b, 140, EPI, 20); const other = REC.b.find(q => q.id === 'w161264735'); if (!other) return;
     /* Sky bridge to Empyreal */
@@ -128,6 +158,7 @@ export function initRasunaBuildings(ctx) {
   });
 
   /* Trinity Tower: eight-sided blue glass, white mullions, deep corner slots, twin glass sails at the top */
+  yield;
   addDet('w850317449', ({ fid, ring }) => {
     const put = (m, g) => LMK.put(m, g, fid), H = 232; put(gBlue, ext([safeInset(ring, 0.4)], 12, H)); put(gDark, ext([safeInset(ring, 2.4)], -0.15, 12.2)); put(stoneLM, ext([offR(ring, 1)], -0.15, 0.25)); put(silver, ext([ring], 11.4, 12.4));
     const fs = faces(ring, 3); fs.forEach(({ f, l }, i) => {
@@ -138,11 +169,13 @@ export function initRasunaBuildings(ctx) {
     for (const y of [88, 160]) put(slate, ext([safeInset(ring, 0.3)], y, y + 3.4)); roof(put, safeInset(ring, 1), H, fid, silver);
     const F = facing(ring, -1, 0.2, 4); if (F) { put(white, box(F.f, 0, 7, 9.6, 24, 0.6, 13)); put(gPale, box(F.f, 0, 7, 10.2, 22, 0.1, 11)); for (const u of [-9, 9]) put(white, cyl(...F.f.P(u, 11), 0, 9.7, 0.45, 0.45, 10)); text(tW, 'TRINITY TOWER', F.f, 0, 13.6, 9.7, 0.9, fid, 0.15); }
   });
+  yield;
   addDet('w850317448', ({ fid, ring }) => {
     const put = (m, g) => LMK.put(m, g, fid), H = 45.5; put(gDark, ext([safeInset(ring, 0.8)], -0.15, H)); for (let y = 6; y < H; y += 3.9) put(offW, ext([safeInset(ring, 0.1)], y, y + 1.7)); put(white, ext([offR(ring, 0.6)], 5, 6)); for (const { f, l } of faces(ring, 5)) for (const u of bay(l, 6)) put(white, box(f, u, -0.4, 0, 0.9, 5.2, 0.9)); roof(put, ring, H, fid, offW);
   });
 
   /* JS Luwansa: wide convention podium, white slotted tower with a comb on top */
+  yield;
   addDet('w180782273', ({ fid, ring }) => {
     const put = (m, g) => LMK.put(m, g, fid), tower = partRing(PARTS.luwansa) || safeInset(ring, 12), H = 72; put(gPale, ext([safeInset(ring, 1.5)], -0.15, 10)); put(stoneLM, ext([ring], -0.15, 0.4)); put(white, ext([offR(ring, 1.5)], 10, 11.2)); put(offW, ext([safeInset(ring, 1)], 9, 10)); roof(put, safeInset(ring, 0.4), 11.2, fid, white, false);
     for (const { f, l } of faces(ring, 5)) for (const u of bay(l, 5.2)) bar(put, white, [...f.P(u, -0.9)].flatMap((q, i) => i ? [0, q] : [q]), [...f.P(u, 0.8)].flatMap((q, i) => i ? [10.1, q] : [q]), 0.28, 8);
@@ -152,6 +185,7 @@ export function initRasunaBuildings(ctx) {
   });
 
   /* LKPP: glass wedge, roof falling to the east, standing on white columns with a stepped terrace bite */
+  yield;
   addDet('w485762035', ({ fid, ring }) => {
     const put = (m, g) => LMK.put(m, g, fid), W = offR(ring, -0.1), hAt = ([x, z]) => 46 - Math.max(0, (x - 613) / 65) * 15 - Math.max(0, (z - 3624) / 52) * 4, y0 = 9, v = [], cap = []; let A = 0; W.forEach((p, i) => { const q = W[(i + 1) % W.length]; A += p[0] * q[1] - q[0] * p[1]; });
     const R = A > 0 ? [...W].reverse() : W; R.forEach((p, i) => { const q = R[(i + 1) % R.length]; quad(v, [p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], hAt(q), q[1]], [p[0], hAt(p), p[1]]); bar(put, silver, [p[0], hAt(p), p[1]], [q[0], hAt(q), q[1]], 0.4); });
@@ -163,6 +197,7 @@ export function initRasunaBuildings(ctx) {
   });
 
   /* MMC hospital */
+  yield;
   addDet('w121129268', ({ fid, ring }) => {
     const put = (m, g) => LMK.put(m, g, fid), H = 22; put(gDark, ext([safeInset(ring, 0.6)], -0.15, H - 1)); put(offW, ext([ring], 4, 5.2)); for (let y = 7.4; y < H - 4; y += 3.8) { put(offW, ext([safeInset(ring, 0.1)], y, y + 1.5)); put(sky, ext([safeInset(ring, 0.05)], y + 0.2, y + 0.55)); }
     for (const { f, l } of faces(ring, 4)) for (const u of bay(l, 3.2)) put(offW, box(f, u, -0.25, 0, 1.5, H - 3, 0.7)); put(navy, ext([offR(ring, 0.15)], H - 3.4, H)); roof(put, ring, H, fid, navy);
@@ -170,6 +205,7 @@ export function initRasunaBuildings(ctx) {
   });
 
   /* Usmar Ismail film centre */
+  yield;
   addDet('w169319926', ({ fid, ring, o }) => {
     const put = (m, g) => LMK.put(m, g, fid), H = 13; put(gDark, ext([safeInset(ring, 0.7)], -0.15, H)); for (const y of [0, 4.2, 8, 11.6]) put(y ? offW : stoneLM, ext([ring], y - 0.15, y + 1.4)); for (const { f: g, l } of faces(ring, 5)) for (const u of bay(l, 5)) put(offW, box(g, u, -0.2, 0, 0.8, H, 0.6));
     roof(put, ring, H, fid, offW, false); const G = frame(...o.P((o.u0 + o.u1) / 2, (o.v0 + o.v1) / 2), o.a), L = o.L - 8, W = Math.min(o.W - 10, 26); for (let i = 0; i < 12; i++) { const t = Math.PI * (i + 0.5) / 12, w = W / 2; const g = new THREE.BoxGeometry(L, 0.3, Math.PI * w / 12 + 0.15).rotateX(Math.PI / 2 - t).translate(0, Math.sin(t) * 6.5, Math.cos(t) * w).rotateY(G.ry); put(grey, g.translate(...(([x, z]) => [x, H, z])(G.P(0, 0)))); }
@@ -177,6 +213,7 @@ export function initRasunaBuildings(ctx) {
   });
 
   /* Al-Bakrie mosque */
+  yield;
   addDet('w157357280', ({ fid, ring }) => {
     const put = (m, g) => LMK.put(m, g, fid), H = 11, C = frame(1122, 3958, 0.53); put(offW, ext([ring], -0.15, H - 5)); put(white, ext([safeInset(ring, 2.5)], H - 5, H)); roof(put, ring, H - 5, fid, white, false); put(white, hollowParapet(safeInset(ring, 2.5), H - 0.1, H + 1, 0, 0.4));
     const domeAt = (x, z, y, r) => { put(white, cyl(x, z, y, r * 0.5, r * 1.06, r * 1.06, 24)); put(dome, new THREE.SphereGeometry(r, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.92, 1).translate(x, y + r * 0.5, z)); put(spireM, cyl(x, z, y + r * 1.4, r * 0.35, 0.12, 0.04, 6)); };
@@ -187,6 +224,7 @@ export function initRasunaBuildings(ctx) {
   });
 
   /* Elite Club */
+  yield;
   addDet('w125697203', ({ fid, ring }) => {
     const put = (m, g) => LMK.put(m, g, fid), H = 13; put(gDark, ext([safeInset(ring, 0.6)], -0.15, H - 1)); put(stoneLM, ext([offR(ring, 0.8)], -0.15, 0.9)); put(iron, ext([ring], H - 2.4, H)); put(offW, ext([safeInset(ring, 0.1)], 5.4, 6.4)); roof(put, ring, H, fid, iron);
     faces(ring, 9).forEach(({ f, l }, i) => { if (i % 2) for (const u of bay(l, 5)) put(offW, box(f, u + 1, 0, 0, 2.6, H - 2.4, 0.6)); else for (const u of bay(l, 3.6)) bar(put, silver, [...f.P(u, 4.4)].flatMap((q, n) => n ? [0, q] : [q]), [...f.P(u, 0.1)].flatMap((q, n) => n ? [H - 2, q] : [q]), 0.36, 8); });
@@ -194,17 +232,22 @@ export function initRasunaBuildings(ctx) {
   });
 
   /* Yellowstone Data Center */
+  yield;
   addDet('w485764312', ({ fid, ring }) => {
     const put = (m, g) => LMK.put(m, g, fid), H = 38.5; put(metal, ext([ring], -0.15, H)); put(slate, ext([offR(ring, 0.2)], -0.15, 5)); for (const y of [13, 21, 29]) put(slate, ext([offR(ring, 0.12)], y, y + 0.7)); for (const { f, l } of faces(ring, 6)) for (const u of bay(l, 4)) { put(silver, box(f, u, 0.1, 5, 0.25, H - 5, 0.3)); for (const y of [6, 14.5, 22.5, 30.5]) put(gDark, box(f, u + 2, 0.05, y + 1.5, 2.2, 3, 0.2)); } roof(put, ring, H, fid, metal);
   });
 
   /* The H Tower */
+  yield;
   addDet('w176732847', ({ fid, ring }) => {
     const put = (m, g) => LMK.put(m, g, fid), T = partRing(PARTS.hTower) || safeInset(ring, 2), H = 112; put(gDark, ext([safeInset(ring, 0.6)], -0.15, 20)); for (let y = 5; y < 21; y += 5) put(white, ext([ring], y, y + 1)); roof(put, ring, 21, fid, white, false); put(gBlue, ext([safeInset(T, 0.5)], 20, H));
     for (const { f, l } of faces(T, 3)) { for (const s of [-1, 1]) put(white, box(f, s * (l / 2 - 0.5), -0.1, 20, 1, H - 18, 0.7)); for (const u of bay(l, 3)) put(silver, box(f, u, -0.2, 21, 0.18, H - 22, 0.4)); } for (let y = 24; y < H; y += 3.9) put(silver, ext([safeInset(T, 0.35)], y, y + 0.5)); put(white, ext([T], H - 1, H + 1)); roof(put, T, H + 1, fid, white); const F = facing(T, -0.4, 1, 8); if (F) text(tW, 'THE H TOWER', F.f, 0, 0.4, H - 6, 2.2, fid, 0.25);
   });
 
+  yield;
   addDet('w486534447', b => { civicBlock(b, { H: 18, floors: 5, roof: 'flat' }); const F = facing(b.ring, 0.2, -1); if (F) text(tR, 'UNIVERSITAS BAKRIE', F.f, 0, 0.3, 14.4, 1.2, b.fid, 0.15); });
+  yield;
   addDet('w484492790', b => { civicBlock(b, { H: 35, floors: 9, roof: 'flat' }); const F = facing(b.ring, 0, -1); if (F) text(tD, 'GEDUNG NYI AGENG SERANG', F.f, 0, 0.4, 31.5, 1.5, b.fid, 0.15); });
+  yield;
   addDet('w484502578', b => { civicBlock(b, { H: 42, floors: 10, roof: 'flat' }); const F = facing(b.ring, 0, 1); if (F) text(tR, 'MAL PELAYANAN PUBLIK', F.f, 0, 0.4, 37, 1.3, b.fid, 0.15); });
 }

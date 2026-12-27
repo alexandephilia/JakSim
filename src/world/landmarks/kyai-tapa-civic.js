@@ -13,7 +13,7 @@ export function initKyaiTapaCivic(ctx) {
   const K = civicKit(ctx), { asph, brick, car, civicBlock, deck, glass, hedge, iron, outFrame, outward, pave, porch, solid, teal, text, turf, upright, white } = K;
   const props = createJakartaUrbanProps(ctx), { moto } = streetKit(ctx);
   const concrete = solid(0xb7b4ab, 'ktConcrete', 0.7), taupe = solid(0x73695f, 'ktTaupe', 0.6), metal = solid(0xa7adb1, 'ktMetal', 0.45, 0.35), grey = solid(0x7e8388, 'ktGrey', 0.6), dark = solid(0x3b3f43, 'ktDarkTile', 0.75);
-  const orange = solid(0xc9582b, 'ktOrange', 0.5), terracotta = solid(0x9a4a35, 'ktTerra', 0.8), perf = solid(0xdfe2e3, 'ktPerf', 0.42, 0.12), purple = solid(0x54324f, 'ktPurple', 0.6), earth = solid(0x8a7357, 'ktEarth', 0.95), yellow = solid(0xd9a51f, 'ktYellow', 0.55), green = solid(0x3d7a52, 'ktCrown', 0.4, 0.3), blue = solid(0x1f4f8f, 'ktBlue', 0.5), mosaic = solid(0x5f95ad, 'ktMosaic', 0.4), red = solid(0xa8242b, 'ktRed', 0.5);
+  const orange = solid(0xc9582b, 'ktOrange', 0.5), terracotta = solid(0x9a4a35, 'ktTerra', 0.8), perf = solid(0xdfe2e3, 'ktPerf', 0.42, 0.12), purple = solid(0x54324f, 'ktPurple', 0.6), earth = solid(0x5c554c, 'ktEarth', 0.94), yellow = solid(0xd9a51f, 'ktYellow', 0.55), green = solid(0x3d7a52, 'ktCrown', 0.4, 0.3), blue = solid(0x1f4f8f, 'ktBlue', 0.5), mosaic = solid(0x5f95ad, 'ktMosaic', 0.4), red = solid(0xa8242b, 'ktRed', 0.5);
   const chWhite = mk3DChannelMat(patch, rep, 'ktWhite', 0xf2f1ec), chDark = mk3DChannelMat(patch, rep, 'ktDark', 0x23262a, 'vec3(0.5, 0.55, 0.6)', { dayGlow: 0, nightGlow: 0.5 }), chRed = mk3DChannelMat(patch, rep, 'ktRed', 0x8c2038, 'vec3(0.9, 0.15, 0.25)', { dayGlow: 0.02, nightGlow: 1.2 });
   const site = (m, g) => LMK.put(m, g, -1);
   const slab = (m, [x0, x1, z0, z1], y0, y1, fid = -1) => LMK.put(m, box(frame((x0 + x1) / 2, (z0 + z1) / 2, 0), 0, 0, y0, x1 - x0, y1 - y0, z1 - z0), fid);
@@ -175,7 +175,8 @@ export function initKyaiTapaCivic(ctx) {
     site(iron, box(f, 0, 1, 3.6, 13.4, 0.3, 11.5)); site(iron, box(f, 0, 6.6, 3.5, 8, 1.1, 0.3)); text(chWhite, 'KOPI NAKO', f, 0, 6.76, 3.65, 0.75, -1, 0.14);
     for (const u of [-5, 0, 5]) { const [x, z] = f.P(u, 9.4); site(iron, cyl(x, z, 0.2, 2.5, 0.05, 0.05, 6)); site(u ? orange : white, cyl(x, z, 2.5, 0.6, 1.6, 0.1, 8)); site(brick, cyl(x, z, 0.2, 0.75, 0.5, 0.5, 10)); }
     for (let k = 0; k < 12; k++) site(white, box(frame(-3678, -1844.6 + k * 3.1, 0), 0, 0, KP.PAVE_Y, 10, 0.02, 0.1));
-    slab(earth, KP.SITE.soil, -0.1, 0.19);
+    slab(earth, KP.SITE.soil, -0.1, 0.08);
+    { const [sx0, sx1, sz0, sz1] = KP.SITE.soil; for (const [x, z, l, a] of [[(sx0 + sx1) / 2, sz0, sx1 - sx0, 0], [(sx0 + sx1) / 2, sz1, sx1 - sx0, 0], [sx0, (sz0 + sz1) / 2, sz1 - sz0, Math.PI / 2], [sx1, (sz0 + sz1) / 2, sz1 - sz0, Math.PI / 2]]) site(stoneLM, box(frame(x, z, a), 0, 0, -0.1, l + 0.24, 0.24, 0.24)); }
     for (const [x, z, s] of [[-3622, -1866, 3], [-3614, -1843, 3.6], [-3603, -1866, 2.4]]) site(earth, cyl(x, z, 0.1, s * 0.6, s, 0.2, 10));
     const e = frame(-3611, -1864, 0.5); for (const v of [-0.9, 0.9]) site(iron, box(e, 0, v, 0.2, 3.4, 0.8, 0.6)); site(yellow, box(e, -0.2, 0, 1, 2.6, 0.9, 2.1)); site(glass, box(e, 0.5, 0.5, 1.9, 1.2, 1.2, 1)); site(yellow, box(e, 2.4, -0.3, 1.8, 2.8, 0.4, 0.4)); site(yellow, box(e, 3.8, -0.3, 0.5, 0.35, 1.6, 0.35)); site(iron, box(e, 3.9, -0.3, 0.2, 0.9, 0.6, 1));
     const o = frame(-3626, -1841, 0); site(blue, box(o, 0, 0, 0.1, 6, 2.6, 2.4)); site(white, box(o, 0, -1.25, 0.9, 2, 1, 0.1));

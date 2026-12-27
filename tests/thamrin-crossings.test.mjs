@@ -30,7 +30,7 @@ async function fixture(suffix,full=false){
   ctx.ribbon=(pl,w,y,road,rd2,id,yfn,wfn,normal,asym)=>{
     if(id===-1&&w===3.2&&y>.60)paint.push(pl.p);
     const r=local.find(r=>r.id===id);
-    if(r)captured.push({r,pl,y0:y,yfn,asym,finish:rd2[1]});
+    if(r)captured.push({r,pl,y0:y,yfn,asym,wfn,normal,finish:rd2[1]});
     return new THREE.BufferGeometry();
   };
   try {await assert.rejects(initRoads(ctx),err=>err===end)} finally {globalThis.window=win}
@@ -179,4 +179,43 @@ for(const suffix of ['','-canonical']) test('Patung Kuda to Dukuh Atas: physical
       Math.abs((a[1]+b[1])/2-z)<.45),'missing busway paint at '+x+','+z);
   }
   t.diagnostic(bays.length+' verge + '+median.length+' median candidates; '+samples+' physical clearance samples including Wahid Hasyim');
+});
+
+// Raycast the actual triangulated raised kerb, not the road metadata. Both source
+// atlases contain these roads; the lateral solver samples slightly differently.
+for(const suffix of ['', '-canonical']) test('west HI: physical kerb follows solved asphalt, not nominal width '+(suffix||'expanded'), async t=>{
+  const {ctx,byId}=await fixture(suffix,true);
+  ctx.scene.updateMatrixWorld(true);
+  const ray=new THREE.Raycaster(), down=new THREE.Vector3(0,-1,0);
+  for(const [id,threshold] of [['w1075646691',.54],['w1075646689',1.8]]){
+    const {pl,r,normal,asym,y0}=byId.get(id), N=normal||pl.normals(), top=y0+.155;
+    const hits=([x,z])=>{
+      ray.set(new THREE.Vector3(x,top+.02,z),down);
+      ray.far=.025;
+      return ray.intersectObjects(ctx.scene.children,false).some(hit=>Math.abs(hit.point.y-top)<.00005);
+    };
+    let confirmed=0,maxShift=0,stale=0;
+    for(let i=0;i<pl.p.length-1;i++){
+      const s=(pl.c[i]+pl.c[i+1])/2;
+      if(s<4.3||pl.L-s<4.3)continue;
+      for(const side of [0,1]){
+        const sign=1-2*side;
+        const midpoint=actual=>{
+          const v=[0,0];
+          for(const j of [i,i+1]){
+            const hw=actual?asym[side][j]:r.w/2;
+            for(let axis=0;axis<2;axis++)v[axis]+=(pl.p[j][axis]+sign*N[j][axis]*(hw+.09))*.5;
+          }
+          return v;
+        };
+        const old=midpoint(false),edge=midpoint(true),d=Math.hypot(old[0]-edge[0],old[1]-edge[1]);
+        if(d<=.3)continue;
+        if(hits(old))stale++;
+        if(hits(edge)){confirmed++;maxShift=Math.max(maxShift,d);}
+      }
+    }
+    assert.equal(stale,0,'kerb still at untrimmed radius on '+id);
+    assert.ok(confirmed>=4&&maxShift>threshold,id+': no on-edge witness for displaced strip');
+    t.diagnostic(id+': '+confirmed+' on-edge, '+stale+' stale, max offset '+maxShift.toFixed(3)+' m');
+  }
 });

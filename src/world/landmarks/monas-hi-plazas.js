@@ -247,7 +247,7 @@ export function initMonasHeroCore(ctx) {
         LMK.put(stoneLM, LK.box(cf, uStart + 0.28, sd * 21.0, 0.22, 0.58, 0.88, 14.8), monasPodiumId);
         LMK.putC(stallLM, LK.tris([
           ...LK.quad(cf.P3(uStart, sd * (stairW / 2 + 1.45), T0 - 0.05), cf.P3(uStart, sd * 27.5, T0 - 0.05), cf.P3(uEnd + 0.6, sd * 27.5, 0.25), cf.P3(uEnd + 0.6, sd * (stairW / 2 + 1.45), 0.25))
-        ]), monasPodiumId, 0x3f6e33);
+        ]), monasPodiumId, 0x304823);
         const bf = LK.frame(...cf.P(uStart, 0), aCard + Math.PI / 2);
         ORN.balustrade(bf, sd > 0 ? stairW / 2 + 1.5 : -27.5, sd > 0 ? 27.5 : -(stairW / 2 + 1.5), 0, T0, 1.05, monasPodiumId, monasMarble, false);
       }
@@ -258,9 +258,9 @@ export function initMonasHeroCore(ctx) {
       /* Refined architectural stepped marble planter basin + sculpted corner floral parterre + seating curb */
       LMK.put(stoneLM,     new THREE.BoxGeometry(12.2, 0.28, 12.2).translate(qx, T0 + 0.68, qz), monasPodiumId);
       LMK.put(monasMarble, new THREE.BoxGeometry(10.8, 0.52, 10.8).translate(qx, T0 + 0.92, qz), monasPodiumId);
-      LMK.putC(stallLM,    new THREE.BoxGeometry(9.6, 0.34, 9.6).translate(qx, T0 + 1.08, qz), monasPodiumId, 0x3b6e30);
+      LMK.putC(stallLM,    new THREE.BoxGeometry(9.6, 0.34, 9.6).translate(qx, T0 + 1.08, qz), monasPodiumId, 0x2e4522);
       LMK.put(monasMarble, new THREE.BoxGeometry(5.6, 0.28, 5.6).rotateY(Math.PI * 0.25).translate(qx, T0 + 1.24, qz), monasPodiumId);
-      LMK.putC(stallLM,    new THREE.BoxGeometry(4.4, 0.32, 4.4).rotateY(Math.PI * 0.25).translate(qx, T0 + 1.32, qz), monasPodiumId, (sx * sz > 0) ? 0xb53c32 : 0xc9922c);
+      LMK.putC(stallLM,    new THREE.BoxGeometry(4.4, 0.32, 4.4).rotateY(Math.PI * 0.25).translate(qx, T0 + 1.32, qz), monasPodiumId, (sx * sz > 0) ? 0x8f3a2e : 0xa3772e);
       LMK.put(goldM,       new THREE.CylinderGeometry(0.45, 0.62, 0.95, 12).translate(qx, T0 + 1.82, qz), monasPodiumId);
       monasLamp(qx + sx * 7.6, qz + sz * 7.6, T0 + 0.52, 4.4, true);
       monasBench(qx - sx * 7.2, qz, T0 + 0.52, sx > 0 ? Math.PI / 2 : -Math.PI / 2);
@@ -282,14 +282,14 @@ export function initMonasHeroCore(ctx) {
        (±60, ±24); the lawn size (15 m) is measured off the z18 tiles, so ±1 m */
     { const id = monasPlazaId, Y = YP + 0.012, G = 9.25, LAWN = [];
       for (const a of [-1, 1]) for (const b of [-1, 1]) LAWN.push([a * 24, b * 60], [a * 60, b * 24]);
-      LMK.putC(stallLM, new THREE.PlaneGeometry(PL_H * 2 - 1.2, PL_H * 2 - 1.2).rotateX(-Math.PI / 2).translate(cx, Y, cz), id, 0x5c5b57);
+      LMK.putC(stallLM, new THREE.PlaneGeometry(PL_H * 2 - 1.2, PL_H * 2 - 1.2).rotateX(-Math.PI / 2).translate(cx, Y, cz), id, 0x4b4a47);
       for (let o = -PL_H + G; o < PL_H - 1; o += G) {
         LMK.put(monasMarble, new THREE.BoxGeometry(0.3, 0.03, PL_H * 2 - 1.4).translate(cx + o, Y, cz), id);
         LMK.put(monasMarble, new THREE.BoxGeometry(PL_H * 2 - 1.4, 0.03, 0.3).translate(cx, Y, cz + o), id);
       }
       for (const [dx, dz] of LAWN) {
         LMK.put(monasMarble, new THREE.BoxGeometry(15.6, 0.16, 15.6).translate(cx + dx, YP + 0.07, cz + dz), id);
-        LMK.putC(stallLM, new THREE.BoxGeometry(15.0, 0.17, 15.0).translate(cx + dx, YP + 0.075, cz + dz), id, 0x4f7a34);
+        LMK.putC(stallLM, new THREE.BoxGeometry(15.0, 0.17, 15.0).translate(cx + dx, YP + 0.075, cz + dz), id, 0x354d26);
       }
     }
     ctx.state.MONAS.pools = [];
@@ -297,15 +297,15 @@ export function initMonasHeroCore(ctx) {
       const aCard = k * Math.PI / 2, cf = LK.frame(cx, cz, aCard);
       const u0 = PL_H + 0.3, len = BLOCK_H - 2 - u0, um = u0 + len / 2;
       for (const sd of [-1, 1]) {
-        LMK.putC(stallLM, LK.box(cf, um, sd * PATH_OFF, 0.02, len, 0.15, PATH_W), monasPlazaId, 0x7a6d64);
+        LMK.putC(stallLM, LK.box(cf, um, sd * PATH_OFF, 0.02, len, 0.15, PATH_W), monasPlazaId, 0x6b5f56);
         for (let du = u0 + 7.5; du < BLOCK_H - 5; du += 15) {
           const [qx, qz] = cf.P(du, sd * PATH_OFF);
-          for (const [r0, r1] of [[5.0, 5.7], [2.4, 2.9]]) LMK.putC(stallLM, new THREE.RingGeometry(r0, r1, 36).rotateX(-Math.PI / 2).translate(qx, 0.176, qz), monasPlazaId, 0x8a3b2c);
+          for (const [r0, r1] of [[5.0, 5.7], [2.4, 2.9]]) LMK.putC(stallLM, new THREE.RingGeometry(r0, r1, 36).rotateX(-Math.PI / 2).translate(qx, 0.176, qz), monasPlazaId, 0x76372a);
         }
         for (const ev of [-PATH_W / 2, PATH_W / 2]) LMK.put(stoneLM, LK.box(cf, um, sd * PATH_OFF + ev, 0.02, len, 0.2, 0.22), monasPlazaId);
         for (let du = u0 + 15; du < BLOCK_H - 4; du += 15) {
           LMK.put(stoneLM, LK.box(cf, du, sd * PATH_OFF, 0.17, 1.5, 0.42, 1.5), monasPlazaId);
-          LMK.putC(stallLM, LK.box(cf, du, sd * PATH_OFF, 0.55, 1.2, 0.5, 1.2), monasPlazaId, 0x2f5a27);
+          LMK.putC(stallLM, LK.box(cf, du, sd * PATH_OFF, 0.55, 1.2, 0.5, 1.2), monasPlazaId, 0x263d1e);
         }
         for (const dL of [84, 104, 124]) monasLamp(...cf.P(dL, sd * (PATH_OFF + PATH_W / 2 - 0.9)), 0.17, 5.0, true, -1);
         monasBench(...cf.P(94, sd * (PATH_OFF - PATH_W / 2 + 1.0)), 0.17, -aCard + (sd > 0 ? Math.PI : 0), -1);

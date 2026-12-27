@@ -216,3 +216,22 @@ test('Gambir: blocking east-gate wall w1160588281 is suppressed across Pintu Tim
     assert.equal(blocking.length,1,'expected exact blocking wall w1160588281 in '+(suff||'legacy'));
   }
 });
+
+test('station roof and frame retain a multi-byte damage owner through mobile packing',async()=>{
+  const { bindStationBatch, stationFinish }=await import('../src/world/streetscape/station-roof.js');
+  const { quantizeMobileGeometry }=await import('../src/world/tile-stream-manager.js');
+  const frame=gambirFrame([[0,0],[0,100],[30,100],[30,0]]);
+  for(const [hex,role] of [[0xb56045,1],[0x263249,2],[0xc7c4ae,3],[0xed6b23,0]]){
+    const g=new THREE.BoxGeometry(5,.2,7).rotateX(.24);
+    stationFinish(g,frame,hex);
+    bindStationBatch(g,85641);
+    quantizeMobileGeometry(g,{dropMeta:true});
+    const {aStationFinish:finish,aDamageId:id,normal}=g.attributes;
+    for(let i=0;i<normal.count;i++){
+      assert.equal(id.getX(i)+256*id.getY(i)+65536*id.getZ(i),85642);
+      assert.equal(finish.getZ(i),role===1 && normal.getY(i)<.3?0:role);
+      assert.ok(Number.isFinite(finish.getX(i)+finish.getY(i)));
+    }
+    g.dispose();
+  }
+});

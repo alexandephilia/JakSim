@@ -172,15 +172,18 @@ export function createGroundGrammar(ctx) {
     }
   );
   const matLawnTurf = patch(
-    new THREE.MeshStandardMaterial({ color: 0x427c34, roughness: 0.88, metalness: 0.01 }),
+    new THREE.MeshStandardMaterial({ color: 0x36602a, roughness: 0.92, metalness: 0.01 }),
     'ggLawnTrf',
     sh => {
       sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
         {
           float clump = fbm(vWPos.xz * 0.26 + 1.9);
-          float tuft = 0.90 + 0.20 * vnoise(vWPos.xz * 2.4);
-          vec3 dry = vec3(0.58, 0.54, 0.28);
-          diffuseColor.rgb = mix(diffuseColor.rgb * (0.86 + 0.26 * clump), dry, smoothstep(0.68, 0.86, clump) * 0.25) * tuft;
+          float tuft = 0.88 + 0.24 * vnoise(vWPos.xz * 2.6);
+          float soilM = smoothstep(0.62, 0.88, vnoise(vWPos.xz * 0.75 + 4.3));
+          vec3 dry = vec3(0.42, 0.38, 0.22);
+          vec3 soil = vec3(0.24, 0.20, 0.15);
+          vec3 g = mix(diffuseColor.rgb * (0.84 + 0.28 * clump), dry, smoothstep(0.64, 0.86, clump) * 0.28);
+          diffuseColor.rgb = mix(g, soil, soilM * 0.26) * tuft * (1.0 - 0.26 * wetAt(vWPos.xz));
         }`);
     }
   );

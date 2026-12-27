@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { collectLocalFootprints } from './regional-inputs.js';
 import { createGroundGrammar } from './ground-grammar.js';
 import { put3DText } from './text-3d.js';
 import { getRoadCorridorIntel, samplePolylineAt } from '../road-corridor-intel.js';
@@ -20,7 +21,7 @@ import { parkVehicle } from '../../sim/parked-cars.js';
  *   - 100% deterministic (seeded via `ctx.hj` / integer hashing; zero `Math.random()`).
  *   - Completely isolated module (zero file conflict with parallel Semanggi / SCBD tracks).
  */
-export function initTanjungDurenSelatanPrecinct(ctx, helpers = {}) {
+export function* initTanjungDurenSelatanPrecinct(ctx, helpers = {}) {
   const { frame } = ctx.LK;
   const {
     LMK, REC, ROADS, addDet, archSolidPBR, box, cyl, edges, ext, hj, lbGlow, orient,
@@ -138,16 +139,7 @@ export function initTanjungDurenSelatanPrecinct(ctx, helpers = {}) {
   const BLDG_CELL = 24;
   const bldgGrid = new Map();
   const extraBldgBoxes = []; // Tracks infill footprints so infill houses never collide with each other!
-  for (const b of (REC.b || [])) {
-    if (!b.r || !b.r[0]) continue;
-    const ring = pts2(b.r[0]);
-    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
-    for (let i = 0; i < ring.length; i++) {
-      const [px, pz] = ring[i];
-      if (px < x0) x0 = px; if (px > x1) x1 = px;
-      if (pz < z0) z0 = pz; if (pz > z1) z1 = pz;
-    }
-    if (x1 < -4465 || x0 > -3790 || z1 < -640 || z0 > -115) continue;
+  yield* collectLocalFootprints(ctx, -4465, -640, -3790, -115, (b, ring, x0, x1, z0, z1) => {
     const rec = { id: b.id, ring, x0, x1, z0, z1 };
     const gx0 = Math.floor((x0 - 4) / BLDG_CELL), gx1 = Math.floor((x1 + 4) / BLDG_CELL);
     const gz0 = Math.floor((z0 - 4) / BLDG_CELL), gz1 = Math.floor((z1 + 4) / BLDG_CELL);
@@ -157,7 +149,7 @@ export function initTanjungDurenSelatanPrecinct(ctx, helpers = {}) {
       if (!arr) { arr = []; bldgGrid.set(k, arr); }
       arr.push(rec);
     }
-  }
+  });
 
   const isWater = (x, z, pad = 0.5) => !!(ctx.isInOpenWater && ctx.isInOpenWater(x, z, pad));
   const isRoad = (x, z, pad = 0.45) => !!(roadIntel && roadIntel.isOnGroundCarriageway(x, z, pad));
@@ -582,6 +574,7 @@ export function initTanjungDurenSelatanPrecinct(ctx, helpers = {}) {
       minRunLength: 8.0,
     });
     for (const run of westWallRuns) {
+      yield;
       const ss = run.samples;
       for (let i = 0; i < ss.length - 1; i++) {
         const a = ss[i], b = ss[i + 1];
@@ -620,6 +613,7 @@ export function initTanjungDurenSelatanPrecinct(ctx, helpers = {}) {
       minRunLength: 8.0,
     });
     for (const run of eastWallRuns) {
+      yield;
       const ss = run.samples;
       for (let i = 0; i < ss.length - 1; i++) {
         const a = ss[i], b = ss[i + 1];
@@ -850,6 +844,7 @@ export function initTanjungDurenSelatanPrecinct(ctx, helpers = {}) {
 
     /* 4C) Dense South Kampung Tanjung Duren Selatan Infill (south of Masjid Al Munawaroh & west of TAR -> Jl. Tj Duren Timur I) */
     for (let gx = -4255; gx <= -3978; gx += 12.2) {
+      yield;
       for (let gz = -262; gz <= -166; gz += 11.4) {
         const hval = hj(gx * 0.31, gz * 0.29);
         const jx = gx + (hval - 0.5) * 2.6;
@@ -940,6 +935,7 @@ export function initTanjungDurenSelatanPrecinct(ctx, helpers = {}) {
 
     /* 4D-3) Remaining Komplek RRI pockets south of Masjid An Nur / w515415652 (strictly aligned & clear!) */
     for (let gx = -4244; gx <= -4104; gx += 14.5) {
+      yield;
       for (let gz = -478; gz <= -276; gz += 13.8) {
         if (inMadisonCompound(gx, gz) || inPodomoroAveCorridor(gx, gz) || inGedungTeknik(gx, gz, 3.6)) continue;
         const rowAng = gz < -448 ? GT_ANG : 0.14;
@@ -1161,6 +1157,7 @@ export function initTanjungDurenSelatanPrecinct(ctx, helpers = {}) {
   /* 5A) w514712490 — MASJID AL MUNAWAROH (VERIFIED Satellite step_4 & Street View step_43!)
          Cream/gold Islamic geometric GRC lattice facade, curved entrance canopy,
          monumental silver-cream ribbed dome + gold crescent mastaka, potted plants & jamaah motorbikes! */
+  yield;
   addDet('w514712490', ({ fid, ring }) => {
     const obb = computeWallAlignedOBB(ring);
     const H = 7.4;
@@ -1363,6 +1360,7 @@ export function initTanjungDurenSelatanPrecinct(ctx, helpers = {}) {
 
     let gangIdx = 0;
     for (let ri = 0; ri < ROADS.length; ri++) {
+      if ((ri & 511) === 0) yield;
       const rd = ROADS[ri], r = rd.r;
       if (r.y || r.underpass) continue;
       if (r.c !== 'living_street' && r.c !== 'residential') continue;

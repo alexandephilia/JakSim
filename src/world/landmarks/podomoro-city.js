@@ -1,3 +1,4 @@
+import { runRegionalSlices } from './regional-slices.js';
 import * as THREE from 'three';
 import { aplFront, emitAplEntrance, emitAplIcon } from './laguna-arrival.js';
 import { put3DText, put3DStandingSign, mk3DChannelMat } from './text-3d.js';
@@ -29,6 +30,10 @@ export function emitArjunaShopfronts(ctx, paving, walls, awnings) {
 }
 
 export function initPodomoroCity(ctx) {
+  return runRegionalSlices(ctx, emitPodomoroCity(ctx));
+}
+
+function* emitPodomoroCity(ctx) {
   const { frame, hollowParapet, safeInset, polyLimasan } = ctx.LK;
   const {
     LMK, REC, addDet, archGlassPBR, archSolidPBR, box, centroid, cyl, edges, ext, lbGlow,
@@ -66,6 +71,7 @@ export function initPodomoroCity(ctx) {
 
       // APL Tower: retain the atlas prism and use its NE edge for the
       // glazed entrance, raised blue channels and the pedestrian forecourt.
+      yield;
       addDet('w277665612', ({ fid, ring, scaleR, cx, cz }) => {
         // CTBUH lists 166.7 m to the architectural tip, not 176 m of glass
         // plus a 17 m crown (188 m is a neighbouring residence).
@@ -167,6 +173,7 @@ export function initPodomoroCity(ctx) {
                Kuadran klasik Mediterania beratap limasan terakota merah & kubah sudut mengelilingi kolam renang resor biru raksasa di tengah!
             C) MEDITERANIA GARDEN RESIDENCES 2 (w463398985..987 & w463400995..997 Towers E-K, 112 m):
                6 menara slab modern beratap lengkung metalik gelap bergaris rusuk (standing-seam) + pita balkon krem-terakota + kolam renang resor tengah! */
+      yield;
       {
         const matRoyalIvory = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe4dfd4, roughness: 0.56, metalness: 0.05 }), 'royIvory', { scale: 0.36, wetK: 0.20 });
         const matRoyalRecess = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xb6b0a4, roughness: 0.68, metalness: 0.04 }), 'royRecess', { scale: 0.40, wetK: 0.22 });
@@ -258,6 +265,7 @@ export function initPodomoroCity(ctx) {
         };
 
         /* --- A) ROYAL MEDITERANIA GARDEN RESIDENCES (Tower L Lavender w521136334 & Tower M Marigold w521136335) --- */
+        yield;
         for (const rid of ['w521136334', 'w521136335']) {
           addDet(rid, ({ r, fid, ring, cx, cz }) => {
             const H = r.h;
@@ -322,6 +330,7 @@ export function initPodomoroCity(ctx) {
             turrets: [[-4377.5, -943.5, 7.8], [-4408.0, -943.5, 6.0], [-4344.5, -943.5, 6.0]],
           },
         };
+        yield;
         for (const mid1 of ['w521136336', 'w521136337', 'w521136338', 'w521136339']) {
           addDet(mid1, ({ r, fid, ring, cx, cz }) => {
             const H = r.h;
@@ -379,6 +388,7 @@ export function initPodomoroCity(ctx) {
             /* Gerbang Masuk Klasik Eropa + Kanopi Membran Lengkung Putih di atas Bundaran Kedatangan MGR 1 (Foto 7!) */
             const fGate = frame(-4330.0, -1039.5, 0.02);
             LMK.put(matAndesite,  box(fGate, -6.4, 0, -0.3, 4.2, 6.2, 3.6), bMgr1.fid);
+            yield;
             LMK.put(matAndesite,  box(fGate,  6.4, 0, -0.3, 4.2, 6.2, 3.6), bMgr1.fid);
             LMK.put(matMgr1Cream, box(fGate,  0.0, 0,  5.8, 17.6, 2.2, 4.0), bMgr1.fid);
             LMK.put(matMgr1Red,   box(fGate,  0.0, 0,  8.0, 18.2, 0.95, 4.4), bMgr1.fid);
@@ -437,6 +447,7 @@ export function initPodomoroCity(ctx) {
             LMK.put(matMgr2Coral,  box(fC2, -9.8, -6.0, 4.52, 4.0, 2.7, 10.5), bMgr2.fid);
             gg.emitFramedPlanter(fC2, 0, -18.5, 4.55, 16.0, 2.2, { wallH: 0.30, flowers: true, fid: bMgr2.fid });
             gg.emitFramedPlanter(fC2, 0,  18.5, 4.55, 16.0, 2.2, { wallH: 0.30, flowers: true, fid: bMgr2.fid });
+            yield;
             for (const [pu, pv] of [
               [-9.5, -18], [9.5, -18], [-9.5, 8], [9.5, 8], [-9.5, 18], [9.5, 18], [9.5, -6], [-9.5, -12], [0, -21], [0, 21]
             ]) gg.emitRooftopPalm(...fC2.P(pu, pv), 4.55, 4.9, bMgr2.fid);
@@ -453,6 +464,7 @@ export function initPodomoroCity(ctx) {
             - TEXTURE: Curtain-wall kaca kobalt-biru bawah (0..60 m) berpola PIXEL VERTIKAL PUTIH ACAK khas SOHO Capital (1:1 foto siang!) +
               kisi louver horizontal perak-biru super rapat di atas (60..192 m) + aksen garis LED tipis merah-magenta & lis atap ramping di malam hari!
             - COMPLIMENTARY: Lobi kaca granit gelap + kanopi masuk horizontal putih di dasar Utara/Timur + bollard & deretan palem tepi jalan! */
+      yield;
       addDet('w662240402', ({ r, fid, ring, scaleR, cx, cz }) => {
         const xW = -4214.5, xE = -4164.0, zN = -1027.2, zS = -994.2;
         const hBase = 60.0, hTopW = 170.0, hTopE = 192.0;
@@ -604,6 +616,7 @@ export function initPodomoroCity(ctx) {
       });
 
       /* 5) GRAND SLIPI TOWER (w120908548, 37F 145 m, own:true — nol duplikasi shell GB!) */
+      yield;
       addDet('w120908548', ({ r, fid, ring, scaleR }) => {
         const H = r.h, yStart = 12;
         LMK.put(matAndesite, ext([ring], -0.5, 2.2), fid);
@@ -629,6 +642,7 @@ export function initPodomoroCity(ctx) {
               2) Badan lengkung kaca SEAFOAM-TURQUOISE CERAH (y = 35 -> 95 m) ber-mullion perak-putih ramping & kornis parapet putih bersih (1:1 foto udara & jalan Alex!)
               3) Mahkota RANGKA LOUVER BAJA VERTIKAL TERBUKA + HURUF 3D BEVELED PUTIH "pullman" (put3DStandingSign) tertanam baut struktural (NOL papan flat & NOL melayang!)
               4) Atap zen-terrace lengkap dengan palem atap sculpted & penthouse chiller mekanikal */
+      yield;
       addDet('w277662900', ({ r, fid, ring, cx, cz }) => {
         const H = r.h, y0 = r.mh || 35;
         const inCore = safeInset(ring, 0.45) || ring;
@@ -784,6 +798,7 @@ export function initPodomoroCity(ctx) {
 
       /* 7) WESTMARK APARTMENT (w156924639, 30F 105 m — 1:1 foto westmark.jpg!):
             Menara kembar bertingkat putih-abu sejuk + pita kaca fasilitas lantai tengah + pergola baja putih terbuka di atap! */
+      yield;
       addDet('w156924639', ({ r, fid, ring, scaleR, cx, cz }) => {
         const H = r.h, fW = frame(cx, cz, 0.048);
         /* Sayap barat lebih tinggi (105 m) & sayap timur sedikit lebih rendah (96 m), persis siluet westmark.jpg */
@@ -854,6 +869,7 @@ export function initPodomoroCity(ctx) {
              di sudut SE menghadap Jl. Aranda, fasad grid beton putih & ceruk balkon merah-koral (lantai 4–10), core sudut SE abu-abu
              dengan 4 jendela celah vertikal/lantai, mural chevron diagonal merah-muda/krem/arang di dinding timur, atap courtyard cekung,
              pelataran conblock rapi (0.00 m overlap jalan!), dinding planter batu + tanda hijau IN, & papan timbul 3D B Fashion! */
+      yield;
       addDet('w521154254', ({ fid, ring, f, o, scaleR, cx, cz }) => {
         const H = 35.0;
         const yPod = 10.6;
@@ -1033,6 +1049,7 @@ export function initPodomoroCity(ctx) {
 
       /* 7C) ORANGE BOX #2 COMMERCIAL ROW (w500590681..685 & w1453115266 di Selatan Westmark menuju GT Tomang — Photo #1 Alex!):
              Variasi tipologi nyata: Ruko/Kantor 3 lantai, 3 deret hall beratap pelana/limasan sejajar persis Photo #1, & halaman parkir mobil! */
+      yield;
       for (const [rid, awnM, roofMode] of [
         ['w500590681', spbuBlu, 'flat'],
         ['w500590682', spbuRed, 'terra'],
@@ -1071,6 +1088,7 @@ export function initPodomoroCity(ctx) {
         });
       }
       /* Arjuna: dress only the lots admitted alongside the procedural shells. */
+      yield;
       {
         emitArjunaShopfronts(ctx, gg.matPavingBlock, [w1Champ, matWhiteClean, stoneLM], [w1Bronze, spbuBlu, matTerra]);
         /* Penghijauan 95+ Pohon Fisik Berangin Multi-Spesies (Stage 1 EXTRA_TREES -> flushStage1Trees!) + Semak di Kedua Lingkaran Taman Anggrek / Westmark / Jl. Arjuna Utara! */
@@ -1134,6 +1152,7 @@ export function initPodomoroCity(ctx) {
           (x > -3825 && x < -3782 && z > -300 && z < -250) || // w500590682..685
           (x > -3970 && x < -3894 && z > -226 && z < -172)    // w521154254 (Orange Box #3)
         );
+        yield;
         for (let xi = 0, x = -3705; x <= -3545; x += 17, xi++) {
           for (let zi = 0, z = -430; z <= -225; z += 19, zi++) {
             const tx = x + (zi % 2) * 5, tz = z + (xi % 2) * 4;
@@ -1160,6 +1179,7 @@ export function initPodomoroCity(ctx) {
             - Madison Park: tertanam solid ke -0.5 m, podium ritel perunggu 3 lantai beretalase kaca hangat & dual kanopi lobi Magnolia/Mahogany,
               kolam renang podium di halaman L-wing, grid balkon putih-grafit, jalur inti charcoal, 2 kotak sky-garden kantilever berkolom putih & pohon hijau 3D!
             - Grand Madison (41F, 138 m): podium louver perunggu 4 lantai + volume ganda putih-perunggu bertingkat khas Megatika International + sky-garden + infinity pool atap! */
+      yield;
       addDet('w521149960', ({ r, fid, ring, scaleR, cx, cz }) => {
         const H = r.h;
         /* 1) Podium ritel perunggu 3 lantai menapak solid ke terrain (y = -0.5 -> 12.2 m) + etalase kaca kios hangat */
@@ -1269,6 +1289,7 @@ export function initPodomoroCity(ctx) {
       });
 
       /* 8b) MADISON PARK WEST COMMERCIAL / RUKO PODIUM (w521422984, [-4325, -584] — sebelumnya blok raw abu-abu polos!) */
+      yield;
       addDet('w521422984', ({ r, fid, ring, scaleR }) => {
         const H = 14.0;
         LMK.put(w1Bronze,      ext([safeInset(scaleR(ring, 1.014), 0.50)], -0.4, 4.6), fid);
@@ -1308,6 +1329,7 @@ export function initPodomoroCity(ctx) {
         g.computeVertexNormals();
         return g;
       };
+      yield;
       for (const tid of ['w368051202','w368051203','w368051204','w368051205','w368051206','w368051207','w368051210','w368051215']) addDet(tid, ({ r, fid, ring, scaleR, cx, cz }) => {
         const H = r.h, y0 = 28.0;
         const isOct = MTA_OCT_TOWERS.has(tid);
@@ -1446,6 +1468,7 @@ export function initPodomoroCity(ctx) {
         w521157073: { cx: -3998.0, cz: -269.5, L: 45.2, W: 20.6, angDeg:  -7.0 }, // Tower Beech    (S)
         w521157074: { cx: -4053.5, cz: -296.5, L: 45.2, W: 20.6, angDeg:  35.5 }, // Tower Daffodil (SW)
       };
+      yield;
       for (const tid of ['w521157070','w521157071','w521157072','w521157073','w521157074','w785807799']) addDet(tid, ({ r, fid }) => {
         const H = r.h, yPod = 14.2;
         const spec = TAR_SISTER_TOWERS[tid];
@@ -1533,6 +1556,7 @@ export function initPodomoroCity(ctx) {
 
       /* HUBLIFE TAMAN ANGGREK (w1098147938, own:true) + FULL NON-FLOATING TAR RESORT PODIUM + CONCAVE CLUBHOUSE + FLOWER-MOSAIC POOL + ROTUNDA + CURVED BOUTIQUE WING + SEAMLESS CURVED SKYBRIDGE!
          (1:1 FOTO NYATA IMAGE 1, 2, 3, 4! ZERO FLOATING TOWERS, ZERO ICOSAHEDRON LOLLIPOP TREES, ZERO BROCHURE TEXT ON EXTENSION/SKYBRIDGE!) */
+      yield;
       addDet('w1098147938', ({ r, fid, ring, scaleR }) => {
         const H = 14.2;
         const tarTrees  = (ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || []);
@@ -2173,8 +2197,10 @@ export function initPodomoroCity(ctx) {
         }
       });
       /* ===== CENTRAL PARK MALL (w277664694) + CENTRAL PARK 2 (w463407970) + LAGUNA ROTUNDA + ECO SKYWALK + TRIBECA PARK (1:1 FOTO ASLI!) ===== */
+      yield;
       window.__WEST_VTRONS = [];
 
-  initSparmanTomangZone(ctx);
-  initTolMerakArjunaCorridor(ctx);
+  yield* initSparmanTomangZone(ctx);
+  yield;
+  yield* initTolMerakArjunaCorridor(ctx);
 }

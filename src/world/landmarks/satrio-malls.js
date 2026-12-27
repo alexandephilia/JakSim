@@ -1,16 +1,28 @@
 import * as THREE from 'three';
+import { landmarkBox as box } from './landmark-box.js';
+import { runRegionalSlices } from './regional-slices.js';
 import { civicKit } from './civic-kit.js';
 import { createJakartaUrbanProps } from './jakarta-urban-props.js';
 import { mkOfficialLogoMat, mountLogoOnFrame } from './official-logos.js';
 import { flowerKit } from './street-lots.js';
 import { mk3DChannelMat } from './text-3d.js';
-import { PARTS, SATRIO_MALLS_CURATION, planMallStreets } from './satrio-malls-plan.js';
+import { PARTS, SATRIO_MALLS_CURATION, planSatrioRegion } from './satrio-malls-plan.js';
 
 export { SATRIO_MALLS_CURATION };
 const hash = (a, b) => { const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return s - Math.floor(s); };
 
 export function initSatrioMalls(ctx) {
-  const { LMK, LMSKIP, REC, addDet, archGlassPBR, box, cyl, edges, ext, lampLM, orient, patch, pts2, rep, spireM, stoneLM, w1PO } = ctx;
+  return runRegionalSlices(ctx, emitSatrio(ctx));
+}
+
+function* emitSatrio(ctx) {
+  const { LMK, LMSKIP, REC, archGlassPBR, cyl, edges, ext, lampLM, orient, patch, pts2, rep, spireM, stoneLM, w1PO } = ctx;
+  function* addDet(id, emit) {
+    let steps;
+    ctx.addDet(id, building => { steps = emit(building); });
+    if (steps) yield* steps;
+    yield;
+  }
   const { frame, hollowParapet, offR, safeInset } = ctx.LK;
   const K = civicKit(ctx), { hedge, iron, outFrame, outward, solid, text, turf, white } = K, props = createJakartaUrbanProps(ctx), { bed, pot } = flowerKit(ctx);
   const glassM = (color, key, floorH, bayW, night = 1.2) => archGlassPBR(new THREE.MeshStandardMaterial({ color, roughness: 0.06, metalness: 0.2, ...w1PO }), key, { floorH, bayW, envBoost: 1.8, nightLit: night });
@@ -37,7 +49,7 @@ export function initSatrioMalls(ctx) {
     put(lampLM, box(fr, u, d / 2, y - 0.26, w * 0.9, 0.05, 0.14));
   };
   const greenRun = (put, fr, l, v, y, h = 0.7) => { for (let u = -l / 2 + 0.8; u < l / 2 - 0.5; u += 1.5) { const q = hash(u + y, l); put(hedge, new THREE.IcosahedronGeometry(0.5, 0).scale(1.5, h * (0.8 + q * 0.7), 0.9).rotateY(q * 3).translate(...(([x, z]) => [x, y + h * 0.4, z])(fr.P(u, v)))); } };
-  const roofSet = (ring, y, fid, spots, blocked = []) => {
+  function* roofSet(ring, y, fid, spots, blocked = []) {
     const safe = safeInset(ring, 3), fits = (x, z, w, d) => [[-w, -d], [w, -d], [w, d], [-w, d], [0, 0]].every(([a, b]) => inR(safe, x + a / 2, z + b / 2) && !blocked.some(W => W && inR(W, x + a / 2, z + b / 2)));
     const used = [], clear = (x, z, w, d) => used.every(([ux, uz, uw, ud]) => Math.abs(ux - x) > (uw + w) / 2 + 2 || Math.abs(uz - z) > (ud + d) / 2 + 2);
     const place = (kind, x, z, w, d, a = 0) => {
@@ -46,12 +58,19 @@ export function initSatrioMalls(ctx) {
       else if (kind === 'bed') { LMK.put(stoneLM, box(frame(x, z, a), 0, 0, y, w, 0.45, d), fid); LMK.put(turf, box(frame(x, z, a), 0, 0, y + 0.4, w - 0.4, 0.14, d - 0.4), fid); bed(frame(x, z, a), 0, 0, y + 0.5, w - 1, 0.8, Math.abs(Math.round(x)), false); for (const u of [-1, 1]) LMK.put(hedge, cyl(...frame(x, z, a).P(u * (w / 2 - 1), d / 4), y + 0.5, 1.6, 0.7, 0.25, 8), fid); }
       else props.putRoofSkylightAtrium(x, z, a, y, w, d, { fid });
     };
-    for (const q of spots) place(...q);
+    for (const q of spots) { place(...q); yield; }
     /* Fill what is left: plant yards, solar rows and planted beds, aligned to the longest wall */
     const L = faces(ring, 5).sort((p, q) => q.l - p.l)[0], base = L ? Math.atan2(L.f.u[1], L.f.u[0]) : 0, xs = ring.map(p => p[0]), zs = ring.map(p => p[1]), G = frame((Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...zs) + Math.max(...zs)) / 2, base), kinds = ['solar', 'bed', 'mep', 'bed', 'solar', 'garden'];
-    for (let i = -8; i <= 8; i++) for (let j = -9; j <= 9; j++) { const [x, z] = G.P(i * 15, j * 11), k = kinds[(((i * 2 + j) % 6) + 6) % 6]; if (k === 'bed') place(k, x, z, 9, 3, base); else place(k, x, z, 12, 8, base); }
-    for (const { f, l } of faces(ring, 5)) greenRun((m, g) => LMK.put(m, g, fid), f, l - 1, -1.5, y + 0.1, 0.6);
-  };
+    for (let i = -8; i <= 8; i++) for (let j = -9; j <= 9; j++) {
+      const [x, z] = G.P(i * 15, j * 11), k = kinds[(((i * 2 + j) % 6) + 6) % 6];
+      if (k === 'bed') place(k, x, z, 9, 3, base); else place(k, x, z, 12, 8, base);
+      yield;
+    }
+    for (const { f, l } of faces(ring, 5)) {
+      greenRun((m, g) => LMK.put(m, g, fid), f, l - 1, -1.5, y + 0.1, 0.6);
+      yield;
+    }
+  }
   /* Shop glass behind a colonnade, with lit signs between the columns */
   const arcade = (put, ring, y1, depth, col, step = 7) => {
     put(gDark, ext([safeInset(ring, depth)], 0.1, y1)); put(stoneLM, ext([ring], -0.15, 0.22)); put(soffit, ext([safeInset(ring, 0.3)], y1 - 0.5, y1));
@@ -59,12 +78,13 @@ export function initSatrioMalls(ctx) {
   };
 
   /* Lotte Mall and Ciputra World 1 */
-  addDet('w512873522', ({ fid, ring }) => {
+  yield* addDet('w512873522', function* ({ fid, ring }) {
     const put = (m, g) => LMK.put(m, g, fid), H = 26, top = safeInset(ring, 7), raffles = ['w659613480', 'w512873524', 'w512873523'].map(i => { const b = REC.b.find(q => q.id === i); return b && pts2(b.r[0]); });
     arcade(put, ring, 6.2, 2.2, silver);
     put(gBlue, ext([safeInset(ring, 0.6)], 6, H - 3.6)); put(cream, ext([ring], H - 4.4, H)); put(deck, ext([safeInset(ring, 0.5)], H, H + 0.08)); put(cream, hollowParapet(ring, H - 0.1, H + 1.1, 0, 0.5));
     put(silver, ext([safeInset(ring, 0.1)], 5.9, 6.6)); for (let y = 8.4; y < H - 5; y += 1.8) put(silver, ext([safeInset(ring, 0.46)], y, y + 0.09));
     for (const { f, l } of faces(ring, 4)) {
+      yield;
       for (const u of bay(l, 2.6)) put(silver, box(f, u, -0.48, 6.4, 0.1, H - 10.6, 0.2));
       const west = f.v[0] < -0.9, north = f.v[1] < -0.55;
       if (west && l > 12) {
@@ -92,11 +112,12 @@ export function initSatrioMalls(ctx) {
       put(turf, ext([oval(1.18)], 34, 34.3)); put(gBlue, ext([oval(0.96)], 34, 39)); put(cream, ext([oval(1)], 38.6, 40)); put(iron, ext([oval(0.94)], 40, 40.3)); put(iron, ext([oval(0.72)], 40.3, 41.2)); put(iron, ext([oval(0.45)], 41.2, 41.8));
       oval(1.1, 40).forEach(([x, z], i) => i % 5 === 4 ? pot(x, z, 34.3, i) : put(hedge, new THREE.IcosahedronGeometry(0.9, 0).scale(1.2, 0.7, 1.2).translate(x, 34.7, z)));
     }
-    roofSet(top, 34, fid, [['sky', -484, 4548, 22, 14, 0.62], ['sky', -484, 4560, 16, 10, 0], ['garden', -455, 4540, 16, 10, 0], ['mep', -462, 4452, 20, 10, 0.35], ['mep', -420, 4530, 16, 10, 0.72], ['garden', -520, 4480, 14, 10, 0], ['mep', -470, 4575, 18, 8, 0]], [...raffles, oval(1.2)]);
+    yield* roofSet(top, 34, fid, [['sky', -484, 4548, 22, 14, 0.62], ['sky', -484, 4560, 16, 10, 0], ['garden', -455, 4540, 16, 10, 0], ['mep', -462, 4452, 20, 10, 0.35], ['mep', -420, 4530, 16, 10, 0.72], ['garden', -520, 4480, 14, 10, 0], ['mep', -470, 4575, 18, 8, 0]], [...raffles, oval(1.2)]);
   });
 
   /* Feet of the DBS and Raffles towers: lobby glass, stone piers, canopies */
   for (const id of ['w512873524', 'w659613480', 'w660496974']) {
+    yield;
     const b = REC.b.find(q => q.id === id); if (!b) continue; const ring = orient(b.r.map(pts2))[0], fid = ctx.BID?.get?.(id) ?? -1, put = (m, g) => LMK.put(m, g, fid);
     for (const { f, l } of faces(ring, 5)) {
       put(gDark, box(f, 0, 0.05, 0.3, l - 0.8, 5.8, 0.5)); put(gBlue, box(f, 0, 0.05, 7.4, l - 0.8, 11.4, 0.5)); put(silver, box(f, 0, 0.2, 6.1, l, 1.2, 0.8)); put(silver, box(f, 0, 0.2, 18.8, l, 1, 0.8));
@@ -107,13 +128,14 @@ export function initSatrioMalls(ctx) {
   }
 
   /* Kuningan City */
-  addDet('w228763259', ({ fid, ring }) => {
+  yield* addDet('w228763259', function* ({ fid, ring }) {
     const put = (m, g) => LMK.put(m, g, fid), H = 38, B = 16, inner = safeInset(ring, 0.7);
     arcade(put, ring, 6, 2, silver);
     put(gBlue, ext([inner], 5.8, B)); put(gGreen, ext([safeInset(ring, 0.5)], B, 20)); put(silver, ext([ring], 5.6, 6.3)); put(silver, ext([safeInset(ring, 0.2)], B - 0.3, B)); put(silver, ext([safeInset(ring, 0.3)], 18, 18.2));
     put(lampLM, ext([offR(ring, 0.05)], 19.9, 20.02)); put(terra, ext([ring], 20, H)); put(deck, ext([safeInset(ring, 0.5)], H, H + 0.08)); put(terra, hollowParapet(ring, H - 0.1, H + 1.2, 0, 0.5));
     for (let y = 22; y < H; y += 2) put(slot, ext([offR(ring, 0.02)], y, y + 0.07));
     for (const { f, l } of faces(ring, 5)) {
+      yield;
       for (const u of bay(l, 2.8)) put(silver, box(f, u, -0.55, 6.2, 0.1, B - 6.4, 0.22));
       for (let k = 0; k < 9; k++) for (let i = 0; i < l / 8; i++) {
         const q = hash(f.P(0, 0)[0] + i * 3.1, k * 7.7 + l), w = 1.6 + q * 3.2, u = -l / 2 + 1 + (i + q) * 8; if (u + w > l / 2 - 0.6 || q < 0.3) continue;
@@ -133,7 +155,7 @@ export function initSatrioMalls(ctx) {
     }
     text(tWarm, 'KUNINGAN CITY', S.f, 0, 0.12, 21.4, Math.min(1.2, S.l * 0.07), fid, 0.25);
     const blocked = ['w660496973', 'w660496974'].map(i => { const b = REC.b.find(q => q.id === i); return b && pts2(b.r[0]); }).concat([partRing(PARTS.denpasar)]);
-    roofSet(ring, H, fid, [['mep', 200, 4516, 22, 11, 0.26], ['mep', 278, 4560, 14, 8, 0.4], ['sky', 190, 4538, 24, 12, 0.1], ['garden', 320, 4545, 12, 9, -0.6], ['garden', 345, 4505, 12, 9, 0], ['mep', 210, 4556, 16, 9, 0.15], ['garden', 240, 4562, 16, 9, 0], ['mep', 130, 4490, 18, 9, 0.26]], blocked);
+    yield* roofSet(ring, H, fid, [['mep', 200, 4516, 22, 11, 0.26], ['mep', 278, 4560, 14, 8, 0.4], ['sky', 190, 4538, 24, 12, 0.1], ['garden', 320, 4545, 12, 9, -0.6], ['garden', 345, 4505, 12, 9, 0], ['mep', 210, 4556, 16, 9, 0.15], ['garden', 240, 4562, 16, 9, 0], ['mep', 130, 4490, 18, 9, 0.26]], blocked);
 
     /* Second Denpasar residence, matching its twin */
     const R = partRing(PARTS.denpasar); if (!R) return;
@@ -144,7 +166,7 @@ export function initSatrioMalls(ctx) {
   });
 
   /* Bellagio Boutique Mall and residence */
-  addDet('w788345755', ({ fid, ring }) => {
+  yield* addDet('w788345755', function* ({ fid, ring }) {
     const put = (m, g) => LMK.put(m, g, fid), H = 19, R = partRing(PARTS.bellagio);
     arcade(put, ring, 5.6, 2, stone, 6);
     put(gBel, ext([safeInset(ring, 0.5)], 5.4, H - 0.6)); for (const y of [5.4, 9.8, 14.2, H - 0.8]) put(blueMet, ext([ring], y, y + (y > 18 ? 0.8 : 0.6)));
@@ -155,12 +177,13 @@ export function initSatrioMalls(ctx) {
     put(gBel, box(P, 0, 0.4, 6.2, 17, 18, 4)); for (const u of bay(17, 4.25)) put(blueMet, box(P, u, 2.45, 6, 0.4, 18.4, 0.3)); for (let y = 6; y < 25; y += 4.6) put(blueMet, box(P, 0, 2.45, y, 17.5, 0.5, 0.34));
     put(blueMet, box(P, 0, 0.4, 24, 18, 0.7, 4.8)); canopy(put, P, 0, 22, 6, 6.5, { rods: false, posts: true, m: gSky, edge: blueMet });
     text(tSilver, 'BELLAGIO', P, 0, 2.66, 11.6, 1.5, fid, 0.3); text(tSilver, 'Mall', P, 4, 2.66, 10.2, 0.8, fid, 0.25);
-    roofSet(ring, H, fid, [['garden', -300, 4806, 16, 10, 0], ['mep', -395, 4845, 12, 8, 0], ['garden', -340, 4890, 12, 8, 0], ['mep', -360, 4783, 12, 7, -0.5]], [R]);
+    yield* roofSet(ring, H, fid, [['garden', -300, 4806, 16, 10, 0], ['mep', -395, 4845, 12, 8, 0], ['garden', -340, 4890, 12, 8, 0], ['mep', -360, 4783, 12, 7, -0.5]], [R]);
     if (!R) return;
     /* Cream residence: blue window bays and stacked balconies */
     const top = 124; put(gPale, ext([safeInset(R, 1.1)], H, top)); put(ivory, ext([R], H, H + 2));
     for (let y = H + 3.3; y < top; y += 3.3) put(ivory, ext([safeInset(R, 0.35)], y - 0.5, y + 0.35));
     for (const { f, l } of faces(R, 5)) {
+      yield;
       const b = bay(l, 5.4);
       b.forEach((u, i) => {
         put(ivory, box(f, u, -0.5, H, i % 2 ? 0.8 : 1.6, top - H, 1));
@@ -189,12 +212,12 @@ export function initSatrioMalls(ctx) {
     put(deck, ext([safeInset(up, 0.4)], top, top + 0.08)); put(silver, hollowParapet(up, top - 0.1, top + 1.3, 0, 0.45));
     return up;
   };
-  addDet('w485242115', ({ fid, ring }) => {
+  yield* addDet('w485242115', function* ({ fid, ring }) {
     const put = (m, g) => LMK.put(m, g, fid), N = partRing(PARTS.epiNorth), S = partRing(PARTS.epiSouth);
     put(gDark, ext([safeInset(ring, 1.4)], 0.1, 10)); put(brown, ext([safeInset(ring, 0.9)], 9.4, 10.4)); put(deck, ext([safeInset(ring, 1.2)], 10.4, 10.46));
     for (const [R, cx, cz, a] of [[N, 846, 3772, 0.24], [S, 840, 3850, -0.5]]) {
       if (!R) continue; const up = terraces(R, fid, 3, 5.2, 30.4, 3.4);
-      roofSet(up, 30.4, fid, [['mep', cx, cz - 8, 16, 9, 0], ['sky', cx - 2, cz + 8, 14, 9, 0], ['garden', cx, cz + 16, 12, 7, 0]]);
+      yield* roofSet(up, 30.4, fid, [['mep', cx, cz - 8, 16, 9, 0], ['sky', cx - 2, cz + 8, 14, 9, 0], ['garden', cx, cz + 16, 12, 7, 0]]);
       const E = facing(R, 0.95, 0.2, 5), W = facing(R, -1, 0, 5), F = outFrame(...E.f.P(0, 0.5), ...E.f.v);
       put(timber, box(F, 0, 0, 11.4, 11, 2.4, 0.4)); text(tWarm, 'EPIWALK', F, 0, 0.25, 11.8, 1.5, fid, 0.3); sign('solaria', '#ffffff', E.f, -E.l * 0.25, -0.4, 7.6, 4, 1.4, fid);
       put(timber, box(W.f, 0, 0.5, 11.4, 11, 2.4, 0.4)); text(tWarm, 'EPIWALK', W.f, 0, 0.75, 11.8, 1.5, fid, 0.3); sign('xxi', '#14171a', W.f, W.l * 0.28, 0.35, 16.8, 5, 2, fid);
@@ -211,11 +234,23 @@ export function initSatrioMalls(ctx) {
   }
 
   /* Streets and parcels */
-  const site = (m, g) => LMK.put(m, g, -1), roads = REC.r.map(r => ({ w: r.w || 3, c: r.c, l: pts2(r.p) })), lots = REC.a.filter(a => /^(pa|pi|pv|wa)$/.test(a.t)).map(a => pts2(a.r[0]));
-  const plan = planMallStreets(roads, REC.b.map(b => pts2(b.r[0])).filter(l => l.length > 2), lots);
-  for (const [x, z, a, i] of plan.hedges) { const f = frame(x, z, a); site(stoneLM, box(f, 0, 0, -0.15, 4.8, 0.42, 1.3)); for (let k = 0; k < 3; k++) site(hedge, box(f, (k - 1) * 1.5, 0, 0.25, 1.48, 0.72 + hash(x + k, z) * 0.16, 0.95)); if (i % 8 === 4) site(spireM, cyl(...f.P(2.3, 0), 0.2, 0.9, 0.08, 0.08, 6)); }
-  for (const [x, z, a, i] of plan.beds) { const f = frame(x, z, a); bed(f, 0, 0, 0.2, 4.2, 1.1, i); if (i % 3 === 0) props.putBenchAndBins(...f.P(0, 1.7), a, 0.2); }
+  const site = (m, g) => LMK.put(m, g, -1);
+  const plan = yield* planSatrioRegion(ctx);
+  for (const [x, z, a, i] of plan.hedges) {
+    yield;
+    const f = frame(x, z, a);
+    site(stoneLM, box(f, 0, 0, -0.15, 4.8, 0.42, 1.3));
+    for (let k = 0; k < 3; k++) site(hedge, box(f, (k - 1) * 1.5, 0, 0.25, 1.48, 0.72 + hash(x + k, z) * 0.16, 0.95));
+    if (i % 8 === 4) site(spireM, cyl(...f.P(2.3, 0), 0.2, 0.9, 0.08, 0.08, 6));
+  }
+  for (const [x, z, a, i] of plan.beds) {
+    yield;
+    const f = frame(x, z, a);
+    bed(f, 0, 0, 0.2, 4.2, 1.1, i);
+    if (i % 3 === 0) props.putBenchAndBins(...f.P(0, 1.7), a, 0.2);
+  }
   for (const [x, z, a, i] of plan.parterres) {
+    yield;
     const f = frame(x, z, a); site(stoneLM, cyl(x, z, -0.15, 0.5, 2.6, 2.6, 20)); site(turf, cyl(x, z, 0.3, 0.14, 2.45, 2.45, 20));
     for (const v of [0, 1.2, -1.2]) bed(f, 0, v, 0.42, v ? 2.8 : 3.8, 0.7, i + 1 + Math.round(v), false); if (i % 3 === 0) site(hedge, cyl(x, z, 0.4, 1.5, 0.45, 0.12, 8));
   }

@@ -1,4 +1,5 @@
 import { buildCideng02 } from './cideng-02.js';
+import { runRegionalSlices } from './regional-slices.js';
 import { placeCidengSiantar } from './cideng-siantar.js';
 import { tarakanFrame, tarakanPodium, tarakanArrival, tarakanPassage, tarakanRear, wismaArrival } from './cideng-access.js';
 import { initCidengFrontages } from './cideng-frontages.js';
@@ -18,6 +19,10 @@ import { initPetojoStreets } from './petojo-streets.js';
 import { buildHarmoniEast, dressHarmoniEastParcel } from './harmoni-majapahit-east.js';
 
 export function initTomangCideng(ctx) {
+  return runRegionalSlices(ctx, emitTomangCideng(ctx));
+}
+
+function* emitTomangCideng(ctx) {
   const { frame, polyLimasan, hip, hollowParapet } = ctx.LK;
   const {
     FLY_DECKS, KALI_PARAPETS, LMK, PL, REC, ROADS, TOMANG_PARAPETS, TOMANG_UP_DATA,
@@ -42,7 +47,9 @@ export function initTomangCideng(ctx) {
 
       /* Grid spasial 2D segmen jalan (O(1) lookup, menggantikan scan O(N*M) ~1.3s pada KALI_PARAPETS & pagar Kali Cideng) */
       const _ROAD_CS = 32, _ROAD_GRID = new Map();
+      let scanned = 0;
       for (const rd of ROADS) {
+        if ((scanned++ & 255) === 0) yield;
         const p = rd.pl.p, hw6 = (rd.r.w || 6) * 0.5, hw5 = (rd.r.w || 5) * 0.5, rid = rd.r.id;
         const isFoot = /^(footway|pedestrian|path|steps|cycleway)$/.test(rd.r.c || '');
         const pad = hw6 + 4.0;
@@ -78,6 +85,7 @@ export function initTomangCideng(ctx) {
       const matRailGrn = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2c4a3a, roughness: 0.42, metalness: 0.45 }), 'matKaliRailGrn', { scale: 0.48, wetK: 0.22, floodK: 0.6 });
       const RAIL_STATS = { roadSegs: 0, footSegs: 0, footRuns: 0, cut: 0 };
       for (const kp of KALI_PARAPETS) {
+        yield;
         const segs = planKaliRail(kp, onOtherRoad);
         RAIL_STATS.cut += Math.max(0, kp.pts.length - 1 - segs.length);
         if (kp.foot) {
@@ -110,6 +118,7 @@ export function initTomangCideng(ctx) {
         }
         RAIL_STATS.roadSegs += segs.length;
         for (const { a, b, ya, yb, len } of segs) {
+          yield;
           if (len < 1.2) continue;
           const dx = b[0] - a[0], dz = b[1] - a[1];
           const gBot = slopedPrism(a, b, Math.max(0.1, ya - 0.35), ya + 0.20, Math.max(0.1, yb - 0.35), yb + 0.20, 0.32);
@@ -135,6 +144,7 @@ export function initTomangCideng(ctx) {
       /* JEMBATAN CEMBUNG JL. TOMANG RAYA (sesuai foto Street View):
          Parapet rendah miring mulus putih + strip merah-putih/abu HANYA di bentang terangkat (tanpa dinding penutup di ramp Taman Rawa Kepa!) + billboard ikonik di puncak */
       for (const tp of TOMANG_PARAPETS) {
+        yield;
         const gPar = slopedPrism(tp.a, tp.b, tp.ya - 0.05, tp.ya + 0.82, tp.yb - 0.05, tp.yb + 0.82, 0.26);
         const stripeMat = tp.idx % 3 === 1 ? spbuRed : (tp.idx % 5 === 0 ? matAndesite : matWhiteClean);
         if (gPar) LMK.put(stripeMat, gPar, tp.id);
@@ -373,6 +383,7 @@ export function initTomangCideng(ctx) {
         };
 
         /* Bangun East U-Trough, West U-Trough, East/West Tunnel Portals, Overhead Gantry "JALAN TOL", & Rambu Busway */
+        yield;
         if (TOMANG_UP_DATA.east) {
           const E = TOMANG_UP_DATA.east;
           buildUnderpassTrough(E, 8.5, E.pl.L, true);
@@ -418,6 +429,7 @@ export function initTomangCideng(ctx) {
             LMK.put(matUpYel, box(fBus, d, 3.95, E.y0 + 0.66, 0.62, 0.14, 0.50), -1);
           }
         }
+        yield;
         if (TOMANG_UP_DATA.west) {
           const W = TOMANG_UP_DATA.west;
           buildUnderpassTrough(W, 0, 62, false);
@@ -464,6 +476,7 @@ export function initTomangCideng(ctx) {
           LMK.put(mat, g, -1);
         };
         for (const bp of BRANDED_PIERS) {
+          yield;
           const f = flyById.get(bp.id); if (!f) continue;
           let bestS = 0, bestD = 1e9;
           for (let s = 0; s <= f.pl.L; s += 3) {
@@ -497,6 +510,7 @@ export function initTomangCideng(ctx) {
         }
         /* Planter hijau tipis menerus HANYA di bibir luar parapet jembatan barat & timur (bukan bintik bulat pink-hijau di semua sisi!) */
         for (const [fid, sd] of [['w320149214', 1], ['w560008527', -1]]) {
+          yield;
           const f = flyById.get(fid); if (!f) continue;
           const hw = (f.w || 10) * 0.5 + 0.14;
           for (let s = 4; s < f.pl.L - 8; s += 5.5) {
@@ -514,6 +528,7 @@ export function initTomangCideng(ctx) {
         {
           const neWallPts = [[-3466, -522], [-3453, -514], [-3436, -509], [-3432, -525], [-3456, -531]];
           for (let i = 0; i < neWallPts.length; i++) {
+            yield;
             const a = neWallPts[i], b = neWallPts[(i + 1) % neWallPts.length];
             const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
             const frW = frame((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, Math.atan2(dz, dx));
@@ -770,26 +785,22 @@ export function initTomangCideng(ctx) {
             addTexturedPanel(matTollGrn, 0.10, 2.35, 3.85, fW, 0.65, 0, yW + 1.85);
           }
 
-          /* Jalur sepeda hijau khas DKI (#2b8a54, lebar 1.45 m) di sepanjang Jl. Tomang Raya melintasi Simpang Tomang (foto 3!) */
-          const BIKE_ROAD_IDS = new Set(['w758411203', 'w1220487711', 'w560008523', 'w1220487712', 'w1239767488']);
-          for (const rd of ROADS) {
-            if (!BIKE_ROAD_IDS.has(rd.r.id)) continue;
-            const side = rd.pl.offset(rd.r.w * 0.5 - 1.1);
-            for (let i = 0; i < side.p.length - 1; i++) {
-              const gB = slopedPrism(side.p[i], side.p[i + 1], rd.y0 + 0.012, rd.y0 + 0.032, rd.y0 + 0.012, rd.y0 + 0.032, 1.45);
-              if (gB) LMK.put(matBikeG, gB, -1);
-            }
-          }
+          /* Broken floating green bike-lane prism ribbon over Simpang Tomang busway/underpass removed so road markings stay clean and conflict-free. */
+          void matBikeG;
         }
       }
 
+      yield;
       initMelintangBlock(ctx);
+      yield;
 
       /* Mako Paspampres: buildings, yards, fences and planting live in paspampres-campus.js */
       createPaspampresCampus(ctx).build();
+      yield;
       /* North strip east of Jl. Kesehatan up to Petojo Melintang: fenced fleet-parking lane, shade canopies,
          twin-hall forecourt and the temple street wall (paspampres-north-strip.js; evidence Street View Apr 2025) */
       createPaspampresNorthStrip(ctx).build();
+      yield;
       /* Pura Agung Wira Satya Bhuana: built in pura-wira-satya-bhuana.js */
       /* the compiled world can drop this footprint, so fall back to the OSM ring */
       const pura = createPuraWiraSatyaBhuana(ctx).main;
@@ -839,9 +850,12 @@ export function initTomangCideng(ctx) {
       });
       /* Dinkes owns its gate and pavers; the public network streams independently of this building. */
       const dinkes = createDinkesCampus(ctx);
+      yield;
       addDet('w494063850', dinkes.masjid);
       addDet('w494063985', dinkes.main);
+      yield;
       initPetojoStreets(ctx, onOtherRoad);
+      yield;
       addDet('w155110159', b => buildCideng02(ctx,b,matMint));
       buildSiantarVerge(ctx, {
         paving: stoneLM, cap: matAndesite, teal: matPadel, dark: matDarkMil,
@@ -865,6 +879,7 @@ export function initTomangCideng(ctx) {
         }
       }
       /* Grha GLS Suryopranoto (1.423 m², 6 lantai) */
+      yield;
       addDet('w497049980', ({ r, fid, ring, scaleR }) => {
         const H = r.h;
         LMK.put(w1SkyGlass, ext([scaleR(ring, 1.012)], 4, H - 0.5), fid);
@@ -978,6 +993,7 @@ export function initTomangCideng(ctx) {
       }
       /* Menara Bank BTN (w501899081, 99 m — 1:1 foto duta_merlin_1.jpg!):
          Fasad batu krem + kaca biru-perak reflektif + jendela segitiga puncak + pita logo BTN biru-merah + MENARA ANTENA BAJA TINGGI (+34 m)! */
+      yield;
       addDet('w501899081', ({ r, fid, ring, scaleR, cx, cz }) => {
         const H = r.h;
         LMK.put(w1SkyGlass, ext([scaleR(ring, 1.01)], 10, H - 1.5), fid);
@@ -1006,7 +1022,9 @@ export function initTomangCideng(ctx) {
         LMK.put(stoneLM, ext([scaleR(ring, 0.46)], H + 8.6, H + 10.6), fid);
         LMK.put(matWhiteClean, cyl(cx, cz, H + 10.6, 12, 0.12, 0.28, 6), fid);
       });
+      yield;
       initHarmoniPlazaCampus(ctx);
+      yield;
       /* Upper Majapahit parcel; five independent source footprints. */
       const HM=(hex,key,roughness=.64)=>archSolidPBR(new THREE.MeshStandardMaterial({color:hex,roughness,metalness:.04}),key,{scale:.38,wetK:.22});
       const eastHarmoni={
@@ -1022,6 +1040,7 @@ export function initTomangCideng(ctx) {
       addDet('w493626390', b=>buildHarmoniEast(ctx,b,eastHarmoni,'w493626390'));
       addDet('w493626393', b=>buildHarmoniEast(ctx,b,eastHarmoni,'w493626393'));
       dressHarmoniEastParcel(ctx,eastHarmoni);
+      yield;
       addDet('w121986299', ({ r, fid, ring, scaleR }) => {
         const H = r.h;
         LMK.put(matAndesite, ext([scaleR(ring, 1.02)], -0.15, 3.8), fid);
@@ -1103,6 +1122,7 @@ export function initTomangCideng(ctx) {
          Verifikasi Street View Apr 2025: Nitour Indo berplaster putih 3 lantai, fasia lantai dasar pink-koral, jendela porthole bulat,
          huruf vertikal biru NITOUR, billboard atap berbingkai hitam, & atap limasan terakota mulus (polyLimasan)! */
       for (const [hid, hDef, wallMat] of [['w751814035', 9.5, matWhiteClean], ['w493626345', 11.2, matWhiteClean]]) {
+        yield;
         addDet(hid, ({ r, fid, ring, scaleR, cx, cz }) => {
           const H = r.h || hDef;
           LMK.put(matAndesite, ext([scaleR(ring, 1.008)], -0.15, 1.25), fid);
@@ -1388,6 +1408,7 @@ export function initTomangCideng(ctx) {
             - Menara Sky Hospital 18 lantai (72 m): 2 pier batu/keramik putih-abu di kedua ujung + bidang tengah spandrel hijau mint-sage & kaca biru
             - Helipad medis di atap (74.2 m) lengkap huruf H, lingkaran kuning, & 4 suar merah + core lift berportal terbuka
             - Sayap IGD merah-putih + kanopi "IGD 24 JAM" + jalur ambulans + Skybridge tertutup melintasi Jl. Siantar ke Gedung B! */
+      yield;
       addDet('w492535915', ({ r, fid, baseRing }) => {
         const H = r.h; // 72 m
         const fRS = tarakanFrame(ctx.LK);
@@ -1486,6 +1507,7 @@ export function initTomangCideng(ctx) {
         tarakanPassage(ctx,fid,baseRing,matRsGlass,matSage);
       });
       /* RSUD Tarakan Gedung B (w492507079, Rawat Jalan & Parkir Bertingkat, bespoke 20m terhubung Skybridge!) */
+      yield;
       addDet('w492507079', ({ r, fid, baseRing, scaleR }) => {
         const H = r.h; // 20 m
         LMK.put(matWhiteClean, ext([baseRing], 0, H), fid);
@@ -1527,6 +1549,7 @@ export function initTomangCideng(ctx) {
           return false;
         };
         for (const cw of cWaters) {
+          yield;
           // Preserve this channel in hitOtherCideng so the N/S guards still
           // terminate at the fork. Its own rail now shares the turap mesh.
           if (cw.id === 'w497608690') {
@@ -1571,6 +1594,6 @@ export function initTomangCideng(ctx) {
 
       _ROAD_GRID.clear();
   /* Suryopranoto busway fences ride this task so the west Harmoni/Petojo region streams them. */
-  initSuryopranotoCorridor(ctx);
-  initHarmoniBlock(ctx);
+  yield* initSuryopranotoCorridor(ctx);
+  yield* initHarmoniBlock(ctx);
 }

@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { GOAL_NAMES, WAIT_REASON_NAMES } from '../sim/citizen-ledger.js';
 import { STOP_REASON_NAMES } from '../sim/vehicle-ledger.js';
-import { ANIMAL_STATE_NAMES, ANIMAL_DOG } from '../sim/animal-ecology.js';
+import { ANIMAL_STATE_NAMES, ANIMAL_DOG, ANIMAL_GOOSE, ANIMAL_CHICKEN } from '../sim/animal-ecology.js';
 
 const _projV = new THREE.Vector3();
 
@@ -269,7 +269,7 @@ export function initLivingWorldInspector(ctx) {
     } else if (selected.kind === 'animal') {
       const ai = selected.ref;
       const al = ctx.animalLedger;
-      lines.push(`ANIMAL #${ai} species=${al.species[ai] === ANIMAL_DOG ? 'dog' : 'cat'}`);
+      lines.push(`ANIMAL #${ai} species=${al.species[ai] === ANIMAL_GOOSE ? 'goose' : al.species[ai] === ANIMAL_CHICKEN ? 'chicken' : al.species[ai] === ANIMAL_DOG ? 'dog' : 'cat'}`);
       lines.push(`state=${ANIMAL_STATE_NAMES[al.state[ai]] || al.state[ai]} ownerCid=${al.ownerCid[ai]}`);
       lines.push(`leashSlot=${al.leashOwnerSlot[ai]} speed=${al.speed[ai].toFixed(2)} m/s`);
     } else if (selected.kind === 'event') {

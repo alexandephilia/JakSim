@@ -103,6 +103,15 @@ test('ghost falls share the batch buffers, filter by owner and release without d
   assert.equal(ghosts.attach(body, { fid: 7, x0: -1, x1: 1, z0: -1, z1: 1 }), true);
   const ghost = scene.children.find(o => o.name === 'disaster-ghost-fall');
   assert.ok(ghost.castShadow);
+  source.layers.enable(3);
+  ctx.syncDisasterGhostSources();
+  assert.ok(ghost.layers.isEnabled(7) && ghost.layers.isEnabled(3));
+  body.rest=true;
+  ghosts.update();
+  assert.equal(ghost.layers.isEnabled(7),false);
+  body.rest=false;
+  ghosts.update();
+  assert.ok(ghost.layers.isEnabled(7));
   const depth = { uniforms: {}, vertexShader: '#include <project_vertex>', fragmentShader: 'void main() {}' };
   ghost.customDepthMaterial.onBeforeCompile(depth);
   assert.match(depth.vertexShader, /fallFind\(owner\)/);
@@ -443,4 +452,34 @@ test('node owners: a figure is a statue, a station entrance a light portal, a re
   const a = archetype({ kind: 'm', rec: { n: 'Taman', t: 'park' } }, 16, 900, {});
   assert.equal(a.kind, 'ensemble');
   assert.ok(a.ensemble && !a.persist && !a.snap, 'never one rigid body');
+});
+
+test('one merged owner can shear across two independent transforms without losing the source facade',()=>{
+  const scene=new Scene(),source=ownedBatch(7);
+  source.geometry.scale(8,36,8);
+  scene.add(source);
+  const ctx={scene,resources:createResourceRegistry(),getGroundY:()=>0};
+  const entity={id:'tower',fid:7,x0:0,x1:8,y0:0,y1:36,z0:0,z1:8,rings:[[[0,0],[8,0],[8,8],[0,8]]]};
+  const r={entity,id:entity.id,state:4,cutY:0,seed:123,pressure:.85,pitch:3,material:'concrete',
+    graph:{masks:[31,31,0,31],failedAt:0},dx:1,dz:0,arch:{}};
+  const sim={time:0,ledger:{entities:new Map()}};
+  const falls=createCollapses(ctx,sim);
+  falls.release(r,36,{x:-15,z:4});
+  sim.ledger.entities.set(r.id,r);
+  const [lo,hi]=falls.bodies;
+  assert.ok(lo.ghost && hi.ghost);
+  assert.equal(lo.top,hi.cut);
+  assert.equal(lo.cut,0);
+  assert.equal(hi.top,36);
+  assert.notEqual(lo.row,hi.row);
+  for(let i=0;i<30;i++){
+    sim.time+=1/60; falls.step(1/60); falls.render();
+    assert.ok(lo.pose.elements.every(Number.isFinite) && hi.pose.elements.every(Number.isFinite));
+  }
+  assert.ok(!lo.pose.equals(hi.pose));
+  assert.equal(falls.stats().ghostBatches,2);
+  falls.reset();
+  assert.equal(scene.children.length,1);
+  assert.equal(scene.children[0],source);
+  source.material.dispose(); source.geometry.dispose();
 });

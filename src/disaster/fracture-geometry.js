@@ -1,6 +1,9 @@
 import { ShapeUtils, Vector2 } from 'three';
 import { computeWallAlignedOBB, PLINTH_EMBED_Y } from '../world/arch/tectonic-kernel.js';
 import { srgbToLinear } from '../world/arch/material-roles.js';
+import { fracturePlate } from './slab-fracture.js';
+import {buildingSection} from './building-joints.js';
+import {constitutiveOf} from './multiphysics.js';
 import { rng } from './random.js';
 
 const floorColors = [0x746b62, 0x807469, 0x69625d];
@@ -88,9 +91,77 @@ export function heapRise(record) {
   const { entity, floors = 1, arch, material } = record;
   const legacy = Math.min(2.2, 0.56 + floors * 0.13);
   if (arch?.snap || arch?.kind === 'monument' || arch?.kind === 'statue') return legacy;
+  if(record.massKg>0 && entity.rings?.length){
+    const section=buildingSection(entity.rings);
+    if(section){
+      // Broken steel retains much more open space than granular masonry.
+      const packing=material==='steel'?.38:material==='timber'?.66:.72;
+      const volume=record.massKg/(constitutiveOf(material).density*packing);
+      return Math.min(12,Math.max(legacy,volume/section.area));
+    }
+  }
   const k = HEAP[material] ?? .1;
   return Math.max(legacy, Math.min(12, 0.6 + (entity.y1 - entity.y0) * k));
 }
+
+// Centre-of-mass runout of crushed material. Dissipate energy against
+// friction and uphill grade; the anchored footing stays at its source.
+export function rubbleRunout(record,ground){
+  const {entity:e,dx,dz,massKg,pressure}=record;
+  if(!(massKg>0 && pressure>0) || record.excavated || record.capturedBy!=null ||
+      record.arch?.section || record.arch?.ground || record.thermalBand!=null)return 0;
+  const s=buildingSection(e.rings);
+  if(!s || !Number.isFinite(dx+dz))return 0;
+  let lo=Infinity,hi=-Infinity;
+  for(const [x,z] of e.rings[0]){
+    const a=x*dz-z*dx;
+    lo=Math.min(lo,a);hi=Math.max(hi,a);
+  }
+  const grade=(ground(s.x+dx*3,s.z+dz*3)-ground(s.x,s.z))/3;
+  const friction=record.material==='steel'?.48:.8;
+  const v=Math.min(12,pressure*(hi-lo)*(e.y1-e.y0)*1650/massKg);
+  return Math.min(Math.sqrt(s.area)*.45,v*v/(19.62*Math.max(.22,friction+grade)));
+}
+// The immobile fraction of a crushed deck remains after loose bodies sleep.
+// Each convex cell settles at a different pitch. Leave gaps down to the dark
+// aggregate layer and embed the sides in the local terrain, including craters.
+function crushedDeck(mesh,record,frame,ground,rise,detail) {
+  const {entity,seed,contactX,contactZ,material}=record;
+  const random=rng(seed^0x1e3f);
+  const count=Math.min(detail*14,Math.max(6,Math.ceil(frame.len*frame.wid/90)));
+  const cells=fracturePlate(entity.rings,seed^Math.round(entity.y0*64),count);
+  const side=edgeColors[material]??SOFFIT;
+  const reach=Math.max(3,.6*Math.hypot(frame.len,frame.wid));
+  const run=rubbleRunout(record,ground);
+  for(const cell of cells){
+    const {p,sx,sz}=cell;
+    if(cell.area<.04)continue;
+    // Vertex barycentre stays inside even a very narrow convex wedge.
+    let x=0,z=0;
+    for(const vertex of p){x+=vertex[0];z+=vertex[1];}
+    x/=p.length;z/=p.length;
+    const dx=x-contactX,dz=z-contactZ,d=Math.hypot(dx,dz);
+    const retained=Math.min(1,d/reach);
+    const travel=run*(1-.65*retained);
+    const inset=.045+.14*random()+.08*(1-retained);
+    const height=.24+.31*retained+.22*random();
+    const angle=Math.atan2(dz,dx)+(random()-.5)*1.9;
+    const slope=(.13+.18*random())/Math.max(1,sx+sz);
+    const color=retained<.25 ? SOFFIT : random()<.35 ? side : aggregate[Math.floor(random()*3)];
+    const top=[],bottom=[];
+    for(const [px,pz] of p){
+      const u=mix(px,x,inset)+travel*record.dx,v=mix(pz,z,inset)+travel*record.dz,floor=ground(u,v);
+      const tilt=((u-x)*Math.cos(angle)+(v-z)*Math.sin(angle))*slope;
+      top.push([u,floor+rise*Math.max(.12,Math.min(.95,height+tilt)),v]);
+      bottom.push([u,floor+PLINTH_EMBED_Y,v]);
+    }
+    for(let i=0,j=p.length-1;i<p.length;j=i++){
+      if(j>0 && i>0)mesh.tri(top[0],top[i],top[j],color);
+      mesh.quad(bottom[j],top[j],top[i],bottom[i],random()<.4 ? SHADE : side);
+    }
+  }
+}
+
 export function fractureGeometry(record, ground, detail = 2) {
   const { entity, cutY, seed, state, pitch, material, dx, dz } = record;
   const mesh = stream(), random = rng(seed ^ 0x97c4);
@@ -101,6 +172,8 @@ export function fractureGeometry(record, ground, detail = 2) {
   const collapsed = state === 4;
   const frame = computeWallAlignedOBB(entity.rings[0]);
   const [ux, uz] = frame.u;
+  const splitDeck = collapsed && detail>0 && points.length<=64 && frame.len*frame.wid>100 &&
+    Number.isFinite(record.contactX+record.contactZ) && !record.arch?.snap && !record.arch?.section;
   const extent = Math.max(1, Math.abs(ux * dx + uz * dz) * frame.len + Math.abs(ux * dz - uz * dx) * frame.wid);
   const rise = collapsed ? heapRise(record) : Math.min(pitch, entity.y1 - cutY);
   const offset = (collapsed ? 0.01 : state === 3 ? 0.12 : -0.03) + random() * 0.12;
@@ -153,7 +226,7 @@ export function fractureGeometry(record, ground, detail = 2) {
     }
     if (!polygon.length) return;
     const color = pick(aggregate);
-    for (let i = 2; i < polygon.length; i++) {
+    if (!splitDeck) for (let i = 2; i < polygon.length; i++) {
       const p = polygon[0], q = polygon[i - 1], r = polygon[i];
       mesh.tri(at(p, p.top), at(r, r.top), at(q, q.top), color);
       mesh.tri(at(p, p.top - thickness), at(q, q.top - thickness), at(r, r.top - thickness), SOFFIT);
@@ -168,6 +241,7 @@ export function fractureGeometry(record, ground, detail = 2) {
   const vertices = points.map(p => sample(p.x, p.y));
   for (const [i, j, k] of indices) facet(vertices[i], vertices[j], vertices[k], depth);
   if (collapsed) {
+    if (splitDeck) crushedDeck(mesh,record,frame,ground,rise,detail);
     const skirt = (a, b, level) => {
       if (level) {
         const m = shared(a, b, true);
@@ -192,7 +266,7 @@ export function fractureGeometry(record, ground, detail = 2) {
   const seams = [], outside = [];
   for (const [p, q] of boundary.values()) {
     const torn = !p.side && !q.side;
-    mesh.quad(at(p, p.top), at(q, q.top), at(q, q.top - thickness), at(p, p.top - thickness),
+    if (!splitDeck) mesh.quad(at(p, p.top), at(q, q.top), at(q, q.top - thickness), at(p, p.top - thickness),
       torn ? pick(floorColors) : facing);
     if (span(p, q) > width * 1.5) (torn ? seams : outside).push([p, q]);
   }

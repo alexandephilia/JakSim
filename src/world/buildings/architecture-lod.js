@@ -48,6 +48,19 @@ export function createArchitectureLOD(ctx) {
       let next = cell.current;
       if (local) {
         let ready = status(wanted);
+        // A CPU-ready mesh is not free: Three uploads every attribute on
+        // first draw. Use an already resident owner until staging admits it.
+        if (ready !== 2 && status(next) !== 2) {
+          const fallback = wanted === near ? far : near;
+          if (status(fallback) === 2) next = fallback;
+        }
+        if (!blocked && far && !ready && (!status(next) || (wanted === far && limit > 0))) {
+          const entry = ctx.coldStore?.residency?.(far);
+          if (entry?.skyline && (!cam || frustum.intersectsSphere(entry.world))) {
+            ctx.coldStore.restoreOverview(far);
+            ready = status(wanted);
+          }
+        }
         if (ready === 1 && limit > 0 && next && next !== wanted && status(next)) {
           if (upload(wanted)) {
             wanted.userData.uploaded = true;
@@ -71,7 +84,9 @@ export function createArchitectureLOD(ctx) {
         // Only force immediate static shadow bake on first-ever cell appearance; routine LOD swaps settle via _staticVisDirty.
         if (wasEmpty && ctx.SH) ctx.SH.needStatic = true;
       }
-      if (next) ctx.coldStore?.ensureBounds?.(next);
+      // A retained owner is not a request to re-upload a parked VBO in the
+      // whole-city shadow pass. Prefetch and shadow margins belong to coldStore.
+      if (local && !blocked && next) ctx.coldStore?.ensureBounds?.(next);
       if (near) near.visible = !cel && !blocked && near === next;
       if (far) far.visible = !cel && !blocked && far === next;
       if (local) {

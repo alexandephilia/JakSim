@@ -1408,10 +1408,10 @@ export function initThamrinCfdShowcase(ctx) {
       return true;
     };
     // The authored Thamrin Nine forecourts precede this optional scatter.
-    // Keep shrubs, palm roots and each full turf tile off their reserved ground.
+    // Keep shrubs and palm roots off their reserved ground. Tree placement does not own a lawn footprint.
     const nineBeds = (ctx.CUSTOM_STERILE_RECTS||[]).filter(r=>
       ['agora','le-parc-garden','le-parc-porte','chubb-lobby','uob-drive'].includes(r.tag));
-    const scatterParkBelt = (x0, x1, z0, z1, stepX = 11.5, stepZ = 11.5, palmChance = 0.28, addTurf = false) => {
+    const scatterParkBelt = (x0, x1, z0, z1, stepX = 11.5, stepZ = 11.5, palmChance = 0.28) => {
       let sG = ((Math.round(x0 * 7) ^ Math.round(z0 * 13)) >>> 0) + 9137;
       const rn = () => { sG = (sG * 1664525 + 1013904223) >>> 0; return sG / 4294967296; };
       for (let x = x0; x <= x1; x += stepX) {
@@ -1430,9 +1430,6 @@ export function initThamrinCfdShowcase(ctx) {
             && pz>=r.z0-stepZ*.43 && pz<=r.z1+stepZ*.43)) continue;
           pushTree(px, pz, sp);
           pushShrub(sx,sz,size);
-          if (addTurf && !inHiBld(px, pz, 4.2) && !nearHiRoad(px, pz, 4.2)) {
-            LMK.put(matTcLawn, box(frame(px, pz, 0), 0, 0, 0.03, stepX * 0.85, 0.14, stepZ * 0.85), fidEnv);
-          }
         }
       }
     };
@@ -1564,18 +1561,20 @@ export function initThamrinCfdShowcase(ctx) {
            Eliminates EVERY barren dirt/grey patch around Plaza Indonesia, Kempinski, GI, Mandarin Oriental, Wisma Nusantara,
            Deutsche Bank, Indonesia-1, Autograph/Agora, Jl. Palembang/Baturaja/Kota Bumi, & Jl. Sumenep / The City Tower! */
     /* 1) Bundaran HI SE Quadrant — Mandarin Oriental, Deutsche Bank & Ex-British Embassy Dense Tropical Canopy Grove (Photo #5 foreground!) */
-    scatterParkBelt(-468, -325, 1228, 1438, 10.5, 10.5, 0.30, true);
+    scatterParkBelt(-468, -325, 1228, 1438, 10.5, 10.5, 0.30);
     /* 2) Bundaran HI SW Quadrant — Hotel Indonesia Kempinski Heritage Lawn & Grand Indonesia East/North Green Buffer (Photos #5 & #7!) */
-    scatterParkBelt(-675, -518, 1196, 1408, 11.0, 11.0, 0.38, true);
+    scatterParkBelt(-675, -518, 1196, 1408, 11.0, 11.0, 0.38);
     // The two hotel entrances and Wisma have their own palm rows and drives.
-    scatterParkBelt(-468, -366, 1167, 1218, 11.0, 11.0, 0.46, true);
+    scatterParkBelt(-468, -366, 1167, 1218, 11.0, 11.0, 0.46);
     // PI / Grand Hyatt owns these planters. Generic scattering here placed
     // trees on the reflecting pond, the private ramp and the south valet lane.
     /* 5) Indonesia-1 North/South, Japan Embassy & Oil Center / Pertamina Landscaped Park Belt (CTBUH Photo #3!) */
-    scatterParkBelt(-685, -445, 755, 982, 11.5, 11.5, 0.24, true);
+    scatterParkBelt(-685, -445, 755, 982, 11.5, 11.5, 0.24);
     /* 6) Thamrin Nine, Agora, Le Parc, Jl. Palembang/Baturaja/Kota Bumi & Jl. Sumenep / The City Tower Dense Green Belt (Photo #8!) */
-    scatterParkBelt(-810, -510, 1495, 1895, 12.0, 12.0, 0.22, true);
-    scatterParkBelt(-468, -285, 1445, 1860, 10.5, 10.5, 0.25, true); // Dense Jl. Sumenep & City Tower tropical tree grove (Photo #8 right!)
+    // Plaju / Sungai Gerong continues into private lots, not one surveyed park.
+    // Keep the same vegetation sequence; ground and mapped parcels own their surfaces.
+    scatterParkBelt(-810, -510, 1495, 1895, 12.0, 12.0, 0.22);
+    scatterParkBelt(-468, -285, 1445, 1860, 10.5, 10.5, 0.25); // Dense Jl. Sumenep & City Tower tropical tree grove (Photo #8 right!)
 
     /* ============================================================================
        7H) THAMRIN CITY, WADUK MELATI, ASCOTT & THAMRIN RESIDENCES FULL SITE KIT & PUBLIC ENVIRONMENT
@@ -1735,8 +1734,8 @@ export function initThamrinCfdShowcase(ctx) {
           LMK.put(matTcWhite, box(fSt, 0, 0, 0.16, 2.2, 0.85, 1.1), fidWm);
         }
         /* Dense tropical park trees & lush multi-tier shrub groves covering East & West banks of Waduk Melati (ZERO square turf artifacts!) */
-        scatterParkBelt(-1008, -908, 1352, 1538, 10.5, 10.5, 0.22, false);
-        if(!melati.bank)scatterParkBelt(-1115, -1064, 1340, 1595, 10.5, 10.5, 0.28, false); // West Bank lush trees & shrubs hugging continuous green berm!
+        scatterParkBelt(-1008, -908, 1352, 1538, 10.5, 10.5, 0.22);
+        if(!melati.bank)scatterParkBelt(-1115, -1064, 1340, 1595, 10.5, 10.5, 0.28); // West Bank lush trees & shrubs hugging continuous green berm!
       }
 
       /* 7H-3) THAMRIN CITY SOUTH & SW PUBLIC PARKING PLAZA PROPS: POS PARKIR, BOOM GATES, PARKIR MOTOR, SHUTTLE VANS, OJOL SHELTERS & CROSSWALKS! */

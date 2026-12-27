@@ -205,6 +205,22 @@ export function solveCorridorLateralDedupe(roadPrep, opts = {}) {
 
     if (hwPos || mutePos || muteNeg || suppressSwPos || suppressSwNeg) {
       if (hwPos) {
+        /* Smooth per-vertex lateral clamp along the polyline & fix split-node endpoint cliffs so parallel busway/arterial borders (e.g. Jl. MH Thamrin) stay straight instead of waving! */
+        const smoothClamp = (arr) => {
+          if (!arr || arr.length < 3) return;
+          const n = arr.length;
+          if (arr[0] >= hwBase - 0.02 && arr[1] < hwBase - 0.15) arr[0] = arr[1];
+          if (arr[n - 1] >= hwBase - 0.02 && arr[n - 2] < hwBase - 0.15) arr[n - 1] = arr[n - 2];
+          const tmp = new Float32Array(n);
+          for (let pass = 0; pass < 6; pass++) {
+            tmp[0] = arr[0];
+            tmp[n - 1] = arr[n - 1];
+            for (let k = 1; k < n - 1; k++) tmp[k] = arr[k - 1] * 0.25 + arr[k] * 0.50 + arr[k + 1] * 0.25;
+            arr.set(tmp);
+          }
+        };
+        if (clampPosCnt > 0) smoothClamp(hwPos);
+        if (clampNegCnt > 0) smoothClamp(hwNeg);
         roadsClamped++;
         totalClampedVerts += clampPosCnt + clampNegCnt;
       }

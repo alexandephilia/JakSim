@@ -100,18 +100,26 @@ test('releases are bounded (lower on mobile) and reset clears them', () => {
   assert.deepEqual(falls.stats(), { falling: 0, resting: 0, spawned: 0, dropped: 0, evicted: 0, sections: 0, ghostBatches: 0, capBatches: 0, ghostVertices: 0 });
 });
 
-test('a full pool hands its slot to a collapse in frame, not one behind the camera', () => {
+test('a full pool prioritises distance to impact even when the camera faces away', () => {
+  function run(direction){
   const cam = new PerspectiveCamera(50, 1.6, 1, 5000);
   cam.position.set(0, 300, 600); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
   const billows = [];
   const falls = createCollapses({ ...fakeCtx(), state: { cam } }, { time: 0, effects: { billow: (...a) => billows.push(a) } });
   const at = (id, x, z) => record({ id, state: 4, cutY: 0, entity: { id, rings: square(x, z, 6), y0: 0, y1: 20 } });
-  for (let i = 0; i < 128; i++) falls.release(at(`behind${i}`, (i % 16) * 20, 2000 + Math.floor(i / 16) * 20), 20);
+  const event={x:0,z:0,crater:20};
+  for (let i = 0; i < 128; i++) falls.release(at(`behind${i}`, (i % 16) * 20, 2000 + Math.floor(i / 16) * 20), 20,event);
   assert.equal(falls.stats().falling, 128);
-  assert.ok(falls.release(at('seen', 0, 0), 20), 'the visible collapse gets a body');
+  cam.lookAt(0,0,direction); cam.updateMatrixWorld();
+  assert.ok(falls.release(at('near', 0, 0), 20,event));
   assert.equal(falls.stats().evicted, 1);
   assert.equal(billows.length, 1, 'the evicted fall ends in dust, not a pop');
-  assert.equal(falls.release(at('behind-late', 0, 2600), 20), null, 'no churn among equally hidden ones');
+  assert.equal(falls.release(at('behind-late', 0, 2600), 20,event), null);
+  const owners=falls.bodies.map(b=>b.id);
+  falls.reset();
+  return owners;
+  }
+  assert.deepEqual(run(2500),run(0));
 });
 
 test('a released shaft contacts a neighbouring facade and follows later loss of ground support', () => {

@@ -67,7 +67,13 @@ test('Cakrawala garage native road graph '+atlas+(lite?' lite':' desktop'),async
       const prev=e;
       e=prev.out.find(n=>n.r.id===id&&prev.b===n.a);
       assert.ok(e,'missing native link '+prev.r.id+' to '+id+' ('+prev.b+')');
-      assert.ok(canUseEdge('car',e)&&e.pl.L>=2.2);
+      assert.ok(e.pl.L>=2.2);
+      if(e.r.access==='private'){
+        assert.equal(canUseEdge('car',e),false,'no public shortcut through a private garage');
+        const permit={mode:'parking',targetEdgeId:e.i,verifiedRoadAccess:'private'};
+        assert.equal(canUseEdge('car',e,{...permit,targetEdgeId:prev.i}),false);
+        assert.ok(canUseEdge('car',e,permit,prev));
+      }else assert.ok(canUseEdge('car',e,null,prev));
     }
     return e;
   };
@@ -210,6 +216,13 @@ test('Two native cars enter and leave opposite garage portals '+atlas,async t=>{
       pauseT:0,yieldT:0,brake:0,acc:0,yaw:null,servedE:-1,servedS:-1});
     pool.restoreBody(v);
     v._noExit=false;
+    // Each parked driver has permission for the opposite private exit.
+    // Leave waypoints unset so the native graph must still find the aisle.
+    const target=EDGES.find(edge=>edge.r.id===exit&&edge.rev===rev);
+    assert.ok(target);
+    assert.ok(ctx.tripBridge.setVehicleRouteOverride(v.uid,{
+      targetEdgeId:target.i,targetS:19,mode:'parking',verifiedRoadAccess:'private',
+    }));
     v.nx=pool.chooseNext(v);
     assert.equal(v.nx?.r.id,PARKING_AISLE);
     traces.push({v,id,exit,seq:[id],done:false});

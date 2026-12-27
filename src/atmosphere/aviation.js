@@ -1428,11 +1428,22 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
     const zz = CAM.cur.zoom;
     const hasAnyRain = (ENV.anyRain || 0) > 0.04;
     let hi = 0;
+    const lost = ctx.disaster?.ledger?.aircraft;
 
     /* 1. PESAWAT KOMERSIAL (5 MASKAPAI NUSANTARA) + VOLUMETRIC NIGHT LANDING CONES & STROBES */
     let anyContrail = false;
     for (let i = 0; i < AIR_JETS.length; i++) {
       const j = AIR_JETS[i];
+      if (lost?.has(j)) {
+        j.visFade = j.cl = airJetFade.array[i] = contrailAttr.array[i * 2] = 0;
+        _airM.makeScale(0,0,0);
+        airJetMesh.setMatrixAt(i,_airM);
+        airJetLights.setMatrixAt(i,_airM);
+        jetBeamMesh.setMatrixAt(i*2,_airM);
+        jetBeamMesh.setMatrixAt(i*2+1,_airM);
+        for (let n=0;n<JET_HALO_NODES.length;n++) haloColArr[hi++*4+3]=0;
+        continue;
+      }
       let tx = Math.cos(j.ang), tz = Math.sin(j.ang);
       let steer = 0;
       if (hasAnyRain) {
@@ -1597,6 +1608,16 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
     /* 2. HELIKOPTER TWIN-TURBINE + 4-BLADE & MOTION-BLUR ROTOR + FENESTRON + NIGHT SEARCHLIGHT */
     for (let i = 0; i < AIR_HELIS.length; i++) {
       const h = AIR_HELIS[i], a = t * h.w + h.ph;
+      if (lost?.has(h)) {
+        _airM.makeScale(0,0,0);
+        heliMesh.setMatrixAt(i,_airM);
+        heliRotorMesh.setMatrixAt(i,_airM);
+        heliRotorDiscMesh.setMatrixAt(i,_airM);
+        heliTailRotorMesh.setMatrixAt(i,_airM);
+        heliBeamMesh.setMatrixAt(i,_airM);
+        for (let n=0;n<HELI_HALO_NODES.length;n++) haloColArr[hi++*4+3]=0;
+        continue;
+      }
       const hx = h.cx + Math.cos(a) * h.rx, hz = h.cz + Math.sin(a) * h.rz;
       const vx = -Math.sin(a) * h.rx * h.w, vz = Math.cos(a) * h.rz * h.w;
       const hRain = hasAnyRain ? rainAtSafe(hx, hz) : 0;

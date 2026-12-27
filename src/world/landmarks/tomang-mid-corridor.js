@@ -1,4 +1,6 @@
 import { parkVehicle } from '../../sim/parked-cars.js';
+import { roadEdgeDistance } from './regional-inputs.js';
+import { runRegionalSlices } from './regional-slices.js';
 import * as THREE from 'three';
 import { mk3DChannelMat, put3DText } from './text-3d.js';
 import { createGroundGrammar } from './ground-grammar.js';
@@ -28,6 +30,10 @@ import {
  * Strictly deterministic (ZERO `Math.random()`).
  */
 export function initTomangMidCorridor(ctx) {
+  return runRegionalSlices(ctx, emitTomangMid(ctx));
+}
+
+function* emitTomangMid(ctx) {
   const {
     LMK, REC, ROADS, TEC, archGlassPBR, archSolidPBR, box, cyl, edges, ext,
     getB, lbGlow, matAndesite, matSolar, matTerra, matWhiteClean,
@@ -65,23 +71,9 @@ export function initTomangMidCorridor(ctx) {
   });
   const zBldgs = (REC?.b || []).filter(b => b._bb && b._bb[2] > -3130 && b._bb[0] < -2640 && b._bb[3] > -1040 && b._bb[1] < -680);
 
-  const distToAnyRoad = (x, z, includeService = false) => {
-    let md = 1e9;
-    for (let i = 0; i < zRoads.length; i++) {
-      const rd = zRoads[i];
-      const cls = rd.r?.c || '';
-      if (!includeService && /^(service|footway|path|steps|cycleway)$/.test(cls)) continue;
-      const pts = rd.pl.p, hw = (rd.r.w || 6) * 0.5;
-      for (let k = 0; k < pts.length - 1; k++) {
-        const ax = pts[k][0], az = pts[k][1], dx = pts[k + 1][0] - ax, dz = pts[k + 1][1] - az;
-        const l2 = dx * dx + dz * dz || 1;
-        const u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
-        const d = Math.hypot(ax + dx * u - x, az + dz * u - z) - hw;
-        if (d < md) md = d;
-      }
-    }
-    return md;
-  };
+  const distance = roadEdgeDistance(zRoads, r => /^(service|footway|path|steps|cycleway)$/.test(r.c));
+  const distToAnyRoad = (x, z, includeService = false) => distance(x, z, !includeService);
+  yield;
 
   const isInsideAnyBuilding = (x, z, pad = 2.0) => {
     for (let i = 0; i < zBldgs.length; i++) {
@@ -541,8 +533,11 @@ export function initTomangMidCorridor(ctx) {
     /* Paved conblock & asphalt arrival court (deeply embedded -0.18 m, strict non-coplanar Z-tiers!) */
     LMK.put(gg.matPavingBlock, box(fGbi, 0, 2.5, -0.18, 26.5, 0.275, 25.0), -1);
     LMK.put(gg.matDriveAsphalt,box(fGbi, 0, 12.2, -0.18, 27.0, 0.235, 6.5), -1);
-    LMK.put(gg.matLawnTurf,    box(fGbi, -9.8, 12.6, -0.14, 6.2, 0.30, 4.2), -1);
-    LMK.put(matHedgeGreen,     box(fGbi, -9.8, 12.6, 0.16, 5.2, 0.85, 2.8), -1);
+    LMK.put(gg.matSoilMulch,   box(fGbi, -9.8, 12.6, -0.14, 6.2, 0.24, 4.2), -1);
+    for (let su = -11.8; su <= -7.8; su += 1.35) {
+      const [sx, sz] = fGbi.P(su, 12.6);
+      (window.__EXTRA_SHRUBS ||= []).push([sx, 0.12, sz, su * 0.7, 1.15, 0.72, 1.10, 0.16, 0.42, 0.16]);
+    }
     /* Signature white arched parapet fence facing Jl. Tomang Raya (`zoneB_parking_gsv.png` left!) */
     for (let u = -12.0; u <= 11.5; u += 2.6) {
       if (u > 1.5 && u < 7.5) continue; // front driveway opening
@@ -586,14 +581,20 @@ export function initTomangMidCorridor(ctx) {
     /* Iconic whitewashed rough-stone perimeter wall + dark andesite pilasters + trimmed green box hedge (`zoneB_parking_gsv.png`!) */
     const wallV = pkD * 0.5 - 0.15;
     LMK.put(matRoughStone, box(fPark, -9.8, wallV, -0.16, 45.6, 1.41, 0.34), -1);
-    LMK.put(matHedgeGreen, box(fPark, -9.8, wallV - 0.45, 0.95, 45.0, 0.78, 0.85), -1);
+    for (let su = -31.0; su <= 11.5; su += 2.1) {
+      const [sx, sz] = fPark.P(su, wallV - 0.55);
+      (window.__EXTRA_SHRUBS ||= []).push([sx, 0.92, sz, su * 0.4, 1.25, 0.72, 0.95, 0.15, 0.40, 0.15]);
+    }
     for (let u = -31.7; u <= 12.5; u += 3.4) {
       LMK.put(matAndesite, box(fPark, u, wallV + 0.04, -0.16, 0.26, 1.48, 0.40), -1);
     }
     /* SW planted dividing island & additional Royal Palm stitching Central/GBI Sentral to Victoria Parking Hub */
-    LMK.put(gg.matGraniteCurb, box(fPark, -27.2, 2.0, -0.14, 4.4, 0.40, 16.5), -1);
-    LMK.put(gg.matLawnTurf,    box(fPark, -27.2, 2.0, 0.14, 3.8, 0.16, 15.8), -1);
-    LMK.put(matHedgeGreen,     box(fPark, -27.2, 2.0, 0.30, 2.2, 0.72, 14.5), -1);
+    LMK.put(gg.matGraniteCurb, box(fPark, -27.2, 2.0, -0.14, 4.4, 0.36, 16.5), -1);
+    LMK.put(gg.matSoilMulch,   box(fPark, -27.2, 2.0, 0.12, 3.8, 0.14, 15.8), -1);
+    for (let sv = -4.6; sv <= 8.6; sv += 2.2) {
+      const [sx, sz] = fPark.P(-27.2, sv);
+      (window.__EXTRA_SHRUBS ||= []).push([sx, 0.24, sz, sv * 0.6, 1.30, 0.78, 1.20, 0.16, 0.42, 0.16]);
+    }
     /* NE Entry driveway + blue-white security gatehouse + yellow-black boom gate (`zoneB_mandala_gsv.png`!) */
     putGuardBooth(...fPark.P(14.8, wallV - 2.6), CORR_ANG, matCermatiBlu, -1);
     LMK.put(matBetawiYel, box(fPark, 18.6, wallV - 1.8, 1.05, 4.4, 0.10, 0.08), -1);
@@ -601,9 +602,12 @@ export function initTomangMidCorridor(ctx) {
 
     /* Central landscaped shade-tree planter islands inside the parking lot (`zoneB_sat.png`!) */
     for (const [iu, iv] of [[-11.5, 1.5], [3.5, 1.5]]) {
-      LMK.put(gg.matGraniteCurb, box(fPark, iu, iv, -0.14, 6.2, 0.42, 3.6), -1);
-      LMK.put(gg.matLawnTurf,    box(fPark, iu, iv,  0.16, 5.6, 0.14, 3.0), -1);
-      LMK.put(matHedgeGreen,     box(fPark, iu, iv,  0.30, 4.6, 0.55, 2.0), -1);
+      LMK.put(gg.matGraniteCurb, box(fPark, iu, iv, -0.14, 6.2, 0.36, 3.6), -1);
+      LMK.put(gg.matSoilMulch,   box(fPark, iu, iv,  0.12, 5.6, 0.12, 3.0), -1);
+      for (const du of [-1.6, 0, 1.6]) {
+        const [sx, sz] = fPark.P(iu + du, iv);
+        (window.__EXTRA_SHRUBS ||= []).push([sx, 0.22, sz, (iu + du) * 0.5, 1.15, 0.68, 1.05, 0.16, 0.41, 0.15]);
+      }
     }
 
     /* SPKLU Dayagreen - The Victoria EV Charging Hub island (green-accented concrete pad + 2 dual EV fast chargers!) */
@@ -676,6 +680,7 @@ export function initTomangMidCorridor(ctx) {
      ========================================================================= */
 
   /* 4A) HERO: w121716578 — GEDUNG MANDALA / THE VICTORIA (Jl. Tomang Raya No. 33-37, 1:1 `zoneB_mandala_gsv.png`!) */
+  yield;
   addDet('w121716578', ({ fid, ring, cx, cz }) => {
     const H = 36.0;
     const front = pickBestEdge(ring, cx, cz, N_FACE_DX, N_FACE_DZ, 6.0);
@@ -779,6 +784,7 @@ export function initTomangMidCorridor(ctx) {
   });
 
   /* 4D) HERO: w156915071 — WISMA LAMPUNG (No. 40, 6F cream-beige + terracotta fins + arched crown + comms mast!) */
+  yield;
   addDet('w156915071', ({ fid, ring, cx, cz }) => {
     const H = 24.5;
     const front = pickBestEdge(ring, cx, cz, S_FACE_DX, S_FACE_DZ, 5.5);
@@ -866,6 +872,7 @@ export function initTomangMidCorridor(ctx) {
       putMoto(...fC.P(2.0, 1.9), CORR_ANG + Math.PI * 0.5, matCimbRed, true);
     }
   };
+  yield;
   addDet('w498169350', buildCleanRearCourtyard(true));
   addDet('w498169348', buildCleanRearCourtyard(false));
   addDet('w498169349', buildCleanRearCourtyard(true));
@@ -897,6 +904,7 @@ export function initTomangMidCorridor(ctx) {
   addDet('w521437861', buildNwMidOffice(19.5, matCoolGreyAcp, matCharcAcp,   matSkyGlass,  'solar_farm'));
 
   /* 5B) HERO: w521437854 — MALAYSIA AIRLINES / PT SALVUS / PRIMA WIJAYA TOUR (1:1 `zoneC_malaysia_air_gsv.png`!) */
+  yield;
   addDet('w521437854', ({ fid, ring, cx, cz }) => {
     const H = 15.5;
     const front = pickBestEdge(ring, cx, cz, N_FACE_DX, N_FACE_DZ, 5.5);
@@ -998,6 +1006,7 @@ export function initTomangMidCorridor(ctx) {
   });
 
   /* 5D) HERO: w521437836 — BUSINESS HOTEL TOMANG (8F post-renovation clean hospitality tower, 27.5 m!) */
+  yield;
   addDet('w521437836', ({ fid, ring, cx, cz }) => {
     const H = 27.5;
     const front = pickBestEdge(ring, cx, cz, N_FACE_DX, N_FACE_DZ, 5.5);
@@ -1113,6 +1122,7 @@ export function initTomangMidCorridor(ctx) {
   });
 
   /* 5H) HERO: w121716541 — GEDUNG DARMAWAN / PT ARIANTO DARMAWAN (3F tan-beige gridded concrete & bronze glass, 1:1 `zoneC_cimb_darmawan_gsv.png`!) */
+  yield;
   addDet('w121716541', ({ fid, ring, cx, cz }) => {
     const H = 12.6;
     const front = pickBestEdge(ring, cx, cz, S_FACE_DX, S_FACE_DZ, 5.5);
@@ -1198,6 +1208,7 @@ export function initTomangMidCorridor(ctx) {
     const medianPts = [];
 
     for (let s = 544; s <= 904; s += 16) {
+      yield;
       let minP = 1e9, maxP = -1e9;
       for (const rd of zRoads) {
         const rn = rd.r?.n || '';

@@ -264,3 +264,43 @@ test('4. Hard Wipe Contract: trains-peds-life.js has zero legacy WALK_SEGS / ext
   assert.deepEqual(activeRegions, ['gambir_core']);
   assert.ok(CERTIFIED_REGIONS.length >= 5, 'Must define interconnected regional expansion slices');
 });
+
+test('A real queued citizen waits despite timeout or green with a vehicle present; cars yield until the last ground crossing occupant leaves', async () => {
+  const {WAIT_CROSSWALK_GAP}=await import('../src/sim/citizen-ledger.js');
+  const {occupiedCrossingLimit}=await import('../src/sim/spatial/crosswalk-interaction.js');
+  const ctx=makeSyntheticGambirCtx(), a=ctx.WORLD_ANCHORS.crosswalks[0];
+  a.uncontrolled=true; a.activePeds=0;
+  const nav=createNavWorldTiles(ctx), wCtx=createWorldContext({hour:12,dayMode:0});
+  let blocked=true;
+  const localCrowdNav={queryVehicleBlock:()=>({hit:blocked,vehSpeed:0})};
+  const city={items:[],hasFreeCapacity:()=>true};
+  const sim=createHumanSim(ctx,{navWorld:nav,wCtx,CITY_INTEL:city,localCrowdNav,population:10});
+  const [h,h2]=sim.PEDS;
+  for (const c of sim.PEDS) c.active=false;
+  Object.assign(h,{active:true,st:ST_WAIT_GATE,stT:20,x:-532.5,y:0.25,z:-360,
+    waitTargetX:-500,waitTargetZ:-360,waitReasonCode:WAIT_CROSSWALK_GAP});
+  sim.stepPeds(.1); assert.equal(h.st,ST_WAIT_GATE);assert.equal(a.activePeds,0);
+  blocked=false;sim.stepPeds(.1);assert.equal(h.st,ST_CROSS_ROAD);
+  Object.assign(h,{x:-520,z:-360,y:0.25,wpLen:1,wpIdx:0,needsReplan:false});h.wpX[0]=-502;h.wpZ[0]=-360;
+  Object.assign(h2,{active:true,x:-516,z:-360,y:.25,st:ST_CROSS_ROAD,wpLen:1,wpIdx:0,needsReplan:false});h2.wpX[0]=-502;h2.wpZ[0]=-360;
+  sim.stepPeds(0);assert.equal(a.activePeds,2);assert.equal(nav.crosswalkAtFoot(-520,-360,6),null);
+  const road={pl:{L:80},xws:[{s:40,xw:a}]}, approach={pl:{L:28}}, exit={xws:[{s:3,xw:a}]}, out={};
+  assert.ok(Math.abs(occupiedCrossingLimit(road,null,24,2,out).stop-35.3)<1e-6);
+  assert.ok(Math.abs(occupiedCrossingLimit(approach,exit,18,2,out).stop-26.3)<1e-6);assert.ok(out.exit);
+  assert.equal(occupiedCrossingLimit(road,null,41,2,out).stop,Infinity,'already passed, never rewind');
+  h.active=false;sim.stepPeds(0);assert.equal(a.activePeds,1);h2.active=false;sim.stepPeds(0);
+  assert.equal(a.activePeds,0);assert.equal(occupiedCrossingLimit(approach,exit,18,2,out).stop,Infinity);
+});
+
+test('a walk signal never overrides a vehicle on the path; an explicitly uncontrolled zebra ignores unrelated APILL',async()=>{
+  const {createActivityRunner}=await import('../src/sim/pedestrian/activities/activity-runner.js');
+  const {WAIT_CROSSWALK_GAP,WAIT_CROSSWALK_SIGNAL}=await import('../src/sim/citizen-ledger.js');
+  let sig='G', blocked=true, queries=0;
+  const a={junctionId:0,armIdx:1};
+  const ctx={junctionController:{queryPedestrianSignalAt:()=>{throw Error('wrong signal owner')},readPedestrianSignal(j,arm,out){
+    queries++;assert.equal(j,0);assert.equal(arm,1);return Object.assign(out,{found:true,signal:sig,remainingSec:9,junctionId:j,armIdx:arm});}}};
+  const runner=createActivityRunner({ctx,navWorld:{crosswalkAtFoot:()=>({raw:a})},localCrowdNav:{queryVehicleBlock:()=>({hit:blocked,vehSpeed:0})},stats:{}});
+  const gate=()=>runner.isCrosswalkSafeToEnter(3,4,1,0);
+  assert.equal(gate().code,WAIT_CROSSWALK_GAP); blocked=false;assert.equal(gate().allow,true);
+  sig='r';assert.equal(gate().code,WAIT_CROSSWALK_SIGNAL);a.uncontrolled=true;assert.equal(gate().allow,true);assert.equal(queries,3);
+});

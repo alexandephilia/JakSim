@@ -1,26 +1,33 @@
 import * as THREE from 'three';
-import { DEALERS, FENCE, KESEHATAN, frontEdge, planBuswayFences, planFloristRow, spineDist } from './suryopranoto-plan.js';
+import { DEALERS, FENCE, KESEHATAN, SURYO_SPINE, frontEdge, fenceSteps, planFloristRow, spineDist } from './suryopranoto-plan.js';
+import { collectLocalFootprints } from './regional-inputs.js';
 import { mk3DChannelMat, put3DText } from './text-3d.js';
 import { getFloralMats, makeFloristBucketGeo, putKaranganBunga } from '../vegetation/floral-props.js';
 
-export function initSuryopranotoCorridor(ctx) {
+export function* initSuryopranotoCorridor(ctx) {
   const { LMK, LK, REC, DX, Qd, pts2, archSolidPBR, archGlassPBR, patch, rep } = ctx;
   const { frame, box } = LK;
   const steel = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x8d9296, roughness: 0.42, metalness: 0.6 }), 'suryoFence', { scale: 0.3, wetK: 0.3 });
   const capRed = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xb8322a, roughness: 0.5, metalness: 0.3 }), 'suryoFenceCap', { scale: 0.3, wetK: 0.3 });
 
-  const roads = (REC.r || []).filter(r => r.p && !r.y).map(r => ({ id: r.id, c: r.c, w: r.w || 3, l: pts2(r.p) }));
+  const roads = [];
+  for (const r of REC.r || []) {
+    if (!r.p || r.y) continue;
+    if ((roads.length & 511) === 0) yield;
+    roads.push({ id: r.id, c: r.c, w: r.w || 3, l: pts2(r.p) });
+  }
   const xw = (DX?.xw?.d || []).map(a => pts2(a));
   const sig = [];
   for (let i = 0, d = DX?.sig?.d || []; i < d.length; i += 2) sig.push([d[i] * Qd, d[i + 1] * Qd]);
   const stops = (DX?.stop?.d || []).map(s => [s[0] * Qd, s[1] * Qd]);
   const haltes = (REC.b || []).filter(b => b.t === 'transportation' && b.r?.[0]).map(b => pts2(b.r[0])).filter(r => r.some(([x, z]) => spineDist(x, z) < 30));
-  const runs = planBuswayFences({ roads, xw, sig, stops, haltes });
+  const runs = yield* fenceSteps({ roads, xw, sig, stops, haltes });
 
   const y0 = 0.18, H = FENCE.h;
   for (const run of runs) {
     const p = run.pts;
     for (let i = 0; i < p.length; i++) {
+      if ((i & 15) === 0) yield;
       const [x, z] = p[i];
       const b = p[Math.min(i + 1, p.length - 1)], a = p[Math.max(i - 1, 0)];
       const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
@@ -42,6 +49,7 @@ export function initSuryopranotoCorridor(ctx) {
   const fasciaW = solid(0xf3f2ee, 'suryoFascia', 0.5), mullion = solid(0x3a3d41, 'suryoMullion', 0.4, 0.5), tile = solid(0xd9d6cf, 'suryoShowFloor', 0.35);
   let dealers = 0;
   for (const d of DEALERS) {
+    yield;
     const b = (REC.b || []).find(v => v.id === d.id);
     const e = b?.r?.[0] && frontEdge(pts2(b.r[0]));
     if (!e) continue;
@@ -63,9 +71,14 @@ export function initSuryopranotoCorridor(ctx) {
   const rack = solid(0x4b3a2a, 'suryoRack', 0.75), shade = solid(0x2f6b3e, 'suryoShade', 0.85), pail = solid(0x2f4f6f, 'suryoPail', 0.5, 0.1);
   const { bushMat } = getFloralMats(ctx);
   const kes = (REC.r || []).find(r => r.id === KESEHATAN.road);
-  const rings = (REC.b || []).filter(b => b.r?.[0]).map(b => pts2(b.r[0])).filter(r => r.some(([x, z]) => spineDist(x, z) < 160));
+  const xs = SURYO_SPINE.map(p => p[0]), zs = SURYO_SPINE.map(p => p[1]), rings = [];
+  yield* collectLocalFootprints(ctx, Math.min(...xs) - 160, Math.min(...zs) - 160,
+    Math.max(...xs) + 160, Math.max(...zs) + 160, (b, ring) => {
+      if (ring.some(([x, z]) => spineDist(x, z) < 160)) rings.push(ring);
+    });
   const stalls = kes ? planFloristRow(pts2(kes.p), kes.w || 6, rings) : [];
   for (let si = 0; si < stalls.length; si++) {
+    yield;
     const st = stalls[si];
     const f = frame(st.x, st.z, st.ang), fv = st.face[0] * f.v[0] + st.face[1] * f.v[1] > 0 ? 1 : -1;
     for (let k = 0; k < 3; k++) {

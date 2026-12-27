@@ -3,6 +3,7 @@ import { geoCodecSupported, pickEvictions } from '../core/geo-codec.js';
 import { createCityBuildField } from '../core/city-build-field.js';
 import { createBoundedWorkerPool } from '../core/world-streamer.js';
 import { attachCpuDropOnUpload, quantizeMobileGeometry } from './tile-stream-manager.js';
+import { packSkyline, restoreSkyline } from './skyline-backing.js';
 
 /**
  * Virtualized Geometry Residency & Disk-Backed Cold Store.
@@ -19,24 +20,33 @@ import { attachCpuDropOnUpload, quantizeMobileGeometry } from './tile-stream-man
  */
 const PARKED = new THREE.Sphere(new THREE.Vector3(0, -1e9, 0), 1);
 const OPFS_DIR = 'jaksim-coldgeo-v1';
-let _storeSeq = 0;
+
+// Writes are count-limited. Once outside the camera guard, recover the most
+// RAM per write without sorting or allocating a record for every parked mesh.
+export function pickSpillCandidates(entries, x, z, guard, limit) {
+  const best = [];
+  if (limit <= 0) return best;
+  for (const e of entries) {
+    if (!e.blob || e.busy || e.staged || e.spilling || e.needed || e.gpu || e.arrays || e.pinned || e.dead) continue;
+    if (best.length === limit && e.blobBytes <= best[limit - 1].blobBytes) continue;
+    const { center, radius } = e.world;
+    if ((center.x - x) ** 2 + (center.z - z) ** 2 < (guard + radius) ** 2) continue;
+    let i = Math.min(best.length, limit - 1);
+    while (i && best[i - 1].blobBytes < e.blobBytes) {
+      best[i] = best[i - 1];
+      i--;
+    }
+    best[i] = e;
+  }
+  return best;
+}
 
 function encodeBlobPack(bufs) {
-  const n = bufs.length;
-  const headerBytes = (1 + n) * 4;
-  let payloadBytes = 0;
-  for (let i = 0; i < n; i++) payloadBytes += bufs[i].byteLength;
-  const out = new Uint8Array(headerBytes + payloadBytes);
-  const dv = new DataView(out.buffer);
-  dv.setUint32(0, n, true);
-  let off = headerBytes;
-  for (let i = 0; i < n; i++) {
-    const len = bufs[i].byteLength;
-    dv.setUint32(4 + i * 4, len, true);
-    out.set(new Uint8Array(bufs[i]), off);
-    off += len;
-  }
-  return out;
+  const header = new DataView(new ArrayBuffer((1 + bufs.length) * 4));
+  header.setUint32(0, bufs.length, true);
+  for (let i = 0; i < bufs.length; i++) header.setUint32(4 + i * 4, bufs[i].byteLength, true);
+  // Snapshot before the first await: a camera reversal can transfer the buffers to a worker.
+  return new Blob([header, ...bufs]);
 }
 
 function decodeBlobPack(ab) {
@@ -49,11 +59,11 @@ function decodeBlobPack(ab) {
   let off = headerBytes;
   for (let i = 0; i < n; i++) {
     const len = dv.getUint32(4 + i * 4, true);
-    if (off + len > ab.byteLength) return null;
+    if (!len || off + len > ab.byteLength) return null;
     out[i] = ab.slice(off, off + len);
     off += len;
   }
-  return out;
+  return off === ab.byteLength ? out : null;
 }
 
 export function createGeometryColdStore(ctx, opts = {}) {
@@ -62,7 +72,6 @@ export function createGeometryColdStore(ctx, opts = {}) {
   const mUltra = !!ctx.CFG?.memLean;
   const hwCores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
   const poolSize = opts.workers ?? (mUltra ? 1 : mLite ? 2 : Math.min(4, Math.max(2, hwCores >> 1)));
-  const storePrefix = `s${++_storeSeq}_`;
 
   // Create bounded worker pool FIRST before mutating ctx.buildField or ctx.U.uTileBuildTex!
   const pool = createBoundedWorkerPool(
@@ -90,7 +99,9 @@ export function createGeometryColdStore(ctx, opts = {}) {
   // Optional OPFS cold-blob disk spill (enabled in browser when navigator.storage.getDirectory exists)
   const canOpfs = opts.enableOpfs !== false
     && typeof navigator !== 'undefined'
-    && typeof navigator.storage?.getDirectory === 'function';
+    && typeof navigator.storage?.getDirectory === 'function'
+    && typeof globalThis.crypto?.randomUUID === 'function';
+  const storePrefix = canOpfs ? `${crypto.randomUUID()}_` : '';
   let _opfsDirPromise = null;
   function getOpfsDir() {
     if (!canOpfs) return Promise.resolve(null);
@@ -101,14 +112,14 @@ export function createGeometryColdStore(ctx, opts = {}) {
     }
     return _opfsDirPromise;
   }
-  async function writeOpfsBlob(key, bufs) {
+  async function writeOpfsBlob(key, snapshot) {
     const dir = await getOpfsDir();
     if (!dir || disposed) return false;
     try {
       const fh = await dir.getFileHandle(key, { create: true });
       if (typeof fh.createWritable !== 'function') return false;
       const w = await fh.createWritable();
-      await w.write(encodeBlobPack(bufs));
+      await w.write(snapshot);
       await w.close();
       return true;
     } catch (_) {
@@ -221,7 +232,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
     pinnedCount: 0, pinnedBytes: 0,
     failed: 0, workers: pool.liveWorkers ?? pool.size,
   };
-  let warmInFlight = 0, packInFlight = 0, spillInFlight = 0, selfDispose = false, disposed = false, lastSweep = 0, lastSpillSweep = 0;
+  let warmInFlight = 0, packInFlight = 0, spillInFlight = 0, selfDispose = false, disposed = false, lastSweep = 0, nextSpillSweep = 0;
   let pendingShadowDirty = false, lastShadowFlushFrame = -999, lastKinEpoch = 0, idlePoolFrames = 0;
   const _warmCands = [], _packCands = [];
 
@@ -232,7 +243,64 @@ export function createGeometryColdStore(ctx, opts = {}) {
   // Keep a bounded decoded overview for camera jumps. Its arrays are charged
   // to cpuGeo and its VBOs stay independently evictable.
   let overviewBytes = 0;
-  const overviewLimit = Math.min((mLite ? 64 : 192) * 1048576, Math.floor(baseBudget / 4));
+  const overviewLimit = mLite ? 64 * 1048576 : Math.min(192 * 1048576, Math.floor(baseBudget / 4));
+  let skylineRestores = 0, skylineCursor = 0, skylineUploads = 0;
+  // Terrain and fleet assets live for the scene lifetime outside the codec.
+  // Reserve their shared geometry once, before any upload drops its CPU data.
+  const permanent = new Map(), opening = [];
+  let permanentBytes = 0, openingCursor = 0;
+  function reserveOpening(mesh) {
+    if (mLite || ctx.state.presentationReady !== false) return;
+    const g = mesh.geometry, tag = mesh.material?.userData?.patchKey;
+    if ((mesh.material?.defines?.BASE_LATTICE === undefined && tag !== 'gnd2' && tag !== 'krl') ||
+        permanent.has(g) || byGeo.has(g)) return;
+    const attrs = trackedAttrs(g);
+    if (!attrs) return;
+    let bytes = 0;
+    for (const a of attrs) bytes += a.array.byteLength;
+    if (permanentBytes + bytes > baseBudget / 10 || bytes > maxStageBytesPerFrame) return;
+    permanent.set(g, bytes);
+    permanentBytes += bytes;
+    stats.gpuBytes += bytes;
+    g.addEventListener('dispose', releaseOpening);
+    opening.push(mesh);
+  }
+  function releaseOpening({target}) {
+    const bytes = permanent.get(target);
+    permanent.delete(target);
+    target.removeEventListener('dispose', releaseOpening);
+    permanentBytes -= bytes;
+    stats.gpuBytes -= bytes;
+  }
+
+  // Share the skyline's spare loader frames; never delay presentation.
+  function warmOverview(target) {
+    const meshes = ctx.OVERVIEW_SKYLINE;
+    if (!meshes || !ctx.uploadArchitecture || ctx.state.contextLost || ctx.state.__warming) return;
+    const deadline = performance.now() + 4;
+    let bytes = 0, left = maxStageCountPerFrame;
+    while (skylineCursor < meshes.length && left > 0 && performance.now() < deadline) {
+      const mesh = meshes[skylineCursor];
+      const e = byGeo.get(mesh.geometry);
+      if (e?.overviewBacking && !e.gpu && !e.uploads && !e.busy && mesh.parent) {
+        if (stats.gpuBytes + e.bytes > target || (bytes && bytes + e.bytes > maxStageBytesPerFrame)) break;
+        if (!ctx.uploadArchitecture(mesh)) break;
+        bytes += e.bytes;
+        skylineUploads++;
+      }
+      skylineCursor++;
+      left--;
+    }
+    if (skylineCursor < meshes.length || stats.gpuBytes >= target) return;
+    while (left-- > 0 && openingCursor < opening.length && performance.now() < deadline) {
+      const mesh = opening[openingCursor], size = permanent.get(mesh.geometry);
+      if (mesh.parent && size && mesh.geometry.attributes.position.array) {
+        if (bytes + size > maxStageBytesPerFrame || !ctx.uploadArchitecture(mesh)) break;
+        bytes += size;
+      }
+      opening[openingCursor++] = null;
+    }
+  }
   let _hasFrustum = false;
   let prevTx = NaN, prevTz = NaN, prevUpdateMs = 0, velX = 0, velZ = 0;
   let _leadActive = false, _leadX = 0, _leadZ = 0, _leadR = 0, _hystR = 1100;
@@ -311,7 +379,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
     const g = mesh.geometry;
     if (!g) return false;
     if (mesh.userData?.unit === 'bldLod2' && mesh.userData.noCold) mesh.userData.noCold = false;
-    if (unsafeGeos.has(g) || g.userData?.noCold || mesh.userData?.noCold) return false;
+    if (unsafeGeos.has(g) || permanent.has(g) || g.userData?.noCold || mesh.userData?.noCold) return false;
     const other = byGeo.get(g);
     if (other) { pinShared(other); return false; }
     _prepareStaticCandidate(mesh);
@@ -335,11 +403,24 @@ export function createGeometryColdStore(ctx, opts = {}) {
       arrays: true, gpu: false, blob: null, blobBytes: 0, opfsKey: null, spilling: false,
       busy: null, pinned: false, shared: false, uploads: 0, last: -1e9,
     };
-    if (mesh.userData.unit === 'bldLod2' && overviewBytes + bytes <= overviewLimit) {
+    if (mLite && mesh.userData.unit === 'bldLod2' && g.attributes.aSkyMeta) {
+      const backing = packSkyline(attrs, g.attributes.position);
+      if (overviewBytes + backing.bytes <= overviewLimit && backing.bytes < bytes) {
+        e.skyline = backing;
+        overviewBytes += backing.bytes;
+        stats.cpuBytes += backing.bytes;
+      }
+    } else if (mesh.userData.unit === 'bldLod2' && overviewBytes + bytes <= overviewLimit) {
       e.overviewBacking = true;
       overviewBytes += bytes;
     }
-    for (const a of attrs) a.onUpload(() => { e.uploads++; });
+    const uploaded = () => {
+      if (!e.dead && !e.gpu && ++e.uploads === attrs.length) {
+        e.gpu = true;
+        stats.gpuBytes += bytes;
+      }
+    };
+    for (const a of attrs) a.onUpload(uploaded);
     e.onDispose = () => { if (!selfDispose) drop(e, false); };
     e.onRemove = () => wake(e);
     g.addEventListener('dispose', e.onDispose);
@@ -361,6 +442,11 @@ export function createGeometryColdStore(ctx, opts = {}) {
   function drop(e, disposeGeo) {
     if (e.dead) return;
     if (e.overviewBacking) overviewBytes -= e.bytes;
+    if (e.skyline) {
+      overviewBytes -= e.skyline.bytes;
+      stats.cpuBytes -= e.skyline.bytes;
+      e.skyline = null;
+    }
     detach(e);
     wake(e);
     removeAt(active, e, 'activeSlot');
@@ -371,7 +457,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
     if (e.pinned) { stats.pinnedCount = Math.max(0, stats.pinnedCount - 1); stats.pinnedBytes = Math.max(0, stats.pinnedBytes - e.bytes); }
     if (e.blob) stats.blobBytes = Math.max(0, stats.blobBytes - e.blobBytes);
     if (e.opfsKey) {
-      if (!e.blob) stats.opfsBytes = Math.max(0, stats.opfsBytes - e.blobBytes);
+      stats.opfsBytes = Math.max(0, stats.opfsBytes - e.blobBytes);
       deleteOpfsBlob(e.opfsKey);
       e.opfsKey = null;
     }
@@ -383,7 +469,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
     stats.released++;
   }
 
-  function scan() {
+  function scan(roots = null) {
     if (disposed) return 0;
     const skipRoot = ctx.placeStreamer?.root || null;
     const streamed = ctx.mobileBldgStreamer ? new Set(ctx.REAL_BLDG || []) : null;
@@ -394,6 +480,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
         const isLod2 = o.userData?.unit === 'bldLod2';
         const unsafe = o.isInstancedMesh || o.isSkinnedMesh || o.isBatchedMesh || !o.frustumCulled || o.userData?.dyn || (!isLod2 && o.userData?.noCold) || o.geometry.userData?.noCold || (streamed && streamed.has(o));
         if (unsafe) {
+          reserveOpening(o);
           unsafeGeos.add(o.geometry);
           const prev = byGeo.get(o.geometry);
           if (prev) { pinShared(prev); }
@@ -405,10 +492,14 @@ export function createGeometryColdStore(ctx, opts = {}) {
       const ch = o.children;
       for (let i = 0; i < ch.length; i++) visit(ch[i]);
     };
-    visit(ctx.scene);
+    // Check all new users of shared geometry before adopting any of them.
+    if (roots) {
+      for (const root of roots) if (root.parent === ctx.scene) visit(root);
+    } else visit(ctx.scene);
     let added = 0;
     for (let i = 0; i < candidates.length; i++) {
-      if (adopt(candidates[i])) added++; else stats.skipped++;
+      if (adopt(candidates[i])) added++;
+      else { reserveOpening(candidates[i]); stats.skipped++; }
     }
     _syncGovernorGauges();
     return added;
@@ -437,7 +528,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
   }
 
   function hasColdBacking(e) {
-    return Boolean(e.blob || e.opfsKey);
+    return Boolean(e.blob || e.opfsKey || e.skyline);
   }
 
   function pack(e) {
@@ -504,7 +595,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
     ctx.state.needRender = true;
   }
 
-  function _dispatchUnpack(e, sendBufs, fromOpfs, priority, epoch) {
+  function _dispatchUnpack(e, sendBufs, priority, epoch) {
     pool.submit({ op: 'unpack', bufs: sendBufs }, {
       transfer: sendBufs,
       priority,
@@ -516,17 +607,13 @@ export function createGeometryColdStore(ctx, opts = {}) {
         codecBytes = Math.max(0, codecBytes - e.bytes);
         warmInFlight = Math.max(0, warmInFlight - 1);
         if (e.dead) return;
-        // Zero-copy restoration of compressed blob buffers (supports real round-trip worker AND non-detaching test mocks)
-        if (Array.isArray(res?.srcBufs) && res.srcBufs.length === e.attrs.length && res.srcBufs.every(b => b && b.byteLength > 0)) {
-          if (!e.blob) {
-            e.blob = res.srcBufs;
-            stats.blobBytes += e.blobBytes;
-            if (fromOpfs) stats.opfsBytes = Math.max(0, stats.opfsBytes - e.blobBytes);
-          }
-        } else if (!e.blob && Array.isArray(sendBufs) && sendBufs.length === e.attrs.length && sendBufs.every(b => b && b.byteLength > 0)) {
-          e.blob = sendBufs;
+        // Never discard the only backup. Disk hits, however, need not evict
+        // another mesh from RAM merely to retain a second compressed copy.
+        const source = res?.srcBufs ?? sendBufs;
+        if (!e.blob && (!e.opfsKey || stats.blobBytes + e.blobBytes <= effectiveRamBlobBudget())
+            && source.length === e.attrs.length && source.every(b => b?.byteLength > 0)) {
+          e.blob = source;
           stats.blobBytes += e.blobBytes;
-          if (fromOpfs) stats.opfsBytes = Math.max(0, stats.opfsBytes - e.blobBytes);
         }
         if (err === 'canceled' || err === 'evicted' || err === 'disposed') {
           stats.canceled++;
@@ -558,13 +645,14 @@ export function createGeometryColdStore(ctx, opts = {}) {
       const sendBufs = e.blob;
       e.blob = null;
       stats.blobBytes = Math.max(0, stats.blobBytes - e.blobBytes);
-      _dispatchUnpack(e, sendBufs, false, priority, epoch);
+      _dispatchUnpack(e, sendBufs, priority, epoch);
       return;
     }
     if (e.opfsKey) {
       const key = e.opfsKey;
       readOpfsBlob(key).then(bufs => {
-        if (disposed || e.dead) {
+        if (disposed || e.dead || (epoch !== lastKinEpoch && !isSpatiallyInView(e))) {
+          if (!disposed && !e.dead) stats.staleDropped++;
           e.busy = null;
           codecBytes = Math.max(0, codecBytes - e.bytes);
           warmInFlight = Math.max(0, warmInFlight - 1);
@@ -578,7 +666,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
           return;
         }
         stats.opfsReads++;
-        _dispatchUnpack(e, bufs, true, priority, epoch);
+        _dispatchUnpack(e, bufs, priority, epoch);
       });
       return;
     }
@@ -602,46 +690,47 @@ export function createGeometryColdStore(ctx, opts = {}) {
     if (e && e.arrays && e.geo.boundingSphere === PARKED) e.geo.boundingSphere = e.sphere;
   }
 
+  function restoreOverview(mesh) {
+    const e = byGeo.get(mesh.geometry);
+    if (!e?.skyline || e.dead || disposed || e.gpu || e.arrays) return false;
+    wake(e);
+    restoreSkyline(e.skyline, e.attrs, e.ctors);
+    e.arrays = true;
+    e.geo.boundingSphere = e.sphere;
+    stats.cpuBytes += e.bytes;
+    skylineRestores++;
+    return true;
+  }
+
   function spillColdBlobsToOpfs(targetFreeBytes = 0, maxSpills = 8) {
     if (!canOpfs || disposed || spillInFlight >= 4) return 0;
     const tx = ctx.CAM?.cur?.x ?? 0, tz = ctx.CAM?.cur?.z ?? 0;
-    const cands = [];
-    for (let i = 0; i < entries.length; i++) {
-      const e = entries[i];
-      if (!e.blob || e.busy || e.staged || e.spilling || e.needed || e.gpu || e.arrays || e.pinned) continue;
-      const d2 = (e.world.center.x - tx) ** 2 + (e.world.center.z - tz) ** 2;
-      if (d2 < (_hystR + e.world.radius) ** 2) continue;
-      cands.push({ e, d2 });
-    }
-    if (!cands.length) return 0;
-    cands.sort((a, b) => b.d2 - a.d2);
-    let scheduledBytes = 0, count = 0;
-    for (let i = 0; i < cands.length && count < maxSpills && spillInFlight < 6; i++) {
-      const e = cands[i].e;
+    const cands = pickSpillCandidates(entries, tx, tz, _hystR, maxSpills);
+    let scheduledBytes = 0;
+    for (const e of cands) {
+      if (spillInFlight >= 6) break;
       const key = e.opfsKey || `${storePrefix}${e.id}.bin`;
       if (e.opfsKey) {
         // Already persisted on OPFS from an earlier spill: drop the RAM copy immediately!
         e.blob = null;
         stats.blobBytes = Math.max(0, stats.blobBytes - e.blobBytes);
-        stats.opfsBytes += e.blobBytes;
         scheduledBytes += e.blobBytes;
-        count++;
       } else {
         const snapshot = e.blob;
         e.spilling = true;
         spillInFlight++;
         scheduledBytes += e.blobBytes;
-        count++;
-        writeOpfsBlob(key, snapshot).then(ok => {
+        writeOpfsBlob(key, encodeBlobPack(snapshot)).then(ok => {
           spillInFlight = Math.max(0, spillInFlight - 1);
           e.spilling = false;
-          if (!ok || disposed || e.dead) return;
+          if (!ok) return;
+          if (disposed || e.dead) return deleteOpfsBlob(key);
           e.opfsKey = key;
           stats.opfsSpills++;
+          stats.opfsBytes += e.blobBytes;
           if (e.blob === snapshot && !e.busy && !e.needed && !e.gpu && !e.arrays) {
             e.blob = null;
             stats.blobBytes = Math.max(0, stats.blobBytes - e.blobBytes);
-            stats.opfsBytes += e.blobBytes;
             _syncGovernorGauges();
           }
         });
@@ -780,6 +869,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
     }
 
     const reserveCap = Math.min(overviewLimit, effectiveGpuBudget()/4);
+    let incoming = 0;
     buildField.beginFrame();
     wakeNearby();
     for (let i = active.length - 1; i >= 0; i--) {
@@ -798,6 +888,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
       }
       if (needed) {
         buildField.noteVisibleMesh(e.cellBox, !e.gpu && !e.arrays);
+        if (!e.gpu && (e.arrays || e.skyline) && _frustum.intersectsSphere(e.world)) incoming += e.bytes;
       }
       if (e.busy || e.staged) continue;
       if (!inView && !needed && !e.gpu && !e.arrays && hasColdBacking(e)) {
@@ -805,28 +896,20 @@ export function createGeometryColdStore(ctx, opts = {}) {
         continue;
       }
       if (e.overviewBacking) {
-        if (!e.gpu && e.uploads >= e.attrs.length) {
-          e.gpu = true;
-          e.uploads = 0;
-          stats.gpuBytes += e.bytes;
-        }
         if (overviewBytes <= reserveCap) continue;
         e.overviewBacking = false;
         overviewBytes -= e.bytes;
       }
-      if (e.arrays && e.uploads >= e.attrs.length) {
-        e.gpu = true; e.uploads = 0; stats.gpuBytes += e.bytes;
-        if (hasColdBacking(e)) { for (const a of e.attrs) a.array = null; e.arrays = false; stats.cpuBytes -= e.bytes; }
-        else _packCands.push(e);
-        continue;
-      }
       if (e.gpu) {
-        if (e.arrays && !hasColdBacking(e) && !e.pinned) _packCands.push(e);
+        if (e.arrays && !e.pinned) {
+          if (hasColdBacking(e)) pack(e);
+          else _packCands.push(e);
+        }
         continue;
       }
       if (e.arrays) {
         if (!needed && !e.pinned && frame - e.last > 2) _packCands.push(e);
-      } else if (needed && hasColdBacking(e)) {
+      } else if (needed && !e.skyline && hasColdBacking(e)) {
         const inFrustum = _frustum.intersectsSphere(e.world);
         const dist = Math.hypot(e.world.center.x - tx, e.world.center.z - tz);
         e._prio = (inFrustum ? 0 : 12000) + dist - Math.min(e.world.radius * 0.75, 420);
@@ -863,39 +946,32 @@ export function createGeometryColdStore(ctx, opts = {}) {
 
     // Dynamic GPU VBO residency cap (governed by UnifiedMemoryGovernor pressure scale)
     const budget = effectiveGpuBudget();
-    // Leave space for the next burst of visible uploads. Active meshes
-    // retain their recency protection even when over budget.
+    // Reclaim idle buffers before the main draw, not several frames after
+    // a jump. Never sacrifice the current view to satisfy a byte target.
     const target = Math.floor(budget * 0.9);
-    const overSevere = stats.gpuBytes > budget;
+    if (!mLite && ctx.state.presentationReady === false && !stageQueue.length) warmOverview(target - incoming);
+    else if (ctx.state.presentationReady && opening.length) opening.length = 0;
+    const projected = stats.gpuBytes + incoming;
+    const overSevere = projected > budget;
     const sweepInterval = overSevere ? 1 : (stats.gpuBytes > budget * 0.95 ? 3 : 8);
-    if (stats.gpuBytes > target && frame - lastSweep >= sweepInterval) {
+    if (projected > target && frame - lastSweep >= sweepInterval) {
       lastSweep = frame;
-      const minIdle = overSevere ? 2 : 45;
-      const toEvict = pickEvictions(entries, stats.gpuBytes, target, frame, minIdle);
+      const toEvict = pickEvictions(active, projected, target, frame, overSevere ? 0 : 45);
       const maxPerSweep = mLite ? 4 : 6;
-      for (let i = 0; i < toEvict.length && i < maxPerSweep; i++) evict(toEvict[i]);
-      if (stats.gpuBytes > budget * 1.02) {
-        // Urgent pass over non-needed GPU buffers (e.g. newly hidden LODs) so residency stays strictly bounded
-        const urgentCands = [];
-        for (let i = 0; i < entries.length; i++) {
-          const e = entries[i];
-          if (e.gpu && !e.needed && !e.busy && !e.pinned && (e.blob || e.opfsKey || e.arrays)) urgentCands.push(e);
-        }
-        urgentCands.sort((a, b) => a.last - b.last);
-        const urgentMax = mLite ? 8 : 24;
-        let over = stats.gpuBytes - target;
-        for (let i = 0; i < urgentCands.length && i < urgentMax && over > 0; i++) {
-          over -= urgentCands[i].bytes;
-          evict(urgentCands[i]);
-        }
+      const emergencyLimit = 96;
+      for (let i = 0; i < toEvict.length && i < emergencyLimit; i++) {
+        if (i >= maxPerSweep && stats.gpuBytes + incoming <= budget) break;
+        evict(toEvict[i]);
       }
     }
 
     // Background OPFS disk spill when RAM compressed blobs exceed ramBlobBudgetBytes
     const ramBlobBudget = effectiveRamBlobBudget();
-    if (canOpfs && stats.blobBytes > ramBlobBudget && frame - lastSpillSweep >= 30) {
-      lastSpillSweep = frame;
-      spillColdBlobsToOpfs(stats.blobBytes - Math.floor(ramBlobBudget * 0.85), 6);
+    if (canOpfs && stats.blobBytes > ramBlobBudget && frame >= nextSpillSweep && !spillInFlight) {
+      const scheduled = spillColdBlobsToOpfs(stats.blobBytes - ramBlobBudget, 6);
+      // Thirty frames per batch cannot keep pace with ten packs per frame.
+      // Back off if the remaining blobs are all protected by the camera.
+      nextSpillSweep = frame + (scheduled ? 4 : 30);
     }
 
     // Auto-scale idle codec worker V8 isolates down to 1 after ~10s of zero codec activity
@@ -941,7 +1017,8 @@ export function createGeometryColdStore(ctx, opts = {}) {
     return {
       entries: entries.length, activeEntries: active.length, parkedCells: cells.size,
       cold, disk, gpu, hot, busy, waiting, stagedQueue: stageQueue.length,
-      overviewMB: mb(overviewBytes), rawMB: mb(stats.rawBytes), cpuMB: mb(stats.cpuBytes), gpuMB: mb(stats.gpuBytes),
+      overviewMB: mb(overviewBytes), skylineRestores, skylineUploads, permanentMB: mb(permanentBytes),
+      rawMB: mb(stats.rawBytes), cpuMB: mb(stats.cpuBytes), gpuMB: mb(stats.gpuBytes),
       blobMB: mb(stats.blobBytes), opfsMB: mb(stats.opfsBytes),
       budgetMB: mb(effectiveGpuBudget()), baseBudgetMB: mb(baseBudget), ramBlobBudgetMB: mb(effectiveRamBlobBudget()),
       pinnedCount: stats.pinnedCount, pinnedMB: mb(stats.pinnedBytes),
@@ -983,6 +1060,9 @@ export function createGeometryColdStore(ctx, opts = {}) {
       discardStage(stageQueue[i]);
     }
     stageQueue.length = 0;
+    for (const g of permanent.keys()) g.removeEventListener('dispose', releaseOpening);
+    permanent.clear();
+    opening.length = 0;
     for (const e of entries) {
       detach(e);
       if (e.opfsKey) deleteOpfsBlob(e.opfsKey);
@@ -1002,5 +1082,10 @@ export function createGeometryColdStore(ctx, opts = {}) {
     try { pool.dispose(); } catch (_) {}
   }
 
-  return { wakeForActivation: wake, residency: mesh => byGeo.get(mesh.geometry), ensureBounds, scan, adoptMesh, update, getStats, hasPackPressure, spillColdBlobsToOpfs, getBuildField: () => buildField, dispose };
+  return {
+    get gpuBytes() { return stats.gpuBytes; },
+    get gpuBudgetBytes() { return effectiveGpuBudget(); },
+    wakeForActivation: wake, residency: mesh => byGeo.get(mesh.geometry), ensureBounds, restoreOverview,
+    scan, adoptMesh, update, getStats, hasPackPressure, spillColdBlobsToOpfs, getBuildField: () => buildField, dispose,
+  };
 }

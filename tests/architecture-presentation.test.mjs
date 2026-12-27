@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { BoxGeometry, Group, Mesh, Scene, OrthographicCamera } from 'three';
+import { BoxGeometry, Group, InstancedMesh, Mesh, Scene, OrthographicCamera } from 'three';
+import { createArchitectureUpload } from '../src/engine/architecture-upload.js';
 import { createArchitectureLOD, createRegionActivation } from '../src/world/buildings/architecture-lod.js';
 import { SkyGB } from '../src/world/buildings/overview-skyline.js';
 import { createDamageView } from '../src/disaster/damage-view.js';
@@ -51,6 +52,41 @@ test('cold and warm entry, interrupted zoom, eviction, jump and revisit preserve
   const replacement=add('0,0','near');
   draw(false);
   assert.ok(replacement.visible && !sky.visible);
+});
+
+test('offscreen ownership does not unpark evicted skyline buffers for the city shadow pass', () => {
+  const {ctx, lod, add} = fixture();
+  const sky = add('0,0', 'far');
+  const draw = x => lod.commit(false, true, x, 210, 10, () => true);
+  draw(210);
+  sky.entry = { arrays: true, gpu: false, uploads: 0, attrs: [1] };
+  let restored = 0;
+  ctx.coldStore.ensureBounds = mesh => { assert.equal(mesh, sky); restored++; };
+  draw(8610);
+  assert.equal(restored, 0);
+  assert.equal(sky.visible, true);
+  draw(210);
+  assert.equal(restored, 1);
+  assert.equal(lod.stats().swaps, 1);
+});
+
+test('a jump uses the already uploaded skyline while cold near geometry waits its turn', () => {
+  const {lod,add}=fixture();
+  const pairs=Array.from({length:10},(_,i)=>[add(i+',0','near'),add(i+',0','far')]);
+  for (const [near,far] of pairs) {
+    near.entry={arrays:true,gpu:false,attrs:[1],uploads:0};
+    far.entry={arrays:true,gpu:true,attrs:[1],uploads:0};
+  }
+  let uploads = 0;
+  for (let frame = 1; frame <= 5; frame++) {
+    lod.commit(false,false,210,210,5000,m=>{uploads++;m.entry.gpu=true;return true;},2);
+    assert.equal(uploads, 2 * frame);
+    assert.equal(lod.stats().pending, 10 - uploads);
+    for (const [near,far] of pairs) {
+      assert.equal(near.visible, near.entry.gpu);
+      assert.notEqual(near.visible, far.visible);
+    }
+  }
 });
 
 test('fast pan and rapid zoom cap staged uploads and never duplicate owners',()=>{
@@ -118,6 +154,43 @@ test('compressed site pages reject stale revisions and preserve packed positions
     const mi=bucket.mi;
     const result=packMaterialBucket({geoItems:b.geoQueues[mi],vTotal:b.geoVCount[mi],iTotal:b.geoICount[mi]},false,[]);
     assert.deepEqual(Object.values(result),bucket.arrays);
+  }
+});
+
+test('staging binds original buffers without lit programs or leaking state on upload failure', () => {
+  const { ctx } = fixture();
+  const camera = new OrthographicCamera(), previous = {};
+  const renderer = {
+    target: previous, shadowMap: { autoUpdate: true, needsUpdate: true },
+    getRenderTarget() { return this.target; },
+    setRenderTarget(target) { this.target = target; },
+    getContext() { return { isContextLost: () => false }; },
+  };
+  const upload = createArchitectureUpload(ctx, renderer, camera);
+  const geo = new BoxGeometry();
+  geo.setDrawRange(6, 12);
+  for (const mesh of [new Mesh(geo), new InstancedMesh(geo, undefined, 2)]) {
+    const original = mesh.material;
+    mesh.visible = false;
+    mesh.layers.mask = 0;
+    renderer.render = root => {
+      const m = root.isScene ? root.children[0] : root;
+      assert.strictEqual(m.geometry, geo);
+      assert.notStrictEqual(m.material, original);
+      assert.equal(m.material.colorWrite, false);
+      if (mesh.isInstancedMesh) assert.strictEqual(m, mesh);
+      assert.ok(m.visible && m.layers.test(camera.layers));
+      assert.deepEqual(geo.drawRange, { start: 0, count: 3 });
+      throw new Error('interrupted');
+    };
+    assert.throws(() => upload(mesh), /interrupted/);
+    assert.strictEqual(renderer.target, previous);
+    assert.deepEqual(renderer.shadowMap, { autoUpdate: true, needsUpdate: true });
+    assert.deepEqual(geo.drawRange, { start: 6, count: 12 });
+    assert.strictEqual(mesh.material, original);
+    assert.ok(!mesh.visible && !mesh.layers.mask && mesh.frustumCulled);
+    renderer.render = () => {};
+    assert.equal(upload(mesh), true);
   }
 });
 

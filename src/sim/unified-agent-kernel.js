@@ -1630,7 +1630,7 @@ export function stepJerkLimitedAccel(curV, curAcc, targetAcc, dt, jAccel = 2.8, 
  * Guarantees realistic wheelbase turning radius, zero sideways crab-drifting, smooth suspension
  * dive/squat/roll, centripetal motorcycle banking, and displacement-locked wheel angular rotation!
  */
-export function stepVehicleKinematics(vState, targetYaw, speed, acc, dt, kin = VEH_KINEMATICS.car, isMoto = false, latVel = 0) {
+export function stepVehicleKinematics(vState, targetYaw, speed, acc, dt, kin = VEH_KINEMATICS.car, isMoto = false, latVel = 0, travel = undefined) {
   const safeDt = clamp(dt, 1e-4, 0.25);
   const wb = Math.max(1.0, kin.wheelbase || 2.68);
   const maxSteer = kin.maxSteer || 0.62;
@@ -1688,10 +1688,6 @@ export function stepVehicleKinematics(vState, targetYaw, speed, acc, dt, kin = V
     nextRol = clamp(nextRol + nextRv * subDt, isMoto ? -0.58 : -0.09, isMoto ? 0.58 : 0.09);
   }
 
-  /* Displacement-locked wheel rotation angle (rad) */
-  const wheelR = Math.max(0.18, kin.wheelR || 0.33);
-  const wheelPh = ((Number.isFinite(vState.wheelPh) ? vState.wheelPh : 0) + (speed * safeDt) / wheelR) % TWO_PI;
-
   vState.yaw = nextYaw;
   vState.yawRate = yawRate;
   vState.steer = nextSteer;
@@ -1699,8 +1695,21 @@ export function stepVehicleKinematics(vState, targetYaw, speed, acc, dt, kin = V
   vState.pv = nextPv;
   vState.rol = nextRol;
   vState.rv = nextRv;
-  vState.wheelPh = wheelPh;
+  // Traffic defers rolling until contact and heading constraints are resolved.
+  if (travel !== null) advanceWheel(vState, kin, travel ?? speed * safeDt);
   return vState;
+}
+
+export function advanceWheel(state, kin, distance) {
+  const delta = distance / Math.max(0.18, kin.wheelR || 0.33);
+  state.wheelPh = ((Number.isFinite(state.wheelPh) ? state.wheelPh : 0) + delta) % TWO_PI;
+  return delta;
+}
+
+export function rollingDistance(dx, dz, prevYaw, yaw, slope) {
+  const mid = prevYaw + wrapAngleDelta(prevYaw, yaw) * 0.5;
+  const forward = dx * Math.cos(mid) - dz * Math.sin(mid);
+  return slope ? forward / Math.cos(slope) : forward;
 }
 
 /**
@@ -2135,7 +2144,8 @@ export class TrafficInterpPool {
     out.pit = this.pPit[i] * ia + this.cPit[i] * a;
     out.rol = this.pRol[i] * ia + this.cRol[i] * a;
     out.brk = this.pBrk[i] * ia + this.cBrk[i] * a;
-    out.wheel = lerpAngle(this.pWheel[i], this.cWheel[i], a);
+    // Endpoints are one signed travel interval apart, not shortest-arc yaw.
+    out.wheel = this.pWheel[i] * ia + this.cWheel[i] * a;
     out.steer = this.pSteer[i] * ia + this.cSteer[i] * a;
     return out;
   }

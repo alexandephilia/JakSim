@@ -161,7 +161,7 @@ export function createSimSemanticsRuntime(initialData = null) {
    * Resolve fused building semantics following strict evidence priority:
    *   Overture building ID -> nearest Overture POI (`<= 34 m`) -> Official DKI RDTR subzona -> null.
    */
-  function queryBuildingSemantics(x, z, osmId = null, hour = 12, out = null) {
+  function queryBuildingSemantics(x, z, osmId = null, hour = 12, out = null, ownerOnly = false) {
     const res = out || _queryTmp;
     if (osmId && buildingsById && buildingsById[osmId]) {
       const b = buildingsById[osmId];
@@ -176,6 +176,9 @@ export function createSimSemanticsRuntime(initialData = null) {
       res.provenance = 'overture_verified';
       return res;
     }
+    // Area searches may use proximity, but a POI across the street cannot
+    // supply a different building's identity, name or opening hours.
+    if(ownerOnly)return null;
     const poi = findNearestPoi(x, z, 34, -1);
     if (poi) {
       const rc = poi[2] | 0;

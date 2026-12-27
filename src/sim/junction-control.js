@@ -1,3 +1,4 @@
+import {entersUTurn} from './traffic/routing/uturn.js';
 /**
  * OSM-Driven Traffic Intelligence, Topology-Aware Junction Control & Deadlock Resolution Kernel (JakSim).
  *
@@ -14,6 +15,7 @@
  */
 
 import { clamp } from './unified-agent-kernel.js';
+import { indexRoadTurnRestrictions, isMappedRoadTurnRestricted } from './spatial/road-access-policy.js';
 
 /* Turn classifications under Indonesian Left-Hand Traffic (+X = East, +Z = South) */
 export const TURN_STRAIGHT = 0;
@@ -65,6 +67,19 @@ export function classifyTurnKind(inTx, inTz, outTx, outTz) {
   const cross = inTx * outTz - inTz * outTx;
   if (dot > 0.82 && Math.abs(cross) < 0.56) return TURN_STRAIGHT;
   return cross < 0 ? TURN_LEFT : TURN_RIGHT;
+}
+
+// The phase belongs to the intended exit, including when the first edge
+// inside a compound junction looks straight. Camera tiers share this rule.
+const approach = new Float32Array(4), departure = new Float32Array(4);
+export function approachTurn(edge, vehicle) {
+  const next = vehicle.nx;
+  if (!next) return TURN_STRAIGHT;
+  if (vehicle._compoundTurnKind >= 0 && next._internalJuncId >= 0) return vehicle._compoundTurnKind;
+  if (entersUTurn(edge,next)) return TURN_UTURN;
+  edge.pl.atInto(Math.max(0, edge.pl.L - 1), approach);
+  next.pl.atInto(Math.min(1.5, next.pl.L), departure);
+  return classifyTurnKind(approach[2], approach[3], departure[2], departure[3]);
 }
 
 /**
@@ -233,6 +248,11 @@ function normAngle(a) {
 function angleDiffAbs(a, b) {
   let d = Math.abs(normAngle(a) - normAngle(b));
   return d > Math.PI ? Math.PI * 2 - d : d;
+}
+
+// A leading turn arrow can serve the same arm before its through signal.
+function throughPhase(phases, arm) {
+  return phases.findIndex(p => !p.protectedRightOnly && p.protectedArms?.includes(arm));
 }
 
 /**
@@ -452,16 +472,7 @@ export function synthesizeSignalPlan(junction) {
     }
   }
 
-  /* Assign every arm its primary phase index for backward-compatible group lookup (`e.light.grp`) */
-  for (let i = 0; i < nArms; i++) {
-    arms[i].phaseIdx = 0;
-    for (let p = 0; p < phases.length; p++) {
-      if (phases[p].protectedArms.includes(i)) {
-        arms[i].phaseIdx = p;
-        break;
-      }
-    }
-  }
+  for (let i = 0; i < nArms; i++) arms[i].phaseIdx = throughPhase(phases, i);
 
   const totalCycle = phases.reduce((s, p) => s + p.baseGreen + p.yellowSec + p.allRedSec, 0);
   return {
@@ -496,6 +507,7 @@ export function buildJunctionTopology({
   hj = detHash01,
 }) {
   const nodeList = Array.isArray(nodes) ? nodes : [...nodes.values()];
+  const sourceTurns=indexRoadTurnRestrictions(turnRestrictions);
   const nodeById = new Map();
   for (let i = 0; i < nodeList.length; i++) {
     const n = nodeList[i];
@@ -1014,7 +1026,7 @@ export function buildJunctionTopology({
         seenPair.add(pKey);
         const pOut = eExit.pl.at(Math.min(1.5, eExit.pl.L));
         const turnKind = classifyTurnKind(arm.tx, arm.tz, pOut[2], pOut[3]);
-        if (isTurnRestricted(arm.roadId, eExit.r?.id, turnKind, turnRestrictions)) return null;
+        if (isMappedRoadTurnRestricted(sourceTurns,arm.roadId,eExit.r?.id,turnKind,j.x,j.z)) return null;
         const mIdx = j.movements.length;
         const movRec = {
           id: mIdx,
@@ -1287,8 +1299,7 @@ export class UnifiedJunctionController {
       if (j.plan && j.plan.phases && j.arms) {
         for (let ai = 0; ai < j.arms.length; ai++) {
           if (j.arms[ai].phaseIdx === undefined) {
-            const pIdx = j.plan.phases.findIndex(p => p.protectedArms && p.protectedArms.includes(ai));
-            if (pIdx >= 0) j.arms[ai].phaseIdx = pIdx;
+            j.arms[ai].phaseIdx = throughPhase(j.plan.phases, ai);
           }
         }
       }
@@ -1697,22 +1708,17 @@ export class UnifiedJunctionController {
         }
       }
     }
-    if (bestJ >= 0) {
-      res.found = true;
-      res.junctionId = bestJ;
-      res.armIdx = bestArm;
-      const sig = this.getPedestrianSignal(bestJ, bestArm);
-      res.signal = sig;
-      res.isAmber = sig === 'y';
-      const j = this.junctions[bestJ];
-      if (sig === 'r') {
-        res.remainingSec = 0;
-      } else if (j) {
-        const remG = Math.max(0, (j.curGreenTarget || 0) - (j.phaseElapsed || 0));
-        const remY = j.subState === 'y' ? Math.max(0, (j.yellowDur || 3.0) - (j.subElapsed || 0)) : 0;
-        res.remainingSec = j.subState === 'y' ? remY : remG;
-      }
-    }
+    return bestJ>=0 ? this.readPedestrianSignal(bestJ,bestArm,res) : res;
+  }
+
+  readPedestrianSignal(bestJ,bestArm,res) {
+    res.found=true; res.junctionId=bestJ; res.armIdx=bestArm;
+    const sig = this.getPedestrianSignal(bestJ, bestArm);
+    res.signal=sig; res.isAmber=sig==='y';
+    const j=this.junctions[bestJ];
+    res.remainingSec=sig==='r' || !j || j.blackout ? 0 : j.subState==='y'
+      ? Math.max(0,(j.yellowDur||3)-(j.subElapsed||0))
+      : Math.max(0,(j.curGreenTarget||0)-(j.phaseElapsed||0));
     return res;
   }
 
@@ -1774,7 +1780,7 @@ export class UnifiedJunctionController {
     if (j.blackout) return 'y';
     if (j.subState === 'R') return 'r';
     const ph = j.plan.phases[j.phaseIdx];
-    if (!ph) return 'r';
+    if (!ph || ph.protectedRightOnly) return 'r';
     /* `grp` is the arm's primary `phaseIdx` (`e.light.grp`) — never index `j.arms[grp]`! */
     if (j.phaseIdx === grp) return j.subState === 'y' ? 'y' : 'g';
     return 'r';

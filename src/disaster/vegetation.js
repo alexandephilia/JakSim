@@ -6,6 +6,7 @@ import { STEP } from './meteor.js';
 import { meteorThermalRadius } from './energy.js';
 import { createLastWave, isMeteorRoll, lastWaveGain, lastWaveTime } from './meteor-dust.js';
 import { ALIEN_TUNING } from './alien-tuning.js';
+import { bindCapture, capturedAtClosure } from './rift-capture.js';
 
 const riftPullGain = () => Math.max(0.45, Math.min(5.2, (ALIEN_TUNING.pullGMul ?? 6.0) * 0.55));
 
@@ -120,8 +121,13 @@ export function createVegetation(ctx, sim) {
 
   // One site sample per tile, resolved at the strong phase. Only individual
   // root failures allocate ledger entries; elastic motion stays on the GPU.
-  function shake(src, at, first = 0) {
-    if (first === 0) quakeShakes.push({ src, at });
+  function shake(src, at) {
+    quakeShakes.push({ src, at });
+    applyShake(src, at, 0);
+  }
+
+  // Replaying from slot zero must not append to the history being iterated.
+  function applyShake(src, at, first) {
     const hits = [];
     for (const tile of ctx.TREE_TILES) {
       const m = at((tile.minX+tile.maxX)/2,(tile.minZ+tile.maxZ)/2);
@@ -282,8 +288,10 @@ export function createVegetation(ctx, sim) {
         const rec = it.record;
         let bestW = null, bestD = Infinity;
         if (wells?.length) {
+          bindCapture(rec,wells,rec.x,rec.z);
           for (let wi = 0; wi < wells.length; wi++) {
             const gw = wells[wi];
+            if(rec.capturedBy!=null && rec.capturedBy!==gw.riftId) continue;
             if (!gw.active || !(gw.strength > 0.01) || !(gw.Rx > 0.2)) continue;
             const d = Math.hypot(gw.x - rec.x, gw.z - rec.z);
             if (d < bestD) { bestD = d; bestW = gw; }
@@ -341,7 +349,7 @@ export function createVegetation(ctx, sim) {
     let cleared = 0;
     for (let i = pulledTrees.length - 1; i >= 0; i--) {
       const it = pulledTrees[i], rec = it.record;
-      if ((rec.x - cx) ** 2 + (rec.z - cz) ** 2 <= r2 * 1.44 || it.d0 <= r) {
+      if (capturedAtClosure(rec,info,(rec.x-cx)**2+(rec.z-cz)**2<=r2*1.44)) {
         rec.absorbed = true;
         wind.pulse(it.batch, it.slot, rec.dx, rec.dz, sim.time, -9000.0);
         pulledTrees.splice(i, 1);
@@ -359,7 +367,7 @@ export function createVegetation(ctx, sim) {
           const dx = tree[0] - cx, dz = tree[1] - cz;
           if (dx * dx + dz * dz > r2) continue;
           const id = `tree:${index}`, old = trees.get(id);
-          if (old?.absorbed) continue;
+          if (old?.absorbed || (old?.capturedBy!=null && old.capturedBy!==info.id)) continue;
           const len = Math.hypot(dx, dz) || 1;
           const rec = old || { id, x: tree[0], z: tree[1], y: tree[6] ?? 0, fallen: true, broken: true, drop: 0, time: sim.time, dx: -dx / len, dz: -dz / len, roof: (tree[6] ?? 0) > 1, trunkRadius: 0.3 };
           rec.absorbed = true; rec.fallen = true; rec.riftPulled = true; rec.obstacle = null;
@@ -371,7 +379,7 @@ export function createVegetation(ctx, sim) {
     }
     for (let i = fronts.length - 1; i >= 0; i--) {
       const fe = fronts[i].event;
-      if (fe && ((info.id != null && fe.riftId === info.id) || (fe.implode && !fe.emergenceOnly && Math.hypot(fe.x - cx, fe.z - cz) <= 4))) {
+      if (fe && (fe.riftId!=null ? fe.riftId===info.id : fe.implode && !fe.emergenceOnly && Math.hypot(fe.x-cx,fe.z-cz)<=4)) {
         fronts.splice(i, 1);
       }
     }
@@ -387,6 +395,7 @@ export function createVegetation(ctx, sim) {
 
   function replayLateRegion(regionBbox, newTrees) {
     const first = typeof newTrees === 'number' ? newTrees : 0;
+    if (first >= ctx.TREES.length) return 0;
     let replayed = 0;
     for (const event of sim.ledger.impacts) {
       if (regionBbox) {
@@ -398,7 +407,7 @@ export function createVegetation(ctx, sim) {
       replayed++;
     }
     for (const q of quakeShakes) {
-      shake(q.src, q.at, first);
+      applyShake(q.src, q.at, first);
       replayed++;
     }
     for (const cr of sim.clearedRifts || []) {
@@ -408,11 +417,7 @@ export function createVegetation(ctx, sim) {
     return replayed;
   }
 
-  wind.onGrowth = first => {
-    for (const event of sim.ledger.impacts) impact(event, first);
-    for (const q of quakeShakes) shake(q.src, q.at, first);
-    for (const cr of sim.clearedRifts || []) onRiftPinchOff({ id: cr.id, x: cr.x, z: cr.z, clearR: cr.r });
-  };
+  wind.onGrowth = first => replayLateRegion(null, first);
   scope.trackCleanup(() => {
     wind.onGrowth = null;
     reset();

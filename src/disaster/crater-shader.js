@@ -58,7 +58,7 @@ export function craterUniforms(ctx) {
     uCraterCeiling: { value: 2.2 },
     uCraterBox: { value: new Float32Array(4) },
     uCraterCuts: { value: new Float32Array(MAX_CRATERS * 4) },
-    // Per-cut shape descriptor matching terrain.js radiusAt: (kind, yaw, 0, 0).
+    // Per-cut descriptor: (kind, yaw, column-top override, dry Rift close time + .001).
     uCraterShape: { value: new Float32Array(MAX_CRATERS * 4) },
     // Nuclear ground scars: xz, 1/reach, age (s). See nuclear-blast.js.
     uScarCount: { value: 0 },
@@ -714,10 +714,13 @@ export const CRATER_POWER_GLSL = `
     }
 `;
 
+import { installRiftReceiver } from './rift-light.js';
+
 export function installCraterShader(ctx, sh, { power = true, debris = false, water = false, airborne = false } = {}) {
   if (sh.fragmentShader.includes('uniform int uCraterCount;')) return;
   Object.assign(sh.uniforms, craterUniforms(ctx));
   const world = sh.fragmentShader.includes('varying vec3 vWPos;');
+  installRiftReceiver(ctx, sh, world ? 'vWPos' : 'vCutWorld');
   const above = sh.vertexShader.includes('#include <project_vertex>');
   if (above && !airborne) {
     sh.vertexShader = 'uniform vec4 uSeis, uSeisP; uniform vec3 uSeisQ;\n' + QUAKE_GLSL + VOID_SINK_VERT_GLSL + QUAKE_ABOVE_DECL + '\n' +

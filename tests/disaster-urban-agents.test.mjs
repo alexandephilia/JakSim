@@ -14,6 +14,7 @@ import { createVehicleWrecks } from '../src/disaster/vehicle-wreck.js';
 import { createWorldDamage } from '../src/disaster/world-damage.js';
 import { STEP } from '../src/disaster/meteor.js';
 import { createParkedGrid } from '../src/sim/parked-cars.js';
+import { ST_WALK_SURFACE } from '../src/sim/pedestrian/contracts/states.js';
 import { createTreeWind } from '../src/world/vegetation/tree-wind.js';
 import { wrapSharedGeometry } from '../src/world/tile-stream-manager.js';
 
@@ -198,9 +199,9 @@ test('nuclear [reach, outer] annulus sweeps vehicles, parked bikes, roads, train
 test('multi-strike per-event knock tracking & semantic disasterPose without -0.34m sinking on skeletal rig', () => {
   const { ctx, sim, m, launchAt } = makeCity();
   const seg = { kind: 'sidewalk', pl: new ctx.PL([[20, 0], [160, 0]]), out: [[], []] };
-  const p = { id: 7, _skeletalRig: true, x: 62, y: 0, z: 0, seg, s: 42, d: 1, v: 1.4, lat: 0 };
+  const p = { id: 7, _skeletalRig: true, x: 100, y: 0, z: 0, seg, s: 80, d: 1, v: 1.4, lat: 0 };
 
-  // Strike #1 at x=0: non-lethal knock at x=62 (power between knock=0.1 and casualty=0.42).
+  // Strike #1 at x=0: non-lethal knock at x=100 (power between knock=0.1 and casualty=0.42).
   const e1 = launchAt('kecil', 0, 0, 81);
   sim.advanceFrame(2.5);
   const p1 = sim.pressure(e1, p.x, p.z);
@@ -342,7 +343,7 @@ test('universal indoor occupant interrupt (onBuildingDamaged) & ruined-zone non-
   assert.equal(res2.closed, false);
   assert.equal(res2.evacuated.length, 6);
   assert.equal(res2.casualties.length, 0);
-  assert.ok(occEvac.every(o => o.x === 54 && o.z === 50 && o.st === 'walk' && o.disasterPose === 'startled'));
+  assert.ok(occEvac.every(o => o.x === 54 && o.z === 50 && o.st === ST_WALK_SURFACE && o.disasterPose === 'startled'));
 
   // State 4 -> collapse casualties & injured, building closed & indexed in queryDestroyedZone!
   const res4 = m.onBuildingDamaged('bldg-202', 4, { x: -40, z: 20 }, {

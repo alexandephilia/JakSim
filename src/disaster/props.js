@@ -4,6 +4,7 @@ import { BufferAttribute, DynamicDrawUsage, Vector3, Quaternion, Box3 } from 'th
 import { hash } from './random.js';
 import { cableUniforms, MAX_CABLE_CUTS } from './crater-shader.js';
 import { ALIEN_TUNING, evalGravityKinematics } from './alien-tuning.js';
+import { bindCapture, capturedAtClosure } from './rift-capture.js';
 
 const _propKin = {};
 const _propAxis = new Vector3(0, 1, 0);
@@ -135,12 +136,13 @@ export function createProps(ctx, sim) {
     if (ctx.SH) ctx.SH.damageDirty = ctx.SH.localCutDirty = true;
   }
 
-  function detach(unit, e, pressure) {
+  function detach(unit, e, pressure, capturedBy) {
     const { id, kind, x, y, z, tx, tz, w, h } = unit;
     if (records.has(id)) return;
     records.set(id, { id, kind, x, z, time: sim.time, pressure });
     unit.setBroken(true);
     recast();
+    if (e.forceClear || (capturedBy!=null && !e.implode)) return;
     const len = Math.hypot(x - e.x, z - e.z) || 1;
     const dirSign = e?.implode ? -1 : 1;
     const sw = 0;
@@ -153,7 +155,7 @@ export function createProps(ctx, sim) {
         vx: (ux - uz * sw) * speed + tx*(i-2), vy: e?.implode ? 2.4 + i*.55 : i*.6, vz: (uz + ux * sw) * speed + tz*(i-2),
         sx: Math.min(3,w*.18), sy: Math.min(2,h*.6), sz: glass ? .06 : .2,
         angle: -Math.atan2(tz,tx), material: glass ? 'glass' : 'steel',
-        hostFid: unit.fid, chainDepth: e.chainDepth ?? 0, color: glass ? 0x839ba5 : 0x282835, seed: hash(id + i) });
+        hostFid: unit.fid, capturedBy, chainDepth: e.chainDepth ?? 0, color: glass ? 0x839ba5 : 0x282835, seed: hash(id + i) });
     }
     if (sim.debris?.panels) sim.debris.panels(pieces);
     else for (const piece of pieces) sim.debris?.spawn?.(piece);
@@ -163,7 +165,7 @@ export function createProps(ctx, sim) {
     if (record.state < 2 || !(record.fid >= 0)) return;
     for (const unit of ctx.damageAttachments ?? []) {
       if (unit.fid === record.fid && (record.state === 4 || unit.y + unit.h > record.cutY))
-        detach(unit, event, record.pressure);
+        detach(unit, event, record.pressure, record.capturedBy);
     }
   }
 
@@ -297,6 +299,7 @@ export function createProps(ctx, sim) {
       translation.copy(local).applyQuaternion(rotation).negate().add(pos).sub(anchor);
       if (entry.mesh) write(entry.mesh.geometry,r);
     };
+    pose.physicalOwner=r;
     pose.moveY = y => {
       if (r.hidden) return;
       translation.y += y-lastY;
@@ -432,8 +435,10 @@ export function createProps(ctx, sim) {
         if (pp.r.hidden) { pulledProps.splice(i, 1); continue; }
         let best = null, bestD2 = Infinity;
         if (wells?.length && ALIEN_TUNING.dbgAttraction > 0.5) {
+          if(clipOn) bindCapture(pp.r,wells,pp.px,pp.pz);
           for (let wi = 0; wi < wells.length; wi++) {
             const gw = wells[wi];
+            if(pp.r.capturedBy!=null && pp.r.capturedBy!==gw.riftId) continue;
             if (!gw.active || !(gw.strength > 0.02)) continue;
             const pr = gw.pullRadius || 160;
             const d2 = (pp.px - gw.x) ** 2 + (pp.pz - gw.z) ** 2;
@@ -495,7 +500,7 @@ export function createProps(ctx, sim) {
       if (pp.r.hidden) { pulledProps.splice(i, 1); continue; }
       const d2 = (pp.px - cx) ** 2 + (pp.pz - cz) ** 2;
       const gY = ctx.getGroundY?.(pp.px, pp.pz) ?? pp.ay;
-      if (d2 <= r2 || (pp.py > gY + 1.5 && d2 <= airR2)) {
+      if (capturedAtClosure(pp.r,info,d2 <= r2 || (pp.py > gY + 1.5 && d2 <= airR2))) {
         hidePropRecord(pp.r, pp.entry);
         pulledProps.splice(i, 1);
         changed = true;
@@ -503,19 +508,37 @@ export function createProps(ctx, sim) {
     }
     for (const [entry, batch] of cells) {
       for (const rec of batch) {
-        if (rec.hidden) continue;
+        if (rec.hidden || rec._pulled || (rec.capturedBy!=null && rec.capturedBy!==info.id)) continue;
         if ((rec.x - cx) ** 2 + (rec.z - cz) ** 2 <= r2) {
           hidePropRecord(rec, entry);
           changed = true;
         }
       }
     }
+    if(clearAnchors(cx,cz,r,info.id)) changed=true;
+    for (let i = fronts.length - 1; i >= 0; i--) {
+      const fe = fronts[i].e;
+      if (!fe) continue;
+      if (fe.riftId!=null ? fe.riftId===info.id : fe.implode && !fe.emergenceOnly && Math.hypot(fe.x-cx,fe.z-cz)<=4) {
+        fronts.splice(i, 1);
+      }
+    }
+    cutCables(info, cx, cz, r);
+    ctx.streetStreamer?.clearShrubsIn?.(cx, cz, r);
+    if (changed) recast();
+  }
+
+  function clearAnchors(cx,cz,r,riftId){
+    const r2=r*r;
+    let changed=false;
     ctx.streetStreamer?.visitFurniture?.(cx, cz, r, (entry, unit, i, offset) => {
       const o = i * 10, q = entry.qBuf, x = q[o], z = q[o + 2];
       if ((x - cx) ** 2 + (z - cz) ** 2 > r2) return;
       const id = `${entry.bm.name}:${entry.cx}:${entry.cz}:${i}`;
       let rec = records.get(id);
-      if (rec?.hidden) return;
+      if(rec?.capturedBy!=null && rec.capturedBy!==riftId) return;
+      if (rec?._pulled || (rec?.hidden && cells.get(entry)?.includes(rec))) return;
+      if(rec?.hidden) rec._inCell=false;
       if (!rec) {
         rec = { id, kind: unit.kind, material: bases[unit.kind]?.[0] ?? 'steel', x, z, dx: 0, dz: 1, angle: 0, pressure: 1,
           offset, count: unit.vCnt, time: sim.time, offsetY: 0, lift: 0, obstacle: null };
@@ -531,16 +554,15 @@ export function createProps(ctx, sim) {
       unit.setBroken?.(true);
       changed = true;
     }
-    for (let i = fronts.length - 1; i >= 0; i--) {
-      const fe = fronts[i].e;
-      if (!fe) continue;
-      if ((info.id != null && fe.riftId === info.id) || (fe.implode && !fe.emergenceOnly && Math.hypot(fe.x - cx, fe.z - cz) <= 4)) {
-        fronts.splice(i, 1);
-      }
+    return changed;
+  }
+
+  function onStreetReady(){
+    for(const d of sim.clearedRifts||[]) if(clearAnchors(d.x,d.z,d.r,d.id)) recast();
+    for(const e of sim.ledger.impacts){
+      if(e.implode && e.riftId!=null && sim.clearedRifts?.some(d=>d.id===e.riftId)) continue;
+      impact(e);
     }
-    cutCables(info, cx, cz, r);
-    ctx.streetStreamer?.clearShrubsIn?.(cx, cz, r);
-    if (changed) recast();
   }
 
   function reset() {
@@ -563,6 +585,6 @@ export function createProps(ctx, sim) {
     fronts.length = pulledProps.length = clock.value = settleAt = 0;
     ctx.streetStreamer?.clearShrubZones?.();
   }
-  return { bind, damage, impact, shake, onRiftPinchOff, attachmentsReady, step, reset, onStreetReady() { for (const e of sim.ledger.impacts) impact(e); },
+  return { bind, damage, impact, shake, onRiftPinchOff, attachmentsReady, step, reset, onStreetReady,
     stats: () => ({ cells: cells.size, fronts: fronts.length, pulled: pulledProps.length }) };
 }

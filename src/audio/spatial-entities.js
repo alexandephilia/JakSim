@@ -1637,7 +1637,7 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
     if (!inCel && heliZoomGate > 0.005 && AIR_HELIS && AIR_HELIS.length) {
       for (let i = 0; i < AIR_HELIS.length; i++) {
         const h = AIR_HELIS[i];
-        if (!h) continue;
+        if (!h || ctxLive.disaster?.ledger?.aircraft?.has(h)) continue;
         const a = t * h.w + h.ph;
         const hx = h.x ?? (h.cx + Math.cos(a) * h.rx);
         const hz = h.z ?? (h.cz + Math.sin(a) * h.rz);

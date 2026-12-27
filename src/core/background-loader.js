@@ -412,6 +412,9 @@ export function createBackgroundLoadingPipeline(opts = {}) {
           const done = () => {
             if (settled) return;
             settled = true;
+            // Normal rAF completion must release the fallback, not wait for tab hide.
+            const index = _hideWakeWaiters.indexOf(done);
+            if (index !== -1) _hideWakeWaiters.splice(index, 1);
             if (rid && cancelRafFn) { try { cancelRafFn(rid); } catch (_) {} rid = 0; }
             resolve();
           };
@@ -626,6 +629,7 @@ export function createBackgroundLoadingPipeline(opts = {}) {
       yieldsCount,
       bgYieldsCount,
       fgInteractiveYields,
+      pendingFrameYields: _hideWakeWaiters.length,
       completedStages,
       bgCompletedStages,
       cacheHits,

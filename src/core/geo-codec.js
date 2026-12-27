@@ -11,16 +11,20 @@ export const unpackBuffer = buf => pipe(buf, new DecompressionStream('deflate-ra
 /**
  * Choose which GPU-resident entries to release so that `gpuBytes` fits `budget`.
  * Only entries that can be restored (`blob`), are idle (`!busy`) and have not been needed for `minIdle`
- * frames are candidates; the longest-unused go first. Entries on screen are never released, so the
+ * frames are candidates; the longest-unused go first. At zero grace, release the largest idle
+ * buffers first to recover a burst within the disposal limit. Entries on screen are never released, so the
  * result may leave the store over budget when the view itself needs more than the budget.
  */
 export function pickEvictions(entries, gpuBytes, budget, frame, minIdle = 120) {
   if (gpuBytes <= budget) return [];
   const cands = [];
-  for (const e of entries) if (e.gpu && (e.blob || e.opfsKey || e.arrays) && !e.busy && !e.pinned && frame - e.last >= minIdle) cands.push(e);
-  cands.sort((a, b) => a.last - b.last);
-  const out = [];
-  let over = gpuBytes - budget;
-  for (let i = 0; i < cands.length && over > 0; i++) { out.push(cands[i]); over -= cands[i].bytes; }
-  return out;
+  for (const e of entries) {
+    if (!e.gpu || e.needed || e.busy || e.pinned || frame - e.last < minIdle) continue;
+    if (e.blob || e.opfsKey || e.arrays || e.skyline) cands.push(e);
+  }
+  cands.sort(minIdle === 0 ? (a, b) => b.bytes - a.bytes || a.last - b.last : (a, b) => a.last - b.last);
+  let n = 0;
+  while (n < cands.length && gpuBytes > budget) gpuBytes -= cands[n++].bytes;
+  cands.length = n;
+  return cands;
 }

@@ -1,10 +1,13 @@
+import { injectSurface, SURFACE_REALISM } from '../arch/surface-realism.js';
 import { buildImmanuel, IMMANUEL_HOST } from './immanuel-gambir.js';
-import { landmarkDrawGroups } from '../spatial-split.js';
-import { indexStaticTriangles } from '../index-static-triangles.js';
+import { createLandmarkBatches, DETAIL_CELL_M } from './landmark-batches.js';
+import { attributePages } from '../attribute-pages.js';
+import { MINIATURE_BUILDING_GLSL, MINIATURE_MATERIAL_PILOT } from '../arch/miniature-material-pilot.js';
+import { createLandmarkInputs } from './landmark-inputs.js';
 import * as THREE from 'three';
+import { MATERIAL_METRIC_GLSL, MATERIAL_METRIC_PILOT } from '../arch/material-metric.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { attachCpuDropOnUpload, quantizeMobileGeometry } from '../tile-stream-manager.js';
-import { stampDamageOwners } from '../../disaster/damage-gpu.js';
+import { quantizeMobileGeometry } from '../tile-stream-manager.js';
 import { createTectonicGrammar } from './tectonic-grammar.js';
 import {
   offR as kernelOffR,
@@ -17,7 +20,8 @@ import {
   cachedCylinderGeometry,
 } from '../arch/tectonic-kernel.js';
 import { createGeoAuditSession } from '../arch/geo-audit.js';
-import { cleanCoplanarAndInternalFaces, inferSemanticRoleRank } from '../arch/face-dedup.js';
+import { cleanFaceGroups, inferSemanticRoleRank } from '../arch/face-dedup.js';
+import { createFaceStream, runFlush } from '../arch/face-stream.js';
 import { registerWalkSurface, registerWorldObstacleBox, OBS_WALL, OBS_PROP } from '../../sim/local-crowd-nav.js';
 import { ensureWorldSimRegistry } from '../arch/world-sim-registry.js';
 
@@ -32,7 +36,7 @@ function sampledUVMask(mat) {
 
 export async function initLandmarkToolkit(ctx) {
   const {
-    BID, FT, GPU, LATTICE, PICK, Qd, REC, areaR, centroid, goldM, hoverable, loaderSet, marble, monasPlazaMat, orient, patch, pts2, rep, scene, setMeta, tick0
+    BID, FT, GPU, LATTICE, Qd, REC, areaR, centroid, goldM, hoverable, loaderSet, marble, monasPlazaMat, orient, patch, pts2, rep, scene, setMeta, tick0
   } = ctx;
 const spireM = patch(new THREE.MeshStandardMaterial({ color: 0x454a50, roughness: 0.42, metalness: 0.72 }), 'spire', sh => { hoverable(sh);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
@@ -54,70 +58,111 @@ const katLatticeM = patch(new THREE.MeshStandardMaterial({ color: 0xf1efe7, roug
 const latticeD = patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }), 'latticeD', sh => {
   sh.fragmentShader = rep(sh.fragmentShader, 'void main() {', LATTICE_F + '\nvoid main() {'); sh.fragmentShader = rep(sh.fragmentShader, '#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n float _lFw = 0.0, _lOpen = 1.0; if (lattCov(vWPos, _lFw, _lOpen) < 0.5) discard;'); });
 /* ---------- material PBR landmark & toolkit ornamen arsitektural (ORN) ---------- */
-const tileM = patch(new THREE.MeshStandardMaterial({ color: 0x914c34, roughness: 0.76, shadowSide: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2.0 }), 'tileLM', sh => { hoverable(sh);
+function projectRoofMeters(sh, flatScale = "0.55", pitchScale = "0.44") {
+  // A derivative normal rotates the tile grid during camera motion at city-scale coordinates.
+  sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nvarying vec2 vRoofMeters;');
+  sh.vertexShader = rep(sh.vertexShader, '#include <fog_vertex>', `#include <fog_vertex>
+    vec3 roofN = objectNormal;
+    #ifdef USE_INSTANCING
+      mat3 roofM = mat3(instanceMatrix);
+      roofN /= max(vec3(dot(roofM[0],roofM[0]),dot(roofM[1],roofM[1]),dot(roofM[2],roofM[2])),vec3(1e-9));
+      roofN = roofM * roofN;
+    #endif
+    mat3 roofModel = mat3(modelMatrix);
+    roofN /= max(vec3(dot(roofModel[0],roofModel[0]),dot(roofModel[1],roofModel[1]),dot(roofModel[2],roofModel[2])),vec3(1e-9));
+    vec3 worldN = roofModel * roofN;
+    vec3 nRoof = length(worldN) > 1e-6 ? normalize(worldN) : vec3(0.,1.,0.);
+    if (nRoof.y < 0.) nRoof = -nRoof;
+    float slope = length(nRoof.xz);
+    vRoofMeters = vWPos.xz * ${flatScale};
+    if (slope > .08) {
+      vec2 down = nRoof.xz / slope;
+      // Unit axes along eaves and down the pitch. Equal courses on opposite faces.
+      vRoofMeters = vec2(dot(vWPos.xz,vec2(-down.y,down.x)),
+                         dot(vWPos.xz,down)*nRoof.y - vWPos.y*slope) * ${pitchScale};
+    }`);
+  sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec2 vRoofMeters;');
+}
+const tileM = patch(new THREE.MeshStandardMaterial({ color: 0x914c34, roughness: 0.76, shadowSide: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2.0 }), 'tileLM', sh => { hoverable(sh); injectSurface(sh); projectRoofMeters(sh, '1.0', '1.0');
   sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
-    vec2 tUv = vWPos.xz * 0.62 + vec2(0.0, vWPos.y * 0.75);
+    vec2 tUv = vRoofMeters * 0.62;
     float _tRate = max(length(dFdx(tUv)), length(dFdy(tUv)));
     #ifdef MOBILE_SHADER
     vec4 tp = sampleWallPBR(tUv, 0.0);
-    tp = mix(vec4(0.515, 0.505, 0.939, 0.616), tp, 1.0 - smoothstep(0.015, 0.060, _tRate));
+    tp = mix(vec4(0.515, 0.505, 0.939, 0.616), tp, 1.0 - smoothstep(0.18, 0.62, _tRate));
     #else
     vec4 tp = sampleTilePBR(tUv, 0.0);
-    tp = mix(vec4(0.501, 0.500, 0.832, 0.655), tp, 1.0 - smoothstep(0.013, 0.052, _tRate));
+    tp = mix(vec4(0.501, 0.500, 0.832, 0.655), tp, 1.0 - smoothstep(0.18, 0.62, _tRate));
     #endif
     float tClose = smoothstep(1.6, 7.0, uZoom);
-    diffuseColor.rgb *= (0.86 + 0.22 * tp.b) * (0.94 + 0.1 * vnoise(vWPos.xz * 0.3)) * (1.0 - 0.28 * wetAt(vWPos.xz));`);
+    float _tCourseF = 1.0 - smoothstep(0.22, 0.50, _tRate * 2.4);
+    float _tCourse = mix(0.24, 1.0 - smoothstep(0.0, 0.24, abs(fract(tUv.y * 2.1) - 0.5)), _tCourseF);
+    float _tPan = mix(0.18, 1.0 - smoothstep(0.0, 0.18, abs(fract(tUv.x * 2.4 + 0.5 * floor(tUv.y * 2.1)) - 0.5)), _tCourseF);
+    float _tMottle = 0.90 + 0.18 * vnoise(vWPos.xz * 0.28 + 3.1) * (0.72 + 0.28 * vnoise(vWPos.xz * 1.15));
+    diffuseColor.rgb *= (0.76 + 0.30 * tp.b) * _tMottle * (1.0 - 0.14 * _tCourse - 0.07 * _tPan) * (1.0 - 0.28 * wetAt(vWPos.xz));
+    #ifdef JAKSIM_SURFACE_REALISM
+    float _srTileRel=0., _srTileR=tp.a;
+    jsSurfaceRoof(tUv/.62,0.41,_tRate/.62,tp,true,diffuseColor.rgb,_srTileRel,_srTileR);
+    tp.r+=_srTileRel; tp.a=_srTileR;
+    #endif`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-    { float tB = tp.r * 0.75 + tp.g * 0.25; float tk = 0.07 * (0.45 + 0.75 * tClose) * (1.0 - smoothstep(0.04, 0.14, max(fwidth(tUv.x), fwidth(tUv.y))));
-      normal = bumpN(-vViewPosition, normal, clamp(vec2(dFdx(tB), dFdy(tB)), vec2(-0.22), vec2(0.22)) * tk * 11.0, faceDirection); }`);
+    { float tB = tp.r * 0.72 + tp.g * 0.28 - 0.18 * _tCourse - 0.08 * _tPan; float tk = 0.085 * (0.55 + 0.70 * tClose) * (1.0 - smoothstep(0.025, 0.13, _tRate));
+      normal = bumpN(-vViewPosition, normal, clamp(vec2(dFdx(tB), dFdy(tB)), vec2(-0.24), vec2(0.24)) * tk * 11.0, faceDirection); }`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
     roughnessFactor = mix(0.64 + 0.24 * tp.a, 0.16, wetAt(vWPos.xz) * 0.80);`); });
-const stoneLM = patch(new THREE.MeshStandardMaterial({ color: 0xcbc7be, roughness: 0.76, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2.0 }), 'stoneLM', sh => { hoverable(sh);
-  /* plester "batu alam" Katedral & umpak landmark: alur batu ashlar + micro-bump PBR saat zoom dekat */
+const stoneLM = patch(new THREE.MeshStandardMaterial({ color: 0xcbc7be, roughness: 0.80, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2.0 }), 'stoneLM', sh => { hoverable(sh); injectSurface(sh);
+  /* plester "batu alam" Katedral, kerb & umpak Monas: 2D slab seams di bidang datar + ashlar di dinding + micro-bump & patina */
   sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
-    vec2 sUv = vec2(vWPos.x + vWPos.z, vWPos.y);
-    vec2 _sPuv = sUv * 0.34;
+    vec3 _sRawN = cross(dFdx(vWPos), dFdy(vWPos));
+    vec3 _sFaceN = length(_sRawN) > 1e-6 ? normalize(_sRawN) : vec3(0.0, 1.0, 0.0);
+    float _sHoriz = smoothstep(0.55, 0.85, abs(_sFaceN.y));
+    vec2 sUv = _sHoriz > 0.5 ? vWPos.xz : vec2(vWPos.x + vWPos.z, vWPos.y);
+    vec2 _sPuv = sUv * 0.42;
     float _sRate = max(length(dFdx(_sPuv)), length(dFdy(_sPuv)));
-    vec4 sp = mix(vec4(0.515, 0.505, 0.939, 0.616), sampleWallPBR(_sPuv, 0.0), 1.0 - smoothstep(0.015, 0.060, _sRate));
-    float sClose = smoothstep(1.6, 7.5, uZoom);
-    float sBump = sp.r * 0.45 + sp.g * 0.45 * sClose;
-    { vec2 g = vec2((vWPos.x + vWPos.z) / 1.4 + 0.5 * floor(vWPos.y / 0.7), vWPos.y / 0.7); vec2 f = abs(fract(g) - 0.5); vec2 w = fwidth(g) + 1e-4;
-      float ln = smoothstep(0.5 - w.y * 1.5, 0.5, f.y) + smoothstep(0.5 - w.x * 1.5, 0.5, f.x) * 0.6;
-      float gFade = 1.0 - smoothstep(0.14, 0.38, max(w.x, w.y));
-      sBump -= 0.35 * clamp(ln, 0.0, 1.0) * gFade;
-      diffuseColor.rgb *= (1.0 - 0.11 * clamp(ln, 0.0, 1.0) * gFade) * (0.92 + 0.12 * sp.b) * (0.95 + 0.08 * vnoise(vWPos.xz * 0.4 + vWPos.y * 0.3)) * (1.0 - 0.24 * wetAt(vWPos.xz)); }`);
+    vec4 sp = mix(vec4(0.515, 0.505, 0.939, 0.616), sampleWallPBR(_sPuv, 0.0), 1.0 - smoothstep(0.085, 0.300, _sRate));
+    float sClose = smoothstep(1.2, 6.5, uZoom);
+    float _sGrain = vnoise(sUv * 3.2) * 0.55 + vnoise(sUv * 8.4) * 0.45;
+    float _sPatina = vnoise(vWPos.xz * 0.14 + vWPos.y * 0.25) * 0.65 + vnoise(vWPos.xz * 0.52) * 0.35;
+    float sBump = sp.r * 0.42 + sp.g * 0.38 * sClose + _sGrain * 0.32;
+    #ifdef JAKSIM_SURFACE_REALISM
+    if(_sHoriz < .20){
+      // Ashlar stone in this owner; preserve the historical colour and existing joints. No artificial paint patches.
+      sBump+=.16*(sp.r-.5);
+      diffuseColor.rgb*=1.-.23*clamp((1.-sp.b)*1.7,0.,1.)*(1.-_sHoriz);
+    }
+    #endif
+    { vec2 g = _sHoriz > 0.5 ? (vWPos.xz / 1.45) : vec2((vWPos.x + vWPos.z) / 1.4 + 0.5 * floor(vWPos.y / 0.7), vWPos.y / 0.7);
+      vec2 f = abs(fract(g) - 0.5); vec2 w = fwidth(g) + 1e-4;
+      float ln = smoothstep(0.47 - w.y * 1.4, 0.5, f.y) + smoothstep(0.47 - w.x * 1.4, 0.5, f.x) * (_sHoriz > 0.5 ? 1.0 : 0.6);
+      float gFade = 1.0 - smoothstep(0.16, 0.42, max(w.x, w.y));
+      float slabVar = 0.93 + 0.11 * hash12(floor(g));
+      sBump -= 0.42 * clamp(ln, 0.0, 1.0) * gFade;
+      diffuseColor.rgb *= slabVar * (1.0 - 0.16 * clamp(ln, 0.0, 1.0) * gFade) * (0.88 + 0.16 * sp.b) * (0.91 + 0.14 * _sGrain) * (0.92 + 0.14 * _sPatina) * (1.0 - 0.24 * wetAt(vWPos.xz)); }`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-    { float sk = 0.055 * (0.4 + 0.8 * sClose) * (1.0 - smoothstep(0.05, 0.18, max(fwidth(sUv.x), fwidth(sUv.y))));
-      normal = bumpN(-vViewPosition, normal, clamp(vec2(dFdx(sBump), dFdy(sBump)), vec2(-0.22), vec2(0.22)) * sk * 11.0, faceDirection); }`);
+    { float sk = 0.078 * (0.45 + 0.85 * sClose) * (1.0 - smoothstep(0.06, 0.22, max(fwidth(sUv.x), fwidth(sUv.y))));
+      normal = bumpN(-vViewPosition, normal, clamp(vec2(dFdx(sBump), dFdy(sBump)), vec2(-0.24), vec2(0.24)) * sk * 12.0, faceDirection); }`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-    roughnessFactor = mix(0.62 + 0.25 * sp.a, 0.18, wetAt(vWPos.xz) * 0.76);`);
+    roughnessFactor = mix(0.70 + 0.20 * sp.a + 0.08 * (1.0 - _sPatina), 0.18, wetAt(vWPos.xz) * 0.76);`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);'); });
 const roofLM = patch(new THREE.MeshStandardMaterial({ color: 0x52565c, roughness: 0.84, metalness: 0.08, shadowSide: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2.0 }), 'roofLM', sh => { hoverable(sh);
+  projectRoofMeters(sh);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
-    vec3 _rlRaw = cross(dFdx(vWPos), dFdy(vWPos));
-    vec3 _rlN = length(_rlRaw) > 1e-6 ? normalize(_rlRaw) : vec3(0.0, 1.0, 0.0);
-    if (_rlN.y < 0.0) _rlN = -_rlN;
-    float _rlSl = length(_rlN.xz);
-    vec2 rUv = vWPos.xz * 0.55;
-    if (_rlSl > 0.08) {
-      vec2 _rlDn2 = _rlN.xz / _rlSl;
-      vec2 _rlEv2 = vec2(-_rlDn2.y, _rlDn2.x);
-      vec3 _rlDn3 = normalize(vec3(_rlDn2.x * _rlN.y, -_rlSl, _rlDn2.y * _rlN.y));
-      rUv = vec2(dot(vWPos, vec3(_rlEv2.x, 0.0, _rlEv2.y)), dot(vWPos, _rlDn3)) * 0.44;
-    }
+    vec2 rUv = vRoofMeters;
     float _rRate = max(length(dFdx(rUv)), length(dFdy(rUv)));
     #ifdef MOBILE_SHADER
     vec4 rp = sampleWallPBR(rUv, 0.0);
-    rp = mix(vec4(0.515, 0.505, 0.939, 0.616), rp, 1.0 - smoothstep(0.015, 0.060, _rRate));
+    rp = mix(vec4(0.515, 0.505, 0.939, 0.616), rp, 1.0 - smoothstep(0.18, 0.62, _rRate));
     #else
     vec4 rp = sampleTilePBR(rUv, 1.0);
-    rp = mix(vec4(0.509, 0.501, 0.896, 0.524), rp, 1.0 - smoothstep(0.013, 0.052, _rRate));
+    rp = mix(vec4(0.509, 0.501, 0.896, 0.524), rp, 1.0 - smoothstep(0.18, 0.62, _rRate));
     #endif
     float rClose = smoothstep(1.3, 6.5, uZoom);
-    diffuseColor.rgb *= (0.70 + 0.30 * rp.b) * (1.0 - 0.26 * wetAt(vWPos.xz));`);
+    float _rSeam = mix(0.16, 1.0 - smoothstep(0.0, 0.16, abs(fract(rUv.x * 2.2) - 0.5)), 1.0 - smoothstep(0.22, 0.50, _rRate * 2.2));
+    float _rMottle = 0.90 + 0.16 * vnoise(vWPos.xz * 0.24 + 5.7);
+    diffuseColor.rgb *= (0.72 + 0.30 * rp.b) * _rMottle * (1.0 - 0.11 * _rSeam) * (1.0 - 0.26 * wetAt(vWPos.xz));`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-    { float rB = rp.r * 0.80 + rp.g * 0.20; float rk = 0.095 * (0.48 + 0.72 * rClose) * (1.0 - smoothstep(0.05, 0.18, max(fwidth(rUv.x), fwidth(rUv.y))));
-      normal = bumpN(-vViewPosition, normal, clamp(vec2(dFdx(rB), dFdy(rB)), vec2(-0.22), vec2(0.22)) * rk * 11.0, faceDirection); }`);
+    { float rB = rp.r * 0.78 + rp.g * 0.22 - 0.14 * _rSeam; float rk = 0.095 * (0.52 + 0.70 * rClose) * (1.0 - smoothstep(0.025, 0.13, _rRate));
+      normal = bumpN(-vViewPosition, normal, clamp(vec2(dFdx(rB), dFdy(rB)), vec2(-0.24), vec2(0.24)) * rk * 11.0, faceDirection); }`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
     roughnessFactor = mix(0.74 + 0.18 * rp.a, 0.18, wetAt(vWPos.xz) * 0.78);`); });
 const woodLM = patch(new THREE.MeshStandardMaterial({ color: 0x5c3e26, roughness: 0.72, metalness: 0.04, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2.0 }), 'woodLM', sh => { hoverable(sh);
@@ -126,17 +171,60 @@ const woodLM = patch(new THREE.MeshStandardMaterial({ color: 0x5c3e26, roughness
       diffuseColor.rgb *= (0.86 + 0.22 * wp.b) * (1.0 - 0.24 * wetAt(vWPos.xz)); }`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
     roughnessFactor = mix(0.62 + 0.22 * sampleWallPBR(vec2(vWPos.x + vWPos.z, vWPos.y) * 0.7, 0.0).a, 0.20, wetAt(vWPos.xz) * 0.72);`); });
-const lampLM = patch(new THREE.MeshStandardMaterial({ color: 0xfff1cf, roughness: 0.25, emissive: 0xffc66b, emissiveIntensity: 0.06 }), 'lampLM', sh => { hoverable(sh);
+const lampLM = patch(new THREE.MeshStandardMaterial({ color: 0xfff1cf, roughness: 0.22, emissive: 0xffc66b, emissiveIntensity: 0.08 }), 'lampLM', sh => { hoverable(sh);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-    totalEmissiveRadiance += vec3(1.8, 1.25, 0.6) * (0.04 + 1.65 * uNight);`); });
-const stallLM = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.66, metalness: 0.06 }), 'stallLM', sh => { hoverable(sh);
+    totalEmissiveRadiance += vec3(3.1, 2.05, 0.88) * (0.05 + 2.85 * uNight);`); });
+const stallLM = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.84, metalness: 0.02 }), 'stallLM', sh => { hoverable(sh);
+  /* Vertex-colored landmark surfaces (Monas lawn beds, pelataran dark tiles, terracotta walks, reliefs):
+     true 2D XZ organic turf tuft/thatch/bump on green horizontal beds + weathered stone paving/joints on hard horizontal slabs! */
   sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
-    { vec4 kp = sampleWallPBR(vec2(vWPos.x + vWPos.z, vWPos.y) * 0.42, 0.0);
-      diffuseColor.rgb *= (0.91 + 0.14 * kp.b) * (1.0 - 0.20 * wetAt(vWPos.xz)); }`);
-  sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb) * 0.7;'); });
+    vec3 _stRawN = cross(dFdx(vWPos), dFdy(vWPos));
+    vec3 _stN = length(_stRawN) > 1e-6 ? normalize(_stRawN) : vec3(0.0, 1.0, 0.0);
+    float _stHoriz = smoothstep(0.42, 0.80, abs(_stN.y));
+    float _stIsVeg = smoothstep(0.015, 0.065, diffuseColor.g - max(diffuseColor.r, diffuseColor.b));
+    vec2 _stUv = _stHoriz > 0.5 ? vWPos.xz : vec2(vWPos.x + vWPos.z, vWPos.y);
+    float _stBump = 0.5;
+    float _stRough = 0.82;
+    if (_stHoriz > 0.5 && _stIsVeg > 0.15) {
+      vec2 _stRot = mat2(0.80, -0.60, 0.60, 0.80) * vWPos.xz;
+      float _stClump = vnoise(vWPos.xz * 0.22 + 3.1) * 0.55 + vnoise(vWPos.xz * 0.58 + 7.4) * 0.45;
+      float _stTuft = vnoise(vWPos.xz * 2.15) * 0.45 + vnoise(_stRot * 4.8) * 0.35 + vnoise(vWPos.xz * 9.6) * 0.20;
+      float _stThatch = smoothstep(0.56, 0.84, vnoise(vWPos.xz * 0.34 + 13.7) * 0.60 + _stClump * 0.40);
+      float _stSoil = smoothstep(0.66, 0.90, vnoise(_stRot * 0.82 + 2.5)) * 0.24;
+      vec3 _stBase = diffuseColor.rgb * mix(0.74, 1.18, _stClump) * (0.76 + 0.44 * _stTuft);
+      _stBase = mix(_stBase, vec3(0.11, 0.10, 0.045), _stThatch * 0.34);
+      _stBase = mix(_stBase, vec3(0.065, 0.052, 0.032), _stSoil);
+      diffuseColor.rgb = mix(diffuseColor.rgb, _stBase, _stIsVeg) * (1.0 - 0.18 * wetAt(vWPos.xz));
+      _stBump = _stTuft * 0.80 + _stClump * 0.20;
+      _stRough = 0.88 + 0.08 * (1.0 - _stTuft);
+    } else if (_stHoriz > 0.5) {
+      vec4 kp = sampleWallPBR(_stUv * 0.36, 0.0);
+      vec2 _stG = vWPos.xz / 1.85;
+      vec2 _stF = abs(fract(_stG) - 0.5), _stW = fwidth(_stG) + 1e-4;
+      float _stLn = max(smoothstep(0.46 - _stW.x * 1.4, 0.5, _stF.x), smoothstep(0.46 - _stW.y * 1.4, 0.5, _stF.y)) * (1.0 - smoothstep(0.22, 0.52, max(_stW.x, _stW.y)));
+      float _stTile = 0.91 + 0.14 * hash12(floor(_stG));
+      float _stGr = vnoise(vWPos.xz * 2.8) * 0.55 + vnoise(vWPos.xz * 7.5) * 0.45;
+      float _stPat = 0.90 + 0.18 * vnoise(vWPos.xz * 0.16 + 4.2);
+      diffuseColor.rgb *= _stTile * _stPat * (0.86 + 0.22 * _stGr) * (0.90 + 0.14 * kp.b) * (1.0 - 0.18 * _stLn) * (1.0 - 0.24 * wetAt(vWPos.xz));
+      _stBump = kp.r * 0.45 + _stGr * 0.45 - _stLn * 0.45;
+      _stRough = 0.72 + 0.20 * kp.a + 0.06 * _stLn;
+    } else {
+      vec4 kp = sampleWallPBR(_stUv * 0.42, 0.0);
+      diffuseColor.rgb *= (0.89 + 0.18 * kp.b) * (1.0 - 0.20 * wetAt(vWPos.xz));
+      _stBump = kp.r * 0.6 + kp.g * 0.4;
+      _stRough = 0.74 + 0.18 * kp.a;
+    }`);
+  sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+    { float _stK = (_stHoriz > 0.5 && _stIsVeg > 0.15 ? 0.13 : 0.08) * (1.0 - smoothstep(0.10, 0.42, max(fwidth(_stUv.x), fwidth(_stUv.y))));
+      normal = bumpN(-vViewPosition, normal, clamp(vec2(dFdx(_stBump), dFdy(_stBump)), vec2(-0.28), vec2(0.28)) * _stK * 14.0, faceDirection); }`);
+  sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+    roughnessFactor = mix(_stRough, mix(0.20, 0.64, _stIsVeg), wetAt(vWPos.xz) * 0.72);`);
+  sh.fragmentShader = rep(sh.fragmentShader, '#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+    metalnessFactor *= (1.0 - _stIsVeg);`);
+  sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb) * (0.7 * (1.0 - _stIsVeg * 0.55));'); });
 /* kaca jendela dielektrik PBR (1 shared WebGL program via uGlassGlow uniform instead of 3 duplicate programs!) */
 const glassLM = (col, glow, _key) => {
-  const m = new THREE.MeshStandardMaterial({ color: col, roughness: 0.08, metalness: 0.10, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 2.0 });
+  const m = new THREE.MeshStandardMaterial({ color: col, roughness: MINIATURE_MATERIAL_PILOT ? 0.135 : 0.08, metalness: MINIATURE_MATERIAL_PILOT ? 0 : 0.10, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 2.0 });
   m.userData.uni = { uGlassGlow: { value: new THREE.Vector3(glow[0], glow[1], glow[2]) } };
   return patch(m, 'glassLM_shared', sh => {
     hoverable(sh);
@@ -162,73 +250,158 @@ const _archSolidMergedBase = (() => {
   m.userData.hasArchPBR = true;
   m.userData.uni = { uRkEnable: { value: 0.0 } };
   return patch(m, 'archSolidMerged', sh => {
+    injectSurface(sh);
     hoverable(sh);
     sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute vec4 aArchM;\nvarying vec4 vArchM;\nvarying vec3 vAsWN;');
+    if (MINIATURE_BUILDING_GLSL) sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', `#include <common>\n${MINIATURE_BUILDING_GLSL}`);
     sh.vertexShader = rep(sh.vertexShader, '#include <beginnormal_vertex>', `#include <beginnormal_vertex>
       vec3 _asN0 = mat3(modelMatrix) * objectNormal;
       vAsWN = dot(_asN0, _asN0) > 1e-8 ? normalize(_asN0) : vec3(0.0, 1.0, 0.0);`);
     sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>\nvArchM = aArchM;');
-    sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec4 vArchM;\nvarying vec3 vAsWN;');
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', `#include <common>\nvarying vec4 vArchM;\nvarying vec3 vAsWN;${MATERIAL_METRIC_GLSL}`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
       vec3 _asWN = dot(vAsWN, vAsWN) > 1e-8 ? normalize(vAsWN) : vec3(0.0, 1.0, 0.0);
       float _asRoof = smoothstep(0.65, 0.88, abs(_asWN.y));
       vec3 _asDx = dFdx(vWPos), _asDy = dFdy(vWPos);
       float _asFw = sqrt(max(dot(_asDx, _asDx), dot(_asDy, _asDy)));
-      float _asDet = 1.0 - smoothstep(0.45, 1.35, _asFw);
-      float _asMacro = 1.0 - smoothstep(0.85, 2.60, _asFw);
+      float _asDet = 1.0 - smoothstep(0.75, 2.40, _asFw);
+      float _asMacro = 1.0 - smoothstep(1.40, 4.20, _asFw);
       vec4 _asP = vec4(0.5, 0.5, 0.84, 0.5);
       float _asDrip = 0.0, _asSplash = 0.0;
-      vec2 _asUv = _asRoof > 0.5 ? vWPos.xz * vArchM.x : vec2(vWPos.x + vWPos.z, vWPos.y) * vArchM.x;
-      float _asUvRate = max(length(dFdx(_asUv)), length(dFdy(_asUv)));
+      ${MATERIAL_METRIC_PILOT ? `vec3 _asMetricN = mmSurfaceNormal(_asDx, _asDy, _asWN);
+      vec2 _asWallM = mmWallMeters(vWPos, _asMetricN);
+      vec2 _asUv = (_asRoof > 0.5 ? mmRoofMeters(vWPos, _asMetricN) : _asWallM) * vArchM.x;`
+        : `vec2 _asUv = _asRoof > 0.5 ? vWPos.xz * vArchM.x : vec2(vWPos.x + vWPos.z, vWPos.y) * vArchM.x;`}
+      float _asUvRate = max(length(dFdx(_asUv)), length(dFdy(_asUv))) * 1.75;
       if (_asDet > 0.01) {
-        _asP = mix(vec4(0.515, 0.505, 0.939, 0.616), sampleWallPBR(_asUv, 0.0), 1.0 - smoothstep(0.015, 0.060, _asUvRate));
+        _asP = mix(vec4(0.515, 0.505, 0.939, 0.616), sampleWallPBR(_asUv * 1.75, 0.0), 1.0 - smoothstep(0.085, 0.300, _asUvRate));
         if (_asRoof < 0.90) {
-          float _asDn = vnoise(vec2((vWPos.x + vWPos.z) * 0.42, vWPos.y * 0.08)) * 0.65 + vnoise(vec2((vWPos.x + vWPos.z) * 0.85, vWPos.y * 0.17)) * 0.35;
-          _asDrip = smoothstep(0.50, 0.86, _asDn) * (1.0 - _asRoof) * _asDet;
-          _asSplash = (1.0 - smoothstep(0.15, 1.75, max(vWPos.y, 0.0))) * (1.0 - _asRoof) * _asDet;
+          float _asDn = vnoise(vec2(${MATERIAL_METRIC_PILOT ? '_asWallM.x' : '(vWPos.x + vWPos.z)'} * 0.45, vWPos.y * 0.09)) * 0.62 + vnoise(vec2(${MATERIAL_METRIC_PILOT ? '_asWallM.x' : '(vWPos.x + vWPos.z)'} * 0.90, vWPos.y * 0.19)) * 0.38;
+          _asDrip = smoothstep(0.42, 0.82, _asDn) * (1.0 - _asRoof) * _asDet;
+          _asSplash = (1.0 - smoothstep(0.15, 2.35, max(vWPos.y, 0.0))) * (1.0 - _asRoof) * _asDet;
         }
       }
-      float _asGrnd = mix(0.54, 1.0, 1.0 - exp(-max(vWPos.y, 0.0) / 4.4));
+      float _asBaseY = max(vWPos.y, 0.0);
+      float _asCrevice = mix(0.58, 1.0, smoothstep(0.0, 0.52, _asBaseY));
+      float _asGrnd = mix(0.80, 1.0, 1.0 - exp(-_asBaseY / 5.4)) * _asCrevice;
+      float _asPlinthSkirt = (1.0 - smoothstep(0.08, 0.72, _asBaseY)) * (1.0 - _asRoof) * (1.0 - uCel);
+      float _asSlabAO = 1.0;
+      float _asPlazaTile = 1.0;
+      if (_asRoof > 0.5 && vWPos.y < 1.35 && uCel < 0.5) {
+        float _asGao = sampleAO2D(mapUV(vWPos));
+        float _asSlabC = 1.0 - smoothstep(0.14, 0.72, _asGao);
+        _asSlabAO = mix(1.0, 0.60, _asSlabC * (1.0 - smoothstep(0.65, 1.35, vWPos.y)));
+        /* Material-class aware landmark ground texturing (ZERO granite paver grids on turf, dirt/gravel, or asphalt yards!) */
+        float _asLum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+        bool _isTurfSlab  = (diffuseColor.g > diffuseColor.r * 1.12 && diffuseColor.g > diffuseColor.b * 1.18);
+        bool _isEarthSlab = (!_isTurfSlab && diffuseColor.r > diffuseColor.b * 1.16 && diffuseColor.g > diffuseColor.b * 1.04 && vArchM.y > 0.84);
+        bool _isAsphSlab  = (!_isTurfSlab && !_isEarthSlab && _asLum < 0.14 && abs(diffuseColor.r - diffuseColor.b) < 0.025 && vArchM.y > 0.78);
+        float _plBroad = vnoise(vWPos.xz * 0.14 + 2.1) * 0.55 + vnoise(vWPos.xz * 0.42 - 4.7) * 0.45;
+        if (_isTurfSlab) {
+          vec2 _tR1 = mat2(0.80, -0.60, 0.60, 0.80) * vWPos.xz;
+          vec2 _tR2 = mat2(0.60, 0.80, -0.80, 0.60) * vWPos.xz;
+          float _tgClump = vnoise(_tR1 * 0.20 + 3.0) * 0.55 + vnoise(_tR2 * 0.48 - 1.7) * 0.45;
+          float _tgTuft  = vnoise(_tR1 * 4.4) * 0.44 + vnoise(_tR2 * 13.5) * 0.36 + vnoise(vWPos.xz * 24.0) * 0.20;
+          float _tgThatch = smoothstep(0.48, 0.84, vnoise(vWPos.xz * 0.11 + 6.2) * 0.60 + _tgClump * 0.40);
+          float _tgSoil = (1.0 - smoothstep(0.36, 0.78, _asGao)) * smoothstep(0.38, 0.82, _tgClump) * 0.34;
+          /* Shift synthetic landmark green toward realistic chlorophyll olive + warm dry thatch + shaded root earth */
+          diffuseColor.rgb *= vec3(1.06, 0.92, 0.86);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.24, 1.08, 0.74), _tgThatch * 0.34);
+          diffuseColor.rgb = mix(diffuseColor.rgb, srgb(vec3(0.20, 0.18, 0.13)), _tgSoil);
+          _asPlazaTile = (0.80 + 0.34 * _tgClump) * mix(1.0, 0.80 + 0.40 * _tgTuft, _asDet);
+        } else if (_isEarthSlab) {
+          float _egPeb = vnoise(vWPos.xz * 3.8 + 1.3) * 0.55 + vnoise(vWPos.xz * 9.5) * 0.45;
+          float _egRut = smoothstep(0.38, 0.80, _plBroad);
+          _asPlazaTile = (0.84 + 0.26 * _plBroad) * mix(1.0, 0.84 + 0.30 * _egPeb, _asDet) * mix(1.0, 0.78, _egRut * 0.55);
+        } else if (_isAsphSlab) {
+          float _agGr = vnoise(vWPos.xz * 6.8) * 0.60 + vnoise(vWPos.xz * 2.4 + 4.1) * 0.40;
+          float _agWear = smoothstep(0.36, 0.80, _plBroad);
+          _asPlazaTile = (0.88 + 0.20 * _plBroad) * mix(1.0, 0.88 + 0.22 * _agGr, _asDet) * mix(1.0, 0.84, _agWear * 0.50);
+        } else {
+          /* Fine 0.50 m Jakarta andesite/granite running-bond pavers + dirty grout + rain/foot-traffic stains + stone speckle */
+          float _plSz = 0.50;
+          float _plRow = floor(vWPos.z / _plSz);
+          vec2 _plUv = vec2(vWPos.x / _plSz + 0.5 * mod(_plRow, 2.0), vWPos.z / _plSz);
+          vec2 _plCell = fract(_plUv);
+          float _plJ = min(min(_plCell.x, 1.0 - _plCell.x), min(_plCell.y, 1.0 - _plCell.y));
+          float _plStain = smoothstep(0.42, 0.84, _plBroad);
+          float _plGrain = 0.91 + 0.16 * vnoise(vWPos.xz * 12.5);
+          float _plTileVar = 0.91 + 0.16 * hash12(floor(_plUv));
+          float _plGro = 1.0 - (0.11 + 0.09 * _plStain) * (1.0 - smoothstep(0.0, 0.024 + _asFw / _plSz, _plJ)) * _asDet;
+          _asPlazaTile = _plTileVar * _plGrain * mix(1.0, 0.76, _plStain * 0.65) * _plGro;
+        }
+      }
       float _asBev = uZoom > 0.55 ? archBevelMask(_asWN, uZoom) : 0.0;
       vec4 _asWl = (uRainOn >= 0.005 || uWet >= 0.005 || uOvercast >= 0.50) ? sampleWeatherLUT(vWPos.xz) : vec4(0.0);
       float _asWet = (uRainOn < 0.005 && uWet < 0.005 && uOvercast < 0.50) ? 0.0 : (uWeatherLUTOn > 0.5 ? _asWl.g : wetAt(vWPos.xz));
       float _asMetal = clamp((fract(vArchM.w * 0.5) * 2.0 - 0.05) / 0.90, 0.0, 1.0);
       float _asFlood = floor(vArchM.w * 0.5) * 0.01;
+      #ifdef JAKSIM_SURFACE_REALISM
+      _asFlood=mod(floor(vArchM.w*.5),256.)*.01;
+      #endif
       float _asSl = length(_asWN.xz);
       float _asPitch = smoothstep(0.20, 0.34, _asWN.y) * (1.0 - smoothstep(0.992, 0.998, _asWN.y)) * smoothstep(0.06, 0.11, _asSl) * (1.0 - step(0.45, _asMetal));
       float _asWarmClay = step(diffuseColor.b * 1.38, diffuseColor.r) * step(diffuseColor.g * 1.18, diffuseColor.r);
       float _asFlatClay = step(0.992, _asWN.y) * step(3.5, vWPos.y) * (1.0 - step(0.45, _asMetal)) * _asWarmClay;
       float _asFlatDeck = step(0.992, _asWN.y) * step(3.5, vWPos.y) * (1.0 - step(0.45, _asMetal)) * (1.0 - _asWarmClay);
       float _asMaxC = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
-      vec2 _asRUv = _asFlatClay > 0.5 ? vWPos.xz * 0.34 : vWPos.xz * 0.13;
+      vec2 _asRUv = _asFlatClay > 0.5 ? vWPos.xz * 0.50 : vWPos.xz * 0.22;
       float _asRCell = _asFlatClay > 0.5 ? 0.0 : 3.0;
       if (_asPitch > 0.01) {
         vec2 _asDn2 = _asWN.xz / max(_asSl, 1e-4);
         vec2 _asEv2 = vec2(-_asDn2.y, _asDn2.x);
         vec3 _asDn3 = normalize(vec3(_asDn2.x * _asWN.y, -_asSl, _asDn2.y * _asWN.y));
-        _asRUv = vec2(dot(vWPos, vec3(_asEv2.x, 0.0, _asEv2.y)), dot(vWPos, _asDn3)) * 0.34;
+        _asRUv = ${MATERIAL_METRIC_PILOT ? 'mmRoofMeters(vWPos, _asMetricN)' : 'vec2(dot(vWPos, vec3(_asEv2.x, 0.0, _asEv2.y)), dot(vWPos, _asDn3))'} * 0.50;
         _asRCell = diffuseColor.r > diffuseColor.b * 1.15 ? 0.0 : 1.0;
       }
       float _asRRate = max(length(dFdx(_asRUv)), length(dFdy(_asRUv)));
       float _asRW = max(_asPitch, max(_asFlatClay, _asFlatDeck));
-      if (_asRW > 0.01 && _asDet > 0.01) {
+      if (_asRW > 0.01 && _asMacro > 0.01) {
         vec4 _asRMean = _asRCell < 0.5 ? vec4(0.501, 0.500, 0.832, 0.655)
           : (_asRCell < 1.5 ? vec4(0.509, 0.501, 0.896, 0.524) : vec4(0.499, 0.500, 0.921, 0.721));
-        vec4 _asRP = mix(_asRMean, sampleTilePBR(_asRUv, _asRCell), 1.0 - smoothstep(0.013, 0.052, _asRRate));
+        vec4 _asRP = mix(_asRMean, sampleTilePBR(_asRUv * 1.25, _asRCell), 1.0 - smoothstep(0.18, 0.62, _asRRate));
+        /* Analytical Nyquist-safe clay/metal roof courses + firing patina on pitched landmark roofs (eliminates flat red plastic school/church/mosque roofs!) */
+        float _asTileFade = 1.0 - smoothstep(0.18, 0.62, _asRRate);
+        float _asCourse = (1.0 - smoothstep(0.0, 0.24, abs(fract(_asRUv.y * 2.90) - 0.5))) * _asTileFade;
+        float _asPan = (1.0 - smoothstep(0.0, 0.18, abs(fract(_asRUv.x * 3.10 + 0.5 * floor(_asRUv.y * 2.90)) - 0.5))) * _asTileFade;
+        float _asMottle = 0.90 + 0.18 * vnoise(vWPos.xz * 0.24 + 2.7) * (0.70 + 0.30 * vnoise(vWPos.xz * 0.95));
+        float _asTileRow = (_asPitch > 0.01 || _asFlatClay > 0.5)
+          ? (_asMottle * (1.0 - 0.16 * _asCourse - 0.08 * _asPan))
+          : 1.0;
+        _asRP.r = clamp(_asRP.r - (0.16 * _asCourse + 0.07 * _asPan) * max(_asPitch, _asFlatClay), 0.02, 0.98);
         _asP = mix(_asP, _asRP, _asRW);
-        float _asDeckMod = _asFlatDeck > 0.5 ? mix(1.0, archFlatDeckMod(vWPos.xz, _asFw, _asDet), _asMaxC > 0.72 ? 0.55 : 1.0) : 1.0;
-        diffuseColor.rgb *= mix(1.0, (0.72 + 0.30 * archPbrAO(_asRP)) * _asDeckMod, _asRW * _asDet);
+        float _asDeckMod = _asFlatDeck > 0.5 ? archFlatDeckMod(vWPos.xz, _asFw, _asDet) : 1.0;
+        diffuseColor.rgb *= mix(1.0, (0.68 + 0.32 * archPbrAO(_asRP)) * _asTileRow * _asDeckMod, _asRW * _asMacro);
       }
       vec2 _asBUv = _asRoof > 0.5 ? vWPos.xz : vec2(vWPos.x + vWPos.z, vWPos.y);
-      float _asVarK = (_asMetal < 0.45 ? _asMacro : 0.0) * (_asMaxC > 0.72 ? 0.42 : 0.92);
+      float _asVarK = (_asMetal < 0.45 ? _asMacro : 0.0) * (_asMaxC > 0.72 ? 0.68 : 1.0);
       diffuseColor.rgb = archWallToneVar(diffuseColor.rgb, _asBUv, vWPos.xz, _asVarK);
-      diffuseColor.rgb *= mix(1.0, 0.60 + 0.40 * archPbrAO(_asP), _asDet * (1.0 - _asRW * 0.85)) * mix(_asGrnd, 1.0, _asRoof) * (1.0 - 0.24 * _asDrip - 0.22 * _asSplash) * (1.0 - vArchM.y * _asWet);
-      diffuseColor.rgb *= (1.0 + 0.068 * _asBev * (1.0 - uCel));`);
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.70, 0.68, 0.64), _asPlinthSkirt * 0.38);
+      diffuseColor.rgb *= mix(1.0, 0.76 + 0.24 * archPbrAO(_asP), _asDet * (1.0 - _asRW * 0.85)) * mix(_asGrnd, _asSlabAO * _asPlazaTile, _asRoof) * (1.0 - 0.10 * _asDrip - 0.14 * _asSplash) * (1.0 - vArchM.y * _asWet);
+      diffuseColor.rgb *= (1.0 + (0.092 + 0.055 * _asPitch) * _asBev * (1.0 - uCel));
+      if (_asPitch > 0.15 && uCel < 0.5) {
+        /* Crisp silhouette separation on pitched hip/limasan roofs: subtle upward crest catchlight + ridge readability */
+        float _asCrest = smoothstep(0.60, 0.94, _asWN.y);
+        diffuseColor.rgb *= mix(1.0, 0.96 + 0.12 * _asCrest, _asPitch);
+      }
+      #ifdef JAKSIM_SURFACE_REALISM
+      float _srArkRel=0.0, _srArkR=_asP.a, _srKey=jsSurfaceKey(vWPos,_asWN);
+      if (_asMetal < .36 && _asRoof < .18 && vArchM.z > .54) {
+        float _srKind=vArchM.z > .79 ? 0. : 3.;
+        jsSurfaceWall(jsSurfaceWallUv(vWPos,_asWN),_srKey,_srKind,_asFw,
+          0.,_asP,1.-uCel,diffuseColor.rgb,_srArkRel,_srArkR);
+      } else if (vArchM.w>=512. && _asPitch>.5 && _asMetal<.36) {
+        // Positive source part role only. A flat or warm-coloured slab is NOT proof of tile.
+        jsSurfaceRoof(_asRUv*2.,_srKey,_asFw,_asP,true,diffuseColor.rgb,_srArkRel,_srArkR);
+      }
+      _asP.r=clamp(_asP.r+_srArkRel,.02,.98); _asP.a=_srArkR;
+      #endif`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      { float _asBk = 0.034 * _asDet * smoothstep(0.95, 2.05, uZoom) * (1.0 - uCel * 0.90);
+      { float _asBk = 0.028 * _asDet * smoothstep(0.95, 2.05, uZoom) * (1.0 - uCel * 0.90);
         float _asBumpAA = 1.0 - smoothstep(0.07, 0.24, _asFw);
-        float _asWallBk = 0.095 * _asDet * _asBumpAA * smoothstep(0.52, 1.25, uZoom) * (1.0 - uCel * 0.88);
-        float _asRBk = mix(_asWallBk, 0.132 * _asDet * _asBumpAA * smoothstep(0.55, 1.35, uZoom) * (1.0 - uCel * 0.88), _asRW);
+        float _asRoofBumpAA = 1.0 - smoothstep(0.16, 0.54, _asFw);
+        float _asWallBk = 0.074 * _asDet * _asBumpAA * smoothstep(0.52, 1.25, uZoom) * (1.0 - uCel * 0.88);
+        float _asRBk = mix(_asWallBk, 0.118 * _asDet * _asRoofBumpAA * smoothstep(0.45, 1.20, uZoom) * (1.0 - uCel * 0.88), _asRW);
         if (_asRBk > 0.002) {
           float _asBH = _asRW > 0.05 ? _asP.r : (_asP.r * 0.56 + _asP.g * 0.44);
           vec2 _asdB = clamp(vec2(dFdx(_asBH), dFdy(_asBH)), vec2(-0.16), vec2(0.16));
@@ -236,13 +409,23 @@ const _archSolidMergedBase = (() => {
         } }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       float _farAS = 1.0 - smoothstep(0.35, 1.05, uZoom);
-      float _asDryR = clamp(vArchM.z + (archPbrRough(_asP) - 0.5) * 0.42 * _asDet + _asSplash * 0.14 - _asBev * 0.06, 0.18, 0.96);
+      float _asDryR = clamp(vArchM.z + (archPbrRough(_asP) - 0.5) * 0.42 * _asDet + _asSplash * 0.14 + _asPlinthSkirt * 0.08 - _asBev * 0.09, 0.16, 0.96);
       float _asRain = uRainOn < 0.005 ? 0.0 : (uWeatherLUTOn > 0.5 ? _asWl.b * 2.0 : rainAt(vWPos.xz));
       roughnessFactor = mix(_asDryR, min(_asDryR, mix(0.28, 0.34, _asRain)), _asWet * 0.72);
       roughnessFactor = mix(roughnessFactor, max(roughnessFactor, mix(0.24, 0.36, 1.0 - _asMetal)), _farAS * 0.65);`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-      metalnessFactor = _asMetal;`);
+      // Keep _asMetal encoding unchanged for existing roof/finish semantic masks.
+      // Legacy authored profiles do not carry chip coverage; only strongly metallic specs retain conduction.
+      #ifdef JAKSIM_MINIATURE_MATERIAL_PILOT
+      metalnessFactor = miniBareConductor * smoothstep(0.54, 0.90, _asMetal);
+      #else
+      metalnessFactor = _asMetal;
+      #endif`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
+      if (_asPitch > 0.15 && uCel < 0.5) {
+        /* Soft sky-hemisphere indirect bounce on shaded pitched roof slopes so terracotta tiles & hip ribs never crush to flat black */
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * mix(uSkyHorCol, uSkyZenCol, 0.45) * (0.14 * _asPitch * (1.0 - uNight * 0.75));
+      }
       { float _albL = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.04);
         float _litS = smoothstep(0.02, 0.20, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albL) * _stylSh * _sunTrans;
         if (_litS > 0.01 && uCel < 0.99) {
@@ -267,11 +450,14 @@ const _archSolidMergedBase = (() => {
             float _mGain = (0.75 + 2.85 * _asMetal) * max(_asSmooth, _asMetal * 0.55);
             _asGlint = (pow(_ndH, _eAS) * _gAS * _mGain * (0.45 + 0.55 * _zAS) + pow(_ndH, 22.0) * 0.42 * (_asSmooth + _asMetal * 0.55) * (0.58 + 0.42 * _zAS)) * _sunFace * _litS * (1.0 - uMoonK * 0.60);
           }
-          float _sheenAS = _ndH9 * (0.06 + 0.08 * _fresAS) * _sunFace * _litS * (0.58 + 0.42 * _zAS) * (1.0 - uMoonK * 0.65) * _vdAS;
+          float _sheenAS = _ndH9 * (0.06 + 0.08 * _fresAS) * _sunFace * _litS * (0.58 + 0.42 * _zAS) * (1.0 - uMoonK * 0.65) * _vdAS * (1.0 - _asRW * 0.82);
           vec3 _keyRimC = mix(uSunCol * 1.92, uSunCol * 1.25 + uSkyHorCol * 0.14, uMoonK);
-          vec3 _spAddAS = _keyRimC * (_asGlint + _sheenAS + _rim * (0.12 + 0.22 * _asSmooth + 0.18 * _asWet) * (0.54 + 0.46 * _zAS) * _vdAS) * (1.0 - uCel);
+          vec3 _spAddAS = _keyRimC * (_asGlint + _sheenAS + _rim * (0.12 + 0.22 * _asSmooth + 0.18 * _asWet) * (0.54 + 0.46 * _zAS) * _vdAS * (1.0 - _asRW * 0.82)) * (1.0 - uCel);
+          #ifndef JAKSIM_MINIATURE_MATERIAL_PILOT
           reflectedLight.directSpecular += _spAddAS / (vec3(1.0) + _spAddAS * 0.12);
-        } }`);
+          #endif
+        }
+        if (_asRW > 0.05) reflectedLight.indirectDiffuse *= mix(0.68, 1.0, archPbrAO(_asP)); }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       float _darkFlood = max(uNight, uStormDark * 0.85);
       if (_darkFlood > 0.01 && _asFlood > 0.01) totalEmissiveRadiance += _darkFlood * _asFlood * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);`);
@@ -325,6 +511,7 @@ const _archGlassMergedBase = (() => {
         vBldgOcc = vec4(0.0);
       }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec4 vGlassM;\nvarying vec3 vArchWN;\nflat varying vec4 vBldgOcc;');
+    if (MINIATURE_BUILDING_GLSL) sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', `#include <common>\n${MINIATURE_BUILDING_GLSL}`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
       vec3 _aWN = normalize(vArchWN);
       float _isRoofG = smoothstep(0.65, 0.88, abs(_aWN.y));
@@ -372,11 +559,19 @@ const _archGlassMergedBase = (() => {
       float _paneR = mix(0.055, 0.11, mix(0.5, _pH2, _mullFade));
       roughnessFactor = mix(_paneR, 0.42, _gFrame);
       roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.34), _farAG * 0.72);
-      roughnessFactor = mix(roughnessFactor, 0.04, _agWet * 0.72 * (1.0 - _farAG * 0.35));`);
+      roughnessFactor = mix(roughnessFactor, 0.04, _agWet * 0.72 * (1.0 - _farAG * 0.35));
+      #ifdef JAKSIM_MINIATURE_MATERIAL_PILOT
+      roughnessFactor = mix(miniPilotPaneRoughness(_agWet, uPpm), 0.43, _gFrame);
+      #endif`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-      metalnessFactor = mix(0.10, 0.58, _gFrame);`);
+      // Default mullions on merged glazing represent coated frames, not bare polished metal.
+      #ifdef JAKSIM_MINIATURE_MATERIAL_PILOT
+      metalnessFactor = 0.0;
+      #else
+      metalnessFactor = mix(0.10, 0.58, _gFrame);
+      #endif`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <lights_fragment_maps>', `#include <lights_fragment_maps>
-      #if defined( RE_IndirectSpecular )
+      #if defined( RE_IndirectSpecular ) && !defined( JAKSIM_MINIATURE_MATERIAL_PILOT )
       { float _ndvAG = clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);
         float _fresAG = 0.12 + 0.88 * pow(1.0 - _ndvAG, 3.0);
         float _skyVisAG = mix(0.42 + 0.58 * textureLod(uHeightTex, mapUV(vWPos), 0.0).b, 1.0, smoothstep(14.0, 56.0, vWPos.y));
@@ -387,6 +582,11 @@ const _archGlassMergedBase = (() => {
         radiance *= clamp(1.0 + _boostAG, 1.0, 2.20); }
       #endif`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
+      #ifdef JAKSIM_MINIATURE_MATERIAL_PILOT
+      reflectedLight.indirectSpecular += miniPilotPaneSky(1.0 - _gFrame, normalize(normal),
+        isOrthographic ? vec3(0., 0., 1.) : normalize(vViewPosition),
+        mix(uSkyHorCol, uSkyZenCol, 0.44), mix(1.0, 0.60, uOvercast) * (1.0 - uCel * 0.8), uNight);
+      #else
       { vec3 _V = normalize(vViewPosition), _N = normalize(normal), _Lv = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
         float _ndV = clamp(dot(_N, _V), 0.0, 1.0), _1vG = 1.0 - _ndV;
         float _fresS = _1vG * _1vG * sqrt(_1vG);
@@ -411,7 +611,8 @@ const _archGlassMergedBase = (() => {
         vec3 _viewDirAG = isOrthographic ? uCamBack : normalize(cameraPosition - vWPos);
         float _skyRampAG = clamp(reflect(-_viewDirAG, _aWN).y * 0.5 + 0.35, 0.0, 1.0);
         vec3 _skyTint = mix(uSkyHorCol, uSkyZenCol, _skyRampAG) * mix(1.0, 0.36, clamp(_ovAG, 0.0, 1.0)) * (1.0 - _ovAG * 0.48);
-        reflectedLight.indirectSpecular += _skyTint * _fresS * (1.0 - _gFrame) * (0.12 + 0.08 * _agWet) * (0.72 + 0.28 * _zoomS) * (1.0 - uCel * 0.8); }`);
+        reflectedLight.indirectSpecular += _skyTint * _fresS * (1.0 - _gFrame) * (0.12 + 0.08 * _agWet) * (0.72 + 0.28 * _zoomS) * (1.0 - uCel * 0.8); }
+      #endif`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       float _gNightLit = abs(vGlassM.w);
       if (_gNightLit > 0.01 && (uNight > 0.01 || uStormDark > 0.05 || _paneFade > 0.02 || _mullFade > 0.02)) {
@@ -442,10 +643,11 @@ const _archGlassMergedBase = (() => {
         float _stGlassA = smoothstep(0.12 + hash11(_bSeedA * 4.41) * 0.34 + _flHA * 0.16, 0.34 + hash11(_bSeedA * 4.41) * 0.34 + _flHA * 0.16, uStormDark) * 0.90;
         float _mStagA = max(smoothstep(_mOnA + _flHA * 0.65, _mOnA + _flHA * 0.65 + 0.12, _hhA) * (1.0 - smoothstep(_mOffA + _flHA * 2.8, _mOffA + _flHA * 2.8 + 0.25, _hhA)), _stGlassA);
         float _mDuskA = max(max(uNight, _stGlassA), smoothstep(17.12, 17.90, _hhA) * (1.0 - smoothstep(29.70, 30.15, _hhA)));
-        float _occMask = smoothstep(0.46, 0.64, _rmOcc) * (0.24 + 0.76 * smoothstep(0.30, 0.74, _flHA));
-        vec3 _macTint = mix(vec3(0.76, 0.88, 1.0), _gTint, step(0.42, hash12(vec2(_mColX * 1.7, _mRowY * 2.3) + _bSeedA)));
-        float _occGainA = smoothstep(0.0, 0.05, vBldgOcc.r) * min(1.38, 0.14 + 1.48 * vBldgOcc.r) * bldgOccAlive(vBldgOcc);
-        vec3 _intMac = _macTint * (0.42 + 0.68 * _rmOcc) * _occMask * _spandrelM * _bayGapM * _mStagA * _mDuskA * 0.88 * _occGainA;
+        float _occMask = smoothstep(0.38, 0.58, _rmOcc) * (0.36 + 0.64 * smoothstep(0.24, 0.70, _flHA));
+        vec3 _macTint = mix(vec3(0.80, 0.90, 1.0), _gTint, step(0.40, hash12(vec2(_mColX * 1.7, _mRowY * 2.3) + _bSeedA)));
+        float _occGainA = mix(0.46, 1.68, smoothstep(0.0, 0.85, vBldgOcc.r)) * bldgOccAlive(vBldgOcc);
+        float _lobbyBoostA = 1.0 + 0.42 * (1.0 - smoothstep(6.0, 12.0, vWPos.y));
+        vec3 _intMac = _macTint * (0.52 + 0.72 * _rmOcc) * _occMask * _spandrelM * _bayGapM * _mStagA * _mDuskA * 1.65 * _occGainA * _lobbyBoostA;
         vec3 _intFinal = mix(_intMac, _int3D, _mullFade);
         float _ndvT = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
         float _darkAG = max(uNight, uStormDark);
@@ -530,11 +732,14 @@ const _geoAuditOn = typeof location !== 'undefined' && /[?&]geoAudit=1\b/i.test(
 if (!ctx._geoAudit) ctx._geoAudit = createGeoAuditSession({ enabled: _geoAuditOn, exclusions: ctx.CUSTOM_STERILE_RECTS || [] });
 if (!ctx._surfaceOwnership) ctx._surfaceOwnership = ctx._geoAudit.surfaceIndex;
 const LMK_DETAIL = [];
+const faceStream = createFaceStream(ctx);
+const inputs = createLandmarkInputs();
 const LMK = { bins: new Map(), lat: [],
   put(mat, g, fid, auditMeta) {
     if (mat?.userData?._signMeta && ctx.signAtlas?.tryEnqueueLMK?.(mat, g, undefined, fid)) return;
     if (mat?.userData?._ensureStandaloneTex) mat.userData._ensureStandaloneTex();
-    g = g.index ? g.toNonIndexed() : g;
+    const uvMask = sampledUVMask(mat);
+    g = inputs.expand(g, uvMask);
     const _pArr = g.attributes?.position?.array;
     if (!_pArr || !_pArr.length) return;
     let _mnX = Infinity, _mnY = Infinity, _mnZ = Infinity, _mxX = -Infinity, _mxY = -Infinity, _mxZ = -Infinity;
@@ -549,6 +754,14 @@ const LMK = { bins: new Map(), lat: [],
     if (_pLen < _pArr.length) {
       for (let _i = _pLen; _i < _pArr.length; _i++) if (!Number.isFinite(_pArr[_i])) { g.dispose(); return; }
     }
+    // The ownership pass already scanned these vertices. Face compaction
+    // recomputes bounds only for parts whose triangles actually changed.
+    const position = g.attributes.position;
+    if (position.itemSize === 3 && !position.normalized && !position.isFloat16BufferAttribute && !g.morphAttributes.position) {
+      const bounds = g.boundingBox ??= new THREE.Box3();
+      bounds.min.set(_mnX, _mnY, _mnZ);
+      bounds.max.set(_mxX, _mxY, _mxZ);
+    } else g.computeBoundingBox();
     if (ctx?.WORLD_ANCHORS && auditMeta?.noSpatial !== true && auditMeta?.spatial !== false && !mat?.polygonOffset && !mat?.transparent) {
       const _sRole = auditMeta?.role || '';
       const _sDx = _mxX - _mnX, _sDy = _mxY - _mnY, _sDz = _mxZ - _mnZ;
@@ -589,7 +802,6 @@ const LMK = { bins: new Map(), lat: [],
         }
       }
     }
-    const uvMask = sampledUVMask(mat);
     for (const k of Object.keys(g.attributes)) {
       if (k === 'position' || k === 'normal' || (mat.vertexColors && k === 'color')) continue;
       if (uvMask && UV_NAMES.includes(k) && (uvMask & (1 << UV_NAMES.indexOf(k)))) continue;
@@ -597,13 +809,14 @@ const LMK = { bins: new Map(), lat: [],
     }
     // Mixed authored/missing UVs still share one merge layout; missing UVs sample (0,0).
     for (let i = 0; uvMask && i < UV_NAMES.length; i++) if ((uvMask & (1 << i)) && !g.attributes[UV_NAMES[i]]) {
-      g.setAttribute(UV_NAMES[i], new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      g.setAttribute(UV_NAMES[i], new THREE.BufferAttribute(inputs.uvs(g.attributes.position.count * 2), 2));
     }
-    if (mat.vertexColors && !g.attributes.color) { const n = g.attributes.position.count, c = new Uint8Array(n * 3).fill(255); g.setAttribute('color', new THREE.BufferAttribute(c, 3, true)); }
+    if (mat.vertexColors && !g.attributes.color) { const n = g.attributes.position.count, c = inputs.colors(n * 3).fill(255); g.setAttribute('color', new THREE.BufferAttribute(c, 3, true)); }
     if (!g.attributes.normal) g.computeVertexNormals();
-    quantizeMobileGeometry(g, { dropMeta: true });
+    quantizeMobileGeometry(g, inputs.quantize);
     g.userData.fid = fid; if (g.attributes.aMeta) g.deleteAttribute('aMeta');
     g.userData._semRole = inferSemanticRoleRank(mat, auditMeta);
+    if (SURFACE_REALISM && /^(tile-hip|tile-roof|clay-tile-roof|terracotta-roof)$/.test(auditMeta?.role || '')) g.userData._surfaceTile=true;
     if (auditMeta?.keepMacro) g.userData.keepMacro = true;
     if (ctx._geoAudit?.enabled) {
       const mKey = mat?.userData?.patchKey || mat?.name || '';
@@ -634,7 +847,7 @@ const LMK = { bins: new Map(), lat: [],
       });
     }
     if (mat === latticeM) { LATTICE.push(g); return; } if (!this.bins.has(mat)) this.bins.set(mat, []); this.bins.get(mat).push(g); },
-  putC(mat, g, fid, hex) { g = g.index ? g.toNonIndexed() : g; const col = new THREE.Color(hex), n = g.attributes.position.count, arr = new Uint8Array(n * 3);
+  putC(mat, g, fid, hex) { g = g.index ? g.toNonIndexed() : g; const col = new THREE.Color(hex), n = g.attributes.position.count, arr = inputs.colors(n * 3);
     const r8 = Math.min(255, Math.max(0, Math.round(col.r * 255))), g8 = Math.min(255, Math.max(0, Math.round(col.g * 255))), b8 = Math.min(255, Math.max(0, Math.round(col.b * 255)));
     for (let i = 0; i < n; i++) { arr[i * 3] = r8; arr[i * 3 + 1] = g8; arr[i * 3 + 2] = b8; } g.setAttribute('color', new THREE.BufferAttribute(arr, 3, true)); this.put(mat, g, fid); },
   /* [ZERO-PISTON ANTI-FLICKER RANGKA HANDOFF (LMK_RANGKA)]:
@@ -646,17 +859,10 @@ const LMK = { bins: new Map(), lat: [],
   flush() {
     for (const _ of this._flushGen(false)) { /* synchronous Stage-0 flush */ }
   },
-  async flushAsync(yieldFn, budgetMs = 4.5) {
-    let t0 = performance.now();
-    for (const _ of this._flushGen(true)) {
-      if (yieldFn && performance.now() - t0 >= budgetMs) {
-        await yieldFn();
-        t0 = performance.now();
-      }
-    }
+  flushAsync(yieldFn, budgetMs = 4.5) {
+    return runFlush(this._flushGen(true), yieldFn, budgetMs);
   },
   *_flushGen(allowYield = false) {
-    const _rangkaDepthMat = _rangkaDepthMatShared;
     const _cloneRangkaMat = (mat) => {
       if (mat._rangkaMat) return mat._rangkaMat;
       const rm = mat.clone();
@@ -709,44 +915,39 @@ const LMK = { bins: new Map(), lat: [],
     /* Pre-pass 0 (Build-Time Geometry Cleaner): strip hidden internal touching caps, intra-part duplicates & semantic coplanar duplicates across BOTH fid>=0 buildings AND fid<0 streetscape/corridors BEFORE merging! */
     {
       const byFid = new Map();
+      let grouped = 0;
       for (const [mat, arr] of this.bins) {
         const isTrans = !!mat.transparent;
         if (isTrans) continue;
         for (let i = 0; i < arr.length; i++) {
           const g = arr[i];
+          if (g.index || !g.attributes.position) continue;
+          if (allowYield && (++grouped & 511) === 0) yield;
           const fid = g.userData?.fid ?? -1;
           let gKey;
           if (fid >= 0) {
-            gKey = `f_${fid}`;
+            gKey = fid;
           } else {
-            if (!g.boundingBox) g.computeBoundingBox();
             const bb = g.boundingBox;
             if (!bb || bb.isEmpty()) continue;
             gKey = `c_${Math.floor(((bb.min.x + bb.max.x) * 0.5) / 32)},${Math.floor(((bb.min.z + bb.max.z) * 0.5) / 32)}`;
           }
           let grp = byFid.get(gKey);
           if (!grp) { grp = []; byFid.set(gKey, grp); }
-          grp.push({ geo: g, roleRank: g.userData?._semRole ?? 3, fid, isTransparent: false });
+          grp.push({ geo: g, roleRank: g.userData?._semRole ?? 3 });
         }
       }
-      let totalTrisRemoved = 0;
-      for (const grp of byFid.values()) {
-        if (allowYield) yield;
-        const dSt = cleanCoplanarAndInternalFaces(grp);
-        totalTrisRemoved += dSt.trisRemoved;
-        if (typeof window !== 'undefined') {
-          const acc = window.__lmkDedupStats || (window.__lmkDedupStats = { buildings: 0, internalCulled: 0, coplanarCulled: 0, selfDupCulled: 0, trisRemoved: 0 });
-          acc.buildings += dSt.buildings;
-          acc.internalCulled += dSt.internalCulled;
-          acc.coplanarCulled += dSt.coplanarCulled;
-          acc.selfDupCulled = (acc.selfDupCulled || 0) + (dSt.selfDupCulled || 0);
-          acc.trisRemoved += dSt.trisRemoved;
-        }
+      const removed = yield* (allowYield ? faceStream.clean(byFid) : cleanFaceGroups(byFid.values(), false));
+      byFid.clear();
+      if (typeof window !== 'undefined') {
+        const acc = window.__lmkDedupStats ||= { worker: faceStream.stats };
+        for (const key of Object.keys(removed)) acc[key] = (acc[key] || 0) + removed[key];
       }
-      if (totalTrisRemoved > 0) {
+      if (removed.trisRemoved > 0) {
         for (const [mat, arr] of this.bins) {
           let wi = 0;
           for (let i = 0; i < arr.length; i++) {
+            if (allowYield && i && (i & 1023) === 0) yield;
             const g = arr[i];
             if (g.attributes?.position?.count >= 3) arr[wi++] = g;
             else g.dispose();
@@ -764,7 +965,7 @@ const LMK = { bins: new Map(), lat: [],
     for (const [, arr] of this.bins) {
       for (const g of arr) {
         if (allowYield && ((++_preCnt & 255) === 0)) yield;
-        g.computeBoundingBox();
+        if (!g.boundingBox) g.computeBoundingBox();
         const bb = g.boundingBox;
         const cx = (bb.min.x + bb.max.x) * 0.5, cz = (bb.min.z + bb.max.z) * 0.5;
         const dx = bb.max.x - bb.min.x, dy = bb.max.y - bb.min.y, dz = bb.max.z - bb.min.z;
@@ -789,7 +990,7 @@ const LMK = { bins: new Map(), lat: [],
       }
     }
 
-    const _measureThin = (g, bb, dx, dy, dz, skInfo, isEmi = false) => {
+    const _measureThin = (g, bb, dx, dy, dz, skInfo, isEmi = false, fid = -1) => {
       const pos = g.attributes.position;
       if (!pos || pos.count < 3) return null;
       const arr = pos.array, n = pos.count;
@@ -829,15 +1030,34 @@ const LMK = { bins: new Map(), lat: [],
         return { w: Math.min(minXZ, dy), isRingBand: false, isMicro: false, isWaffle: false };
       }
       /* 3) Closed-ring horizontal facade band (APL 0.24m, Central Park 0.55m, Borobudur 1.05m, Mediterania 1.45m, Tomang/Cideng).
-            Require minXZ >= 6.0m so rooftop planter rims/soil caps (2.4..3.6m) are NEVER misclassified as rangka bands! */
-      if (minXZ >= 6.0 && dy <= 1.50 && bb.min.y >= 2.8) {
+            Geometric trunk-enclosure invariant: a wide horizontal slab is ONLY a facade ring band if an actual vertical
+            building trunk (`fidTrunks`) continues >= 1.5 m above it with >= 72% matching XZ footprint.
+            This guarantees 100% of flat roof slabs, sunken roof decks, and podium decks stay permanently in macroCells (minZ=0)
+            and NEVER vanish on zoom-out (e.g., Kantor Pos Besar w28705625)! */
+      if (minXZ >= 6.0 && dy <= 1.50 && bb.min.y >= 2.8 && fid >= 0) {
         if ((skInfo && skInfo.cnt >= 3 && bb.max.y < skInfo.maxTopY - 0.35) || (dy <= 0.36 && bb.min.y >= 6.0 && skInfo && bb.max.y < skInfo.maxTopY - 0.5)) {
-          return { w: dy, isRingBand: true, isMicro: false, isWaffle: false };
+          const tList = fidTrunks.get(fid);
+          let hasEnclosingTrunk = false;
+          if (tList) {
+            const scx = (bb.min.x + bb.max.x) * 0.5, scz = (bb.min.z + bb.max.z) * 0.5;
+            const maxSpan = Math.max(dx, dz);
+            for (let ti = 0; ti < tList.length; ti++) {
+              const T = tList[ti];
+              if (T.minY <= bb.min.y + 0.5 && T.maxY >= bb.max.y + 1.5
+                  && (T.maxX - T.minX) >= dx * 0.72 && (T.maxZ - T.minZ) >= dz * 0.72
+                  && Math.hypot(T.cx - scx, T.cz - scz) <= maxSpan * 0.25) {
+                hasEnclosingTrunk = true;
+                break;
+              }
+            }
+          }
+          if (hasEnclosingTrunk) return { w: dy, isRingBand: true, isMicro: false, isWaffle: false };
         }
       }
       return null;
     };
 
+    const floats = attributePages(Float32Array), bytes = attributePages(Uint8Array);
     const _stampRkFade = (g, bb, cx, cz, dx, dy, dz, fid, info) => {
       const w = info.w, _tMul = GPU.tier ? 1 : 1.25;
       const fadePpm = (info.isMicro
@@ -846,7 +1066,7 @@ const LMK = { bins: new Map(), lat: [],
           ? 0.52
           : (w < 0.28 ? 1.22 : w < 0.65 ? 0.78 : 0.48)) * _tMul;
       const pos = g.attributes.position, n = pos.count, arr = pos.array;
-      const rk = new Float32Array(n * 4);
+      const rk = floats(n * 4);
       const cy = (bb.min.y + bb.max.y) * 0.5;
       let outX = 0, outZ = 0;
       if (!info.isRingBand && !info.isMicro && !info.isWaffle && fid >= 0) {
@@ -904,7 +1124,7 @@ const LMK = { bins: new Map(), lat: [],
     const bChan3dCells = new Map();
     const _stampVertexColor = (g, mat) => {
       const n = g.attributes.position.count;
-      const col = new Uint8Array(n * 3);
+      const col = bytes(n * 3);
       const r = mat.color.r, gr = mat.color.g, b = mat.color.b;
       const existing = mat.vertexColors ? g.attributes.color : null;
       if (existing) {
@@ -929,8 +1149,8 @@ const LMK = { bins: new Map(), lat: [],
       const sc = uP ? uP.x : 0.36, wk = uP ? uP.y : 0.24, rg = uP ? uP.z : (mat.roughness ?? 0.62);
       const flk = uP ? uP.w : 0.85;
       const met = Math.max(0, Math.min(1.0, mat.metalness ?? 0.06));
-      const pkW = (0.05 + met * 0.90) + Math.round(Math.max(0, Math.min(2.5, flk)) * 100) * 2.0;
-      const am = new Float32Array(n * 4);
+      const pkW = (g.userData._surfaceTile ? 512 : 0) + (0.05 + met * 0.90) + Math.round(Math.max(0, Math.min(2.5, flk)) * 100) * 2.0;
+      const am = floats(n * 4);
       for (let i = 0; i < n; i++) { am[i * 4] = sc; am[i * 4 + 1] = wk; am[i * 4 + 2] = rg; am[i * 4 + 3] = pkW; }
       g.setAttribute('aArchM', new THREE.BufferAttribute(am, 4));
     };
@@ -942,10 +1162,10 @@ const LMK = { bins: new Map(), lat: [],
       const nLit = uG ? uG.w : 0.95;
       const isWarm = uT && uT.x > 1.12;
       const pkW = isWarm ? -Math.abs(nLit) : Math.abs(nLit);
-      const gm = new Float32Array(n * 4);
+      const gm = floats(n * 4);
       for (let i = 0; i < n; i++) { gm[i * 4] = flH; gm[i * 4 + 1] = bayW; gm[i * 4 + 2] = envB; gm[i * 4 + 3] = pkW; }
       g.setAttribute('aGlassM', new THREE.BufferAttribute(gm, 4));
-      const gf = new Float32Array(n);
+      const gf = floats(n);
       gf.fill(typeof g.userData?.fid === 'number' && g.userData.fid >= 0 ? g.userData.fid : -1);
       g.setAttribute('aGlassFid', new THREE.BufferAttribute(gf, 1));
     };
@@ -965,8 +1185,8 @@ const LMK = { bins: new Map(), lat: [],
         cr = mat.emissive.r * ei; cg = mat.emissive.g * ei; cb = mat.emissive.b * ei;
         useDiff = 0; b0 = 1.0; g0 = 0.0; e0 = 0.0; e1 = 0.0;
       }
-      const ec = new Float32Array(n * 4);
-      const ek = new Float32Array(n * 4);
+      const ec = floats(n * 4);
+      const ek = floats(n * 4);
       for (let i = 0; i < n; i++) {
         ec[i * 4] = cr; ec[i * 4 + 1] = cg; ec[i * 4 + 2] = cb; ec[i * 4 + 3] = useDiff;
         ek[i * 4] = b0; ek[i * 4 + 1] = g0; ek[i * 4 + 2] = e0; ek[i * 4 + 3] = e1;
@@ -975,8 +1195,7 @@ const LMK = { bins: new Map(), lat: [],
       g.setAttribute('aUEmiK', new THREE.BufferAttribute(ek, 4));
     };
 
-    const DETAIL_CELL_M = 420;
-    const DETAIL_CELL_R = 340;
+    const batches = createLandmarkBatches(ctx, LMK_DETAIL, _rangkaDepthMatShared, _cloneRangkaMat, allowYield);
     let _binCnt = 0;
     for (const [mat, arr] of this.bins) {
       if (allowYield) yield;
@@ -1055,10 +1274,10 @@ const LMK = { bins: new Map(), lat: [],
         } else if (isMicro && !isExcludedMat && !mergeSet) {
           target = detailCells;
         } else if (!keepMacro && canRangka) {
+          const fid = g.userData?.fid ?? (g.attributes.aMeta ? g.attributes.aMeta.getX(0) : -1);
           const skInfo = stackStats.get(Math.round(cx / 3) + ',' + Math.round(cz / 3));
-          const info = _measureThin(g, bb, dx, dy, dz, skInfo, isEmissiveMat);
+          const info = _measureThin(g, bb, dx, dy, dz, skInfo, isEmissiveMat, fid);
           if (info !== null) {
-            const fid = g.userData?.fid ?? (g.attributes.aMeta ? g.attributes.aMeta.getX(0) : -1);
             /* Standalone grounded vertical poles/flagpoles/lamp-masts must NEVER be culled into fineCells (dropped on mobileLite!) */
             let isStandaloneMast = false;
             if (!isEmissiveMat && !info.isRingBand && !info.isWaffle && bb.min.y <= 1.25 && dy >= 2.6 && dx < 1.2 && dz < 1.2) {
@@ -1086,142 +1305,24 @@ const LMK = { bins: new Map(), lat: [],
         target.get(k).push(g);
       }
       if (mergeSet) { arr.length = 0; this.bins.delete(mat); continue; }
-      const mLite = !!ctx.CFG?.mobileLite;
-      const keepPick = false;
-      const skipFine = mLite;
-      const skipDet = !!ctx.CFG?.mobileUltra;
-      for (const [, part] of landmarkDrawGroups(macroCells, true)) {
-        if (allowYield) yield;
-        const g = mergeGeometries(part); if (!g) continue;
-        stampDamageOwners(g, part);
-        ctx.sanitizeGeometry(g);
-        quantizeMobileGeometry(g, { dropMeta: true });
-        g.computeBoundingSphere();
-        attachCpuDropOnUpload(g, keepPick);
-        const m = new THREE.Mesh(g, mat);
-        m.castShadow = m.receiveShadow = true;
-        m.matrixAutoUpdate = false; m.updateMatrix();
-        ctx.stageArchitecture?.(m); scene.add(m); PICK.push(m);
-        for (const sg of part) sg.dispose();
-        part.length = 0;
-      }
-      const flushDetail = function* (cells, cfg, dropOnly = false) {
-        for (const [k, part] of cells) {
-          if (dropOnly) { for (const sg of part) sg.dispose(); part.length = 0; continue; }
-          if (allowYield) yield;
-          const g = mergeGeometries(part); if (!g) continue;
-          stampDamageOwners(g, part);
-          ctx.sanitizeGeometry(g);
-          quantizeMobileGeometry(g, { dropMeta: true });
-          g.computeBoundingSphere();
-          attachCpuDropOnUpload(g, false);
-          const hasRkAttr = !!g.attributes.aRkFade;
-          const useMat = hasRkAttr ? _cloneRangkaMat(mat) : mat;
-          const m = new THREE.Mesh(g, useMat);
-          m.castShadow = false; m.receiveShadow = true;
-          m.visible = false;
-          m.matrixAutoUpdate = false; m.updateMatrix();
-          if (hasRkAttr) m.customDepthMaterial = _rangkaDepthMat;
-          const [ix, iz] = k.split(',').map(Number);
-          ctx.stageArchitecture?.(m); scene.add(m);
-          LMK_DETAIL.push({ m, mat: useMat, cx: (ix + 0.5) * DETAIL_CELL_M, cz: (iz + 0.5) * DETAIL_CELL_M, cellR: DETAIL_CELL_R, minZ: cfg.minZ, castZ: cfg.castZ, rangka: cfg.rangka });
-          for (const sg of part) sg.dispose();
-          part.length = 0;
-        }
-        cells.clear();
-      };
-      yield* flushDetail(detailCells, { minZ: 0.68, castZ: mLite ? 99 : 1.55, rangka: false }, skipDet);
-      yield* flushDetail(fineCells,   { minZ: 0.98, castZ: mLite ? 99 : 1.25, rangka: true }, skipFine);
-      yield* flushDetail(medCells,    { minZ: 0.62, castZ: mLite ? 99 : 0.95, rangka: true });
+      yield* batches.emit({ macro: macroCells, detail: detailCells, fine: fineCells, med: medCells }, mat, null, false);
       arr.length = 0;
       this.bins.delete(mat);
     }
-    /* Flush collapsed bucket sets (solid PBR, glass PBR, plain matte, plain metal -> 1024m/1680m macro / 420m detail) */
-    const _flushCollapsedGen = function* (bSet, baseMat, rkMat) {
-      const mLite = !!ctx.CFG?.mobileLite;
-      const keepPick = false;
-      const skipFine = mLite;
-      const skipDet = !!ctx.CFG?.mobileUltra;
-      const dense = true;
-      for (const [, part] of landmarkDrawGroups(bSet.macro, dense)) {
-        if (allowYield) yield;
-        const g = mergeGeometries(part); if (!g) continue;
-        stampDamageOwners(g, part);
-        ctx.sanitizeGeometry(g);
-        quantizeMobileGeometry(g, { dropMeta: true });
-        g.computeBoundingSphere();
-        if (g.attributes.aArchM && g.boundingSphere.radius < 1200) indexStaticTriangles(g);
-        attachCpuDropOnUpload(g, keepPick);
-        const m = new THREE.Mesh(g, baseMat);
-        m.castShadow = m.receiveShadow = true;
-        m.matrixAutoUpdate = false; m.updateMatrix();
-        ctx.stageArchitecture?.(m); scene.add(m); PICK.push(m);
-        for (const sg of part) sg.dispose();
-        part.length = 0;
-      }
-      bSet.macro.clear();
-      const _flushDetGen = function* (cells, cfg, dropOnly = false) {
-        for (const [k, part] of landmarkDrawGroups(cells, dense && !dropOnly)) {
-          if (dropOnly) { for (const sg of part) sg.dispose(); part.length = 0; continue; }
-          if (allowYield) yield;
-          const g = mergeGeometries(part); if (!g) continue;
-          stampDamageOwners(g, part);
-          ctx.sanitizeGeometry(g);
-          quantizeMobileGeometry(g, { dropMeta: true });
-          g.computeBoundingSphere();
-          if (g.attributes.aArchM && g.boundingSphere.radius < 1200) indexStaticTriangles(g);
-          attachCpuDropOnUpload(g, false);
-          const hasRkAttr = !!g.attributes.aRkFade;
-          const useMat = hasRkAttr ? rkMat : baseMat;
-          const m = new THREE.Mesh(g, useMat);
-          m.castShadow = false; m.receiveShadow = true;
-          m.visible = false;
-          m.matrixAutoUpdate = false; m.updateMatrix();
-          if (hasRkAttr) m.customDepthMaterial = _rangkaDepthMat;
-          const [ix, iz] = k.split(',').map(Number);
-          ctx.stageArchitecture?.(m); scene.add(m);
-          LMK_DETAIL.push({ m, mat: useMat, cx: (ix + 0.5) * DETAIL_CELL_M, cz: (iz + 0.5) * DETAIL_CELL_M, cellR: DETAIL_CELL_R, minZ: cfg.minZ, castZ: cfg.castZ, rangka: cfg.rangka });
-          for (const sg of part) sg.dispose();
-          part.length = 0;
-        }
-        cells.clear();
-      };
-      yield* _flushDetGen(bSet.detail, { minZ: 0.68, castZ: mLite ? 99 : 1.55, rangka: false }, skipDet);
-      yield* _flushDetGen(bSet.fine,   { minZ: 0.98, castZ: mLite ? 99 : 1.25, rangka: true }, skipFine);
-      yield* _flushDetGen(bSet.med,    { minZ: 0.62, castZ: mLite ? 99 : 0.95, rangka: true });
-    };
-    yield* _flushCollapsedGen(bSolid, _archSolidMergedBase, _archSolidMergedRk);
-    yield* _flushCollapsedGen(bSolidDS, _archSolidMergedDS, _archSolidMergedDSRk);
-    yield* _flushCollapsedGen(bGlass, _archGlassMergedBase, _archGlassMergedRk);
-    yield* _flushCollapsedGen(bPlainMatte, _plainMatteMergedBase, _cloneRangkaMat(_plainMatteMergedBase));
-    yield* _flushCollapsedGen(bPlainMetal, _plainMetalMergedBase, _cloneRangkaMat(_plainMetalMergedBase));
-    yield* _flushCollapsedGen(bPlainMatteDS, _plainMatteMergedDS, _cloneRangkaMat(_plainMatteMergedDS));
-    yield* _flushCollapsedGen(bPlainMetalDS, _plainMetalMergedDS, _cloneRangkaMat(_plainMetalMergedDS));
+    yield* batches.emit(bSolid, _archSolidMergedBase, _archSolidMergedRk);
+    yield* batches.emit(bSolidDS, _archSolidMergedDS, _archSolidMergedDSRk);
+    yield* batches.emit(bGlass, _archGlassMergedBase, _archGlassMergedRk);
+    yield* batches.emit(bPlainMatte, _plainMatteMergedBase, _cloneRangkaMat(_plainMatteMergedBase));
+    yield* batches.emit(bPlainMetal, _plainMetalMergedBase, _cloneRangkaMat(_plainMetalMergedBase));
+    yield* batches.emit(bPlainMatteDS, _plainMatteMergedDS, _cloneRangkaMat(_plainMatteMergedDS));
+    yield* batches.emit(bPlainMetalDS, _plainMetalMergedDS, _cloneRangkaMat(_plainMetalMergedDS));
     for (const [poMat, poSet] of bPlainPoMap) {
-      yield* _flushCollapsedGen(poSet, poMat, _cloneRangkaMat(poMat));
+      yield* batches.emit(poSet, poMat, _cloneRangkaMat(poMat));
     }
     bPlainPoMap.clear();
-    yield* _flushCollapsedGen(bUniEmi, _uniEmiMergedBase, _uniEmiMergedRk);
-    yield* _flushCollapsedGen(bUniEmiDS, _uniEmiMergedDS, _uniEmiMergedDSRk);
-    for (const [k, part] of bChan3dCells) {
-      if (allowYield) yield;
-      const g = mergeGeometries(part); if (!g) continue;
-      stampDamageOwners(g, part);
-      ctx.sanitizeGeometry(g);
-      quantizeMobileGeometry(g, { dropMeta: true });
-      g.computeBoundingSphere();
-      attachCpuDropOnUpload(g, false);
-      const m = new THREE.Mesh(g, _uniEmiMergedBase);
-      m.castShadow = false; m.receiveShadow = true;
-      m.visible = false;
-      m.matrixAutoUpdate = false; m.updateMatrix();
-      const [ix, iz] = k.split(',').map(Number);
-      ctx.stageArchitecture?.(m); scene.add(m);
-      LMK_DETAIL.push({ m, mat: _uniEmiMergedBase, cx: (ix + 0.5) * DETAIL_CELL_M, cz: (iz + 0.5) * DETAIL_CELL_M, cellR: DETAIL_CELL_R, minZ: 0.62, castZ: 99, rangka: false });
-      for (const sg of part) sg.dispose();
-      part.length = 0;
-    }
-    bChan3dCells.clear();
+    yield* batches.emit(bUniEmi, _uniEmiMergedBase, _uniEmiMergedRk);
+    yield* batches.emit(bUniEmiDS, _uniEmiMergedDS, _uniEmiMergedDSRk);
+    yield* batches.signs(bChan3dCells, _uniEmiMergedBase);
     window.__modKey = '';
     this.bins.clear();
   } };
@@ -1315,37 +1416,141 @@ const LK = (() => {
     const frRot = frame(o.cx, o.cz, o.a + Math.PI * 0.5);
     return hip(frRot, v0, v1, -u1, -u0, yBase, yBase + hPeak);
   };
-  /* Polygon-conforming sloped Javanese Limasan / Joglo roof lofted directly from exact ring (ZERO overhanging pyramids!) */
+  /* Polygon-conforming sloped Javanese Limasan / Joglo roof with true full-span ridge, 2-tier tropical crown on wide spans,
+     3D raised ridge cap (nok/bubungan), 3D diagonal hip ribs (jurai), & closed eave fascia board (lisplang) — ZERO flat tabletop loaves! */
   const polyLimasan = (rg, yBase, hPeak, eaveOut = 0.40, maxInset = 6.5, steps = 5) => {
     const baseR = eaveOut > 0 ? offR(rg, eaveOut) : _cleanRing(rg);
     const n = baseR.length;
-    /* Find maximum clean inset without collapsing narrowest wing via kernel `safeInset` */
+    if (n < 3) return tris([]);
+
+    /* Probe maximum true polygon inset so wide roofs NEVER collapse into giant flat horizontal tabletops! */
+    const canInset = (ring, d) => {
+      const cand = kernelSafeInset(ring, d);
+      return cand && cand.length === ring.length ? cand : null;
+    };
     let dMax = maxInset;
-    while (dMax > 0.6 && !kernelSafeInset(baseR, dMax)) dMax *= 0.72;
-    const layers = [[baseR, yBase]];
-    for (let s = 1; s <= steps; s++) {
-      const t = s / steps;
-      const rS = kernelSafeInset(baseR, dMax * t);
-      if (!rS || rS.length !== n) break;
-      /* Subtle authentic concave Javanese Limasan slope curve */
-      const yS = yBase + hPeak * Math.pow(t, 0.88);
-      layers.push([rS, yS]);
+    while (dMax > 0.6 && !canInset(baseR, dMax)) dMax *= 0.72;
+    /* For architectural pitched roofs (maxInset >= 1.2 & hPeak >= 1.2), extend inset to true full-span ridge spine! */
+    let dFull = dMax;
+    if (maxInset >= 1.2 && hPeak >= 1.2) {
+      let hi = Math.max(dMax, 18.0);
+      while (hi > dFull + 0.4 && !canInset(baseR, hi)) hi *= 0.78;
+      let lo = dFull, probeHi = Math.max(dFull * 2.6, hi * 1.35);
+      for (let it = 0; it < 7; it++) {
+        const mid = (lo + probeHi) * 0.5;
+        if (canInset(baseR, mid)) lo = mid; else probeHi = mid;
+      }
+      dFull = Math.max(dMax, lo * 0.93);
     }
+
     const pts = [];
-    for (let l = 0; l < layers.length - 1; l++) {
-      const [r0, y0] = layers[l], [r1, y1] = layers[l + 1];
+    const pushQuad = (a, b, c, d) => { pts.push(a, b, c, a, c, d); };
+    const pushRib = (p0, p1, halfW = 0.13, lift = 0.14) => {
+      const dx = p1[0] - p0[0], dz = p1[2] - p0[2];
+      const hLen = Math.hypot(dx, dz);
+      if (hLen < 0.35) return;
+      const px = (-dz / hLen) * halfW, pz = (dx / hLen) * halfW;
+      const aL = [p0[0] + px, p0[1] - 0.02, p0[2] + pz];
+      const aR = [p0[0] - px, p0[1] - 0.02, p0[2] - pz];
+      const aT = [p0[0], p0[1] + lift, p0[2]];
+      const bL = [p1[0] + px, p1[1] - 0.02, p1[2] + pz];
+      const bR = [p1[0] - px, p1[1] - 0.02, p1[2] - pz];
+      const bT = [p1[0], p1[1] + lift, p1[2]];
+      pushQuad(aL, bL, bT, aT);
+      pushQuad(aT, bT, bR, aR);
+      pts.push(aL, aT, aR, bR, bT, bL);
+    };
+
+    const emitLoft = (layers) => {
+      for (let l = 0; l < layers.length - 1; l++) {
+        const [r0, y0] = layers[l], [r1, y1] = layers[l + 1];
+        for (let i = 0; i < n; i++) {
+          const j = (i + 1) % n;
+          pushQuad([r0[i][0], y0, r0[i][1]], [r0[j][0], y0, r0[j][1]], [r1[j][0], y1, r1[j][1]], [r1[i][0], y1, r1[i][1]]);
+        }
+      }
+      /* 3D raised diagonal hip ribs (jurai luar) along every corner spine */
+      const [rBot, yBot] = layers[0], [rTop, yTop] = layers[layers.length - 1];
+      if (yTop - yBot >= 0.9) {
+        for (let i = 0; i < n; i++) {
+          pushRib([rBot[i][0], yBot, rBot[i][1]], [rTop[i][0], yTop, rTop[i][1]], 0.13, 0.14);
+        }
+      }
+    };
+
+    const parts = [];
+    const useTwoTier = (maxInset >= 1.8 && hPeak >= 2.2 && dFull >= 5.2 && dFull > maxInset * 1.18);
+    let topR = baseR, topY = yBase + hPeak;
+
+    if (useTwoTier) {
+      /* Authentic 2-tier Javanese Limasan / institutional tropical roof: lower overhang skirt + shadow clerestory neck + steeper upper crown rising to real ridge! */
+      const dMid = dFull * 0.44;
+      const hLow = hPeak * 0.42;
+      const lowLayers = [[baseR, yBase]];
+      const lowSteps = Math.max(2, Math.floor(steps * 0.5));
+      for (let s = 1; s <= lowSteps; s++) {
+        const t = s / lowSteps;
+        const rS = canInset(baseR, dMid * t);
+        if (!rS) break;
+        lowLayers.push([rS, yBase + hLow * Math.pow(t, 0.90)]);
+      }
+      emitLoft(lowLayers);
+      const [midR, yMidActual] = lowLayers[lowLayers.length - 1];
+
+      /* Recessed shadow clerestory neck (0.34 m tall) + overhanging upper eave skirt */
+      const neckR = canInset(baseR, dMid + 0.30) || midR;
+      const yNeckTop = yMidActual + 0.34;
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
-        const a = [r0[i][0], y0, r0[i][1]], b = [r0[j][0], y0, r0[j][1]];
-        const c = [r1[j][0], y1, r1[j][1]], d = [r1[i][0], y1, r1[i][1]];
-        pts.push(a, b, c, a, c, d);
+        pushQuad([midR[i][0], yMidActual, midR[i][1]], [midR[j][0], yMidActual, midR[j][1]], [neckR[j][0], yMidActual, neckR[j][1]], [neckR[i][0], yMidActual, neckR[i][1]]);
+        pushQuad([neckR[i][0], yMidActual, neckR[i][1]], [neckR[j][0], yMidActual, neckR[j][1]], [neckR[j][0], yNeckTop, neckR[j][1]], [neckR[i][0], yNeckTop, neckR[i][1]]);
       }
+
+      /* Upper hip crown rising cleanly from overhanging upper eave (midR) to true narrow ridge spine (dFull)! */
+      const upBaseR = midR;
+      const hUp = hPeak * 0.78;
+      const upLayers = [[upBaseR, yNeckTop]];
+      const upSteps = Math.max(2, steps - lowSteps + 1);
+      for (let s = 1; s <= upSteps; s++) {
+        const t = s / upSteps;
+        const dCur = dMid + (dFull - dMid) * t;
+        const rS = canInset(baseR, dCur);
+        if (!rS) break;
+        upLayers.push([rS, yNeckTop + hUp * Math.pow(t, 0.86)]);
+      }
+      emitLoft(upLayers);
+      [topR, topY] = upLayers[upLayers.length - 1];
+      /* Upper eave fascia lip + closed underside soffit */
+      parts.push(hollowParapet(upBaseR, yNeckTop - 0.16, yNeckTop + 0.03, 0.0, 0.42));
+    } else {
+      const layers = [[baseR, yBase]];
+      const useInset = dFull;
+      for (let s = 1; s <= steps; s++) {
+        const t = s / steps;
+        const rS = canInset(baseR, useInset * t);
+        if (!rS) break;
+        /* Subtle authentic concave Javanese Limasan slope curve */
+        const yS = yBase + hPeak * Math.pow(t, 0.88);
+        layers.push([rS, yS]);
+      }
+      emitLoft(layers);
+      [topR, topY] = layers[layers.length - 1];
     }
-    const [topR, topY] = layers[layers.length - 1];
-    /* Close top deck cleanly with triangulated cap + eave soffit thickness */
+
+    /* 1) Closed eave fascia board (lisplang, 0.24 m tall) + closed underside soffit */
+    if (hPeak >= 0.8) {
+      parts.push(hollowParapet(baseR, yBase - 0.24, yBase + 0.02, 0.0, Math.max(0.45, eaveOut + 0.20)));
+    }
+    /* 2) Watertight top cap + raised 3D ridge cap (nok/bubungan, +0.22 m proud crest!) */
     const slopeGeo = tris(pts);
-    const capGeo = ext([topR], topY - 0.12, topY + 0.04);
-    const merged = mergeGeometries([slopeGeo, capGeo].map(g => {
+    parts.unshift(slopeGeo);
+    parts.push(ext([topR], topY - 0.12, topY + 0.04));
+    if (hPeak >= 1.1) {
+      const nokR = offR(topR, 0.14);
+      if (nokR && nokR.length >= 3) parts.push(ext([nokR], topY + 0.02, topY + 0.24));
+    }
+
+    const merged = mergeGeometries(parts.filter(Boolean).map(g => {
       const ng = g.index ? g.toNonIndexed() : g;
       for (const k of Object.keys(ng.attributes)) if (k !== 'position' && k !== 'normal') ng.deleteAttribute(k);
       if (!ng.attributes.normal) ng.computeVertexNormals();

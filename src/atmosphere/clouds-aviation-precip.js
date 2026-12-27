@@ -402,16 +402,19 @@ const rainMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
       /* Soft-depth contact + ground fade: gedung tetap mengoklusi hujan di belakangnya, sementara hujan tinggi di atas tepi slab tidak pernah dipotong! */
       float dGap = uRevZ > 0.5 ? (gl_FragCoord.z - scZ) : (scZ - gl_FragCoord.z);
       float depthSoft = scSky ? 1.0 : smoothstep(0.0, uIsOrtho > 0.5 ? 0.0038 : 0.00025, dGap);
-      float gndSoft = smoothstep(0.0, 7.5, vRW.y);
+      /* World-coupled roof/viaduct occlusion via uHeightTex: rain stops at station roofs, canopies & elevated decks instead of falling through solid structures! */
+      float _rRoofH = textureLod(uHeightTex, clamp(fSuv, 0.0, 1.0), 0.0).r;
+      float canopyOcc = _rRoofH > 2.6 ? smoothstep(_rRoofH - 1.2, _rRoofH + 1.6, vRW.y) : 1.0;
+      float gndSoft = smoothstep(0.0, 7.5, vRW.y) * canopyOcc;
       if (depthSoft * gndSoft < 0.01) discard;
       float needle = smoothstep(0.0, 0.24, vRUv.y) * (1.0 - smoothstep(0.16, 1.0, vRUv.y)) * (1.0 - smoothstep(0.08, 0.5, abs(vRUv.x - 0.5)));
       if (needle < 0.02) discard;
       float lampCatch = uNight > 0.02 ? texture2D(uLampTex, clamp(fSuv, 0.0, 1.0)).r * exp(-max(vRW.y, 0.0) / 48.0) * uNight : 0.0;
-      vec3 baseC = mix(vec3(0.76, 0.84, 0.94), vec3(0.90, 0.98, 1.18), uCel);
-      vec3 sunRim = uSunCol * (0.36 * (1.0 - uNight));
+      vec3 baseC = mix(mix(vec3(0.66, 0.74, 0.84), uSkyHorCol * 1.15, 0.45), vec3(0.90, 0.98, 1.18), uCel);
+      vec3 sunRim = uSunCol * (0.34 * (1.0 - uNight) * (1.0 - uOvercast * 0.55));
       vec3 lampGlow = vec3(1.0, 0.78, 0.44) * lampCatch * 1.9;
       vec3 flashGlow = uFlashCol * uFlash * 2.4;
-      vec3 c = baseC * mix(0.92, 0.24, uNight) + sunRim + lampGlow + flashGlow;
+      vec3 c = baseC * mix(0.88, 0.24, uNight) + sunRim + lampGlow + flashGlow;
       float alpha = min(vA * fSlab * needle * depthSoft * gndSoft * mix(1.0, 0.74, uNight) * (1.0 + lampCatch * 1.1 + uFlash * 1.4), mix(0.48, 0.72, vSt));
       gl_FragColor = vec4(c, alpha); }` });
 rainMat.uniforms.uFlashCol = cloudU.uFlashCol;

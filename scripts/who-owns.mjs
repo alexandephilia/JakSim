@@ -49,6 +49,8 @@ if (args[0] === '--gaps') {
   for (const d of gaps.sharedBuilders) console.log(`  ${short(d)}\n${at([...d.registrations, ...(d.parent ? [d.parent] : [])]).map(l => `      ${l}`).join('\n')}`);
   console.log(`\n${gaps.notInExtract.length} referenced in code but absent from the loaded extract (the lookup silently finds nothing):`);
   for (const d of gaps.notInExtract) console.log(`  ${short(d)}  <- ${at([...d.identity, ...d.uses])[0]}`);
+  console.log(`\n${gaps.absentSources.length} polygon source IDs absent from the loaded extract (provenance, not runtime lookups):`);
+  for (const d of gaps.absentSources) console.log(`  ${d.id}  <- ${at(d.provenance)[0]}`);
   console.log(`\n${gaps.duplicateIdentity.length} with more than one identity row (the row read last wins):`);
   for (const d of gaps.duplicateIdentity) console.log(`  ${short(d)}\n${at(d.identity).map(l => `      ${l}`).join('\n')}`);
 } else if (args[0] === '--module') {

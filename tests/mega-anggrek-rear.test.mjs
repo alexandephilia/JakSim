@@ -24,7 +24,9 @@ test('Hotel Mega Anggrek uses matte tileM clones (not shiny archSolidPBR) and co
   assert.match(corrSrc, /m\.customProgramCacheKey\s*=\s*tileM\.customProgramCacheKey/);
   assert.doesNotMatch(corrSrc, /matMegaRoofW\s*=\s*archSolidPBR/);
   assert.doesNotMatch(corrSrc, /matMegaRoofE\s*=\s*archSolidPBR/);
-  assert.match(bMatSrc, /isRoof > 1\.5 \? mix\(0\.68, 0\.88, pbrR\)/);
+  const roof = bMatSrc.match(/isRoof > 1\.5 \? mix\(([\d.]+), ([\d.]+), pbrR\)/);
+  assert.ok(roof && +roof[1] >= 0.68 && +roof[2] >= 0.88 && +roof[1] < +roof[2] && +roof[2] <= 1,
+    'roof material must remain matte and retain roughness variation');
 });
 
 test('Hotel Mega Anggrek uses U-hip (West) and H-hip (East), 3D fascia letters, and no black roof billboard', () => {

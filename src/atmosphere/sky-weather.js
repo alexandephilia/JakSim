@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { sampleDaylightPilot } from './daylight-pilot.js';
+import { reviewDaylightLook, sampleDaylightLook } from './daylight-look-v2.js';
 import { createCelestialOrrery } from './celestial-orrery.js';
 import { computeSolarHeat, SOLAR_CORE_HEAT_GLSL } from './solar-heat.js';
 
@@ -6,6 +8,10 @@ export async function initSkyWeather(ctx) {
   const {
     BOLT_SEGS, CFG, CLOUDS, CLOUD_P, GPU, R, SX0, SX1, SZ0, SZ1, U, WF, boltA0, boltA1, boltAW, boltB0, boltB1, boltBW, boltMat, boltMesh, cloudU, flashBeam, loaderSet, monasFlameM, rain, renderer, scene, splash, tick0
   } = ctx;
+// Clear-day profile. One profile per renderer, never per-frame allocations.
+const _daylightPilotOn = new URLSearchParams(location.search).get('daylightPilot') === '1';
+const _daylightLookV2 = reviewDaylightLook(location.search);
+const _daylight = { weight: 0, direct: 1, diffuse: 1, env: 1, skyBlend: 0 };
 loaderSet('Menyalakan langit…', 0.9); await tick0();
 const sun = new THREE.DirectionalLight(0xffffff, 3); sun.castShadow = true; sun.shadow.mapSize.set(CFG.shadow, CFG.shadow);
 sun.shadow.camera.near = 50; sun.shadow.camera.far = 5200; scene.add(sun, sun.target);
@@ -281,7 +287,7 @@ function rebuildEnv() {
   scene.environment = rt.texture;
   if (prev) prev.dispose();
 }
-const ENV = { hour: CFG.hour, rain: 0, rainT: 0, key: '' };
+const ENV = { hour: CFG.hour, dayOfYear: null, rain: 0, rainT: 0, key: '' };
 const _sC = Array.from({ length: 16 }, () => new THREE.Color()), _sV = Array.from({ length: 8 }, () => new THREE.Vector3());
 const _solarHeat = { glow: 0, warp: 0 };
 const _cTmp = new THREE.Color(), _v3 = new THREE.Vector3();
@@ -750,23 +756,46 @@ function updateSky(dt) {
   U.uStormDark.value += (stormDarkTgt - U.uStormDark.value) * Math.min(1, dt * stormDarkRate);
   U.uHour.value = ENV.hour;
   stepStorm(dt, wxS.anyStorm);
-  /* [OPSI 1A + UNIFIED CELESTIAL SOURCE OF TRUTH]:
-     Orbit Matahari & Bulan 100% terpadu (Orrery, SkyDome, Directional Light, Bayangan Gedung, Awan Volumetrik, & Bayangan Awan).
-     Kemiringan orbit -0.72 rad (ke utara -Z) mengunci elevasi puncak jam 12:00 di ~48.7°; override manual CLOUD_P.sunAzimuth/moonAzimuth
-     otomatis ikut menyelaraskan posisi celestial sehingga sebab-akibat arah cahaya 1:1 di seluruh dunia! */
-  const rn = ENV.rainT, a = (ENV.hour - 6) / 12 * Math.PI, s = Math.sin(a), cA = Math.cos(a);
-  const incl = -0.72;
-  const sunDir = _sV[0].set(cA, s * Math.cos(incl), s * Math.sin(incl)).normalize();
+  /* [UNIFIED CELESTIAL SOURCE OF TRUTH]:
+     Default uses main's sculpted -0.72 rad inclination (~48.7 deg noon peak -> balanced 1.14:1 terrain:wall direct sun & long crisp shadows);
+     setting ENV.dayOfYear explicitly switches to Jakarta NOAA solar ephemeris (-6.1754° S, 106.8272° E, WIB UTC+7)! */
+  const rn = ENV.rainT;
+  let sunDir;
+  if (Number.isFinite(ENV.dayOfYear)) {
+    const doy = ENV.dayOfYear;
+    const latRad = THREE.MathUtils.degToRad(-6.1754);
+    const B = (2 * Math.PI / 365) * (doy - 81);
+    const decl = THREE.MathUtils.degToRad(23.44) * Math.sin(B);
+    const eotMin = 9.87 * Math.sin(2 * B) - 7.53 * Math.cos(B) - 1.5 * Math.sin(B);
+    const lstHour = ENV.hour + (4 * (106.8272 - 105.0) + eotMin) / 60;
+    const haRad = THREE.MathUtils.degToRad((lstHour - 12.0) * 15.0);
+    const sinPhi = Math.sin(latRad), cosPhi = Math.cos(latRad);
+    const sinDec = Math.sin(decl), cosDec = Math.cos(decl);
+    const cosH = Math.cos(haRad), sinH = Math.sin(haRad);
+    const sunY = sinPhi * sinDec + cosPhi * cosDec * cosH;
+    const sunX = -cosDec * sinH;
+    const sunZ = -(cosPhi * sinDec - sinPhi * cosDec * cosH);
+    sunDir = _sV[0].set(sunX, sunY, sunZ).normalize();
+  } else {
+    const a = (ENV.hour - 6) / 12 * Math.PI, s = Math.sin(a), cA = Math.cos(a), incl = -0.72;
+    sunDir = _sV[0].set(cA, s * Math.cos(incl), s * Math.sin(incl)).normalize();
+  }
   if (CLOUD_P.sunAzimuth != null || CLOUD_P.sunElevation != null) {
     const sAz = CLOUD_P.sunAzimuth != null ? THREE.MathUtils.degToRad(CLOUD_P.sunAzimuth) : Math.atan2(sunDir.z, sunDir.x);
     const sEl = CLOUD_P.sunElevation != null ? THREE.MathUtils.degToRad(CLOUD_P.sunElevation) : Math.asin(THREE.MathUtils.clamp(sunDir.y, -1, 1));
     sunDir.set(Math.cos(sEl) * Math.cos(sAz), Math.sin(sEl), Math.cos(sEl) * Math.sin(sAz)).normalize();
   }
   const sinE = sunDir.y;
+  if (_daylightPilotOn) sampleDaylightPilot(_daylight, ENV.hour, sinE,
+    Math.max(rn, ENV.stormT, cloudU.uOvercastK.value), U.uCel.value);
+  if (_daylightLookV2) {
+    sampleDaylightLook(_daylight, ENV.hour, sinE, Math.max(rn, ENV.stormT, cloudU.uOvercastK.value), U.uWet.value, U.uCel.value);
+    U.uOpenShadeLook.value = _daylight.weight;
+  }
   const night = 1 - THREE.MathUtils.smoothstep(sinE, -0.22, 0.12), tw = 4 * night * (1 - night), day = THREE.MathUtils.smoothstep(sinE, -0.04, 0.2);
-  /* Smooth warm 06:00->08:00 morning transition (sinE 0.06..0.40), shifting cleanly into crisp fresh daylight peaking 10:00..11:00! */
+  /* Smooth warm 06:00->08:30 morning sunlight (sinE 0.06..0.42), shifting cleanly into crisp fresh daylight peaking 09:30..11:20! */
   const isPM = THREE.MathUtils.smoothstep(ENV.hour, 14.0, 15.6);
-  const warmAM = (1 - THREE.MathUtils.smoothstep(sinE, 0.06, 0.40)) * (1 - isPM);
+  const warmAM = (1 - THREE.MathUtils.smoothstep(sinE, 0.06, 0.42)) * (1 - isPM);
   const warmPM = (1 - THREE.MathUtils.smoothstep(sinE, 0.02, 0.48)) * isPM;
   const warm = Math.min(1, warmAM * 0.65 + warmPM * 1.12);
   const morn = THREE.MathUtils.smoothstep(ENV.hour, 8.0, 9.5) * (1 - THREE.MathUtils.smoothstep(ENV.hour, 11.2, 12.2));
@@ -812,32 +841,37 @@ function updateSky(dt) {
      angin kencang (polusi terencerkan) atau langit tertutup awan -> putih jernih. */
   /* Smooth 06:00->08:00 warm fade + Crisp Fresh Late-Morning 09:30..11:15 (~6000K pearl-white daylight) + Balanced Midday + Golden Afternoon! */
   const noonWarmK = THREE.MathUtils.smoothstep(U.uSmog.value, 0.12, 0.26) * (1 - cloudU.uOvercastK.value) * (1 - rn);
-  const noonC = _cTmp.setRGB(1.0, 0.964 - 0.014 * noonWarmK, 0.902 - 0.030 * noonWarmK, THREE.SRGBColorSpace);
-  if (midday > 0.01) physSunC.lerp(noonC, midday * 0.72);
-  if (tropicalNoon > 0.01) physSunC.lerp(noonC, tropicalNoon * 0.45);
-  if (warmAM * day > 0.01) physSunC.lerp(_cTmp.setRGB(1.0, 0.902, 0.745, THREE.SRGBColorSpace), warmAM * day * 0.38);
-  if (morn * day > 0.01) physSunC.lerp(_cTmp.setRGB(0.975, 0.986, 1.0, THREE.SRGBColorSpace), morn * day * 0.82);
-  if (trueSunrise * day > 0.01) physSunC.lerp(_cTmp.setRGB(1.0, 0.785, 0.545, THREE.SRGBColorSpace), trueSunrise * day * 0.42);
-  if (warmPM * day > 0.01) physSunC.lerp(_cTmp.setRGB(1.0, 0.885, 0.715, THREE.SRGBColorSpace), warmPM * day * 0.40);
-  if (trueSunset * day > 0.01) physSunC.lerp(_cTmp.setRGB(1.0, 0.74, 0.49, THREE.SRGBColorSpace), trueSunset * day * 0.48);
+  const noonC = _cTmp.setRGB(1.0, 0.958 - 0.012 * noonWarmK, 0.878 - 0.024 * noonWarmK, THREE.SRGBColorSpace);
+  if (midday > 0.01) physSunC.lerp(noonC, midday * 0.72 * (1 - 0.40 * _daylight.weight));
+  if (tropicalNoon > 0.01) physSunC.lerp(noonC, tropicalNoon * 0.45 * (1 - 0.40 * _daylight.weight));
+  if (warmAM * day > 0.01) physSunC.lerp(_cTmp.setRGB(1.0, 0.898, 0.730, THREE.SRGBColorSpace), warmAM * day * 0.52);
+  if (morn * day > 0.01) physSunC.lerp(_cTmp.setRGB(1.0, 0.968, 0.905, THREE.SRGBColorSpace), morn * day * 0.62 * (1 - 0.55 * _daylight.weight));
+  if (trueSunrise * day > 0.01) physSunC.lerp(_cTmp.setRGB(1.0, 0.785, 0.545, THREE.SRGBColorSpace), trueSunrise * day * 0.45);
+  if (warmPM * day > 0.01) physSunC.lerp(_cTmp.setRGB(1.0, 0.878, 0.695, THREE.SRGBColorSpace), warmPM * day * 0.50);
+  if (trueSunset * day > 0.01) physSunC.lerp(_cTmp.setRGB(1.0, 0.74, 0.49, THREE.SRGBColorSpace), trueSunset * day * 0.50);
+  // Warm the beam only. Open shade retains the cooler sky colour.
+  if (_daylightLookV2 && _daylight.weight > 0) {
+    physSunC.lerp(_cTmp.setRGB(1, .945, .862, THREE.SRGBColorSpace),
+      _daylight.weight * (.74 - .27 * sinE));
+  }
   sun.color.copy(physSunC).lerp(_cMoon, km);
-  /* [SCULPTED LUMINOUS ARCHITECTURAL KEY-TO-FILL (~7:1..11:1)]:
-     - Radiant physical solar flux (8.65 + golden-hour lift) puts sunlit facades in AgX's creamy luminous zone
-     - Balanced cool sky hemi/fill preserves rich shadow separation without flat grey washout or clipped highlights. */
-  /* Smooth horizon extinction below 4.5 deg prevents abrupt grazing light snaps while keeping luminous golden-hour raking flux! */
+  /* [RADIANT TROPICAL SUN + SCULPTED SHADOWS (main rig + calibrated Spatial GI/SSGI)]:
+     High-energy physical solar flux (10.85 + golden-hour lift) paired with restrained cool sky hemi (0.265) so sunlight
+     feels unmistakably bright and warm while cast shadows stay deep, cool, and enriched by colored urban GI bounce. */
   const sunHorizFade = THREE.MathUtils.smoothstep(sinE, 0.005, 0.075);
-  const sunFlux = (9.25 * (0.82 + 0.18 * Math.min(1, tG / 0.82)) + 1.45 * warmPM + 1.20 * warmAM) * day * sunHorizFade * (1 - rn * 0.76) * (1 + 0.06 * (1 - rn));
-  const ambDayK = 1 - 0.20 * day * (1 - rn) * (1 - night);
+  const zenithEase = THREE.MathUtils.smoothstep(sinE, 0.72, 0.96) * day * (1 - rn);
+  const sunFlux = (10.85 * (0.82 + 0.18 * Math.min(1, tG / 0.82)) * (1 - 0.04 * zenithEase) + 1.85 * warmPM + 1.50 * warmAM) * day * sunHorizFade * (1 - rn * 0.76) * (1 + 0.06 * (1 - rn));
+  const celF = U.uCel.value;
+  const ambDayK = 1 - 0.18 * day * (1 - rn) * (1 - night);
   const sunFade = 1 - THREE.MathUtils.smoothstep(km, 0.06, 0.48);
   const moonFade = THREE.MathUtils.smoothstep(km, 0.52, 0.92);
-  /* [NOCTURNAL DIRECTIONAL RELIEF] Bulan terkalibrasi (0.58) -> bayangan & relief malam tegas, dinding putih tetap cool silver-slate bukan putih kapur! */
-  sun.intensity = useMoon ? (0.58 * (1 - rn * 0.52) * moonFade) : (sunFlux * sunFade); sun.userData.dir = L;
+  /* [NOCTURNAL DIRECTIONAL RELIEF] Bulan terkalibrasi (0.62) -> bayangan & relief malam tegas tanpa dinding kapur! */
+  sun.intensity = useMoon ? (0.62 * (1 - rn * 0.52) * moonFade) : (sunFlux * sunFade * _daylight.direct); sun.userData.dir = L;
   U.uSunCol.value.copy(sun.color).multiplyScalar(sun.intensity * 0.245);
   /* Langit & Shadow Fill Sejuk (Cerulean-Slate di Siang, Indigo-Cobalt di Sore -> pemisahan Warm Sun vs Cool Shadow super tajam!) */
   const dayZen = _sC[1].setRGB(0.09 + 0.04 * (1 - tB) - 0.02 * warmPM, 0.36 + 0.16 * tG - 0.10 * warmPM, 0.86 + 0.10 * tB - 0.06 * warmPM, THREE.SRGBColorSpace).lerp(_cRainZen, rn * 0.78);
   const dayHor = _sC[2].setRGB(0.50 + 0.32 * warmPM + 0.22 * warmAM, 0.72 + 0.10 * tG - 0.14 * warmPM - 0.04 * warmAM, 0.94 - 0.30 * warmPM - 0.18 * warmAM, THREE.SRGBColorSpace).lerp(_cRainHor, rn * 0.78);
   const skyC = _sC[3].copy(dayZen).lerp(dayHor, 0.34).lerp(_cNightSky, night).lerp(_cTwSky, tw * 0.78);
-  const celF = U.uCel.value;
   /* Atomic fillL handoff at km >= 0.5 matching sun key light -> zero zenith overhead flip at twilight! */
   const fillSrc = useMoon ? moonLightDir : sunLightDir;
   const fd = _v3.set(-fillSrc.x, Math.max(0.22, 0.32), -fillSrc.z).normalize();
@@ -846,15 +880,25 @@ function updateSky(dt) {
   /* Subtle clean sky-colored fillL lifts deep shaded facades so plaster/window detail stays legible without grey washout! */
   const sd = U.uStormDark.value || 0;
   const sdDim = 1 - sd * (1 - night) * 0.56;
-  const fillClear = Math.max(0.048 * day * (1 - rn), rn * 0.095, tw * 0.065);
+  const fillClear = Math.max(0.045 * day * (1 - rn), rn * 0.095, tw * 0.065);
   fillL.intensity = THREE.MathUtils.lerp(fillClear, 0.058, km) * sdDim * (1 - celF * 0.85);
   hemi.color.copy(skyC).lerp(_cTmp.setRGB(0.76, 0.84, 0.96, THREE.SRGBColorSpace), 0.18 * day * (1 - rn)).lerp(_cNightSky, sd * (1 - night) * 0.52);
-  /* Natural warm earth/terracotta ground bounce vs luminous cerulean sky hemi (airy shadows, zero black caves!). */
-  hemi.groundColor.copy(_cGndDay).lerp(_cTmp.setRGB(0.60, 0.54, 0.46, THREE.SRGBColorSpace), 0.35 * day * (1 - rn * 0.65)).lerp(_cTmp.setRGB(0.18, 0.21, 0.26, THREE.SRGBColorSpace), rn * 0.62 * day).lerp(_cGndNight, Math.max(night, sd * 0.65));
-  hemi.intensity = (((0.255 + 0.055 * rn) * (1 - night * 0.78) * ambDayK) * sdDim + night * 0.065 + tw * 0.15) * (1 - celF * 0.85);
-  U.uAmbCol.value.copy(hemi.color).multiplyScalar(((0.24 * (1 - night * 0.70) * (1 - rn * 0.22) + rn * 0.055) * ambDayK) * sdDim);
+  // Sky irradiance integrates a hemisphere: a shaded facade sees pale horizon light,
+  // not just one saturated zenith sample. Leave sky appearance and specular colour alone.
+  if (_daylight.skyBlend > 0) hemi.color.lerp(dayHor, _daylight.skyBlend);
+  /* Natural warm earth/terracotta ground bounce vs luminous cerulean sky hemi (airy shadows, zero flat washout!). */
+  hemi.groundColor.copy(_cGndDay).lerp(_cTmp.setRGB(0.64, 0.56, 0.47, THREE.SRGBColorSpace), 0.42 * day * (1 - rn * 0.65)).lerp(_cTmp.setRGB(0.18, 0.21, 0.26, THREE.SRGBColorSpace), rn * 0.62 * day).lerp(_cGndNight, Math.max(night, sd * 0.65));
+  if (_daylightLookV2 && _daylight.weight > 0) {
+    // Hazy sky integral and diffuse return from sunlit pavement. This is the light
+    // falling on paint, not a tint of the glass/environment reflection or a grade.
+    hemi.color.lerp(_cTmp.setRGB(.94, .935, .94, THREE.SRGBColorSpace), .76 * _daylight.weight);
+    hemi.groundColor.lerp(_cTmp.setRGB(.81, .76, .68, THREE.SRGBColorSpace),
+      (.49 + .14 * Math.max(0, sinE)) * _daylight.weight);
+  }
+  hemi.intensity = (((0.265 + 0.055 * rn) * (1 - night * 0.76) * ambDayK) * sdDim + night * 0.125 + tw * 0.16) * (1 - celF * 0.85) * _daylight.diffuse;
+  U.uAmbCol.value.copy(hemi.color).multiplyScalar(((0.25 * (1 - night * 0.70) * (1 - rn * 0.22) + rn * 0.055) * ambDayK) * sdDim * _daylight.diffuse);
   /* Balanced sky IBL keeps shaded vertical walls & roofs airy and legible while preserving crisp sun:shadow contrast. */
-  scene.environmentIntensity = ((0.46 * day * ambDayK + 0.42 * tw + 0.18 * night) * (1 - rn * 0.42) * (1 - sd * (1 - night) * 0.48)) * (1 - celF * 0.96);
+  scene.environmentIntensity = ((0.46 * day * ambDayK + 0.42 * tw + 0.28 * night) * (1 - rn * 0.42) * (1 - sd * (1 - night) * 0.48)) * (1 - celF * 0.96) * _daylight.env;
   /* SATU warna cakrawala terpadu — haze dijaga jernih agar overview siang & sore tetap crisp tidak berkabut keruh! */
   const horUnif = _sC[4].copy(dayHor).lerp(physSunC, (0.20 * warmPM + 0.16 * warmAM) * day).lerp(_cNightHaze, night).lerp(_cTwHaze, tw * 0.54);
   const farUnif = _sC[5].copy(horUnif).lerp(dayZen, 0.28 * (1 - night)).lerp(_cNightFar, night * 0.45).lerp(_cTwFar, tw * 0.35);
@@ -874,10 +918,10 @@ function updateSky(dt) {
   skyMat.uniforms.uGnd.value.copy(_cSkyGndD).lerp(_cSkyGndN, night); skyMat.uniforms.uSun.value.copy(L); skyMat.uniforms.uSunTrue.value.copy(sunDir); skyMat.uniforms.uMoon.value.copy(moon); skyMat.uniforms.uSunC.value.copy(sun.color).multiplyScalar((1 - night) * (1 - rn) * 1.45);
   skyMat.uniforms.uNightS.value = night; skyMat.uniforms.uWarmS.value = warm * day * (1 - night); skyMat.uniforms.uCityC.value.copy(_cCity).multiplyScalar(0.75 + 0.4 * rn);
   skyMat.uniforms.uSkyl.value.copy(farUnif).multiplyScalar(0.62).lerp(_cSkylMid, 0.3).lerp(_cSkylN, night);
-  /* Balanced HDR Exposure & Controlled Bloom:
-     - Daytime threshold 1.38 midday / 1.12 golden-hour keeps sunlit diffuse walls crisp (zero midday white-wall bloom washout!)
-     - Night exposure 1.04 (not 1.14 washout) + threshold 0.96 (0.84 wet rain) lets streetlights, headlamps & wet halation glow cleanly! */
-  const expReal = 1.07 - 0.02 * midday * (1 - rn) + night * 0.04 - rn * 0.05 + 0.04 * (warmPM + warmAM * 0.85) * (1 - night) * (1 - rn * 0.75);
+  /* Balanced HDR Exposure & Controlled Bloom (aligned to main rig + matte roof/road overhaul):
+     - Daytime threshold 1.36 midday / 1.10 golden-hour keeps sunlit diffuse walls & roofs crisp (zero whiteout!)
+     - Night exposure 1.04 + threshold 0.92 (0.82 wet rain) lets streetlights, headlamps & wet halation glow cleanly! */
+  const expReal = 1.06 - 0.02 * midday * (1 - rn) + night * 0.10 - rn * 0.05 + 0.04 * (warmPM + warmAM * 0.85) * (1 - night) * (1 - rn * 0.75);
   const expCel  = 0.78 + night * 0.22 + 0.06 * warm * (1 - night);
   renderer.toneMappingExposure = THREE.MathUtils.lerp(expReal, expCel, celF);
   GRADE.uniforms.uExp.value = renderer.toneMappingExposure;
@@ -888,13 +932,13 @@ function updateSky(dt) {
     const g = (c) => THREE.MathUtils.clamp(THREE.MathUtils.lerp(1, wl / Math.max(c, 1e-3), k), 0.88, 1.18);
     const gr = g(wr), gg = g(wg), gb = g(wb), gl = 0.2126 * gr + 0.7152 * gg + 0.0722 * gb;
     GRADE.uniforms.uWB.value.set(gr / gl, gg / gl, gb / gl); }
-  /* Single-source adaptive diurnal bloom (smooth warm 06:00->08:00 fade, zero warm tint across 09:00..14:00, golden afternoon 15:00+) */
+  /* Single-source adaptive diurnal bloom: catches warm sunlit glass, vehicles, water & sunlit edges with macro optical halation without blowing out matte roofs! */
   const warmGrade = Math.min(1, warmPM + warmAM * 0.55) * day * (1 - night) * (1 - rn);
-  const bStrDay = THREE.MathUtils.lerp(0.26, 0.36, warmGrade) * (1 - rn * 0.40);
-  const bStrNight = 0.36 + rn * 0.10;
-  const bStrReal = THREE.MathUtils.lerp(bStrDay, bStrNight, Math.max(night, sd * 0.85));
-  const bThrReal = THREE.MathUtils.lerp(THREE.MathUtils.lerp(1.36, 1.10, warmGrade), 0.94 - rn * 0.12, night);
-  const bRadReal = 0.82 + warm * 0.14 * (1 - night) + night * 0.18;
+  const bStrDay = THREE.MathUtils.lerp(0.28, 0.42, warmGrade) * (1 - rn * 0.42);
+  const bStrNight = 0.48 + rn * 0.10;
+  const bStrReal = THREE.MathUtils.lerp(bStrDay, bStrNight, Math.max(night, tw * 0.55, sd * 0.85));
+  const bThrReal = THREE.MathUtils.lerp(THREE.MathUtils.lerp(1.06, 0.88, warmGrade), 0.76 - rn * 0.08, Math.max(night, tw * 0.50));
+  const bRadReal = 0.88 + warm * 0.14 * (1 - night) + night * 0.18;
   bloom.exp = renderer.toneMappingExposure;
   bloom.strength = THREE.MathUtils.lerp(bStrReal, 0.18 + warm * 0.08 * (1 - night) + night * 0.34, celF) + U.uFlash.value * 0.22;
   bloom.threshold = THREE.MathUtils.lerp(bThrReal, 0.90 - night * 0.26, celF);

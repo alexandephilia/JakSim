@@ -69,7 +69,9 @@ test(name+' MTA distinct native lobby, south parking, and pedestrian paths '+(mo
     }
     return possible;
   }
-  route(['w1153134490','w462712295',MTA_DROP,'w368051222','w759852083']);
+  assert.ok(edges.filter(e=>e.r.id==='w1153134490').every(e=>!canUseEdge('car',e)),
+    'keep the motor_vehicle=no shortcut closed');
+  route(['w751783248','w462712295',MTA_DROP,'w368051222','w759852083']);
   route([MTA_DROP,'w453254606','w1221908136',MTA_PARK,'w1221908137','w462712296']);
   assert.ok(edges.every(e=>e.r.id!==MTA_WALK));
   assert.ok(!edges.some(e=>e.r.id===MTA_PARK&&e.rev));

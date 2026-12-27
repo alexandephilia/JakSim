@@ -27,6 +27,7 @@ import { EQUITY_WAY, registerParkCrossing } from './streetscape/scbd-park-crossi
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attachCpuDropOnUpload, quantizeMobileGeometry } from './tile-stream-manager.js';
 import { createRoadCorridorIndex, filletRoadPolyline, buildJunctionApronPolygon, solveBuswayCarriagewayGaps, solveDivergeGores } from './road-corridor-intel.js';
+import { ROAD_CURVE_DEFAULTS, pushBeveledStrip, emitRoundedBullnoseEndCap, extractBeveledSideRuns, recessRunEndsForBullnose } from './road-bevel-geometry.js';
 import { sudirmanBridgeElevation } from './arch/rail-station-frame.js';
 import { prepareThamrinFrontage, fitThamrinWidth } from './streetscape/thamrin-frontage.js';
 import { prepareCidengSections, cidengSection, cidengWalk, cidengNoPaint, prepareCidengEdges } from './streetscape/cideng-network.js';
@@ -70,16 +71,24 @@ export function repairPetojoRoadSeams(roads, q) {
   }
 }
 
+import {groundMotorWay,junctionArms,junctionPins,roadPointKey,reconcilePrivateSeam} from './junction-pins.js';
+
 // Interior OSM junctions must survive the same half-metre node key as traffic.
 // Split the smoothing operation at Enclek IV, not the road or its feature ID.
-export function filletGroundRoad(r, pts, mobileLite) {
-  const opts = { roadW: r.w || 6, maxSteps: mobileLite ? 3 : 5, maxStepAngle: mobileLite ? 0.26 : 0.17 };
+export function filletGroundRoad(r, pts, mobileLite, shared=null) {
+  const opts = {
+    roadW: r.w || 6,
+    maxSteps: mobileLite ? ROAD_CURVE_DEFAULTS.mobileMaxSteps : ROAD_CURVE_DEFAULTS.desktopMaxSteps,
+    maxStepAngle: mobileLite ? ROAD_CURVE_DEFAULTS.mobileMaxStepAngle : ROAD_CURVE_DEFAULTS.desktopMaxStepAngle,
+    minAngle: ROAD_CURVE_DEFAULTS.minAngle,
+    radiusMul: ROAD_CURVE_DEFAULTS.radiusMul,
+  };
   const pins = r.id === 'w749501463' ? [[-1201.5, -1218]] : r._cidengJoin || r._scbdPins || r._garagePins || r._slipiPins || r._biPins;
-  if (pins) {
+  if (pins || shared) {
     let start = 0;
     const out = [];
     for (let i = 1; i < pts.length - 1; i++) {
-      if (!pins.some(([x, z]) => x === pts[i][0] && z === pts[i][1])) continue;
+      if (!shared?.has(roadPointKey(pts[i])) && !pins?.some(([x, z]) => x === pts[i][0] && z === pts[i][1])) continue;
       out.push(...filletRoadPolyline(pts.slice(start, i + 1), opts).slice(0, -1));
       start = i;
     }
@@ -101,6 +110,11 @@ export function solidCenterPaint(r) {
   return r.o || r.id === 'w749501463' || r.id === 'w1108814698' ? 0 : 1;
 }
 
+// At-grade presentation only. Use the same width precedence as ground.ribbon():
+// an asymmetric overlap solution overrides the symmetric width taper at that vertex.
+export function pavedHalfWidth(edge, pl, i, side) {
+  return edge.asym ? edge.asym[side][i] : edge.wfn ? edge.wfn(pl.c[i]) * .5 : edge.half;
+}
 export async function initRoads(ctx) {
   const {
     Buckets, DX, GB, PICK, PL, Qd, REC, SX0, SX1, SZ0, SZ1, WATER_MESHES, addFeat, buildingMat, chunkKey, colorize, groundAttrs, groundMat, loaderSet, patch, pts2, rep, ribbon, scene, tick0, waterMat
@@ -304,6 +318,9 @@ const semanggiMainY = (x, z, y0) => {
   const ss = t * t * (3 - 2 * t);
   return y0 + (6.95 - y0) * (1 - ss);
 };
+const pinPilot=typeof location!=='undefined' && new URLSearchParams(location.search).get('junctionPilot')==='1';
+ctx.junctionPilot=pinPilot;
+if(pinPilot)REC.r=reconcilePrivateSeam(REC.r,Qd);
 prepareCompoundAccess(REC.r, Qd);
 const hitsBuilding = corridorGuard(REC.b, pts2);
 repairPetojoRoadSeams(REC.r, Qd);
@@ -338,9 +355,9 @@ for (const r of REC.r) {
   if (r.c === 'busway') { normalizeSarinahBusway(r); fitPemudaBusway(r); if (r.id === 'w427813408' && r.o === 1 && !r.y && !r.underpass && r.ln === 2 && r.w === 7.4) { r.w = 3.6; r.ln = 1; } }
   if (r.c==='busway'||r.c==='primary') fitThamrinWidth(r);
   fitPlazaSalehRoad(r);
-  /* Jl. M.H. Thamrin southbound below Sarinah: 2.5 m lanes in the tag, 3.3 m on the ground */
-  if (r.id === 'w453439711' || r.id === 'w453439713') { r.w = 9.9; r.ln = 3; }
-  if (r.id === 'w453439710') { r.w = 13; r.ln = 4; }
+  /* Jl. M.H. Thamrin southbound below Sarinah: harmonize 3-lane width to 10.4 m (matching verified w453439712 kerb) & 4-lane transition w453439710 to 13.4 m so west lane edge is razor-straight */
+  if (r.id === 'w453439711' || r.id === 'w453439713' || r.id === 'w453439707' || r.id === 'w453439708') { r.w = 10.4; r.ln = 3; }
+  if (r.id === 'w453439710') { r.w = 13.4; r.ln = 4; }
   if (SEMANGGI_SUDIRMAN_HARMONIZE.has(r.id)) { r.w = 10.8; r.ln = 3; }
   if (SEMANGGI_1961_MAIN_IDS.has(r.id)) {
     r.y = 6.95; r.bk = 'semanggi1961';
@@ -596,6 +613,15 @@ for (const r of REC.r) {
     { id: 'syn_sem_mkc_n',           c: 'service',      w: 3.6, n: '', p: _mkP([[-1418.5, 4167.0], [-1421.0, 4164.0]]) },
     { id: 'syn_sem_sud_e',           c: 'service',      w: 3.6, n: '', p: _mkP([[-1442.0, 3874.5], [-1446.5, 3886.5]]) },
     { id: 'syn_sem_mkc_w',           c: 'service',      w: 3.6, n: '', p: _mkP([[-1393.5, 4113.0], [-1389.0, 4129.0]]) },
+    /* Kemanggisan Ilir / Kemanggisan Jaya / Komplek Kemendikbud / Setneg RI verified road connector stitches (Google Maps Satellite 2026!) */
+    { id: 'syn_kmj_arjuna1_gap',     c: 'residential',  w: 3.8, n: 'Jalan Arjuna I',            p: _mkP([[-3893.0, 295.0], [-3879.5, 304.0], [-3866.5, 312.5]]) },
+    { id: 'syn_kmj_ilir11_east',     c: 'residential',  w: 3.8, n: 'Jalan Kemanggisan Ilir XI', p: _mkP([[-3898.0, 339.5], [-3880.0, 340.0], [-3862.0, 340.5]]) },
+    { id: 'syn_kmj_udaka_north',     c: 'residential',  w: 3.4, n: 'Jalan Udaka Utara',         p: _mkP([[-3955.5, 313.0], [-3962.0, 264.0], [-3976.0, 224.0], [-4001.5, 213.5]]) },
+    { id: 'syn_kmj_jaya1_south',     c: 'residential',  w: 3.4, n: 'Jalan Kemanggisan Jaya I',  p: _mkP([[-4103.0, 264.0], [-4088.0, 300.0], [-4074.0, 336.0]]) },
+    { id: 'syn_kmj_setneg_loop1',    c: 'service',      w: 3.2, n: 'Akses Kompleks Setneg RI',  p: _mkP([[-3836.5, 448.0], [-3849.0, 448.0]]) },
+    { id: 'syn_kmj_setneg_loop2',    c: 'service',      w: 3.2, n: 'Akses Kompleks Setneg RI',  p: _mkP([[-3844.0, 377.5], [-3858.0, 377.5]]) },
+    { id: 'syn_kmj_setneg_loop3',    c: 'service',      w: 3.2, n: 'Akses Kompleks Setneg RI',  p: _mkP([[-3821.0, 314.0], [-3844.0, 313.2], [-3866.5, 312.5]]) },
+    { id: 'syn_kmj_bi_west',         c: 'service',      w: 3.2, n: 'Jalan Arjuna I A',          p: _mkP([[-4204.0, 219.5], [-4191.0, 230.0]]) },
   ];
   const nativeGateways = prepareScbdGateways(REC.r, _taStitchWays, Qd);
   for (const sw of _taStitchWays) if (!nativeGateways.has(sw.id) &&
@@ -1250,6 +1276,8 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
   const GT_TOMANG_STUB_IDS = new Set(['w1319676915', 'w1319676917', 'w1492418282', 'w514166633']); // potongan tangga/footway OSM putus di atas bahu Tol Simpang Susun (bukan JPO w557274373)
   /* Pass 1: Bangun PL, kurva halus, profil elevasi yfn(s) (termasuk Tomang & SCBD Underpass!), dan daftar FLY_DECKS 3D */
   const ROAD_PREP = [];
+  const sharedPins=pinPilot?junctionPins(REC.r,Qd,r=>GT_TOMANG_STUB_IDS.has(r.id) ||
+    CSW_SUPPRESS_FOOT_IDS.has(r.id) || eastway.has(r.id) || ISTANA_DRIVE_IDS.has(r.id)):null;
   GAP_FILL_GRID.clear();
   let _rt0 = performance.now(), _ri0 = 0;
   for (const r of REC.r) {
@@ -1337,7 +1365,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       pts = smoothCurvePts(pts, 0.20);
     } else if (!r.y && !isUnderpass && DRIVE_ANY(r.c) && pts.length >= 3) {
       /* Endpoint-preserving G1 circular-tangent arc-fillet smoothing on ALL ground roads, avenues, ramps, service loops, & Busways! */
-      pts = filletGroundRoad(r, pts, mLiteRoad);
+      pts = filletGroundRoad(r, pts, mLiteRoad,sharedPins && groundMotorWay(r)?sharedPins:null);
     }
     let pl = new PL(pts); if (pl.L < 1.5) continue;
     const isPalDrive = ISTANA_DRIVE_IDS.has(r.id);
@@ -1347,7 +1375,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       pl = subdividePL(pl, subStep);
     }
     if (isUnderpass) pl = subdividePL(pl, 4);
-    const rSeed = parseInt((r.id || '0').slice(1)) || 0, stagger = (r.bk === 'tol_merak' || r.bk === 'semanggi1961' || SUDIRMAN_BRIDGE_IDS.has(r.id)) ? (SUDIRMAN_BRIDGE_IDS.has(r.id) && r.c === 'busway' ? 0.014 : 0) : (r.bk === 'fly' ? ((r._nStart || r._nEnd) ? 0 : ((rSeed % 17) / 17) * 0.012) : (foot ? ((rSeed % 13) / 13) * 0.005 : ((rSeed % 17) / 17) * 0.014)), y0 = isPalDrive ? 0.162 : (yBase + stagger);
+    const rSeed = parseInt((r.id || '0').slice(1)) || 0, isElevatedBus = yb > 0 && r.c === 'busway' && !(r.bk === 'fly' && pl.at(pl.L * 0.5)[1] > 5500), stagger = (r.bk === 'tol_merak' || r.bk === 'semanggi1961' || SUDIRMAN_BRIDGE_IDS.has(r.id) || isElevatedBus) ? ((SUDIRMAN_BRIDGE_IDS.has(r.id) || isElevatedBus) && r.c === 'busway' ? 0.016 : 0) : (r.bk === 'fly' ? ((r._nStart || r._nEnd) ? 0 : ((rSeed % 17) / 17) * 0.012) : (foot ? ((rSeed % 13) / 13) * 0.005 : ((rSeed % 17) / 17) * 0.014)), y0 = isPalDrive ? 0.162 : (yBase + stagger);
     const rp = r.bk === 'jpo' ? [0, 0] : (Array.isArray(r.rp) ? r.rp : (r.rp ? [1, 1] : [0, 0]));
     let yfn = null, wfn = null, nOvr = null;
     if (isUnderpass) {
@@ -1555,6 +1583,18 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
           return w;
         };
       }
+      /* Subdivide tapered, busway, or wide mitered ground arterial ribbons (<= 6 m quads) so barycentric UV/width interpolation NEVER produces diagonal C0 wavy lane-line kinks (e.g. Jl. MH Thamrin)! */
+      if (!e.yb && !e.r.underpass && e.pl.L >= 10 && (e.wfn || e.r.c === 'busway' || (e.cls >= 4 && e.nOvr))) {
+        const oldN0 = e.nOvr ? e.nOvr[0] : null;
+        const oldN1 = e.nOvr ? e.nOvr[e.nOvr.length - 1] : null;
+        e.pl = subdividePL(e.pl, 6);
+        if (oldN0 && oldN1) {
+          const nn = e.pl.normals().map(v => [v[0], v[1]]);
+          nn[0] = oldN0;
+          nn[nn.length - 1] = oldN1;
+          e.nOvr = nn;
+        }
+      }
     }
   }
   /* Global spatial index of ALL elevated 'fly' & 'arch' bridge decks (for zero-piercing lamp/pole/wire clearance map-wide!) */
@@ -1746,7 +1786,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     b.N.push(nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz);
     b.C.push(tr, tg, tb, tr, tg, tb, br, bg, bb, tr, tg, tb, br, bg, bb, br, bg, bb);
   };
-  const emitSkirtPair = (pl, hwTop, hwBot, yTop, yBot, colTop, colBot, ck, nOvr, sideMask = 3) => {
+  const emitSkirtPair = (pl, hwTop, hwBot, yTop, yBot, colTop, colBot, ck, nOvr, sideMask = 3, edge = null) => {
     if (pl.p.length < 2 || !sideMask) return;
     const b = getSkirt(ck);
     const rawN = nOvr || pl.normals();
@@ -1758,19 +1798,20 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       if (segL < 0.8) continue;
       const tx = sdx / segL, tz = sdz / segL;
       const r0 = rawN[i], r1 = rawN[i + 1];
-      const ml0 = Math.hypot(r0[0], r0[1]) || 1, sc0 = ml0 > 1.25 ? 1.25 / ml0 : 1;
-      const ml1 = Math.hypot(r1[0], r1[1]) || 1, sc1 = ml1 > 1.25 ? 1.25 / ml1 : 1;
-      const n0x = r0[0] * sc0, n0z = r0[1] * sc0, n1x = r1[0] * sc1, n1z = r1[1] * sc1;
+      // ribbon() already has bounded miter normals. A second clamp drifts off the pavement.
+      const [n0x,n0z] = r0, [n1x,n1z] = r1;
       for (let sdi = 0; sdi < 2; sdi++) {
         if (sdi === 0 && !(sideMask & 1)) continue;
         if (sdi === 1 && !(sideMask & 2)) continue;
         const sd = sdi === 0 ? 1 : -1;
-        const aTopX = p0[0] + n0x * sd * hwTop, aTopZ = p0[1] + n0z * sd * hwTop;
-        const bTopX = p1[0] + n1x * sd * hwTop, bTopZ = p1[1] + n1z * sd * hwTop;
+        const da = edge ? pavedHalfWidth(edge,pl,i,sdi) - edge.half : 0;
+        const db = edge ? pavedHalfWidth(edge,pl,i+1,sdi) - edge.half : 0;
+        const aTopX = p0[0] + n0x * sd * (hwTop+da), aTopZ = p0[1] + n0z * sd * (hwTop+da);
+        const bTopX = p1[0] + n1x * sd * (hwTop+db), bTopZ = p1[1] + n1z * sd * (hwTop+db);
         const eDx = bTopX - aTopX, eDz = bTopZ - aTopZ, eLen = Math.hypot(eDx, eDz);
         if (eLen < 0.6 || eDx * tx + eDz * tz <= 0.35 * eLen) continue;
-        const aBotX = p0[0] + n0x * sd * hwBot, aBotZ = p0[1] + n0z * sd * hwBot;
-        const bBotX = p1[0] + n1x * sd * hwBot, bBotZ = p1[1] + n1z * sd * hwBot;
+        const aBotX = p0[0] + n0x * sd * (hwBot+da), aBotZ = p0[1] + n0z * sd * (hwBot+da);
+        const bBotX = p1[0] + n1x * sd * (hwBot+db), bBotZ = p1[1] + n1z * sd * (hwBot+db);
         const ox = tz * sd * nOut, oz = -tx * sd * nOut;
         if (sd > 0) pushSkirtQ(b, aTopX, yTop, aTopZ, bTopX, yTop, bTopZ, bBotX, yBot, bBotZ, aBotX, yBot, aBotZ, ox, ny, oz, colTop, colBot);
         else pushSkirtQ(b, bTopX, yTop, bTopZ, aTopX, yTop, aTopZ, aBotX, yBot, aBotZ, bBotX, yBot, bBotZ, ox, ny, oz, colTop, colBot);
@@ -1779,16 +1820,103 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
   };
   const CURB_TOP = [0.66, 0.64, 0.60], CURB_BOT = [0.42, 0.41, 0.38];
   const SHLD_TOP = [0.34, 0.35, 0.36], SHLD_BOT = [0.42, 0.40, 0.36];
+  const KAN_W_TOP = [0.84, 0.82, 0.78], KAN_W_BOT = [0.58, 0.56, 0.52];
+  const KAN_B_TOP = [0.15, 0.15, 0.16], KAN_B_BOT = [0.09, 0.09, 0.10];
+  const SW_TOP_A = [0.65, 0.64, 0.61], SW_TOP_B = [0.60, 0.59, 0.56], SW_GUT = [0.34, 0.34, 0.33];
+  /* 3D Beveled Embossed Sidewalk Deck & Alley Kerb: physically raises sidewalks (+0.165 m) and alley kerbs (+0.145 m) with 45-degree chamfered concrete bevel crowns, rounded elliptical bullnose + sloped dropped-curb apron end-caps, continuous clamped-miter curves (zero dropped sharp-bend holes), collinear run coalescing, and per-substep cross-road/Busway keepout splitting! Zero extra draw calls / shader keys (batched into SKIRT_CHUNKS). */
+  const emitEmbossedSidewalkDeck = (pl, hwIn, hwOut, yRoadBase, yOuterBase, yTop, ck, nOvr, sideMask = 3, colS = false, colE = false, edge = null, crossGuard = null, profile = 'full') => {
+    if (pl.p.length < 2 || !sideMask || pl.L < 9.0 || hwOut <= hwIn + 0.06) return;
+    const b = getSkirt(ck);
+    const trimS = colS ? 0.4 : 4.2, trimE = colE ? 0.4 : 4.2;
+    const isAlley = profile === 'alley';
+    const runOpts = { mergeCollinear: true, minRunLenM: isAlley ? 1.8 : 1.4 };
+    const stripOpts = { profile };
+    for (let sdi = 0; sdi < 2; sdi++) {
+      if (sdi === 0 && !(sideMask & 1)) continue;
+      if (sdi === 1 && !(sideMask & 2)) continue;
+      const sd = sdi === 0 ? 1 : -1;
+      const runs = extractBeveledSideRuns(pl, hwIn, hwOut, trimS, trimE, sdi, nOvr, edge, pavedHalfWidth, 1.6, crossGuard, colS, colE, runOpts);
+      for (let ri = 0; ri < runs.length; ri++) {
+        const run = runs[ri];
+        const segs = run.segs;
+        if (!segs.length) continue;
+        const { startCapLen, endCapLen } = recessRunEndsForBullnose(run, hwIn, hwOut);
+        for (let k = 0; k < segs.length; k++) {
+          const s = segs[k];
+          const cTop = isAlley ? SW_TOP_B : ((ri & 1) === 0 ? SW_TOP_A : SW_TOP_B);
+          pushBeveledStrip(b, pushSkirtQ, sd, s.aIx, s.aIz, s.bIx, s.bIz, s.aOx, s.aOz, s.bOx, s.bOz, yTop, yRoadBase, yOuterBase, s.inNx, s.inNz, s.outNx, s.outNz, cTop, SW_GUT, CURB_BOT, stripOpts);
+        }
+        if (run.capStart && startCapLen > 0.05) {
+          const s0 = segs[0];
+          const c0 = isAlley ? SW_TOP_B : ((ri & 1) === 0 ? SW_TOP_A : SW_TOP_B);
+          emitRoundedBullnoseEndCap(b, pushSkirtQ, sd, s0.aIx, s0.aIz, s0.aOx, s0.aOz, s0.tx, s0.tz, -1, yTop, yRoadBase, yOuterBase, c0, SW_GUT, { capLen: startCapLen });
+        }
+        if (run.capEnd && endCapLen > 0.05) {
+          const s1 = segs[segs.length - 1];
+          const c1 = isAlley ? SW_TOP_B : ((ri & 1) === 0 ? SW_TOP_A : SW_TOP_B);
+          emitRoundedBullnoseEndCap(b, pushSkirtQ, sd, s1.bIx, s1.bIz, s1.bOx, s1.bOz, s1.tx, s1.tz, 1, yTop, yRoadBase, yOuterBase, c1, SW_GUT, { capLen: endCapLen });
+        }
+      }
+    }
+  };
+  /* 3D Elevated Beveled Black-White Jakarta Kanstin Kerb: physical +0.19 m chamfered bevelled concrete blocks alternating every 1.90 m with recessed in-boundary rounded elliptical bullnose end-caps, continuous clamped-miter bends, and per-substep cross-road/Busway keepout splitting so ZERO square butt-ends or carriageway intrusions occur! Zero new draw calls or patch() keys (batched into SKIRT_CHUNKS). */
+  const emitKanstinPair = (pl, hwIn, hwOut, yBase, yTop, ck, nOvr, sideMask = 3, colS = false, colE = false, edge = null, crossGuard = null) => {
+    if (pl.p.length < 2 || !sideMask || pl.L < 10.5) return;
+    const b = getSkirt(ck);
+    const trimS = colS ? 0.4 : 4.2, trimE = colE ? 0.4 : 4.2;
+    const KAN_STEP = 1.90;
+    const runOpts = { mergeCollinear: true, bucketFn: s => Math.floor(s / KAN_STEP), minRunLenM: 1.2 };
+    const stripOpts = { profile: 'kanstin', bevelW: 0.042, bevelH: 0.032 };
+    for (let sdi = 0; sdi < 2; sdi++) {
+      if (sdi === 0 && !(sideMask & 1)) continue;
+      if (sdi === 1 && !(sideMask & 2)) continue;
+      const sd = sdi === 0 ? 1 : -1;
+      const runs = extractBeveledSideRuns(pl, hwIn, hwOut, trimS, trimE, sdi, nOvr, edge, pavedHalfWidth, KAN_STEP, crossGuard, colS, colE, runOpts);
+      for (let ri = 0; ri < runs.length; ri++) {
+        const run = runs[ri];
+        const segs = run.segs;
+        if (!segs.length) continue;
+        const { startCapLen, endCapLen } = recessRunEndsForBullnose(run, hwIn, hwOut);
+        for (let k = 0; k < segs.length; k++) {
+          const s = segs[k];
+          const blkIdx = s.bkt;
+          const isWhite = (blkIdx & 1) === 0;
+          /* Roadside stormwater drainage inlet (`tali air`) slot every ~23 m along arterial/collector curb gutters */
+          const isDrainSlot = (blkIdx % 14) === 7;
+          const cTop = isWhite ? KAN_W_TOP : KAN_B_TOP;
+          const cBot = isDrainSlot ? [0.06, 0.06, 0.07] : (isWhite ? KAN_W_BOT : KAN_B_BOT);
+          pushBeveledStrip(b, pushSkirtQ, sd, s.aIx, s.aIz, s.bIx, s.bIz, s.aOx, s.aOz, s.bOx, s.bOz, yTop, yBase, yBase, s.inNx, s.inNz, s.outNx, s.outNz, cTop, cBot, cBot, stripOpts);
+          if (isDrainSlot) {
+            const grW = 0.36;
+            const gAx = s.aIx + s.inNx * grW, gAz = s.aIz + s.inNz * grW;
+            const gBx = s.bIx + s.inNx * grW, gBz = s.bIz + s.inNz * grW;
+            const yGr = yBase + 0.014;
+            if (sd > 0) pushSkirtQ(b, gAx, yGr, gAz, gBx, yGr, gBz, s.bIx, yGr, s.bIz, s.aIx, yGr, s.aIz, 0, 1, 0, [0.10, 0.11, 0.12], [0.07, 0.08, 0.09]);
+            else pushSkirtQ(b, s.bIx, yGr, s.bIz, s.aIx, yGr, s.aIz, gAx, yGr, gAz, gBx, yGr, gBz, 0, 1, 0, [0.10, 0.11, 0.12], [0.07, 0.08, 0.09]);
+          }
+        }
+        if (run.capStart && startCapLen > 0.05) {
+          const s0 = segs[0];
+          const isW0 = (s0.bkt & 1) === 0;
+          emitRoundedBullnoseEndCap(b, pushSkirtQ, sd, s0.aIx, s0.aIz, s0.aOx, s0.aOz, s0.tx, s0.tz, -1, yTop, yBase, yBase, isW0 ? KAN_W_TOP : KAN_B_TOP, isW0 ? KAN_W_BOT : KAN_B_BOT, { capLen: startCapLen });
+        }
+        if (run.capEnd && endCapLen > 0.05) {
+          const s1 = segs[segs.length - 1];
+          const isW1 = (s1.bkt & 1) === 0;
+          emitRoundedBullnoseEndCap(b, pushSkirtQ, sd, s1.bIx, s1.bIz, s1.bOx, s1.bOz, s1.tx, s1.tz, 1, yTop, yBase, yBase, isW1 ? KAN_W_TOP : KAN_B_TOP, isW1 ? KAN_W_BOT : KAN_B_BOT, { capLen: endCapLen });
+        }
+      }
+    }
+  };
   /* Indeks simpul kolinear & posisi DX.xw: tekan zebra prosedural ganda di titik split jalan lurus (termasuk split akibat driveway service, abutment jembatan, & fork 1-arah!) serta hindari tumpuk dengan DX.xw */
   const driveNodeArms = new Map();
   const isMinorDrive = c => c === 'service' || c === 'living_street';
-  const dnK = p => Math.round(p[0] * 0.5) + ',' + Math.round(p[1] * 0.5);
+  const dnK = pinPilot?roadPointKey:p => Math.round(p[0] * 0.5) + ',' + Math.round(p[1] * 0.5);
   for (const it of ROAD_PREP) {
     if (it.r.underpass || !DRIVE_ANY(it.r.c) || it.pl.p.length < 2) continue;
     const pArr = it.pl.p;
-    for (const end of [0, 1]) {
-      const p = end ? pArr[pArr.length - 1] : pArr[0];
-      const q = end ? pArr[pArr.length - 2] : pArr[1];
+    for (const [i,kNeighbor] of junctionArms(pArr,sharedPins && groundMotorWay(it.r)?sharedPins:null)) {
+      const p=pArr[i],q=pArr[kNeighbor];
       const dx = q[0] - p[0], dz = q[1] - p[1], l = Math.hypot(dx, dz) || 1;
       const k = dnK(p);
       let arr = driveNodeArms.get(k); if (!arr) { arr = []; driveNodeArms.set(k, arr); }
@@ -1869,11 +1997,35 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
   const corridorDedupe = solveCorridorLateralDedupe(ROAD_PREP);
   if (ctx.state) ctx.state._corridorDedupeStats = corridorDedupe.stats;
   if (ctx._surfaceOwnership) registerRoadCorridorSurfaces(ROAD_PREP, corridorDedupe, ctx._surfaceOwnership);
+  /* Citywide ground motor + Busway keepout spatial index: splits 3D kanstin kerbs & embossed sidewalk decks cleanly BEFORE any cross-road or TransJakarta Busway lane so raised slabs NEVER slice across asphalt or terminate in square chops. */
+  const groundMotorKeepout = !mLiteRoad ? createRoadCorridorIndex(
+    ROAD_PREP.filter(it => !it.yb && !it.r.underpass && !it.foot && !it.r.bk && (DRIVE_ANY(it.r.c) || it.r.c === 'busway'))
+      .map(it => ({ r: it.r, pl: it.pl }))
+  ) : null;
+  const _cgExSet = new Set();
+  const _cgOpts = { excludeIds: _cgExSet, driveOnly: true };
+  const makeCurbCrossRoadGuard = (ownId, isWideSidewalk) => {
+    if (!groundMotorKeepout) return null;
+    const midPad = isWideSidewalk ? 0.06 : -0.02;
+    const edgePad = isWideSidewalk ? -0.10 : -0.06;
+    return (midX, midZ, aIx, aIz, bIx, bIz, aOx, aOz, bOx, bOz) => {
+      _cgExSet.clear();
+      if (ownId) _cgExSet.add(ownId);
+      if (groundMotorKeepout.isOnGroundCarriageway(midX, midZ, midPad, _cgOpts)) return true;
+      const iMx = (aIx + bIx) * 0.5, iMz = (aIz + bIz) * 0.5;
+      if (groundMotorKeepout.isOnGroundCarriageway(iMx, iMz, edgePad, _cgOpts)) return true;
+      const oMx = (aOx + bOx) * 0.5, oMz = (aOz + bOz) * 0.5;
+      if (groundMotorKeepout.isOnGroundCarriageway(oMx, oMz, edgePad, _cgOpts)) return true;
+      return false;
+    };
+  };
   let _rt2 = performance.now(), _ri2 = 0;
   for (let ri = 0; ri < ROAD_PREP.length; ri++) {
     const { r, pl, id, y0, yfn, wfn, nOvr, cls, foot, yb, isPalDrive, rSeed } = ROAD_PREP[ri];
     if ((++_ri2 & 511) === 0 && performance.now() - _rt2 > 24) { await tick0(); _rt2 = performance.now(); }
     const dedupe = corridorDedupe.byIndex.get(ri);
+    const edge = !yb && !r.underpass && !foot && (wfn || dedupe?.asym) ?
+      {half: (isPalDrive ? Math.min(r.w,4.0) : r.w)*.5, wfn, asym: dedupe?.asym, normals: nOvr || pl.normals()} : null;
     const midP = pl.at(pl.L / 2);
     const own = getCorridorOwnership(r, midP, foot);
     const inHarmoniX = midP[0] > -805 && midP[0] < -668 && midP[1] > -1838 && midP[1] < -1718;
@@ -1887,14 +2039,14 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     const pkPrimaryY = { w450695556: 0.488, w1058786384: 0.491, w1058776741: 0.494, w1086152178: 0.497, w1092811622: 0.500, w1504956866: 0.503, w1249398756: 0.506, w1249895912: 0.509, w1252511139: 0.512 };
     const pkStubNoMark = r.id === 'w1092811622' || r.id === 'w1249895912' || r.id === 'w1504956866' || r.id === 'w1147376957' || r.id === 'w1263664035';
     const y0Road = pkRingBusY[r.id] ?? (pkWeaveBus ? 0.514 : (pkPrimaryY[r.id] ?? y0));
-    /* Jalur BRT permukaan + Jembatan Sudirman/Tomang tetap dicat merah bata menerus; jalan layang Koridor 13 & Jl. Contra Flow Gajah Mada (w1098913645, beton abu sesuai Street View Apr 2025!) pakai aspal/beton abu! */
-    const paintBus = r.c === 'busway' && !pkWeaveBus && !pkHideBus && (!yb || SUDIRMAN_BRIDGE_IDS.has(r.id) || TOMANG_BRIDGE_IDS.has(r.id)) && r.bk !== 'fly' && !inHarmoniX && !inTomangX && !nearNorthEdge && r.id !== 'w1098913645' && pl.L >= 10;
+    /* Jalur BRT permukaan + seluruh jembatan busway antar-koridor (Palmerah, Semanggi, Grogol, Sudirman, Tomang, Dukuh Atas, Senen) tetap dicat merah bata menerus; hanya jalan layang beton Koridor 13 & Contra Flow Gajah Mada (w1098913645) yang abu beton! */
     const isKor13Fly = r.c === 'busway' && r.bk === 'fly' && midP[1] > 5500;
+    const paintBus = r.c === 'busway' && !pkWeaveBus && !pkHideBus && !isKor13Fly && !inHarmoniX && !inTomangX && !nearNorthEdge && r.id !== 'w1098913645' && pl.L >= 10;
     const noZeb = (slipiRamps.has(r.id) || r.bk === 'fly' || r.bk === 'underpass' || r.bk === 'arch' || r.bk === 'tol_merak' || r.bk === 'semanggi1961' || r.id === TOL_MERAK_UNDERPASS_ID || inHarmoniX || inTomangX || TA_UP_SLIP_IDS.has(r.id) || /^motorway/.test(r.c || '')) ? 8 : 0;
     const pStart = pl.p[0], pEnd = pl.p[pl.p.length - 1];
     const inHarmoniBox = (x, z) => x > -785 && x < -668 && z > -1822 && z < -1718;
-    const colStart = !yb && !foot && !r.underpass && !inHarmoniBox(pStart[0], pStart[1]) && isCollinearSplit(pStart, r);
-    const colEnd = !yb && !foot && !r.underpass && !inHarmoniBox(pEnd[0], pEnd[1]) && isCollinearSplit(pEnd, r);
+    const colStart = !foot && !r.underpass && !inHarmoniBox(pStart[0], pStart[1]) && isCollinearSplit(pStart, r);
+    const colEnd = !foot && !r.underpass && !inHarmoniBox(pEnd[0], pEnd[1]) && isCollinearSplit(pEnd, r);
     const isIntConn = !yb && !foot && !r.underpass && (
       (pl.L < 26 && isJunctionNode(pStart) && isJunctionNode(pEnd))
       || (inHarmoniX && pl.L < 55)
@@ -1913,10 +2065,16 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       || (midP[0] > -4095 && midP[0] < -3810 && midP[1] > -510 && midP[1] < -365);
     const precinctSw = !yb && !r.underpass && !r._noSw && r.c === 'service' && inPodomoroPrecinct && !MTA_HUBLIFE_DUAL_IDS.has(r.id) && (r.w || 3) >= 4.0 && pl.L >= 12;
     if (precinctSw) r._precinctSw = true;
-    /* Pita footway OSM di dalam kotak simpang Harmoni adalah penghubung zebra-cross/kanal (bukan trotoar krem melayang di atas aspal/air!) -> tekan pita krem mentah */
+    /* Pita footway OSM di dalam kotak simpang Harmoni, di dalam lapangan Senayan Golf (dimiliki utuh oleh lattice cartPath jaksel-iconic-venues.js!), atau footway non-jembatan yang tenggelam di dalam kanal/kolam -> tekan pita mentah orphan */
     const skipHarmoniFoot = foot && !yb && (inHarmoniX || pl.p.some(p => inHarmoniBox(p[0], p[1])));
-    if (r.id !== APL_JPO && !pkHideBus && !r._kotaBambuDeck && !skipHarmoniFoot && !own.suppressFootway && !(foot && thamrin?.owned.has(r.id))) {
-      Bs.add(ckRoad, ribbon(pl, isPalDrive ? Math.min(r.w, 4.0) : r.w, y0Road, [r.w, r.ln, flags], [pl.L, paintBus && HI_BUSWAYS.has(r.id) ? 80 + cls : thamrin?.walks.has(r.id) ? 72 : thamrin?.cycle.has(r.id) ? 64 : r.id === 'w28719452' && r.c === 'tertiary' && r.o && !yb ? 88 + cls : r._piSalehFinish ? r._piSalehFinish * 8 + cls : scbdFinish(r, cidengSection(r, cls), loop)], id, yfn, wfn, nOvr, dedupe?.asym || null));
+    const skipSenayanGolfFoot = foot && !yb && midP[0] >= -3615 && midP[0] <= -3255 && midP[1] >= 3885 && midP[1] <= 4905;
+    const skipSubmergedFoot = foot && !yb && !r.underpass && ctx.terrainH && (ctx.terrainH(midP[0], midP[1]) < -0.22);
+    if (r.id !== APL_JPO && !pkHideBus && !r._kotaBambuDeck && !skipHarmoniFoot && !skipSenayanGolfFoot && !skipSubmergedFoot && !own.suppressFootway && !(foot && thamrin?.owned.has(r.id))) {
+      const roadCrownCfg = (!mLiteRoad && !yb && !r.underpass && !foot && cls >= 2 && pl.L >= 10 && r.c !== 'busway' && !inTomangX && !inHarmoniX) ? { cls } : null;
+      const surface = ribbon(pl, isPalDrive ? Math.min(r.w, 4.0) : r.w, y0Road, [r.w, r.ln, flags], [pl.L, paintBus && HI_BUSWAYS.has(r.id) ? 80 + cls : thamrin?.walks.has(r.id) ? 72 : thamrin?.cycle.has(r.id) ? 64 : r.id === 'w28719452' && r.c === 'tertiary' && r.o && !yb ? 88 + cls : r._piSalehFinish ? r._piSalehFinish * 8 + cls : scbdFinish(r, cidengSection(r, cls), loop)], id, yfn, wfn, nOvr, dedupe?.asym || null, roadCrownCfg);
+      const groundWalk=foot && !isPalDrive && !yb && !yfn && !r.underpass && !r.bk && r.c!=='steps';
+      if(groundWalk && r.id)(ctx.groundPathIds ??= new Set()).add(r.id);
+      Bs.add(ckRoad,groundWalk && ctx.drapeGroundPath ? ctx.drapeGroundPath(surface) : surface);
     }
     // Outside sidewalk only on the four surface slips. Never bridge a ramp
     // with pavement or create a sidewalk on the retaining wall.
@@ -1924,31 +2082,63 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       (eastwaySlipSide.get(r.id) ?? 3) & (r._biOuterWalk ? 1 : 3);
     if (!own.suppressSidewalk && !r._noSw && swSideMask && (SIDEWALK.has(r.c) || precinctSw || theresiaBendWalk(r)) && !yb && !r.underpass && !inTomangX && !inHarmoniX && !TA_UP_SLIP_IDS.has(r.id) && r.id !== TOL_MERAK_UNDERPASS_ID) {
       const swExtra = precinctSw ? 3.0 : 4.2;
-      const ySw = 0.222 + ((rSeed % 37) / 37) * 0.024;
+      const ySw = 0.222 + ((((rSeed * 2654435761) >>> 0) % 127) / 127) * 0.028;
       let swAsym = null;
       if (swSideMask !== 3 || dedupe?.asym) {
         const np = pl.p.length, hwBase = r.w * 0.5, hwSwP = (swSideMask & 1) ? swExtra * 0.5 : 0, hwSwN = (swSideMask & 2) ? swExtra * 0.5 : 0;
         const aP = new Float32Array(np), aN = new Float32Array(np);
         for (let k = 0; k < np; k++) {
-          aP[k] = (dedupe?.asym ? dedupe.asym[0][k] : hwBase) + hwSwP;
-          aN[k] = (dedupe?.asym ? dedupe.asym[1][k] : hwBase) + hwSwN;
+          aP[k] = (edge ? pavedHalfWidth(edge,pl,k,0) : hwBase) + hwSwP;
+          aN[k] = (edge ? pavedHalfWidth(edge,pl,k,1) : hwBase) + hwSwN;
         }
         swAsym = [aP, aN];
       }
       Bw.add(ckRoad, ribbon(pl, r.w + swExtra, ySw, [r.w + swExtra, 1, 4], [pl.L, cidengWalk(r)], -1, null, wfn ? (s => wfn(s) + swExtra) : null, nOvr, swAsym));
-      if (!mLiteRoad || cls >= 4) emitSkirtPair(pl, r.w * 0.5 + swExtra * 0.5 - 0.02, r.w * 0.5 + swExtra * 0.5 + 0.18, ySw, -0.05, CURB_TOP, CURB_BOT, ckRoad, nOvr, swSideMask);
-    } else if (!yb && !r.underpass && !foot && !inTomangX && !inHarmoniX && !eastwaySlipSide.has(r.id) && !TA_UP_SLIP_IDS.has(r.id) && cls >= (mLiteRoad ? 4 : 2)) {
+      if (!mLiteRoad || cls >= 4) emitSkirtPair(pl, r.w * 0.5 + swExtra * 0.5 - 0.02, r.w * 0.5 + swExtra * 0.5 + 0.18, ySw, -0.05, CURB_TOP, CURB_BOT, ckRoad, nOvr, swSideMask, edge);
+      if (!mLiteRoad && cls >= 3 && !noMark && r.c !== 'busway') {
+        // Authored Thamrin curb cuts belong to street-furniture, which clips those runs
+        // to driveways and crossings. Never rebuild a second continuous kerb through them.
+        const cuts = thamrin?.cuts.get(r.id);
+        const kanMask = (cuts?.has(1) ? 2 : 3) & (cuts?.has(-1) ? 1 : 3) & swSideMask & (dedupe?.mutePos ? 2 : 3) & (dedupe?.muteNeg ? 1 : 3);
+        const hasKan = !!(kanMask && cls >= 4);
+        const deckStag = (((rSeed * 1597334677) >>> 0) % 19) * 0.0006;
+        if (hasKan) emitKanstinPair(pl, r.w * 0.5 - 0.04, r.w * 0.5 + 0.24, y0Road - 0.02, y0Road + 0.19 + deckStag, ckRoad, nOvr, kanMask, colStart, colEnd, edge, makeCurbCrossRoadGuard(r.id, false));
+        // Physical beveled embossed 3D sidewalk deck strictly outside kanstin (+0.245) and 15mm below kerb top (zero coplanar Z-fighting!)
+        const deckMask = kanMask || swSideMask;
+        if (deckMask) {
+          emitEmbossedSidewalkDeck(
+            pl,
+            r.w * 0.5 + (hasKan ? 0.245 : -0.02),
+            r.w * 0.5 + swExtra * 0.5,
+            y0Road - 0.04,
+            -0.05,
+            y0Road + 0.172 + deckStag,
+            ckRoad, nOvr, deckMask, colStart, colEnd, edge, makeCurbCrossRoadGuard(r.id, true), hasKan ? 'sidewalk_behind_kanstin' : 'alley'
+          );
+        }
+      }
+    } else if (!yb && !r.underpass && !foot && !inTomangX && !inHarmoniX && !eastwaySlipSide.has(r.id) && !TA_UP_SLIP_IDS.has(r.id) && cls >= (mLiteRoad ? 4 : 1)) {
       const shMask = (dedupe?.mutePos ? 0 : 1) | (dedupe?.muteNeg ? 0 : 2);
       const hwR = (isPalDrive ? Math.min(r.w, 4.0) : r.w) * 0.5;
-      if (shMask) emitSkirtPair(pl, hwR, hwR + 0.45, y0, -0.04, SHLD_TOP, SHLD_BOT, ckRoad, nOvr, shMask);
+      if (shMask) {
+        if (!mLiteRoad && ((cls === 2 && pl.L >= 13.0) || (cls === 1 && pl.L >= 16.0)) && !noMark) {
+          const alleyStag = (((rSeed * 1597334677) >>> 0) % 19) * 0.0006;
+          // Beveled embossed +0.145 m weathered concrete kerb framing residential streets, gangs & service lanes
+          emitEmbossedSidewalkDeck(pl, hwR - 0.02, hwR + 0.30, y0Road - 0.04, -0.05, y0Road + 0.145 + alleyStag, ckRoad, nOvr, shMask, colStart, colEnd, edge, makeCurbCrossRoadGuard(r.id, false), 'alley');
+        } else {
+          emitSkirtPair(pl, hwR, hwR + 0.45, y0, -0.04, SHLD_TOP, SHLD_BOT, ckRoad, nOvr, shMask, edge);
+        }
+      }
     }
-    /* Simpan kandidat zebra-cross prosedural yang benar-benar dicat shader ground.js (cls > 3.5, L > 40, bukan busway/flyover/tol, bukan split kolinear!) */
-    if (!yb && !r.underpass && !noZeb && !unlinedSlipi.has(r.id) && r.c !== 'busway' && cls > 3.5 && pl.L > 40 && ctx.WORLD_ANCHORS) {
+    /* Simpan kandidat zebra-cross prosedural yang benar-benar dicat shader ground.js (cls > 3.5, L > 40, bukan busway/flyover/tol/ramp, bukan split kolinear!) */
+    if (!yb && !r.underpass && !r._idxRamp && !noZeb && !unlinedSlipi.has(r.id) && r.c !== 'busway' && cls > 3.5 && pl.L > 40 && ctx.WORLD_ANCHORS) {
       const zEnds = [];
       if (!skipZebS) zEnds.push(4.5);
       if (!skipZebE) zEnds.push(pl.L - 4.5);
       for (const zs of zEnds) {
+        if (yfn && yfn(zs) > y0 + 0.25) continue;
         const [zx, zz, ztx, ztz] = pl.at(zs);
+        if (window.__elevDeckAt?.(zx, zz, 4.0)) continue;
         const nx = ztz, nz = -ztx, halfSpan = r.w * 0.5 + 1.15;
         const paintHalf = Math.max(1.2, r.w * 0.5 - 0.55);
         const p0 = [zx + nx * halfSpan, zz + nz * halfSpan];
@@ -2428,7 +2618,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
         r.id !== GBK_SOUTH_PLAZA.carrier && !GBK_SOUTH_PLAZA.approaches[r.id] &&
         r.id !== 'w1160588272' && r.id !== 'w1376567027' && r.id !== 'w901279550' && r.id !== 'w1550612077') for (let s = 20; s < pl.L - 5; s += 60) { const [x, z, tx, tz] = pl.at(s), lx = x + tz * (r.w / 2 + 0.8), lz = z - tx * (r.w / 2 + 0.8); if (r.id === PLAZA_TIMUR_CARRIER && onPlazaTimurSculptureWalk(lx,lz)) continue; if (!aplJpoClear(lx,lz,.6) && !tubunJpoClear(lx,lz,.85) && !window.__elevDeckAt(lx, lz, 3.0)) LAMPS.push([lx, lz, 5.5, Math.atan2(-tx, -tz), 1.0]); }
     if (cls >= 4 && !senopatiSection(r) && (!gunawarmanSection(r) || (mLiteRoad && r.c==='tertiary')) && !r._semCovered && (!yb || (r.bk === 'semanggi1961' && !SEMANGGI_CLOVER_META[r.id])) && !r.underpass && r.id !== TOL_MERAK_UNDERPASS_ID) { const tier = cls >= 6 ? 0.0 : 0.5, radL = cls >= 6 ? 11.2 : 9.0; for (let s = 10; s < pl.L - 4; s += 34) { if (yfn && yfn(s) > y0 + 0.35) continue; for (const sd of [1, -1]) { const [x, z, tx, tz] = pl.at(s), lx = x + tz * sd * (r.w / 2 + 1.4), lz = z - tx * sd * (r.w / 2 + 1.4); if (!tubunJpoClear(lx,lz,.85) && !window.__elevDeckAt(lx, lz, 3.0)) LAMPS.push([lx, lz, radL, Math.atan2(-tx * sd, -tz * sd), tier]); } } }
-    ROADS.push({ r, pl, id, y0, yfn, ...(r.id===APL_JPO?{aplFoundations:r._aplFoundations}:null) });
+    ROADS.push({ r, pl, id, y0, yfn, ...(edge ? {pavedEdge:edge}:null), ...(r.id===APL_JPO?{aplFoundations:r._aplFoundations}:null) });
   }
   /* Busway lanes hug the car lanes behind their painted kanstin; OSM's separate centerlines leave grass/sidewalk
      between them, so pave that gap as plain unmarked asphalt underneath both ribbons. */
@@ -2512,7 +2702,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     const pl=new PL(pts2(line));
     Bw.add(roadChunkKey(...pl.p[0]),ribbon(pl,3.2,.251,[3.2,1,4],[pl.L,0],-1));
   }
-  Bs.flush(groundMat(2), { keepForPicking: true }).forEach(m => PICK.push(m)); Bw.flush(groundMat(3));
+  Bs.flush(groundMat(2, { nativeAsphalt: true }), { keepForPicking: true }).forEach(m => PICK.push(m)); Bw.flush(groundMat(3));
   // simpang: bangun apron poligon multi-lengan ber-fillet kurva tangen (curb-return arcs) di setiap persimpangan >= 3 lengan;
   // pada sambungan 2 ruas yang sudah di-miter normal bersama, hindari koin bulat berlebihan!
   const JN = ROAD_JN, Bj = new Buckets(), Bjs = new Buckets();
@@ -2520,22 +2710,21 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     const r = rd.r;
     if ((ROADCLS[r.c] || [0, 0])[1] < 2 || r.y || r.underpass || r.id === TOMANG_UP_GORE_ID || rd.pl.p.length < 2) continue;
     const pArr = rd.pl.p;
-    for (const e of [0, 1]) {
-      const p = e ? pArr[pArr.length - 1] : pArr[0];
-      const q = e ? pArr[pArr.length - 2] : pArr[1];
+    for (const [i,kNeighbor] of junctionArms(pArr,sharedPins && groundMotorWay(r)?sharedPins:null)) {
+      const p=pArr[i],q=pArr[kNeighbor];
       const dx = q[0] - p[0], dz = q[1] - p[1], dL = Math.hypot(dx, dz) || 1;
-      const k = Math.round(p[0]) + ',' + Math.round(p[1]);
+      const k = pinPilot?roadPointKey(p):Math.round(p[0]) + ',' + Math.round(p[1]);
       const j = JN.get(k) || { p, n: 0, w: 0, maxY: 0.28, side: false, arms: [] };
       j.n++;
       j.w = Math.max(j.w, r.w);
       j.maxY = Math.max(j.maxY, rd.y0);
       const hasSide = !r._noSw && (SIDEWALK.has(r.c) || !!r._precinctSw || theresiaBendWalk(r)) && !eastwaySlipSide.has(r.id) && !TA_UP_SLIP_IDS.has(r.id);
       j.side ||= hasSide;
-      j.arms.push({ dx: dx / dL, dz: dz / dL, hw: r.w * 0.5, swExtra: r._precinctSw ? 1.5 : 2.1, side: hasSide });
+      j.arms.push({ dx: dx / dL, dz: dz / dL, hw: r.w * 0.5, swExtra: r._precinctSw ? 1.5 : 2.1, side: hasSide, interior:i>0 && i<pArr.length-1 });
       JN.set(k, j);
     }
   }
-  const segJ = mLiteRoad ? 8 : 20;
+  const segJ = mLiteRoad ? 12 : 28;
   const disk = (x, z, rad, y) => { const g = new THREE.CircleGeometry(rad, segJ).rotateX(-Math.PI / 2); g.translate(x, y, z); g.deleteAttribute('uv'); groundAttrs(g); const a = g.attributes.aRoad; for (let i = 0; i < a.count; i++) a.setXYZ(i, rad * 2, 1, 0); return g; };
   const polyApron = (cx, cz, pts, y, radW) => {
     const m = pts.length;
@@ -2567,20 +2756,21 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     return g;
   };
   let jIdx = 0;
-  for (const j of JN.values()) if (j.n >= 2) { jIdx++;
+  for (const j of JN.values()) if (j.n >= 2 && !(j.n===2 && j.arms[0].interior)) { jIdx++;
     const jStag = ((jIdx % 23) / 23) * 0.012;
     const ckJ = roadChunkKey(...j.p);
     const yRoadJ = j.maxY - 0.016 - jStag * 0.4;
     const yTopJ = 0.202 + jStag;
+    const jArcSteps = mLiteRoad ? ROAD_CURVE_DEFAULTS.junctionArcStepsMobile : ROAD_CURVE_DEFAULTS.junctionArcStepsDesktop;
     const apronPoly = j.arms.length >= 3
-      ? buildJunctionApronPolygon(j.p, j.arms, { arcSteps: mLiteRoad ? 2 : 4 })
+      ? buildJunctionApronPolygon(j.p, j.arms, { arcSteps: jArcSteps })
       : null;
     const jInHarmoniX = j.p[0] > -785 && j.p[0] < -692 && j.p[1] > -1822 && j.p[1] < -1732;
     if (apronPoly) {
       Bj.add(ckJ, polyApron(j.p[0], j.p[1], apronPoly.points, yRoadJ, j.w * 1.04));
       if (j.side && !jInHarmoniX) {
         const swArms = j.arms.map(a => ({ dx: a.dx, dz: a.dz, hw: a.hw + a.swExtra }));
-        const swPoly = buildJunctionApronPolygon(j.p, swArms, { arcSteps: mLiteRoad ? 2 : 4, maxFillet: 4.8, maxReachMul: 1.65, maxReachCap: 10.5 });
+        const swPoly = buildJunctionApronPolygon(j.p, swArms, { arcSteps: jArcSteps, maxFillet: 5.4, maxReachMul: 1.72, maxReachCap: 11.2 });
         if (swPoly) {
           Bjs.add(ckJ, polyApron(j.p[0], j.p[1], swPoly.points, yTopJ, j.w * 1.04 + 4.2));
           if (!mLiteRoad) {
@@ -2639,7 +2829,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     [-712, -1802], [-730, -1808], [-748, -1794], [-756, -1774],
   ], 0.455, 24));
   /* Disk simpang pakai pure-units polygonOffset sedikit di bawah ruas jalan (-4 vs -6) & trotoar (-1 vs -2) -> NOL z-fighting di persimpangan! */
-  Bj.flush(groundMat(2, { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4 }));
+  Bj.flush(groundMat(2, { nativeAsphalt: true, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4 }));
   Bjs.flush(groundMat(3, { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -1 }));
   {
     const skirtMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.02 }), 'roadSkirt');
@@ -2653,7 +2843,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       sg.computeBoundingSphere();
       attachCpuDropOnUpload(sg, false);
       const sm = new THREE.Mesh(sg, skirtMat);
-      sm.castShadow = false; sm.receiveShadow = true; sm.frustumCulled = true;
+      sm.castShadow = !mLiteRoad; sm.receiveShadow = true; sm.frustumCulled = true;
       sm.matrixAutoUpdate = false; sm.updateMatrix();
       scene.add(sm);
       b.P.length = b.N.length = b.C.length = 0;
@@ -2688,6 +2878,22 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       if (Math.hypot(s[0] + dx * u - x, s[1] + dz * u - z) <= s[4]) return true;
     }
     return false;
+  };
+  const driveRoadAlign = (x, z, ux, uz) => {
+    const arr = drvGrid.get(Math.floor(x / DGC) + ',' + Math.floor(z / DGC));
+    if (!arr) return 0;
+    let bestD = 1e9, align = 0;
+    for (let i = 0; i < arr.length; i++) {
+      const s = arr[i], dx = s[2] - s[0], dz = s[3] - s[1], l2 = dx * dx + dz * dz || 1;
+      const u = Math.max(0, Math.min(1, ((x - s[0]) * dx + (z - s[1]) * dz) / l2));
+      const d = Math.hypot(s[0] + dx * u - x, s[1] + dz * u - z);
+      if (d <= s[4] && d < bestD) {
+        bestD = d;
+        const len = Math.sqrt(l2);
+        align = Math.abs((dx / len) * ux + (dz / len) * uz);
+      }
+    }
+    return align;
   };
   const nearXw = (mx, mz, lim) => {
     const gx = Math.floor(mx / XWC), gz = Math.floor(mz / XWC);
@@ -2815,15 +3021,22 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       }
     }
     if (curRun && curRun[1] - curRun[0] >= 2.4) runs.push(curRun);
-    if (arm && !runs.length) continue;
-    const rawRuns = runs.length ? runs.map(([sA, sB]) => [plExt.at(sA).slice(0, 2), plExt.at(sB).slice(0, 2)]) : [[plRaw.p[0], plRaw.p[plRaw.p.length - 1]]];
+    /* Never emit floating zebra crossings onto non-asphalt empty lots, walls, or flyover shadows! */
+    if (!runs.length) continue;
+    const rawRuns = runs.map(([sA, sB]) => [plExt.at(sA).slice(0, 2), plExt.at(sB).slice(0, 2)]);
     const cleanRuns = [];
     let hasMainSpan = false;
+    const isSurveyedXw = Boolean(corridorArm || slipiArm || paintY != null);
     for (const [pA0, pB0] of rawRuns) {
       let ax = pA0[0], az = pA0[1], bx = pB0[0], bz = pB0[1];
       const dx = bx - ax, dz = bz - az, L0 = Math.hypot(dx, dz);
-      if (L0 < 2.6) continue;
+      if (L0 < 2.6 || (!isSurveyedXw && L0 > 26)) continue;
       const ux = dx / L0, uz = dz / L0;
+      const mxR = (ax + bx) * 0.5, mzR = (az + bz) * 0.5;
+      if (!isSurveyedXw) {
+        if (window.__elevDeckAt?.(mxR, mzR, 3.0) || window.__elevDeckAt?.(ax, az, 2.6) || window.__elevDeckAt?.(bx, bz, 2.6)) continue;
+        if (driveRoadAlign(mxR, mzR, ux, uz) > 0.68) continue;
+      }
       const near = queryXwSegs(ax, az, bx, bz, 4.0);
       /* Jika ujung zebra menyentuh sudut zebra tegak lurus lain, mundurkan ujung itu 2.8 m agar bertemu rapi di sudut kanstin tanpa saling silang! */
       let trimA = 0, trimB = 0;
@@ -2895,14 +3108,28 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     for (const pxw of ctx.WORLD_ANCHORS._procXw) {
       const mx = pxw.mid[0], mz = pxw.mid[1];
       if (mx < SX0 + 25 || mx > SX1 - 25 || mz < SZ0 + 25 || mz > SZ1 - 25) continue;
-      if (nearXw(mx, mz, 8.5)) continue;
-      const [ax, az] = pxw.paintP0 || pxw.p0;
-      const [bx, bz] = pxw.paintP1 || pxw.p1;
-      const nearSegs = queryXwSegs(ax, az, bx, bz, 3.0);
+      if (nearXw(mx, mz, 12.0)) continue;
+      let [ax, az] = pxw.paintP0 || pxw.p0;
+      let [bx, bz] = pxw.paintP1 || pxw.p1;
+      if (!onDriveAsphalt(mx, mz, true)) continue;
+      if (window.__elevDeckAt?.(mx, mz, 3.8) || window.__elevDeckAt?.(ax, az, 3.0) || window.__elevDeckAt?.(bx, bz, 3.0)) continue;
+      const pDx = bx - ax, pDz = bz - az, pL = Math.hypot(pDx, pDz);
+      if (pL < 2.4) continue;
+      /* Clip procedural zebra strictly to driveable surface asphalt so stripes never spill into walls, medians, or empty lots */
+      let s0 = -1, s1 = -1;
+      const nSteps = Math.max(4, Math.ceil(pL / 0.45));
+      for (let si = 0; si <= nSteps; si++) {
+        const f = si / nSteps;
+        if (onDriveAsphalt(ax + pDx * f, az + pDz * f, false)) { if (s0 < 0) s0 = f; s1 = f; }
+      }
+      if (s0 < 0 || (s1 - s0) * pL < 2.4) continue;
+      const cAx = ax + pDx * s0, cAz = az + pDz * s0, cBx = ax + pDx * s1, cBz = az + pDz * s1;
+      ax = cAx; az = cAz; bx = cBx; bz = cBz;
+      const nearSegs = queryXwSegs(ax, az, bx, bz, 3.5);
       let hitSeg = false;
       for (let i = 0; i < nearSegs.length; i++) {
         const s = nearSegs[i];
-        if (segDist2D(ax, az, bx, bz, s[0], s[1], s[2], s[3]) < 2.2) { hitSeg = true; break; }
+        if (segDist2D(ax, az, bx, bz, s[0], s[1], s[2], s[3]) < 2.6) { hitSeg = true; break; }
       }
       if (hitSeg) continue;
       if (hitsBuilding(ax,az,bx,bz,3.4)) continue;

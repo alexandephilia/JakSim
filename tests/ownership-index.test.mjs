@@ -67,6 +67,21 @@ function fixture(t, ids) {
   };
 }
 
+test('polygon citations are not lookup calls; imported site comparisons and FID lookups must still resolve', t => {
+  const { dir, write, scan } = fixture(t, ['w12345678', 'w12345679']);
+  write('src/world/buildings/catalog.js', 'export const IDS = {w12345678:{own:true}, w12345679:{own:true}};');
+  write(landmark('hosts'), `export const HOST='w12345678';
+    export const RESTRICTED_COMPOUNDS = [{source:'w99999999'}];`);
+  write(landmark('builder'), `import { HOST } from './hosts.js'; if (r.id === HOST) build(ctx); findFid('w12345679');`);
+  assert.deepEqual(scan(), []);
+  const gaps = () => findOwnershipGaps(buildOwnershipIndex(dir));
+  assert.deepEqual(gaps().absentSources.map(d=>d.id), ['w99999999']);
+  assert.deepEqual(gaps().notInExtract, []);
+  write(landmark('builder'), `import { HOST } from './hosts.js'; findFid('w99999999');`);
+  assert.equal(gaps().ownWithoutBuilder.length, 2);
+  assert.deepEqual(gaps().notInExtract.map(d=>d.id), ['w99999999']);
+});
+
 test('Removing a registration, a second builder and duplicate curation are caught from source', t => {
   const id = 'w987654321';
   const { write, scan } = fixture(t, [id]);

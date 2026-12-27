@@ -36,3 +36,8 @@
 ### Visual Status & Honest Residuals
 - **Status**: `Visually inspected from listed views` (`http://127.0.0.1:8098/?v=kebon_kacang_ix_v2#cam=-984,682,5.2,9.55`, `09:32 Morning`, `10 m` scale, host screenshot `final_step_465.png`, `0` console/WebGL/network errors).
 - **Honest residuals outside edit scope**: Immediate uncurated neighbor plots east of `x = -924` (bottom foreground edge of the 10 m frame, e.g. `w495329849`) remain procedural; narrow `< 0.5 m` curb-verge slivers between `3.85 m` concrete sub-quads and diagonal sidewalks still show minor green trim edges.
+
+## Opt-in street grammar pilot (21 December 2026)
+
+- `?streetGrammar=1` replaces the existing west-side concrete selokan cap at No. 22 / Kilat (west of IX, model z 683.75–709.25 m), preserving the current 0.14 m modeled cover grade at the yard seam, door/gate spans and unchanged route/road permissions. Road clearance is checked against the live way `w1250688970` and neighboring drive/footway bounds; no generic public sidewalk is added.
+- Apr–May 2025 Street View ledger above documents a **covered concrete drainage edge**. The side face and mild surface relief are a plausible modeling approximation within the checked right-of-way, not a measurement of exact slope, utility layout, or slab joints. Dec 8 local OSM PBF records the 4 m asphalt way with `sidewalk=no`. No drain pipe, grate or water is inferred.

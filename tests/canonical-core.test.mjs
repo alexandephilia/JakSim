@@ -225,12 +225,14 @@ test('canonical compiled world, coverage ledger, parcels, bakes, and gap-fill ha
     assert.ok(Number.isFinite(row.evidence?.effectiveWidth), `sliver ${row.id} lacks width evidence`);
   }
 
-  const canonicalWaterTunnels = compact.filter(r => r.k === 'w' && r.tn).length;
+  // The northern supplement is an independent source input, not a reason to alter the historic compact snapshot.
+  const north = loadGz('public/data/gambir-north-canonical.json.gz');
+  const canonicalWaterTunnels = [...compact, ...north.adds].filter(r => r.k === 'w' && r.tn).map(r=>r.id).sort();
   for (const id of ['w1193274377', 'w1193274378', 'w1193274379']) {
     assert.ok(!coverage.rejected.some(r => r.id === id), `${id} must not be blanket-dropped from canonical input`);
   }
-  const suppressedWaterTunnels = coverage.rejected.filter(r => r.k === 'w' && r.reason === 'curated:w' && r.evidence?.tunnel).length;
-  assert.equal(suppressedWaterTunnels, canonicalWaterTunnels, 'tunnel waterways must be suppressed explicitly and exactly once');
+  const suppressedWaterTunnels = coverage.rejected.filter(r => r.k === 'w' && r.reason === 'curated:w' && r.evidence?.tunnel).map(r=>r.id).sort();
+  assert.deepEqual(suppressedWaterTunnels, canonicalWaterTunnels, 'tunnel waterways must be suppressed explicitly and exactly once');
   assert.equal(world.filter(r => r.k === 'w' && r.tn).length, 0, 'underground waterways leaked into visible compiled world');
 
   assert.ok(world.find(r => r.k === 'platform')?.d.length >= 8, 'compiled world lost open platform lines');

@@ -3,8 +3,8 @@
   "sheetW": 2560,
   "sheetH": 2304,
   "cell": 256,
-  "count": 83,
-  "sha256": "d460b64bfcaaf6bcaabfd24fdf5f8cfe4a8aae25858c0ed808d7bcbbe2cfd2b4",
+  "count": 84,
+  "sha256": "77cb780e38667d73f4133ebc615aa6354100cbb58372f1e078565de782525b54",
   "entries": {
     "alfamart": [
       8,
@@ -498,8 +498,14 @@
       240,
       229
     ],
-    "xxi": [
+    "watsons": [
       520,
+      2149,
+      240,
+      53
+    ],
+    "xxi": [
+      776,
       2128,
       240,
       95

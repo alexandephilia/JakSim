@@ -7,7 +7,7 @@ import { mkOfficialLogoMat } from './official-logos.js';
 import { initPecenonganHalte } from './pecenongan-halte.js';
 import { roofGear } from './roof-gear.js';
 import { shopRow } from './shop-row.js';
-import { flowerKit } from './street-lots.js';
+import { flowerKit, isCleanSlateRoadside } from './street-lots.js';
 import { measure3DText, mk3DChannelMat } from './text-3d.js';
 import * as JC from './juanda-corridor-plan.js';
 
@@ -15,7 +15,7 @@ export function initJuandaCorridor(ctx) {
   const { LMK, LK, REC, addDet, box, cyl, edges, ext, lampLM, orient, patch, pts2, rep, scene, spireM, stoneLM } = ctx, { frame, hollowParapet, offR, polyLimasan, safeInset } = LK;
   const K = civicKit(ctx), { asph, car, civicBlock, colonial, cream, deck, glass, hedge, iron, maroon, outFrame, outward, pave, solid, text, white } = K;
   const props = createJakartaUrbanProps(ctx), { bed, pot } = flowerKit(ctx), site = (m, g) => LMK.put(m, g, -1);
-  const slate = solid(0x34373b, 'maSlate', 0.72), terra = solid(0x8c4a35, 'juTile', 0.82), steel = solid(0xaab2b8, 'reSteel', 0.4, 0.45), shade = solid(0x8c8f8c, 'lbLouver', 0.7), line = solid(0xe9eae4, 'reLine', 0.7), gold = solid(0xc9a145, 'juBrass', 0.4, 0.5), navy = solid(0x274a7e, 'juNavy', 0.5, 0.15), yellow = solid(0xc9992b, 'jcCrane', 0.55), mud = solid(0x7a6650, 'jcMud', 0.95), raw = solid(0x9a9890, 'jcRaw', 0.9), hoard = solid(0x3c6f8f, 'jcHoard', 0.6, 0.2), red = solid(0xb32227, 'maRed', 0.6), green = solid(0x3f6f62, 'jcGreen', 0.6);
+  const slate = solid(0x34373b, 'maSlate', 0.72), terra = solid(0x8c4a35, 'juTile', 0.82), steel = solid(0xaab2b8, 'reSteel', 0.4, 0.45), shade = solid(0x8c8f8c, 'lbLouver', 0.7), line = solid(0xe9eae4, 'reLine', 0.7), gold = solid(0xc9a145, 'juBrass', 0.4, 0.5), navy = solid(0x274a7e, 'juNavy', 0.5, 0.15), yellow = solid(0xc9992b, 'jcCrane', 0.55), mud = solid(0x5a554e, 'jcMud', 0.94), raw = solid(0x9a9890, 'jcRaw', 0.9), hoard = solid(0x3c6f8f, 'jcHoard', 0.6, 0.2), red = solid(0xb32227, 'maRed', 0.6), green = solid(0x3f6f62, 'jcGreen', 0.6);
   initPecenonganHalte(ctx);
   const tGold = mk3DChannelMat(patch, rep, 'juGold', 0xd2a132, 'vec3(1.3, 0.95, 0.4)'), tWhite = mk3DChannelMat(patch, rep, 'juWhite', 0xf4f4f0, 'vec3(1.2, 1.2, 1.15)');
   const tiles = { maroon, slate, terra }, walls = [white, cream, solid(0x9fa5a6, 'jcGrey', 0.7), solid(0xb08d6c, 'jcClay', 0.78), solid(0x8f9a8c, 'jcSage', 0.75)];
@@ -140,10 +140,10 @@ export function initJuandaCorridor(ctx) {
   for (const [x, z, a, i] of P.beds) bed(frame(x, z, a), 0, 0, 0.1, 4, 1, i);
   for (const [x, z, a] of P.lamps) props.putHeritageLamp(x, z, 0.1, a);
 
-  /* Building site on Jl. Juanda IV: hoarding, frame under construction, tower crane */
+  /* Building site on Jl. Juanda IV: compacted dark gravel fill with kerb toe, hoarding, frame under construction, tower crane */
   {
-    const S = orient([JC.SITE])[0], f = frame(-599, -1884, -Math.PI / 2 + 0.02); site(mud, ext([S], -0.15, 0.16));
-    for (const e of edges(S, 3)) { const g = outward(e, S), n = Math.round(e.l / 4); for (let i = 0; i < n; i++) { const u = -e.l / 2 + (i + 0.5) * e.l / n, p = g.P(u, 0); if (C.road(...p) < 0.6 || C.bld(...p) < 0.6) continue; site(i % 3 ? hoard : white, box(g, u, 0, 0, e.l / n - 0.04, 2.4, 0.08)); site(steel, box(g, u, -0.1, 0, 0.08, 2.5, 0.08)); } }
+    const S = orient([JC.SITE])[0], f = frame(-599, -1884, -Math.PI / 2 + 0.02); site(mud, ext([S], -0.15, 0.08));
+    for (const e of edges(S, 3)) { const g = outward(e, S), n = Math.round(e.l / 4); site(stoneLM, box(g, 0, -0.08, -0.15, e.l + 0.1, 0.28, 0.24)); for (let i = 0; i < n; i++) { const u = -e.l / 2 + (i + 0.5) * e.l / n, p = g.P(u, 0); if (C.road(...p) < 0.6 || C.bld(...p) < 0.6) continue; site(i % 3 ? hoard : white, box(g, u, 0, 0, e.l / n - 0.04, 2.4, 0.08)); site(steel, box(g, u, -0.1, 0, 0.08, 2.5, 0.08)); } }
     const bays = [-32, -24, -16, -8, 0, 8, 16, 24], okAt = (u, v) => { const p = f.P(u, v); return C.bld(...p) > 1.5 && C.road(...p) > 1.5; };
     for (let k = 0; k < 4; k++) { const L = [56, 56, 48, 32][k], u0 = -32 + L / 2, y = 0.2 + k * 3.8; if (k < 4) site(raw, box(f, u0, 0, y + 3.5, L + 1, 0.32, 19)); for (const u of bays) if (u <= -32 + L) for (const v of [-8.6, -2.9, 2.9, 8.6]) if (okAt(u, v)) { site(raw, box(f, u, v, y, 0.6, 3.6, 0.6)); if (k === 3) for (const d of [-0.18, 0.18]) site(iron, cyl(...f.P(u + d, v + d), y + 3.6, 1.4, 0.03, 0.03, 4)); } }
     for (let u = -30; u < 24; u += 3) for (const v of [-9.8, 9.8]) site(steel, cyl(...f.P(u, v), 0.1, 14, 0.05, 0.05, 5)); for (let y = 2; y < 14; y += 2) for (const v of [-9.8, 9.8]) site(steel, box(f, -3, v, y, 54, 0.06, 0.06)); for (const v of [-9.9, 9.9]) site(green, box(f, -14, v, 4, 30, 7.4, 0.05));
@@ -157,8 +157,10 @@ export function initJuandaCorridor(ctx) {
   }
 
   /* Streets: hedges, beds, trees and benches */
-  for (const [x, z, a] of P.streets.hedges) { const f = frame(x, z, a); site(stoneLM, box(f, 0, 0, -0.15, 4.8, 0.42, 1.2)); for (let k = 0; k < 3; k++) site(hedge, box(f, (k - 1) * 1.5, 0, 0.25, 1.48, 0.55 + (k & 1) * 0.12, 0.95)); }
-  for (const [x, z, a, i] of P.streets.beds) bed(frame(x, z, a), 0, 0, 0.2, 4.2, 1.1, i);
-  for (const [x, z, a, i] of P.streets.parterres) { const f = frame(x, z, a); bed(f, 0, 0, 0.15, 3.4, 1.4, i); if (i % 4 === 1) props.putBenchAndBins(...f.P(0, -2), a, 0.1); }
+  if (!isCleanSlateRoadside(ctx)) {
+    for (const [x, z, a] of P.streets.hedges) { const f = frame(x, z, a); site(stoneLM, box(f, 0, 0, -0.15, 4.8, 0.42, 1.2)); for (let k = 0; k < 3; k++) site(hedge, box(f, (k - 1) * 1.5, 0, 0.25, 1.48, 0.55 + (k & 1) * 0.12, 0.95)); }
+    for (const [x, z, a, i] of P.streets.beds) bed(frame(x, z, a), 0, 0, 0.2, 4.2, 1.1, i);
+    for (const [x, z, a, i] of P.streets.parterres) { const f = frame(x, z, a); bed(f, 0, 0, 0.15, 3.4, 1.4, i); if (i % 4 === 1) props.putBenchAndBins(...f.P(0, -2), a, 0.1); }
+  }
   (ctx.state.EXTRA_TREES ||= []).push(...[...P.streets.trees, ...P.trees].map(([x, z, sp, sc]) => [x, z, sp, sc, 0.9, 2]));
 }

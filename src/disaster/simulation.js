@@ -1,4 +1,6 @@
 import { createContacts } from './contact.js';
+import { createAircraftResponse } from './aircraft.js';
+import { clearedAt } from './rift-capture.js';
 import { advance, entryHeading, meteor, PROFILES, STEP } from './meteor.js';
 import { hash, rng } from './random.js';
 import { createWorldDamage, standingHeight } from './world-damage.js';
@@ -6,7 +8,7 @@ import { NUCLEAR_PROFILES, MUSHROOM_SHAPES } from './nuclear-tuning.js';
 import { ALIEN_PROFILES } from './alien-profiles.js';
 import { createHazardField } from './hazard-field.js';
 
-import { arrival, gustLag, frontRadius, impactEnergy, peakPressure } from './energy.js';
+import { arrival, gustLag, frontRadius, impactEnergy, peakPressure, primaryMeteor } from './energy.js';
 
 // Fictional diorama scales. Nuclear events start at the surface with no flight.
 export const DISASTERS = Object.freeze({
@@ -47,8 +49,8 @@ function obstacles(ledger, groundAt) {
     const items = ledger.debris;
     if (indexed && items[indexed - 1] !== last) {
       reset();
-      for (const prop of ledger.props.values()) if (prop.obstacle) add(prop.obstacle);
-      for (const tree of ledger.trees.values()) if (tree.obstacle) add(tree.obstacle);
+      for (const prop of ledger.props.values()) if (prop.obstacle && !prop.hidden) add(prop.obstacle);
+      for (const tree of ledger.trees.values()) if (tree.obstacle && !tree.absorbed) add(tree.obstacle);
     }
     while (indexed < items.length) add(last = items[indexed++]);
   }
@@ -73,30 +75,55 @@ function obstacles(ledger, groundAt) {
     }
     return false;
   }
-  return { reset, sync, blocked, add };
+  function rebuild() {
+    reset();
+    for(const p of ledger.props.values()) if(p.obstacle && !p.hidden) add(p.obstacle);
+    for(const t of ledger.trees.values()) if(t.obstacle && !t.absorbed) add(t.obstacle);
+    sync();
+  }
+  function surface(x,z){
+    const list=cells.get(Math.floor(x/16)*65536+Math.floor(z/16));
+    let top=-Infinity;
+    if(list)for(const d of list){
+      if(d.massKg>0 && Math.abs(x-d.x)<=d.sx*.5 && Math.abs(z-d.z)<=d.sz*.5)
+        top=Math.max(top,d.y+d.sy*.5);
+    }
+    return top;
+  }
+  return { reset, sync, blocked, add, rebuild, surface };
 }
 
 export function createSimulation(ctx) {
   const ledger = {
     zones: [], launches: [], impacts: [], entities: new Map(), craters: [], trees: new Map(),
-    debris: [], fires: [], wrecks: [], smoke: [], roads: new Map(), props: new Map(),
+    debris: [], fires: [], wrecks: [], smoke: [], roads: new Map(), props: new Map(), aircraft: new Map(),
   };
   const projectiles = [], fronts = [], gravityWells = [], clearedRifts = [], modules = new Map(), worldDamage = createWorldDamage(ledger.entities);
   const rubble = obstacles(ledger, ctx.getGroundY);
   let ticks = 0, remainder = 0, ready = false;
   const sim = { time: 0, ledger, worldDamage, projectiles, gravityWells, clearedRifts, profiles: DISASTERS,
+    clearedAt:(x,z)=>clearedAt(clearedRifts,x,z),
+    rebuildObstacles:rubble.rebuild,
     contaminated(x, z) {
       return ledger.zones.some(({ event, radius, until, quake }) => !quake && sim.time < until &&
         (x-event.x)**2 + (z-event.z)**2 <= Math.min(radius, sim.wave(event))**2);
     }, pressure, field, advanceFrame, applyAlienGravityStage,
     launch, reset, stats, damage, landing, fragmentContact, dispose, install, airburst, burnout, landed, onRiftPinchOff, obstruct: rubble.add, wave: e => frontRadius(e, sim.time - e.time), arrival,
-    rubbleBlocked: (x, y, z, pad = 0) => rubble.blocked(x, z, pad, y),
-    blocked: (x, z, pad = 0) => !!sim.terrain?.blocked(x, z, pad) || rubble.blocked(x, z, pad) ||
-      !!sim.quake?.blocked?.(x, z, pad) || !!sim.hazardField?.fieldBlockedAt?.(x, z, pad),
+    rubbleHeight:(x,z)=>Math.max(rubble.surface(x,z),sim.structures?.rubbleHeight?.(x,z)??-Infinity),
+    rubbleBlocked: (x, y, z, pad = 0) => rubble.blocked(x, z, pad, y) || heapBlocked(x,z,y),
+    blocked: (x, z, pad = 0, deckY) => !!sim.terrain?.blocked(x, z, pad) || sim.rubbleBlocked(x,deckY,z,pad) ||
+      !!sim.quake?.blocked?.(x, z, pad) || !!sim.hazardField?.fieldBlockedAt?.(x, z, pad, deckY),
     outageAt: (x, z) => sim.hazardField ? sim.hazardField.outageAt(x, z) : 0,
-    replayLateRegion: (regionBbox, newTrees, newProps, newParked) =>
-      sim.mobility?.replayLateRegion?.(regionBbox, newTrees, newProps, newParked) ?? null };
+    replayLateRegion(regionBbox,newTrees,newProps,newParked){
+      for(const d of clearedRifts){
+        if(regionBbox && (d.x+d.r<regionBbox.x0 || d.x-d.r>regionBbox.x1 ||
+          d.z+d.r<regionBbox.z0 || d.z-d.r>regionBbox.z1)) continue;
+        sim.structures?.onRiftPinchOff?.({...d,clearR:d.r});
+      }
+      return sim.mobility?.replayLateRegion?.(regionBbox,newTrees,newProps,newParked) ?? null;
+    } };
   sim.hazardField = createHazardField(sim);
+  const stepAircraft = createAircraftResponse(ctx,sim);
   sim.hazardField.setSourceListener((_id, active) => {
     if (active && sim.mobility) ctx.disasterMobility = sim.mobility;
   });
@@ -108,8 +135,8 @@ export function createSimulation(ctx) {
     if (name === 'mobility' && sim.hazardField?.hasSources?.()) ctx.disasterMobility = module;
     ready = !!sim.terrain && !!sim.debris;
   }
-  function field(x, z, out) {
-    out.source = null;
+  function field(x, z, out, altitude) {
+    out.source = out.windSource = null;
     out.surfaceWind = false;
     out.implode = false;
     out.x = out.z = out.p = out.wind = out.wx = out.wz = 0;
@@ -117,15 +144,23 @@ export function createSimulation(ctx) {
       const e = fronts[i], dx = x - e.x, dz = z - e.z;
       const span = e.outer ?? e.reach;
       if (Math.abs(dx) > span || Math.abs(dz) > span) continue;
-      const dist = Math.hypot(dx, dz), E = e.energy ??= impactEnergy(e);
+      const dist = altitude == null ? Math.hypot(dx,dz) : Math.hypot(dx,dz,altitude-(e.y??0));
+      const E = e.energy ??= impactEnergy(e);
       // Pressure holds for the positive phase; the blast wind it drives keeps
       // pushing for longer, weaker, behind it.
       const behind = sim.time - e.time - arrival(e, dist);
       if (behind < 0 || behind >= E.duration * 3) continue;
-      const peak = pressure(e, x, z);
-      const p = behind < E.duration ? peak * (1 - behind / E.duration) ** 2 : 0;
+      const peak = pressure(e, x, z, altitude);
+      // Preserve the crest over one pedestrian tick without extending the tail.
+      const hold = primaryMeteor(e) ? Math.min(.1,E.duration*.25) : 0;
+      const p = behind < E.duration ? peak * (1 - Math.max(0,behind-hold) / (E.duration-hold)) ** 2 : 0;
       const trailing = Math.max(0, behind - gustLag(e, dist));
-      const wind = peak * E.wind * Math.exp(-trailing / (E.duration * 1.2)) * Math.min(1, trailing * 8);
+      const meteor = primaryMeteor(e), phase = behind / E.duration;
+      // Rarefaction reverses airflow without applying a second shock injury.
+      const wind = meteor && phase > 1
+        ? -peak * E.wind * .3 * Math.sin(Math.PI * (phase - 1) * .5)
+        : peak * E.wind * Math.exp(-trailing / (E.duration * 1.2)) * Math.min(1, trailing * 8)
+          * (meteor ? Math.min(1, (1-phase)*4) : 1);
       // A later wave can overtake an earlier gust. Select each independently.
       const invD = 1 / Math.max(.01, dist);
       const rx = dx * invD, rz = dz * invD;
@@ -135,9 +170,10 @@ export function createSimulation(ctx) {
         out.p = p;
         out.source = e;
       }
-      if (wind <= out.wind) continue;
-      out.surfaceWind = !!e.nuclear;
-      out.wind = wind;
+      if (Math.abs(wind) <= out.wind) continue;
+      out.surfaceWind = !!e.nuclear || meteor;
+      out.windSource = e;
+      out.wind = Math.abs(wind);
       out.wx = wind * rx;
       out.wz = wind * rz;
     }
@@ -148,7 +184,7 @@ export function createSimulation(ctx) {
       const rx = w.x - x, rz = w.z - z;
       const pullR = w.pullRadius || 160;
       if (Math.abs(rx) > pullR || Math.abs(rz) > pullR) continue;
-      const dist = Math.hypot(rx, rz);
+      const dist = altitude == null ? Math.hypot(rx,rz) : Math.hypot(rx,rz,altitude-(w.y??0));
       if (dist > pullR) continue;
       const invD = 1 / Math.max(1.2, dist);
       const ux = rx * invD, uz = rz * invD;
@@ -164,6 +200,7 @@ export function createSimulation(ctx) {
         out.implode = true;
       }
       if (wind > out.wind) {
+        out.windSource = null;
         out.wind = wind;
         out.wx = wind * (ux * 0.82 - uz * 0.57 * sw);
         out.wz = wind * (uz * 0.82 + ux * 0.57 * sw);
@@ -248,9 +285,15 @@ export function createSimulation(ctx) {
     for (const mod of modules.values()) mod.landed?.(p);
   }
   function onRiftPinchOff(info) {
-    if (!info || !(info.clearR > 0)) return;
-    clearedRifts.push({ id: info.id, x: info.x, z: info.z, r: info.clearR, r2: info.clearR * info.clearR, crater: info.crater || 0 });
+    if (!info || !(info.clearR > 0) || !Number.isFinite(info.x+info.z+info.clearR)) return;
+    if (info.id!=null && clearedRifts.some(d=>d.id===info.id)) return;
+    clearedRifts.push({ id: info.id, x: info.x, z: info.z, r: info.clearR, r2: info.clearR * info.clearR, crater: info.crater || 0, time:sim.time, seed:info.seed });
     for (const mod of modules.values()) mod.onRiftPinchOff?.(info);
+    if(info.id!=null) for(const record of ledger.entities.values()){
+      if(record.capturedBy===info.id && !record.absorbed) completeCapture(record);
+    }
+    rubble.rebuild();
+    ctx.contactMarks?.clearDisc?.(info.x,info.z,info.clearR);
   }
   function publish(e) {
     // A fountain has water at first contact but no continuing supply. Keep
@@ -282,14 +325,24 @@ export function createSimulation(ctx) {
     sim.props?.impact?.(e);
     sim.mobility?.impact?.(e);
   }
+  function heapBlocked(x,z,deckY){
+    const sample=sim.structures?.rubbleHeight;
+    if(!sample)return false;
+    const top=sample(x,z);
+    if(!Number.isFinite(top))return false;
+    const ground=ctx.getGroundY(x,z),feet=Number.isFinite(deckY)?deckY:ground;
+    return feet+1.5>=ground && top>feet+.24;
+  }
   // Transfer a fraction of lost gravitational potential to nearby supports.
   // Only ground contacts couple into the street. No new crater or ignition.
   function landing(b) {
     if (b.chainDepth >= 2 || b.L < 5 || !(b.drop > 0 || b.theta > .5)) return;
-    const arm = .62 * b.L * Math.sin(b.theta) - .5 * b.w * Math.cos(b.theta);
+    const arm = (b.shift||0) + .62 * b.L * Math.sin(b.theta) - .5 * b.w * Math.cos(b.theta);
     const x = b.px + b.dx * arm, z = b.pz + b.dz * arm;
     const loss = Math.min(b.L * .5, b.drop + .5 * b.L * (1 - Math.cos(b.theta)));
-    const scale = Math.cbrt(Math.min(40,b.w) ** 2 * b.L * loss / 8000);
+    // Equivalent solid volume relative to a 200 kg/m³ occupied building.
+    const volume=b.massKg>0?b.massKg/200:Math.min(40,b.w)**2*b.L;
+    const scale = Math.cbrt(volume * loss / 8000);
     const strength = Math.min(.95, .31 * scale) * (.58 ** b.chainDepth);
     if (strength < .14) return;
     const y = ctx.getGroundY(x,z);
@@ -301,7 +354,7 @@ export function createSimulation(ctx) {
     sim.vegetation?.impact(e);
     if (!b.rest) {
       sim.effects?.billow?.(x,y,z,b.w,b.dx,b.dz,strength);
-      sim.acoustics?.collision?.({ ...e, id: b.id, material: 'masonry', power: strength, sx: b.w, sz: b.w });
+      sim.acoustics?.collision?.({ ...e, id: b.id, material: b.material||'masonry', power: strength, sx: b.w, sz: b.w });
     }
   }
   function fragmentContact(p, hit, power) {
@@ -317,12 +370,26 @@ export function createSimulation(ctx) {
     if (y < ctx.getGroundY(x,z)+4) sim.vegetation?.impact(e);
   }
 
+  function completeCapture(record){
+    record.absorbed=true;
+    const mp=sim.multiphysics;
+    if(mp?.ENTITY_STAGE) mp.transition(record.id,mp.ENTITY_STAGE.ABSORBED);
+  }
   function damage(record, event) {
     if (event?.nuclear && record.state >= 2) {
       const zone = ledger.zones.find(z => z.event.id === event.id);
       if (zone) zone.outage = true;
     }
     worldDamage.commitBuilding(record);
+    // Publish structural strain even when the renderer cannot allocate a
+    // moving section. Actual separation is confirmed by the releasing owner.
+    const mp=sim.multiphysics;
+    if(mp?.ENTITY_STAGE && record.state>0 && !event?.implode){
+      const stage=mp.ENTITY_STAGE;
+      mp.transition(record.id,record.state===1?stage.STRAINED:
+        record.state===2?stage.DEFORMED:stage.FRACTURED);
+    }
+    if(record.capturedBy!=null && event?.forceClear) completeCapture(record);
     sim.hazardField?.onBuildingDamaged?.(record, event);
     for (const mod of modules.values()) mod.damage?.(record, event);
   }
@@ -337,6 +404,7 @@ export function createSimulation(ctx) {
         const e = fronts[i];
         if (sim.time - e.time > arrival(e, e.outer ?? e.reach) + (e.energy ??= impactEnergy(e)).duration * 3) fronts.splice(i, 1);
       }
+      if (fronts.length || gravityWells.length) stepAircraft();
       for (const mod of modules.values()) mod.step?.(STEP);
       rubble.sync();
     }

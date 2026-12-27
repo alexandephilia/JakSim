@@ -1,8 +1,11 @@
 import { buildBoulevard, buildPlazaSimas } from './fachrudin-sirih.js';
 import * as THREE from 'three';
+import { landmarkBox as box } from './landmark-box.js';
 import { tubeBetween } from '../arch/tectonic-kernel.js';
 import { put3DText } from './text-3d.js';
 import { parkVehicle } from '../../sim/parked-cars.js';
+import { isCleanSlateRoadside } from './street-lots.js';
+import { pushDynamicObstacleCapsule, OBS_WALL } from '../../sim/local-crowd-nav.js';
 
 /**
  * Pasar Tanah Abang Core District & Underpass Tanah Abang Architectural Module
@@ -43,7 +46,7 @@ import { parkVehicle } from '../../sim/parked-cars.js';
  *      Blok F1/F2 halls + Pos Polisi + Pos Damkar; Blok A north annex + Kapitan Lim; Ramayana, Masjid Al-Munawwarah,
  *      Menara Tekno, Bank Sinarmas, Boulevard) + dense living Tanah Abang streetscape & transit lay-bys.
  */
-export function initTanahAbangCore(ctx, shared) {
+export function* initTanahAbangCore(ctx, shared) {
   const {
     frame, gable, hip, offR, safeInset, hollowParapet, polyLimasan,
     dominantWallAngle, safeRoofBox, curvedCornerHousing,
@@ -55,7 +58,7 @@ export function initTanahAbangCore(ctx, shared) {
     return sb ? { ...sb, L: sb.pw, W: sb.pd, a: sb.ang } : null;
   };
   const {
-    LMK, OCC, addDet, archSolidPBR, box, cyl, edges, ext, goldM,
+    LMK, OCC, addDet, archSolidPBR, cyl, edges, ext, goldM,
     lampLM, matAndesite, matBpGrn, matBrassPBR, matCoolGrey, matCyanGlass,
     matDarkCharc, matLeafD, matLeafL, matTerra, matWhiteClean, mkArchSign,
     placeSignOnEdge, putArchSign, spbuBlu, spbuRed, spbuYel, stoneLM, tileM,
@@ -378,8 +381,10 @@ export function initTanahAbangCore(ctx, shared) {
         Blok A taller interlocking white-and-dark-green diamond crown + NE teal pavilion,
         Blok B centered zero-overhang Masjid Fatahillah & neat parallel skylight roof!
      ============================================================================ */
-  const buildPasarBlokAB = (id, isBlokB) => {
-    addDet(id, ({ r, fid, ring, cx, cz }) => {
+  function* buildPasarBlokAB(id, isBlokB) {
+    const building = ctx.getB(id);
+    if (building) {
+      const { r, fid, ring, cx, cz } = building;
       const H = isBlokB ? 44.0 : 54.0;
       const Hbase = 44.0; // Shared lower/mid Islamic facade height; Blok A rises +10 m higher with its diamond crown!
       const rCore = safeInset(ring, 0.55);
@@ -411,6 +416,7 @@ export function initTanahAbangCore(ctx, shared) {
          for Blok A's taller upper crown (y = 43.2..54.0 m), build the iconic interlocking diamond lattice on ALL 4 sides! */
       const es = edges(ring, 14);
       for (const e of es) {
+        yield;
         const mz = (e.a[1] + e.b[1]) * 0.5;
         const sOut = outSign(e, cx, cz);
         const isSharedSeam = Math.abs(e.t[0]) > 0.85 && Math.abs(mz - 441.5) < 16.0;
@@ -588,7 +594,10 @@ export function initTanahAbangCore(ctx, shared) {
       const corners = isBlokB
         ? [[-1356.0, 489.5], [-1522.5, 504.5]]
         : [[-1365.5, 385.5], [-1531.5, 408.0]];
-      for (const [tx, tz] of corners) putTaCornerTower(tx, tz, -0.118, H, !isBlokB, fid);
+      for (const [tx, tz] of corners) {
+        yield;
+        putTaCornerTower(tx, tz, -0.118, H, !isBlokB, fid);
+      }
 
       /* Compute exact polygon vertex-average centroid for fRoof so all local (u, v) coordinates match OSM containment 1:1 */
       let rcX = 0, rcZ = 0;
@@ -942,10 +951,11 @@ export function initTanahAbangCore(ctx, shared) {
           LMK.put(matAluSilver, box(fRoof, 87.8, rv, H + 1.44, 0.09, 0.90, 0.09), fid);
         }
       }
-    });
-  };
-  buildPasarBlokAB('w497048673', false);
-  buildPasarBlokAB('w497048672', true);
+    }
+  }
+  yield;
+  yield* buildPasarBlokAB('w497048673', false);
+  yield* buildPasarBlokAB('w497048672', true);
 
   /* ============================================================================
      2. ELEVATED SKYBRIDGES (1:1 STREET VIEW VERIFIED!):
@@ -1004,6 +1014,7 @@ export function initTanahAbangCore(ctx, shared) {
          Warm tan-ochre 3-story enclosed bridge with silver-mullioned sliding ribbon windows,
          stepped concrete pilasters, UPTURNED CRIMSON-RED TRADITIONAL PAVILION END ROOFS,
          rooftop mesh safety rail, twin green barrel-vaulted west canopies, & 4 chevron median piers! */
+  yield;
   {
     const ax = -1361.5, az = 446.5, bx = -1290.5, bz = 447.5;
     const len = Math.hypot(bx - ax, bz - az); // 71.0 m
@@ -1071,6 +1082,7 @@ export function initTanahAbangCore(ctx, shared) {
       LMK.put(matDarkCharc, box(frame(px, pz, -0.10), 0, 0, -3.55, 1.18, 0.48, 1.18), -1);
       LMK.put(spbuYel,      box(frame(px, pz, -0.10), 0, 0, -3.07, 1.18, 0.52, 1.18), -1);
     }
+    yield;
     for (const du of [-31.8, 31.8]) {
       for (const dv of [-5.4, 5.4]) LMK.put(matTaJmtaTan, box(frJ, du, dv, -0.15, 1.15, 6.1, 1.15), -1);
     }
@@ -1092,6 +1104,7 @@ export function initTanahAbangCore(ctx, shared) {
           twin-winged/horned red steel rooftop sculpture & REAL 3D extruded METRO letters
         - Pale sage-grey grooved concrete open-air rooftop parking deck with parked cars!
      ============================================================================ */
+  yield;
   addDet('w155106922', ({ r, fid, ring, cx, cz }) => {
     const H = r.h; // 44 m
     const rCore = safeInset(ring, 0.55), rPark = safeInset(ring, 1.05);
@@ -1193,6 +1206,7 @@ export function initTanahAbangCore(ctx, shared) {
         emerald ogive dome with gold ribs, twin octagonal tan-ochre minarets,
         3 black-white ablaq portals, emerald-tiled perimeter fence & gate!
      ============================================================================ */
+  yield;
   addDet('w492944998', ({ fid, ring, cx, cz }) => {
     const fx0 = -1382.5, fz0 = 583.0, fx1 = -1393.5, fz1 = 617.0;
     const flen = Math.hypot(fx1 - fx0, fz1 - fz0);
@@ -1304,6 +1318,7 @@ export function initTanahAbangCore(ctx, shared) {
      5. PASAR TANAH ABANG BLOK C (w155110264, SKY-BLUE & WHITE — 1:1 media_1796678867546_854a55de.png!)
         & TERAS PASAR SABENI (w495320681, cream Betawi heritage shophouse strip!)
      ============================================================================ */
+  yield;
   addDet('w155110264', ({ r, fid, ring, cx, cz }) => {
     const H = r.h; // 19 m
     const rCore = safeInset(ring, 0.55);
@@ -1386,6 +1401,7 @@ export function initTanahAbangCore(ctx, shared) {
      6. PASAR TANAH ABANG BLOK F (w155111940, 24 m — with 3D BLOK F letters,
         octagonal north lightwell, SW emerald pavilion, N-S monitor & orange stair!)
      ============================================================================ */
+  yield;
   addDet('w155111940', ({ r, fid, ring, cx, cz }) => {
     const H = r.h; // 24 m
     const rCore = safeInset(ring, 0.62);
@@ -1481,6 +1497,7 @@ export function initTanahAbangCore(ctx, shared) {
         - Black-and-yellow diagonal hazard portal beams + slatted silver-grey ceiling soffits + green trim + LEDs
         - White overhead height-limit bar gantry at South entrance + Landscaped North U-turn garden plaza!
      ============================================================================ */
+  yield;
   {
     const OPEN_CUTS = [
       { cx: -1316.7,  cz: 320.0, dx:  0.0290, dz: 0.9996, hl: 34.0, hw: 7.35, hasNorthPortal: false, hasSouthPortal: true,  kind: 'north' },
@@ -1495,6 +1512,7 @@ export function initTanahAbangCore(ctx, shared) {
     const upSign = makeLabelSign('taUpMax42', 'UNDERPASS TANAH ABANG · MAX 4.2 M', 'NYALAKAN LAMPU UTAMA · MAX 40 KM/J', '#145a3c', '#ffffff', '#e6c24a', 1024, 160);
     const limSign = makeLabelSign('taUpLim42', 'BATAS TINGGI MAX 4.2 M', 'KHUSUS KENDARAAN KECIL · UNDERPASS', '#b82424', '#ffffff', '#ffffff', 1024, 192);
 
+    yield;
     for (const cut of OPEN_CUTS) {
       const a = Math.atan2(cut.dz, cut.dx);
       const fr = frame(cut.cx, cut.cz, a);
@@ -1565,6 +1583,7 @@ export function initTanahAbangCore(ctx, shared) {
       }
 
       /* Twin-arm underpass streetlamps mounted cleanly on deep-trench median (skip shallow ramp mouths!) */
+      yield;
       for (let u = -cut.hl + 10.0; u <= cut.hl - 10.0; u += 18.0) {
         const [lx, lz] = fr.P(u, 0);
         const yBase = taRampY(lz);
@@ -1635,6 +1654,7 @@ export function initTanahAbangCore(ctx, shared) {
     }
 
     /* Chamfered Car-Free North U-Turn Garden Plaza Island strictly inside clear envelope between w343646316 (N), w343915038 (E) & w18582645 (SW)! */
+    yield;
     {
       const uRing = [
         [-1323.2, 370.4], [-1312.8, 370.4], [-1312.6, 381.4], [-1317.8, 379.8], [-1322.6, 375.8],
@@ -1700,13 +1720,48 @@ export function initTanahAbangCore(ctx, shared) {
       }
 
       if (rb && rb.L > 10 && rb.W > 8) {
+        // 4 Contextual Tanah Abang Market Hall Roof Sets spanning actual hall footprint (zero copy-paste tiny hats!)
         const fR = frame(rb.cx, rb.cz, rb.a);
-        const gM = gable(fR, -rb.L * 0.46, rb.L * 0.46, rb.W * 0.46, H + 0.25, H + Math.min(4.2, rb.W * 0.14), 0.35);
-        LMK.put(roofMat, gM.roof, fid);
-        LMK.put(wallMat, gM.ends, fid);
-        const monY = H + Math.min(4.2, rb.W * 0.14);
-        LMK.put(matDarkCharc, box(fR, 0, 0, monY - 0.2, rb.L * 0.72, 1.15, Math.min(4.2, rb.W * 0.22)), fid);
-        LMK.put(matAluSilver, box(fR, 0, 0, monY + 0.95, rb.L * 0.76, 0.24, Math.min(4.8, rb.W * 0.26)), fid);
+        const longAlongU = rb.L >= rb.W;
+        const hLen = Math.max(rb.L, rb.W), hWid = Math.min(rb.L, rb.W);
+        const fSpan = longAlongU ? fR : frame(rb.cx, rb.cz, rb.a + Math.PI * 0.5);
+        const hHash = [...String(id)].reduce((acc, ch) => ((acc * 31 + ch.charCodeAt(0)) >>> 0), 7);
+        const rSet = hHash % 4;
+        LMK.put(matTaRoofDeck, ext([safeInset(ring, 0.45)], H - 0.35, H + 0.12), fid);
+        if (rSet === 0) {
+          // Set 0: Multi-bay parallel sawtooth daylight market sheds spanning 84% of hall length
+          const nBays = Math.max(3, Math.min(6, Math.floor(hLen / 11)));
+          const bayL = (hLen * 0.84) / nBays;
+          for (let bi = 0; bi < nBays; bi++) {
+            const du = -hLen * 0.42 + (bi + 0.5) * bayL;
+            const gB = gable(fSpan, du - bayL * 0.46, du + bayL * 0.46, hWid * 0.44, H + 0.12, H + Math.min(2.6, bayL * 0.22), 0.18);
+            LMK.put(roofMat, gB.roof, fid);
+            LMK.put(wallMat, gB.ends, fid);
+            LMK.put(w1SkyGlass, box(fSpan, du - bayL * 0.42, 0, H + 0.22, 0.35, Math.min(1.45, bayL * 0.15), hWid * 0.82), fid);
+          }
+        } else if (rSet === 1) {
+          // Set 1: Twin longitudinal ventilated clerestory ridges running 84% length + exhaust drums
+          for (const sv of [-0.24, 0.24]) {
+            const dv = sv * hWid;
+            const fSub = frame(...fSpan.P(0, dv), fSpan.a);
+            const gT = gable(fSub, -hLen * 0.43, hLen * 0.43, hWid * 0.19, H + 0.65, H + 2.25, 0.24);
+            LMK.put(matDarkCharc, box(fSpan, 0, dv, H + 0.10, hLen * 0.84, 0.62, hWid * 0.34), fid);
+            LMK.put(roofMat, gT.roof, fid);
+            LMK.put(wallMat, gT.ends, fid);
+          }
+          for (const su of [-0.32, 0, 0.32]) LMK.put(matAluSilver, cyl(...fSpan.P(su * hLen, 0), H + 0.12, 0.85, 0.95, 0.95, 8), fid);
+        } else if (rSet === 2) {
+          // Set 2: Wide stepped 3-tier metal vault crown spanning 86% of hall + center skylight strip
+          LMK.put(matDarkCharc, box(fSpan, 0, 0, H + 0.10, hLen * 0.88, 0.55, hWid * 0.82), fid);
+          LMK.put(roofMat,      box(fSpan, 0, 0, H + 0.65, hLen * 0.84, 0.82, hWid * 0.64), fid);
+          LMK.put(matCoolGrey,  box(fSpan, 0, 0, H + 1.47, hLen * 0.80, 0.58, hWid * 0.42), fid);
+          LMK.put(w1SkyGlass,   box(fSpan, 0, 0, H + 2.05, hLen * 0.72, 0.26, Math.max(1.8, hWid * 0.16)), fid);
+        } else {
+          // Set 3: Full-footprint Indonesian wide limasan truss hall + linear ridge vent & flank chillers
+          LMK.put(roofMat, polyLimasan(ring, H + 0.12, Math.min(3.4, hWid * 0.16), 0.25, 6, 4), fid);
+          LMK.put(matDarkCharc, box(fSpan, 0, 0, H + Math.min(3.3, hWid * 0.155), hLen * 0.58, 0.55, 1.35), fid);
+          LMK.put(matAluSilver, box(fSpan, 0, 0, H + Math.min(3.85, hWid * 0.155 + 0.55), hLen * 0.62, 0.16, 1.65), fid);
+        }
       } else {
         LMK.put(roofMat, polyLimasan(ring, H + 0.15, 2.8, 0.35, 6, 4), fid);
       }
@@ -1727,6 +1782,7 @@ export function initTanahAbangCore(ctx, shared) {
     });
   };
 
+  yield;
   buildMarketHall('w497048674', { wallMat: matTaCream, roofMat: matTaSlate, accentMat: matTaSkyTrim });
   buildMarketHall('w497048675', { wallMat: matTaSand,  roofMat: matTaSlate, accentMat: matTaCoral });
   buildMarketHall('w497048676', { wallMat: matTaCream, roofMat: matAluSilver, accentMat: matTaEmerald });
@@ -1778,6 +1834,7 @@ export function initTanahAbangCore(ctx, shared) {
   buildMarketHall('w497048667', { wallMat: matTaSand,  roofMat: matTaSlate, accentMat: matTaSkyTrim });
   buildMarketHall('w497048668', { wallMat: matTaCream, roofMat: tileM,      accentMat: matTaCoral });
   buildMarketHall('w497048669', { wallMat: matTaCream, roofMat: matTaSlate, accentMat: matTaEmerald });
+  yield;
   buildMarketHall('w497048670', { wallMat: matTaSand,  roofMat: tileM,      accentMat: matTaOchre });
   buildMarketHall('w497048671', { wallMat: matTaCream, roofMat: matTaSlate, accentMat: matTaCoral });
 
@@ -1836,6 +1893,7 @@ export function initTanahAbangCore(ctx, shared) {
     const eSideRam = es.find(e => (e.a[1] + e.b[1]) * 0.5 < 355) || es[0];
     if (eSideRam) placeSignOnEdge(eSideRam, cx, cz, H - 1.5, 20.0, 2.4, rSign, 0.95);
   });
+  yield;
   buildMarketHall('w497093155', { wallMat: matTaCream, roofMat: tileM, accentMat: spbuRed });
 
   /* Masjid Al-Munawwarah Kebon Kacang (w491571554, 13 m) */
@@ -1896,6 +1954,7 @@ export function initTanahAbangCore(ctx, shared) {
         1:1 Verified against media_1796678874632_fe50a550.jpg, step_406_shot_1/2,
         step_372_shot_1..4, and final_step_423!
      ============================================================================ */
+  yield;
   {
     /* (A) Dual Green Bicycle Lanes along BOTH East & West frontage sidewalks of Jl. KH Mas Mansyur (y = 0.43 m cleanly above asphalt!) */
     const putBikeLane = pts => {
@@ -1936,6 +1995,7 @@ export function initTanahAbangCore(ctx, shared) {
       const ff = frame((ax + bx) * 0.5, (az + bz) * 0.5, Math.atan2(bz - az, bx - ax));
       LMK.put(matTaEmerald, box(ff, 0, 0, 0.92, len, 0.09, 0.09), -1);
       LMK.put(matTaEmerald, box(ff, 0, 0, 0.52, len, 0.07, 0.07), -1);
+      pushDynamicObstacleCapsule(ctx, ax, az, bx, bz, 0.18, -0.15, 1.2, OBS_WALL);
       const nP = Math.max(2, Math.floor(len / 2.2));
       for (let i = 0; i <= nP; i++) {
         const [px, pz] = ff.P(-len * 0.5 + (i / nP) * len, 0);
@@ -1963,7 +2023,8 @@ export function initTanahAbangCore(ctx, shared) {
       [-1554, 525.5], [-1564, 525.5], [-1586, 525.5],
       [-1474, 389.0], [-1438, 385.5], [-1402, 382.5],
     ];
-    UMBRELLAS.forEach(([ux, uz], idx) => {
+    yield;
+    if (!isCleanSlateRoadside(ctx)) UMBRELLAS.forEach(([ux, uz], idx) => {
       const m = umbMats[idx % umbMats.length];
       LMK.put(matDarkCharc, cyl(ux, uz, 0.15, 2.45, 0.045, 0.045, 6), -1);
       LMK.put(m, cyl(ux, uz, 2.32, 0.58, 1.52, 0.08, 8), -1);
@@ -2112,6 +2173,7 @@ export function initTanahAbangCore(ctx, shared) {
       }
     };
     /* Exact OSM cross-section verified: West pole [-1359.4, 629.9] (5.8m grassy median center) <-> East pole [-1340.8, 633.4] (2.4m concrete median center), 90.0° perpendicular! */
+    yield;
     putRppjGantry(-1350.10, 631.65, 0.1860, 18.93, 'taRppjMansyur', '↑ CIDENG / HARMONI  |  ← PASAR TANAH ABANG', '→ THAMRIN / KEBON KACANG');
     /* Exact OSM cross-section verified at x=-1531.5 (10+ m clear of ALL buildings on both sides!): North pole [-1533.2, 531.4] <-> South pole [-1529.8, 553.0]! */
     putRppjGantry(-1531.5, 542.2, 1.414, 21.8, 'taRppjKebonJati', '← STASIUN TANAH ABANG  |  ↑ BLOK A / BLOK B', '→ KS TUBUN / SLIPI');
@@ -2176,6 +2238,7 @@ export function initTanahAbangCore(ctx, shared) {
       [-1444, -1370, 570, 624], // Masjid Jami' Al-Ma'mur Tanah Abang courtyard & entrance gate
       [-1365, -1305, 275, 642], // Underpass Tanah Abang trenches, U-turn deck & South RPPJ median approach
     ]);
+    yield;
     ctx.CUSTOM_NO_TREE_RECTS = (ctx.CUSTOM_NO_TREE_RECTS || []).concat([
       [-1350, -1308, 282, 355],
       [-1336, -1312, 396, 499],

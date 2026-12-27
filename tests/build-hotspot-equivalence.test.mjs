@@ -3,10 +3,36 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { neighbourBlocker } from '../src/world/landmarks/hotel-sites-plan.js';
+import { roadEdgeDistance } from '../src/world/landmarks/regional-inputs.js';
 
 function mulberry(seed) {
   return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 }
+
+test('Tomang road pruning preserves exact signed clearance for all and filtered roads', () => {
+  const rnd = mulberry(7521);
+  const point = () => [rnd() * 300 - 150, rnd() * 300 - 150];
+  const roads = Array.from({ length: 60 }, (_, i) => {
+    const a = point();
+    return { r: { w: i % 7 ? rnd() * 28 : 0, elevated: i % 3 === 0 }, pl: { p: [a, i % 4 ? point() : a, point()] } };
+  });
+  const distance = roadEdgeDistance(roads, r => r.elevated);
+  for (const filtered of [false, true]) {
+    const candidates = roads.filter(({ r }) => !filtered || !r.elevated);
+    for (let i = 0; i < 2000; i++) {
+      const [x, z] = i < roads.length ? roads[i].pl.p[0] : point();
+      let expected = 1e9;
+      for (const { r, pl } of candidates) {
+        for (let k = 1; k < pl.p.length; k++) {
+          const [a, b] = pl.p[k - 1], dx = pl.p[k][0] - a, dz = pl.p[k][1] - b;
+          const t = Math.max(0, Math.min(1, ((x - a) * dx + (z - b) * dz) / (dx * dx + dz * dz || 1)));
+          expected = Math.min(expected, Math.hypot(a + dx * t - x, b + dz * t - z) - (r.w || 6) / 2);
+        }
+      }
+      assert.equal(distance(x, z, filtered), expected);
+    }
+  }
+});
 
 function naiveBlocker(buildings, ringOf, centre, ownIds, radius = 120) {
   const rings = [];
@@ -34,7 +60,9 @@ test('neighbourBlocker with cached projected rings matches the uncached predicat
     const raw = [];
     for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2 + rnd() * 0.3; raw.push([cx + Math.cos(a) * r * (0.6 + rnd() * 0.4), cz + Math.sin(a) * r * (0.6 + rnd() * 0.4)]); }
     raw.push(raw[0]);
-    buildings.push({ id: 'b' + i, r: [raw] });
+    const xs = raw.map(p => p[0]), zs = raw.map(p => p[1]);
+    const _bb = i % 2 ? [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] : undefined;
+    buildings.push({ id: 'b' + i, r: [raw], _bb });
   }
   // Rings whose vertices sit exactly on the radius boundary exercise the strict `<` edge.
   buildings.push({ id: 'edge', r: [[[120, 0], [130, 0], [130, 10], [120, 10], [120, 5], [125, 5], [120, 0]]] });

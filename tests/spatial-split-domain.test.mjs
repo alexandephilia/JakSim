@@ -21,6 +21,24 @@ test('partial or empty drawRange cannot become visible triangles when splitting 
   }
 });
 
+test('regional split visits only attached roots and preserves unpublished layers on pickable children', () => {
+  const scene = new THREE.Scene(), region = new THREE.Group();
+  const mesh = () => new THREE.Mesh(soup([[0,0],[8,0]]));
+  const current = mesh(), later = mesh(), detached = mesh();
+  current.layers.mask = 0;
+  region.add(current);
+  scene.add(later, region);
+  const ctx = { scene, state: {}, PICK: [current] };
+  const splitter = createGiantMeshSplitter(ctx, { minVerts: 3, minRadius: 0, cell: 1 });
+  assert.equal(splitter.run(Infinity, new Set([region, detached])), 1);
+  assert.equal(later.children.length, 0);
+  assert.equal(detached.children.length, 0);
+  assert.equal(current.children.length, 2);
+  assert.ok(current.children.every(m => ctx.PICK.includes(m) && m.layers.mask === 0));
+  assert.equal(splitter.run(), 1);
+  assert.equal(later.children.length, 2);
+});
+
 test('interleaved cell membership preserves half-float attribute decoding and vertex order', () => {
   const cells = Array.from({length: 51}, (_, i) => [i % 3, 0]);
   const g = soup(cells), count = g.attributes.position.count;

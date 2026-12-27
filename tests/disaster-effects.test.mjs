@@ -40,6 +40,17 @@ function fixture(t, mobileLite = false) {
   return { ctx, sim, fx, mesh, tick, ledger: sim.ledger };
 }
 
+test('pinch-off removes old fuel hazards while leaving external fuel and new ignition intact',t=>{
+  const {sim,fx,ledger}=fixture(t);
+  assert.ok(fx.igniteFuel(0,0,0,3,60,1));
+  assert.ok(fx.igniteFuel(50,0,0,3,60,2));
+  sim.onRiftPinchOff({id:0,x:0,z:0,clearR:10});
+  assert.deepEqual(ledger.fires.map(f=>f.x),[50]);
+  assert.ok(fx.igniteFuel(0,0,0,3,60,3));
+  sim.onRiftPinchOff({id:0,x:0,z:0,clearR:10});
+  assert.equal(ledger.fires.length,2);
+});
+
 test('rock has recessed cavities, asymmetric silhouette and consistently outward flat facets', t => {
   const { mesh } = fixture(t);
   const { position, normal, uv } = mesh('meteor-rock').geometry.attributes;

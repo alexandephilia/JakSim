@@ -1,5 +1,6 @@
 import { clearance, inPoly } from './grogol-campus-plan.js';
-import { ZONES, planMallStreets } from './satrio-malls-plan.js';
+import { runRegionalSlices } from './regional-slices.js';
+import { ZONES, mallStreetSteps } from './satrio-malls-plan.js';
 
 /* Rasuna Epicentrum, the Soemantri Brodjonegoro sports centre, Taman Rasuna and TPU Menteng Pulo: pure data and planting plan.
    Shapes come from the map (track, pitches, roads); the pools, tennis rows and cemetery limits were read off satellite view. */
@@ -79,14 +80,33 @@ export function band(ring, nx, nz, lo, hi) {
 }
 
 export function planCemetery(K, lots = []) {
+  return runRegionalSlices({}, cemeterySteps(K, lots));
+}
+
+function* cemeterySteps(K, lots) {
   const out = { lawn: [], green: [], graves: [], trees: [], belt: [] }, xs = CEMETERY.map(p => p[0]), zs = CEMETERY.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs), D = 2;
-  const rows = (W, list, ok) => { const X = W.map(p => p[0]), Z = W.map(p => p[1]), lo = Math.min(...X), hi = Math.max(...X); for (let z = Math.ceil(Math.min(...Z) / D) * D; z < Math.max(...Z); z += D) { let from = null; for (let x = Math.ceil(lo / D) * D; x <= hi + D; x += D) { const y = x <= hi && inPoly(W, x, z + D / 2) && K.road(x, z + D / 2) > 1.4 && K.bld(x, z + D / 2) > 1.6 && ok(x, z + D / 2); if (y && from === null) from = x; if (!y && from !== null) { list.push([from - D / 2, x - D / 2, z, z + D]); from = null; } } } };
-  rows(CEMETERY, out.lawn, () => true);
+  function* rows(W, list, ok) {
+    const X = W.map(p => p[0]), Z = W.map(p => p[1]), lo = Math.min(...X), hi = Math.max(...X), end = Math.max(...Z);
+    for (let z = Math.ceil(Math.min(...Z) / D) * D; z < end; z += D) {
+      yield;
+      const mid = z + D / 2;
+      let from = null;
+      for (let x = Math.ceil(lo / D) * D; x <= hi + D; x += D) {
+        const y = x <= hi && inPoly(W, x, mid) && K.road(x, mid) > 1.4 && K.bld(x, mid) > 1.6 && ok(x, mid);
+        if (y && from === null) from = x;
+        if (!y && from !== null) { list.push([from - D / 2, x - D / 2, z, z + D]); from = null; }
+      }
+    }
+  }
+  yield* rows(CEMETERY, out.lawn, () => true);
   const stay = [...lots.filter(W => W.some(p => p[0] > 600 && p[1] > 3500 && p[1] < 4700)), ...BLOCKED.slice(ZONES.length)], bb = stay.map(W => [Math.min(...W.map(p => p[0])), Math.max(...W.map(p => p[0])), Math.min(...W.map(p => p[1])), Math.max(...W.map(p => p[1])), W]);
-  GREENS.forEach(W => rows(W, out.green, (x, z) => !bb.some(q => x > q[0] - 2 && x < q[1] + 2 && z > q[2] - 2 && z < q[3] + 2 && [-1, 1].some(d => inPoly(q[4], x + d, z + d)))));
+  const open = (x, z) => !bb.some(q => x > q[0] - 2 && x < q[1] + 2 && z > q[2] - 2 && z < q[3] + 2 &&
+    (inPoly(q[4], x - 1, z - 1) || inPoly(q[4], x + 1, z + 1)));
+  for (const W of GREENS) yield* rows(W, out.green, open);
   /* Graves stand in blocks with walking strips between them, long side north to south with the lean of the qibla */
   const a = 0.44, c = Math.cos(a), s = Math.sin(a), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
   for (let i = -110; i <= 110; i++) for (let j = -85; j <= 85; j++) {
+    if (j === -85) yield;
     const u = i * 2.3 + Math.floor(i / 9) * 2.2, v = j * 3.5 + Math.floor(j / 6) * 2.4, x = cx + u * c - v * s, z = cz + u * s + v * c, h = hash(i * 3.1, j * 7.7);
     if (h < 0.2 || hash(Math.floor(i / 9), Math.floor(j / 6)) < 0.08 || !inPoly(CEMETERY, x, z) || K.road(x, z) < 2.6 || K.bld(x, z) < 3 || beltSide(x, z)) continue;
     out.graves.push([r2(x), r2(z), a + (h - 0.6) * 0.08, Math.floor(h * 997) % 4]);
@@ -99,7 +119,8 @@ export function planCemetery(K, lots = []) {
   return out;
 }
 /* The dense tree wall along Jl. H. Achmad Bakrie Timur and along Jl. Casablanca */
-const beltSide = (x, z) => z > 4568 || segs(CEMETERY.slice(0, 8), x, z) < 13;
+const beltEdge = CEMETERY.slice(0, 8);
+const beltSide = (x, z) => z > 4568 || segs(beltEdge, x, z) < 13;
 const segs = (l, x, z) => { let d = 1e9; for (let i = 1; i < l.length; i++) { const [a, b] = [l[i - 1], l[i]], dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz))); d = Math.min(d, Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t)); } return d; };
 
 /* Nearest free place to (x, z) with the given gaps */
@@ -109,7 +130,14 @@ export function spot(K, taken, x, z, r, road, bld) {
 }
 
 export function planRasuna(roads, blds, lots = []) {
-  const K = clearance(roads, blds, AREA), taken = BLOCKED.slice(0), streets = planMallStreets(roads, blds, [...lots, ...BLOCKED], [AREA]), cemetery = planCemetery(K, lots);
+  return runRegionalSlices({}, rasunaSteps(roads, blds, lots));
+}
+
+export function* rasunaSteps(roads, blds, lots = []) {
+  const K = clearance(roads, blds, AREA), taken = BLOCKED.slice(0);
+  const streets = yield* mallStreetSteps(roads, blds, [...lots, ...BLOCKED], [AREA]);
+  const cemetery = yield* cemeterySteps(K, lots);
+  yield;
   /* Promenade: lamps and benches beside the mapped riverside walk */
   const promenade = [];
   for (const r of roads) if (/Riverside Rasuna/.test(r.n || '')) for (let i = 1, left = 6; i < r.l.length; i++) { const [p, q] = [r.l[i - 1], r.l[i]], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (!L) continue; let t = left; for (; t < L; t += 14) for (const s of [-1, 1]) { const x = p[0] + (q[0] - p[0]) * t / L - (q[1] - p[1]) / L * s * 2.9, z = p[1] + (q[1] - p[1]) * t / L + (q[0] - p[0]) / L * s * 2.9; if (K.road(x, z) > 0.6 && K.bld(x, z) > 1) { promenade.push([r2(x), r2(z), Math.atan2(q[1] - p[1], q[0] - p[0]), promenade.length]); break; } } left = t - L; }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { tubeBetween } from '../arch/tectonic-kernel.js';
 import { parkVehicle } from '../../sim/parked-cars.js';
+import { isCleanSlateRoadside } from './street-lots.js';
 
 /**
  * Overhaul menyeluruh kawasan PERUMAHAN sekitar Jl. Arjuna Utara & Jl. Arjuna Selatan
@@ -214,6 +215,7 @@ export function initArjunaResidentialOverhaul(ctx, shared) {
   const bikePalette = [spbuRed, matDarkCharc, matWhiteClean, spbuBlu, matOrangeWarn];
   window.__EXTRA_SHRUBS = window.__EXTRA_SHRUBS || [];
   if (ctx.state) ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || [];
+  const cleanRoadside = isCleanSlateRoadside(ctx);
   let rIdx = 0;
 
   for (const [rId, sideSign, poleStep, withWires, style] of resStreets) {
@@ -252,26 +254,28 @@ export function initArjunaResidentialOverhaul(ctx, shared) {
       }
 
       /* Tong sampah tepi jalan (MERAH seragam khas Komplek BI step_366_shot_1; hijau/biru di Tanjung Duren!) */
-      for (const binSd of (isBI ? [-1, 1] : [sideSign])) {
-        const pBin = pl.at(Math.min(L - 4, s + (binSd > 0 ? 6.0 : 12.0)));
-        const bx = pBin[0] + (-pBin[3] * binSd) * (curbOff + 0.18);
-        const bz = pBin[1] + ( pBin[2] * binSd) * (curbOff + 0.18);
-        if (!ctx.roadNear?.(bx, bz, -1, 0.32) && !ctx.inBld?.(bx, bz, 0.42)) {
-          LMK.put(isBI ? spbuRed : matFenceGreen, cyl(bx, bz, 0.04, 0.74, 0.23, 0.25, 8), -1);
-          LMK.put(isBI ? spbuRed : matDarkCharc,  cyl(bx, bz, 0.76, 0.08, 0.27, 0.27, 8), -1); // Tutup tong sampah!
+      if (!cleanRoadside) {
+        for (const binSd of (isBI ? [-1, 1] : [sideSign])) {
+          const pBin = pl.at(Math.min(L - 4, s + (binSd > 0 ? 6.0 : 12.0)));
+          const bx = pBin[0] + (-pBin[3] * binSd) * (curbOff + 0.18);
+          const bz = pBin[1] + ( pBin[2] * binSd) * (curbOff + 0.18);
+          if (!ctx.roadNear?.(bx, bz, -1, 0.32) && !ctx.inBld?.(bx, bz, 0.42)) {
+            LMK.put(isBI ? spbuRed : matFenceGreen, cyl(bx, bz, 0.04, 0.74, 0.23, 0.25, 8), -1);
+            LMK.put(isBI ? spbuRed : matDarkCharc,  cyl(bx, bz, 0.76, 0.08, 0.27, 0.27, 8), -1); // Tutup tong sampah!
+          }
         }
-      }
 
-      /* Deretan pot tanaman & semak hias tepi jalan (rapat di kedua sisi Komplek BI persis step_366_shot_1!) */
-      for (const potSd of (isBI ? [-1, 1] : [-sideSign])) {
-        const pPot = pl.at(Math.min(L - 4, s + 3.5));
-        const kx = pPot[0] + (-pPot[3] * potSd) * (curbOff + 0.16);
-        const kz = pPot[1] + ( pPot[2] * potSd) * (curbOff + 0.16);
-        if (!ctx.roadNear?.(kx, kz, -1, 0.32) && !ctx.inBld?.(kx, kz, 0.42)) {
-          LMK.put(isBI ? matDarkCharc : matTerra, cyl(kx, kz, 0.04, 0.42, 0.22, 0.19, 8), -1);
-          LMK.put(w1Green, new THREE.SphereGeometry(0.32, 6, 5).translate(kx, 0.58, kz), -1);
-          if (isBI && (rIdx % 2 === 0)) {
-            window.__EXTRA_SHRUBS.push([kx, 0.14, kz, 0.15, 1.35, 0.78, 1.15, 0.18, 0.50, 0.16, 'shrubBloom']);
+        /* Deretan pot tanaman & semak hias tepi jalan (rapat di kedua sisi Komplek BI persis step_366_shot_1!) */
+        for (const potSd of (isBI ? [-1, 1] : [-sideSign])) {
+          const pPot = pl.at(Math.min(L - 4, s + 3.5));
+          const kx = pPot[0] + (-pPot[3] * potSd) * (curbOff + 0.16);
+          const kz = pPot[1] + ( pPot[2] * potSd) * (curbOff + 0.16);
+          if (!ctx.roadNear?.(kx, kz, -1, 0.32) && !ctx.inBld?.(kx, kz, 0.42)) {
+            LMK.put(isBI ? matDarkCharc : matTerra, cyl(kx, kz, 0.04, 0.42, 0.22, 0.19, 8), -1);
+            LMK.put(w1Green, new THREE.SphereGeometry(0.32, 6, 5).translate(kx, 0.58, kz), -1);
+            if (isBI && (rIdx % 2 === 0)) {
+              window.__EXTRA_SHRUBS.push([kx, 0.14, kz, 0.15, 1.35, 0.78, 1.15, 0.18, 0.50, 0.16, 'shrubBloom']);
+            }
           }
         }
       }
@@ -288,14 +292,16 @@ export function initArjunaResidentialOverhaul(ctx, shared) {
       }
 
       /* Mobil & motor parkir rapi di bahu setback properti (+1.45 m bebas garis jalan & gedung!) */
-      const pVeh = pl.at(Math.min(L - 5, s + 15.0));
-      const vx = pVeh[0] + (-pVeh[3] * sideSign) * (curbOff + 1.40);
-      const vz = pVeh[1] + ( pVeh[2] * sideSign) * (curbOff + 1.40);
-      if (rIdx % 3 === 0) {
-        emitCar(vx, vz, Math.atan2(pVeh[3], pVeh[2]), carPalette[rIdx % carPalette.length]);
-      } else if (rIdx % 3 === 1) {
-        emitMotorbike(vx, vz, Math.atan2(pVeh[3], pVeh[2]) + Math.PI * 0.5, bikePalette[rIdx % bikePalette.length]);
-        emitMotorbike(vx + pVeh[2] * 1.15, vz + pVeh[3] * 1.15, Math.atan2(pVeh[3], pVeh[2]) + Math.PI * 0.5, bikePalette[(rIdx + 2) % bikePalette.length]);
+      if (!cleanRoadside) {
+        const pVeh = pl.at(Math.min(L - 5, s + 15.0));
+        const vx = pVeh[0] + (-pVeh[3] * sideSign) * (curbOff + 1.40);
+        const vz = pVeh[1] + ( pVeh[2] * sideSign) * (curbOff + 1.40);
+        if (rIdx % 3 === 0) {
+          emitCar(vx, vz, Math.atan2(pVeh[3], pVeh[2]), carPalette[rIdx % carPalette.length]);
+        } else if (rIdx % 3 === 1) {
+          emitMotorbike(vx, vz, Math.atan2(pVeh[3], pVeh[2]) + Math.PI * 0.5, bikePalette[rIdx % bikePalette.length]);
+          emitMotorbike(vx + pVeh[2] * 1.15, vz + pVeh[3] * 1.15, Math.atan2(pVeh[3], pVeh[2]) + Math.PI * 0.5, bikePalette[(rIdx + 2) % bikePalette.length]);
+        }
       }
       rIdx++;
     }

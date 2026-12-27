@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
+import { createTripTransactionManager } from '../src/sim/trip-transactions.js';
 
 import {
   bakeHumanAnimationTexture,
@@ -76,7 +77,7 @@ function makeSyntheticGambirCtx() {
     ],
     halteEvents: {
       gates: [{ x: 286, z: -840, name: 'Gate Gambir 1' }],
-      doors: [{ x: 286, z: -840 }],
+      doors: [{ x: 286, z: -840, deckId: 0 }],
     },
     seats: [
       { x: 180, z: -775, y: 0.24, appX: 182, appZ: -775, yaw: 0 },
@@ -181,6 +182,7 @@ test('2. GPU-parity bone sockets & bag variety: extended upper tracks (suitcase/
 
 test('3. All 8 Architectural Invariants enforced on 420-agent Gambir validation run + frozen ToD + render independence', () => {
   const ctx = makeSyntheticGambirCtx();
+  const tx = ctx.tripTransactions = createTripTransactionManager(ctx);
   const navWorld = createNavWorldTiles(ctx, { maxTiles: 64 });
   const CITY_INTEL = {
     items: [
@@ -207,9 +209,9 @@ test('3. All 8 Architectural Invariants enforced on 420-agent Gambir validation 
     localCrowdNav: null,
     presenter: null,
     PED_SPATIAL: null,
-    population: 180,
+    population: 420,
   });
-  assert.ok(sim.PEDS.length >= 120, `expected controlled Gambir population >= 120, got ${sim.PEDS.length}`);
+  assert.equal(sim.PEDS.length, 420);
 
   // Snapshot persistent identities before stepping
   const idSnapshots = sim.PEDS.map(h => ({
@@ -220,9 +222,11 @@ test('3. All 8 Architectural Invariants enforced on 420-agent Gambir validation 
 
   // Clock Independence & Extended Soak: wCtx.hour stays strictly frozen at 17.5 across 400 ticks (20.0 sim seconds)
   // including repeated building exits, border re-entries & live TransJakarta bus dwell boarding/alighting!
-  ctx.state.BUS_DWELLS = [{ x: 286, z: -840, doorOpen: true, dwell: 6.0 }];
+  ctx.state.BUS_DWELLS = [{ id: 901, x: 286, z: -840, doorOpen: true, dwell: 6.0 }];
   for (let tick = 0; tick < 400; tick++) {
     ctx.state.simT = tick * 0.05;
+    if (tick === 120) ctx.state.BUS_DWELLS.length = 0;
+    tx.beginBusFrame(ctx.state.BUS_DWELLS);
     sim.stepPeds(0.05);
   }
   assert.equal(wCtx.hour, 17.5, 'ToD clock remained frozen');
@@ -248,6 +252,38 @@ test('3. All 8 Architectural Invariants enforced on 420-agent Gambir validation 
   assert.equal(audit.overlapPairs, 0, `zero physical occupancy overlaps, got ${audit.overlapPairs}`);
   assert.equal(audit.invariantsPassed, '8/8', `all 8 architectural invariants must pass, got ${audit.invariantsPassed} (${JSON.stringify(audit.invariants)})`);
   assert.ok(audit.transitBoardings > 0, `real TransJakarta bus dwell should board waiting Gambir commuters (got ${audit.transitBoardings})`);
+  assert.equal(tx.getBusState(901).passengers.size, audit.transitBoardings);
+  assert.ok(tx.getConservationAudit().conserved);
+});
+
+test('a moving camera and read-only presenter cannot change the same city replay', () => {
+  function city(presenter) {
+    const ctx = makeSyntheticGambirCtx();
+    ctx.tripTransactions = createTripTransactionManager(ctx);
+    const sim = createPedestrianSystem(ctx, {
+      navWorld: createNavWorldTiles(ctx, { maxTiles: 64 }), population: 96,
+      wCtx: { hour: 17.5 }, CITY_INTEL: { items: [] }, presenter,
+    });
+    return { ctx, sim };
+  }
+  const presenter = { beginFrame() {}, pushHuman() {} };
+  const a = city(null), b = city(presenter);
+  const state = h => [h.id, h.x, h.y, h.z, h.st, h.goalType, h.goalX, h.goalZ, h.stT, h.animPhase, h.busId];
+  for (let tick = 0; tick < 160; tick++) {
+    b.ctx.CAM = { cur: tick % 9 < 4 ? {x: 300, z: -800} : {x: -3900, z: 4200} };
+    for (const {ctx, sim} of [a, b]) {
+      ctx.state.BUS_DWELLS = tick < 100 ? [{ id: 901, x: 286, z: -840, doorOpen: true, dwell: 6 }] : [];
+      ctx.tripTransactions.beginBusFrame(ctx.state.BUS_DWELLS);
+      sim.stepPeds(1 / [20, 15, 12][Math.floor(tick / 60)]);
+    }
+    assert.deepEqual(a.sim.PEDS.map(state), b.sim.PEDS.map(state), `tick ${tick}`);
+    assert.deepEqual(a.ctx.tripTransactions.passengerOwners, b.ctx.tripTransactions.passengerOwners);
+  }
+  assert.ok(a.ctx.tripTransactions.passengerOwners.size);
+  assert.ok(b.sim.getAudit().invariants.renderIndependence);
+  presenter.pushHuman = h => { h.x += 1; };
+  b.sim.stepPeds(0.05);
+  assert.equal(b.sim.getAudit().invariants.renderIndependence, false);
 });
 
 test('4. Adaptive Navigation Memory & Global Regional Connectivity Graph (Gambir -> Harmoni/Thamrin/Menteng/Senayan)', () => {

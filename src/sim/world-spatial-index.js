@@ -15,7 +15,7 @@
  */
 import { findRegionAt, isPointInCertifiedRegion } from './pedestrian/spatial/regional-graph.js';
 
-export function createWorldSpatialIndex({ worldSimRegistry, navWorld, localCrowdNav, wCtx } = {}) {
+export function createWorldSpatialIndex({ worldSimRegistry, navWorld, localCrowdNav, wCtx, roadAwareness } = {}) {
   const blockedZones = new Map(); // zoneId -> { id, x0, z0, x1, z1, state, reason }
   const domainListeners = new Set();
   let mutationCount = 0;
@@ -26,6 +26,7 @@ export function createWorldSpatialIndex({ worldSimRegistry, navWorld, localCrowd
   };
   const _vehTmp = { hit: false, x: 0, z: 0, vehSpeed: 0, pushX: 0, pushZ: 0 };
   const _hazTmp = { severity: 0, overpressure: 0, thermalFlux: 0 };
+  const _rdTmp  = {};
 
   function onSurfaceMutated(fn) {
     if (typeof fn !== 'function') return () => {};
@@ -61,6 +62,11 @@ export function createWorldSpatialIndex({ worldSimRegistry, navWorld, localCrowd
       const r = Math.max(6, Math.hypot(bx1 - bx0, bz1 - bz0) * 0.5 + 1.5);
       localCrowdNav.blockDisasterRadius(cx, cz, r, 1);
     }
+    if (roadAwareness?.blockRadius) {
+      const cx = (bx0 + bx1) * 0.5, cz = (bz0 + bz1) * 0.5;
+      const r = Math.max(6, Math.hypot(bx1 - bx0, bz1 - bz0) * 0.5 + 1.5);
+      roadAwareness.blockRadius(cx, cz, r, 1, false);
+    }
     _notify({ type: 'disaster_block', ...rec });
     return rec;
   }
@@ -72,6 +78,7 @@ export function createWorldSpatialIndex({ worldSimRegistry, navWorld, localCrowd
     worldSimRegistry?.resetAllDamage?.();
     navWorld?.clearDynamicBlockZones?.();
     localCrowdNav?.clearDisasterState?.();
+    roadAwareness?.clearBlocks?.();
     _notify({ type: 'disaster_reset', cleared: count });
     return count;
   }
@@ -127,7 +134,33 @@ export function createWorldSpatialIndex({ worldSimRegistry, navWorld, localCrowd
     } else {
       res.hazardSeverity = 0;
     }
+
+    if (roadAwareness?.queryRoadContext) {
+      roadAwareness.queryRoadContext(x, z, refY, _rdTmp);
+      res.roadFound = _rdTmp.found;
+      res.roadOsmId = _rdTmp.osmId;
+      res.streetName = _rdTmp.streetName;
+      res.roadClass = _rdTmp.roadClass;
+      res.corridorRole = _rdTmp.corridorRole;
+      res.corridorRoleName = _rdTmp.corridorRoleName;
+      res.pedPriorityScore = _rdTmp.pedPriorityScore;
+      res.distToCurbM = _rdTmp.distToCurbM;
+      res.distToJunctionM = _rdTmp.distToJunctionM;
+      res.nearestCrossingDistM = _rdTmp.nearestCrossingDistM;
+    } else {
+      res.roadFound = false; res.roadOsmId = ''; res.streetName = ''; res.roadClass = '';
+      res.corridorRole = -1; res.corridorRoleName = 'none'; res.pedPriorityScore = 0;
+      res.distToCurbM = Infinity; res.distToJunctionM = Infinity; res.nearestCrossingDistM = Infinity;
+    }
     return res;
+  }
+
+  function queryRoadContext(x, z, refY = 0.24, out = null) {
+    return roadAwareness?.queryRoadContext ? roadAwareness.queryRoadContext(x, z, refY, out) : null;
+  }
+
+  function planCorridorRoute(sx, sz, gx, gz, outX, outZ, maxPts = 48, opts = null) {
+    return roadAwareness?.planCorridorRoute ? roadAwareness.planCorridorRoute(sx, sz, gx, gz, outX, outZ, maxPts, opts) : 0;
   }
 
   // Subscribe automatically to Layer 0 surface mutations (late landmarks, streamed buildings!)
@@ -142,6 +175,7 @@ export function createWorldSpatialIndex({ worldSimRegistry, navWorld, localCrowd
       dynamicBlockZones: blockedZones.size,
       surfaceMutations: mutationCount,
       navTiles: navWorld?.getStats?.() || null,
+      roadAwareness: roadAwareness?.getAudit?.() || null,
     };
   }
 
@@ -157,6 +191,8 @@ export function createWorldSpatialIndex({ worldSimRegistry, navWorld, localCrowd
     clearDisasterBlockZones,
     isPointInBlockedZone,
     queryPoint,
+    queryRoadContext,
+    planCorridorRoute,
     getAudit,
     dispose,
   };

@@ -1,5 +1,9 @@
 # JakSim Unified World Reactivity & Destruction Engine
 
+The [world reconstruction contract](world-reconstruction.md) governs geographic ownership, admission, permanent topology and migration gates.
+
+The canonical [JakSim sandbox world contract](jaksim-contract.md) defines the experience these systems must produce together and the replay used to evaluate it.
+
 > **Honesty boundary:** This document defines the **Unified World Reactivity & Destruction Engine** architecture (proposed target combined with JakSim's existing `src/disaster/` substrate). We are executing an **incremental architectural migration, never a from-scratch rewrite**. Preserve all existing Jakarta architectural detailing (`src/world/`) and inspect existing `src/disaster/` and `src/sim/` modules before adding anything new. Never claim unimplemented target features (such as full-city repair, active ragdoll, or save/load persistence) are live in runtime.
 
 Buildings are no longer just meshes. Trees are no longer just instances. Haltes are no longer just street furniture. Roads are no longer just asphalt polygons. Every interactive object in Jakarta is a **simulation entity** with identity, physical properties, state, and systemic consequences; its existing authored geometry is strictly its **visual representation**.

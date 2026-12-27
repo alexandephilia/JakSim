@@ -55,6 +55,7 @@ import {
 import { createActivityRunner } from '../src/sim/pedestrian/activities/activity-runner.js';
 import { createEventParticipationHook } from '../src/sim/pedestrian/activities/event-participation.js';
 import { createTransitHandoff } from '../src/sim/pedestrian/mobility/transit-handoff.js';
+import { createTripTransactionManager } from '../src/sim/trip-transactions.js';
 import { createGambirDropoffZone, GAMBIR_DROPOFF_SPECS } from '../src/sim/traffic/parking/gambir-dropoff-zone.js';
 import { assignParkingIntent } from '../src/sim/traffic/parking/parking-intent-router.js';
 import { STOP_RIDE_HAIL_BOARD, STOP_NONE } from '../src/sim/vehicle-ledger.js';
@@ -221,26 +222,78 @@ test('4. Citizen Brain 2.0: Tempo Spread, Utility AI Needs & APILL Flashing-Yell
 });
 
 test('5. Paket B: Stasiun Gambir KAI Rail Arrival Waves, Canopy Drop-Off Zone & Compound-Aisle Parking Fast-Path', () => {
-  // 5a) Rail arrival wave spawns 4..7 spaced citizens when train doors open at Stasiun Gambir
-  const stats = { transitAlightings: 0, railArrivalWaves: 0, dropoffArrivals: 0, parkingArrivals: 0 };
+  const stats = { transitBoardings: 0, transitAlightings: 0, railArrivalWaves: 0, dropoffArrivals: 0, parkingArrivals: 0 };
   const mockNav = {
-    railPortals: [{ name: 'Stasiun Gambir', x: 350, z: -775, platX: 360, platZ: -775 }],
+    railPortals: [{ name: 'Stasiun Gambir', verified: true, svc: 'kai', x: 350, z: -775, platX: 360, platZ: -775 }],
     isInCertifiedRegion: () => true,
     sample: (_x, _z, _y, out) => { out.walkable = true; out.isBusway = false; out.isRoad = false; out.surf = 5; out.y = 0.24; },
     findNearestWalkable: (x, z, _r, _c, out) => { out.found = true; out.x = x; out.z = z; out.y = 0.24; return out; },
   };
-  const train = { doorOpen: 0.85, h: 10, c: { pl: { L: 100, at: () => [360, -775] } } };
-  const mob = createTransitHandoff({ ctx: { TRAINS: [train] }, navWorld: mockNav, citizenLedger: null, spatialHash: null, stats, rng: () => 0.35 });
+  const train = { id: 17, doorOpen: 0.85, service: 'kai', stopInfo: { x: 360, z: -775 }, doorSpots: [] };
+  const tx = createTripTransactionManager();
+  const ctxRail = { TRAINS: [train], tripTransactions: tx };
+  const mob = createTransitHandoff({ ctx: ctxRail, navWorld: mockNav, citizenLedger: null, spatialHash: null, stats, rng: () => 0.35 });
   const PEDS = Array.from({ length: 12 }, (_, i) => ({
     id: i, active: true, st: ST_IN_VEHICLE, goalType: 'rail_station', role: 'traveler',
     x: 0, y: 0, z: 0, prevX: 0, prevY: 0, prevZ: 0, urgency: 0.3,
   }));
-  let emergedCb = 0;
-  const nWave1 = mob.stepRailArrivalWaves(PEDS, 30.0, () => { emergedCb++; });
-  assert.ok(nWave1 >= 4 && nWave1 <= 7, `expected 4..7 arriving passengers in rail wave, got ${nWave1}`);
-  assert.equal(emergedCb, nWave1);
+  tx.beginRailFrame(ctxRail.TRAINS);
+  mob.prepareArrivals(PEDS);
+  assert.equal(stats.transitAlightings, 0);
+  train.doorSpots.push([360, 10.15, -775, -1, 0]);
+  for (const h of PEDS.slice(1)) {
+    h.goalObj = mockNav.railPortals[0];
+    mob.beginRailWait(h, h.goalObj);
+    assert.equal(mob.tryBoardWaitingTransit(h), false, 'remote traveler cannot use a nearby train');
+    h.x = h.goalObj.x; h.z = h.goalObj.z;
+    assert.ok(mob.tryBoardWaitingTransit(h));
+    assert.ok(tx.shouldHoldTrainDwell(17));
+    mob.finishBoarding(h);
+    assert.equal(tx.passengerOwners.get(h.id).vehicleId, 17);
+    assert.equal(mob.completeVehicleOrRegionalTrip(h), false);
+  }
+  mob.prepareArrivals(PEDS);
+  assert.equal(tx.shouldHoldTrainDwell(17), false, 'no exit in boarding cycle');
+  train.doorOpen = 0;
+  tx.beginRailFrame(ctxRail.TRAINS);
+  const rider = PEDS[11];
+  Object.assign(train, { _headX: 365, _headY: 7, _headZ: -780 });
+  mob.stepRider(rider, 0.05);
+  assert.deepEqual([rider.x, rider.y, rider.z], [365, 7, -780]);
+  train.doorOpen = 1;
+  tx.beginRailFrame(ctxRail.TRAINS);
+  mob.prepareArrivals(PEDS);
+  mob.prepareArrivals(PEDS);
   assert.equal(stats.railArrivalWaves, 1);
-  assert.equal(mob.stepRailArrivalWaves(PEDS, 32.0, () => {}), 0, 'same train stop must debounce within 26 s');
+  assert.equal(PEDS[0].st, ST_IN_VEHICLE);
+  assert.equal(tx.canBoardTrain(17), false);
+  assert.equal(tx.getTrainState(17).alightingPeds.size, 7, 'one bounded wave per door cycle');
+  for (const h of PEDS.slice(1, 8)) {
+    mob.stepRider(h, 1.8);
+    assert.ok(tx.passengerOwners.has(h.id), '2.592 m is still inside clearance');
+    mob.stepRider(h, 0.05);
+    assert.equal(tx.passengerOwners.has(h.id), false);
+    assert.equal(mob.stepRider(h, 0.05), true);
+  }
+  mob.prepareArrivals(PEDS);
+  assert.equal(stats.transitAlightings, 7);
+  assert.equal(tx.getConservationAudit().trainPassengers, 4);
+  assert.ok(tx.getConservationAudit().conserved);
+  ctxRail.disasterMobility = { resolveTransitHazard(h, t) {
+    assert.equal(t, train);
+    h.x = t._headX + 1.9;
+    return { action: 'egress' };
+  } };
+  train._wreck = {};
+  mob.stepRider(rider, 0.05);
+  assert.equal(rider.prevX, 366.9);
+  assert.equal(tx.passengerOwners.has(rider.id), false);
+  assert.equal(tx.getConservationAudit().trainPassengers, 3);
+  assert.equal(tx.shouldHoldTrainDwell(17), false);
+  tx.beginRailFrame([]);
+  assert.equal(tx.getConservationAudit().trainPassengers, 0);
+  assert.ok(mob.stepRider(PEDS[8], 0.05));
+  assert.equal(stats.transitAlightings, 7, 'missing vehicle is not a successful trip');
 
   // 5b) Gambir Canopy Drop-Off Zone binds real OSM w557219812 & w201183557, dwells with causal STOP_RIDE_HAIL_BOARD, emits dropoff arrival
   const q = WORLD_DATA[0].q;

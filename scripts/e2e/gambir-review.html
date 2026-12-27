@@ -1,0 +1,68 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Gambir • live review</title>
+<style>body{background:#16191b;color:white;font:14px system-ui;margin:8px}iframe{border:0;transform:scale(.45);transform-origin:0 0}a{color:#cbef6b;margin:0 8px}nav{margin-bottom:8px}output{display:block}</style>
+<nav><button disabled>Station</button><button disabled>Street</button><button disabled>Impact</button><button disabled>Gate</button></nav>
+<output>Loading Jakarta…</output>
+<iframe title="JakSim" width="1280" height="720"></iframe>
+<script type="module">
+const frame=document.querySelector('iframe'), log=document.querySelector('output');
+const buttons=[...document.querySelectorAll('button')];
+const profile=new URLSearchParams(location.search).get('profile');
+const mobile=profile==='mobile', hd=profile==='1080';
+if(hd){frame.width=1920;frame.height=1080;frame.style.transform='scale(.3)'}
+if(mobile){frame.width=390;frame.height=844;frame.style.transform='scale(.4)'}
+frame.src='/?e2e=1'+(mobile?'&mobile=1':'')+'#cam=316,-730,5.5,0.785,0&t=14';
+const w=frame.contentWindow;
+const tick=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+while(!w.__bootProfile?.hydratedMs || !w.__dio) await tick();
+const d=w.__dio, canvas=d.renderer.domElement;
+const tilt=w.document.querySelector('#tilt-toggle');
+if(tilt.getAttribute('aria-pressed')==='true') tilt.click();
+d.setWxMode(1);
+const links=new Map();
+function save(label,blob,ext){
+  const old=links.get(label);
+  if(old){URL.revokeObjectURL(old.href);old.remove()}
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob); a.download='gambir-'+label+'.'+ext; a.textContent=label;
+  document.querySelector('nav').append(a); links.set(label,a);
+}
+async function capture(i){
+  buttons.forEach(b=>b.disabled=true);
+  log.textContent='Measuring…';
+  const pose=i===3?[394.5,-721.5,22,0.785]:i===1?[415,-682,15,0.785]:[316,-730,5.5,0.785];
+  w.__jaksimJump(...pose,0,14);
+  if(hd || mobile)d.CFG.bloomMips=0;
+  if(d.bloom)d.bloom.enabled=false;
+  for(let j=0;j<45;j++)await tick();
+  if(i===2 || i===3){
+    if(i===2)await d.disaster.prepare();
+    const stream=canvas.captureStream(24), rec=new MediaRecorder(stream), parts=[];
+    rec.ondataavailable=e=>parts.push(e.data);
+    rec.onstop=()=>{save(i===2?'impact':'walk',new Blob(parts,{type:rec.mimeType}),rec.mimeType.includes('mp4')?'mp4':'webm');stream.getTracks().forEach(t=>t.stop())};
+    rec.start();
+    if(i===2){
+    const previous=d.disaster.ledger.impacts.length;
+    d.disaster.launch('kecil',{x:335,y:0,z:-765},844);
+    const deadline=performance.now()+60000;
+    while(d.disaster.ledger.impacts.length===previous && performance.now()<deadline)await tick();
+    log.textContent=d.disaster.ledger.impacts.length>previous?'Impact detected, recording aftermath…':'Impact timeout';
+    }
+    const end=performance.now()+(i===2?14000:8000);
+    while(performance.now()<end)await tick();
+    rec.stop();
+  }
+  const durations=[];
+  let last=await tick();
+  for(let j=0;j<100;j++){const now=await tick();durations.push(now-last);last=now}
+  const perf=JSON.parse(w.document.documentElement.dataset.perf||'{}');
+  durations.sort((a,b)=>a-b);
+  log.textContent=canvas.width+'×'+canvas.height+' • RAF p50/p95 '+[durations[49],durations[94]].map(t=>t.toFixed(1)).join('/')+' ms • '+perf.fps+' fps • '+perf.calls+' calls • '+perf.tris+' tris • '+perf.heapMB+' MB • bloom '+Boolean(d.bloom?.enabled)+' • lite '+perf.mobileLite;
+  d.composer.render();
+  canvas.toBlob(blob=>save(['station','street','aftermath','gate'][i],blob,'jpg'),'image/jpeg',.95);
+  buttons.forEach(b=>b.disabled=false);
+}
+buttons.forEach((b,i)=>b.onclick=()=>capture(i));
+await capture(0);
+</script>

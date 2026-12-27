@@ -99,6 +99,7 @@ async function run() {
   stage = 'kecil';
   if (await page.locator('#dockTog').getAttribute('aria-expanded') === 'false') await click('#dockTog');
   await click('#disaster-btn');
+  await click('#disaster-cat-realistic');
   await click('#disaster-meteor');
   await click('[data-size=kecil]');
   await page.evaluate(async () => { await window.__dio.disaster.prepare(); });

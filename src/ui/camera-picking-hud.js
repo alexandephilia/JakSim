@@ -1134,10 +1134,14 @@ let _pickIndex = null, _pickLen = -1;
 const _pickBoxHit = new THREE.Vector3(), _pickCands = [], _pickHits = [];
 const _cmpPickCand = (a, b) => a.d - b.d;
 const _cmpPickHit = (a, b) => a.distance - b.distance;
-function rebuildPickIndex() {
+function rebuildPickIndex(appendOnly = false) {
+  // Regional flushes append to PICK. Spatial splits still request a full rebuild
+  // because the original mesh can become an empty parent.
+  const extend = appendOnly && _pickIndex && _pickLen <= PICK.length;
+  const start = extend ? _pickLen : 0;
+  const list = extend ? _pickIndex : [];
   _pickLen = PICK.length;
-  const list = [];
-  for (let i = 0; i < PICK.length; i++) {
+  for (let i = start; i < PICK.length; i++) {
     const m = PICK[i];
     if (!m || !m.geometry || !m.geometry.attributes?.aMeta) continue;
     const g = m.geometry;
@@ -1163,7 +1167,7 @@ function pickAll(sx, sy) {
   const aHits = _analyticalPicker.pickRay(ray.ray.origin, ray.ray.direction, 6);
   if (aHits.length) return aHits;
   // 2) Legacy fallback ONLY for any dynamic/bespoke PICK mesh that still retains CPU position + aMeta arrays
-  if (!_pickIndex || _pickLen !== PICK.length) rebuildPickIndex();
+  if (!_pickIndex || _pickLen !== PICK.length) rebuildPickIndex(true);
   if (!_pickIndex.length) return [];
   _pickCands.length = 0;
   _pickHits.length = 0;
@@ -1761,7 +1765,21 @@ function renderTipDOM(container, fi) {
     }
     const hVal = F.hTxt || ((r.hs === 0 || r._parcelHeightApplied) ? (Math.round(r.h * 10) / 10) + ' m' : '±' + Math.round(r.h) + ' m');
     const hShort = hVal + (r.lv ? ` · ${r.lv} lt` : '');
-    rows.push(['Tinggi', hShort]);
+    const hProv = r.heightSource || (r.hs === 0 ? 'exact_osm_height' : r.hs === 1 ? 'inferred_osm_levels' : r.hs === 3 ? 'curated_bespoke_override' : 'heuristic_estimate');
+    rows.push(['Tinggi', `${hShort} (${hProv})`]);
+    if (pr) {
+      const worldMode = pr.frontAccess === FRONT_ACCESS.VEHICLE
+        ? 'Simulasi Aktif · Akses Kendaraan'
+        : pr.frontAccess === FRONT_ACCESS.PED_ONLY
+          ? 'Simulasi Aktif · Akses Gang/Pejalan'
+          : 'Unadmitted · Tanpa Akses Jalan';
+      rows.push(['Status Dunia', r._rowAligned ? `${worldMode} · Sejajar Ruas` : worldMode]);
+    } else if (r._reconstructedParcel) {
+      const clsLbl = { ruko: 'Ruko Koridor', elite: 'Villa Elite', townhouse: 'Townhouse Cluster', komplek: 'Rumah Komplek', lokal: 'Rumah Lokal Rapi', row2: 'Rumah Gang Rapi' }[r._parcelClass] || 'Parsel Hunian';
+      const accLbl = r._parcelFrame?.frontAccess === FRONT_ACCESS.VEHICLE ? 'Akses Kendaraan' : 'Akses Gang/Pejalan';
+      rows.push(['Kategori', `${clsLbl} · simulated`]);
+      rows.push(['Status Dunia', `Simulasi Aktif · ${accLbl} · Sejajar Ruas`]);
+    }
     if (r.mh) rows.push(['Mulai dari', r.mh + ' m']); if (r.c) rows.push(['Warna', r.c]); if (r.m) rows.push(['Material', r.m]); }
   else if (F.kind === 'r') { cls = (ROADCLS[r.c] || [0, 0, r.c])[2]; rows.push(['Kelas OSM', titleCase(r.c.replace(/_/g, ' '))], ['Lebar', r.w + ' m'], ['Lajur', r.ln], ['Satu arah', r.o ? 'ya' : 'tidak']); if (r.y) rows.push(['Layang', '±' + r.y + ' m (bridge=yes)']); }
   else if (F.kind === 'a') { cls = AREA_LBL[r.t] || 'Area'; let A = 0; r.r.forEach((q, i) => A += (i ? -1 : 1) * Math.abs(areaR(pts2(q)))); rows.push(['Luas', (A / 1e4).toFixed(2) + ' ha']); }
@@ -2047,6 +2065,10 @@ function stepOutline(dt) { const sp = REDUCED ? 99 : 9, night = U.uNight.value;
     for (const l of [o.front, o.back]) { l.visible = e > 0; l.material.opacity = e * l.userData.op * (l === o.back ? 1 : 0.92 + 0.08 * night); } }
   const ringEnt = _pinnedEntity || _hoverEntity;
   const hasPos = _resolveEntityPos(ringEnt, _entPos);
+  if (focus.lockWorld === _entFocusV) {
+    if (_pinnedEntity && hasPos) _entFocusV.set(_entPos.x, _entPos.y + _entPos.headH * 0.5, _entPos.z);
+    else clearFocusLock();
+  }
   const rGoal = hasPos ? 1 : 0;
   _entRing.a += (rGoal - _entRing.a) * Math.min(1, dt * sp);
   if (_entRing.a < 0.004 && rGoal === 0) _entRing.a = 0;
@@ -2098,7 +2120,7 @@ function onClick(sx, sy) {
       focus.lockY = THREE.MathUtils.clamp(1 - sy / vpH, 0.08, 0.92);
       focus.lockMouseX = sx;
       focus.lockMouseY = sy;
-      focus.lockTimer = MOUSE.type === 'touch' ? 4.5 : 0;
+      focus.lockTimer = 0;
       focus.clickPulse = 1.0;
       focus.goal = _projectInto(eHit.x, eHit.y + 0.9, eHit.z, _entProj) && Number.isFinite(_entProj[1])
         ? THREE.MathUtils.clamp(1 - _entProj[1] / vpH, 0.08, 0.92)
@@ -2166,9 +2188,20 @@ function onClick(sx, sy) {
   setHov(HOVER_ON);
   const scope = ctx.resources.getScope('hud-panels');
   scope.trackListener(hb, 'click', () => setHov(!HOVER_ON));
+  const tilt = $('#tilt-toggle');
+  const canBlur = CFG.bokeh !== false && CFG.bokehMode !== 'off';
+  focus.tiltEnabled = canBlur && safeGet('dio.tilt') !== '0';
+  tilt.disabled = !canBlur;
+  tilt.setAttribute('aria-pressed', String(focus.tiltEnabled));
+  scope.trackListener(tilt, 'click', () => {
+    focus.tiltEnabled = !focus.tiltEnabled;
+    tilt.setAttribute('aria-pressed', String(focus.tiltEnabled));
+    safeSet('dio.tilt', focus.tiltEnabled ? '1' : '0');
+  });
   scope.trackListener(window, 'keydown', e => {
     if (_isTxtIn(e.target) || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'h' || e.key === 'H') setHov(!HOVER_ON);
+    if (e.key === 'b' || e.key === 'B') tilt.click();
   });
 }
 function unpin(keepTiltLock = false) {
@@ -2675,6 +2708,8 @@ window.__inspectCitizen = (idOrPed, opts = null) => {
   ctx.state.pinnedF = -1; ctx.state.hoverF = -1; ctx.state.rawHoverF = -1; setOutline(-1);
   _hoverEntity = null; _pinnedEntity = ent;
   if (opts?.focus && _resolveEntityPos(ent, _entPos)) {
+    clearFocusLock();
+    focus.lockWorld = _entFocusV;
     CAM.goal.x = _entPos.x; CAM.goal.z = _entPos.z;
     if (CAM.goal.zoom < 8) CAM.goal.zoom = 10;
     clampT();
@@ -2700,6 +2735,8 @@ window.__inspectVehicle = (uidOrVeh, opts = null) => {
   ctx.state.pinnedF = -1; ctx.state.hoverF = -1; ctx.state.rawHoverF = -1; setOutline(-1);
   _hoverEntity = null; _pinnedEntity = ent;
   if (opts?.focus && _resolveEntityPos(ent, _entPos)) {
+    clearFocusLock();
+    focus.lockWorld = _entFocusV;
     CAM.goal.x = _entPos.x; CAM.goal.z = _entPos.z;
     if (CAM.goal.zoom < 6) CAM.goal.zoom = 8;
     clampT();

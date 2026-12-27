@@ -139,7 +139,7 @@ export function evaluatePedestrianInvariants(humans, navWorld, spatialHash, stat
       && (stats?.outsideCertifiedRegion || 0) === 0,
     autonomousIntent: intentViolations === 0,
     clockIndependence: (stats?.simTimeAdvanced || 0) > 0,
-    renderIndependence: true,
+    renderIndependence: stats?.presentationMutations === 0,
     counts: {
       continuityViolations,
       occupancyOverlaps,

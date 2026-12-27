@@ -1,3 +1,4 @@
+import {buildAmarisSlipi} from './slipi-tomang-frontage.js';
 import { buildSkyloft } from './dukuh-hotels.js';
 import { buildMorrissey, buildJambuluwuk, buildAshleyWahid, buildAkmani } from './thamrin-hotel-passes.js';
 import { buildMillennium } from './fachrudin-sirih.js';
@@ -37,7 +38,7 @@ export const KEBON_SIRIH_HOTELS_CURATION = {
   w495324437:  { n: 'Hotel Ashley Wahid Hasyim', h: 32, st: 3, t: 'hotel', own: true, note: 'Hotel Ashley Wahid Hasyim: hotel butik modern arang-sampanye berkanopi hangat di koridor kuliner Sabang/Wahid Hasyim.' },
   w495324458:  { n: 'The Akmani Hotel Jakarta', h: 35, st: 3, t: 'hotel', own: true, note: 'The Akmani Hotel (Jl. K.H. Wahid Hasyim No. 91): hotel butik modern travertine-kayu jati hangat.' },
   w485254696:  { n: 'Paragon Wahid Hasyim / Hotel Paragon', h: 39, st: 3, t: 'hotel', own: true, note: 'Hotel Paragon Kebon Sirih / Menteng: menara hotel krem-zamrud bertingkat di koridor Menteng.' },
-  w500574525:  { n: 'Amaris Hotel Slipi Jakarta', h: 42, st: 3, t: 'hotel', own: true, note: 'Amaris Hotel Slipi (Jl. Letjen S. Parman): fasad putih modern beraksen garis vertikal hijau-jingga cerah khas Santika Indonesia.' },
+  w500574525:  { n: 'Amaris Hotel Slipi Jakarta', h: 42, st: 3, t: 'hotel', own: true, note: 'Amaris Hotel Slipi (Jl. Letjen S. Parman): Fasad putih dengan panel inlay diagonal empat warna, AC gelap pada jendela kamar, dan akses lobi di kaki gedung.' },
   ...KOLESE_KANISIUS_CURATION,
 };
 
@@ -57,9 +58,9 @@ export function initKebonSirihHotels(ctx) {
 
   /* ---- Bespoke Photo-Verified PBR Materials ---- */
   const matMncGran   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xa7a5a0, roughness: 0.52, metalness: 0.08 }), 'ksMncGrn', { scale: 0.36, wetK: 0.22 });
-  const matPureWhite = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xf4f3ee, roughness: 0.40, metalness: 0.08 }), 'ksPureW',  { scale: 0.32, wetK: 0.16 });
-  const matIvory     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe6decb, roughness: 0.46, metalness: 0.06 }), 'ksIvory',  { scale: 0.36, wetK: 0.20 });
-  const matChamp     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd5c4a1, roughness: 0.36, metalness: 0.32 }), 'ksChamp',  { scale: 0.36, wetK: 0.16 });
+  const matPureWhite = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe6e4dc, roughness: 0.64, metalness: 0.05 }), 'ksPureW',  { scale: 0.32, wetK: 0.16 });
+  const matIvory     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xdad1bc, roughness: 0.66, metalness: 0.05 }), 'ksIvory',  { scale: 0.36, wetK: 0.20 });
+  const matChamp     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc9b793, roughness: 0.52, metalness: 0.24 }), 'ksChamp',  { scale: 0.36, wetK: 0.16 });
   const matAluSilv   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc5cdd6, roughness: 0.28, metalness: 0.64 }), 'ksAluSil', { scale: 0.36, wetK: 0.14 });
   const matDarkSte   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x22272e, roughness: 0.38, metalness: 0.48 }), 'ksDkStl',  { scale: 0.40, wetK: 0.18 });
   const matNavy      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x162d54, roughness: 0.36, metalness: 0.22 }), 'ksNavy',   { scale: 0.38, wetK: 0.18 });
@@ -79,9 +80,9 @@ export function initKebonSirihHotels(ctx) {
     hoverable(sh);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.24, 0.72, 1.55) * (0.14 + 1.55 * uNight);');
   });
-  const matWarmLed = patch(new THREE.MeshStandardMaterial({ color: 0xffe8b2, roughness: 0.20, emissive: 0xffc660, emissiveIntensity: 0.08 }), 'ksWarmLed', sh => {
+  const matWarmLed = patch(new THREE.MeshStandardMaterial({ color: 0xe8d5a8, roughness: 0.38, emissive: 0xffc660, emissiveIntensity: 0.02 }), 'ksWarmLed', sh => {
     hoverable(sh);
-    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.25, 0.92, 0.42) * (0.04 + 1.35 * uNight);');
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.15, 0.85, 0.38) * (1.25 * uNight);');
   });
   const matLimeLed = patch(new THREE.MeshStandardMaterial({ color: 0xa4ec46, roughness: 0.20, emissive: 0x74d41c, emissiveIntensity: 0.10 }), 'ksLimeLed', sh => {
     hoverable(sh);
@@ -489,10 +490,13 @@ export function initKebonSirihHotels(ctx) {
   addDet('w495324437', site=>buildAshleyWahid(ctx,site,wahid));
   addDet('w495324458', site=>buildAkmani(ctx,site,wahid));
 
-  /* 6D) Boutique Wahid Hasyim / Menteng / Slipi Hotels: Paragon, Amaris Slipi (Each Distinct Palette & Sign!) */
+  addDet('w500574525',site=>buildAmarisSlipi(ctx,site,{
+    base:matMncGran,glass:matHotWarmG,dark:matDarkSte,white:matPureWhite,
+    red:matTelRed,colors:[matLimeAcc,matNavy,matCoralAcc,matSunYel],letters:matLimeAcc,
+  }));
+  /* 6D) Paragon Wahid Hasyim */
   for (const [id, H, bodyMat, trimMat, title, bgHex, accentHex] of [
     ['w485254696', 39, matPureWhite, w1Green,    'PARAGON',  '#173c32', '#d4b464'],
-    ['w500574525', 42, matPureWhite, matLimeAcc, 'Amaris',   '#2c8c3c', '#f28a1c'],
   ]) {
     addDet(id, b => {
       const { fid, ring, cx, cz, scaleR } = b; roofPlant(b, H + 0.12);

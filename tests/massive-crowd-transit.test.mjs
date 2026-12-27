@@ -147,11 +147,16 @@ test('5. Live hub realizer helpers (station + halte queue/alight placement) neve
   assert.ok(Number.isFinite(pRail.stT) && pRail.stT >= 90 && pRail.stT <= 160, `rail_wait stT=${pRail.stT}`);
 
   const pAlight = { id: 102 };
-  assert.equal(rCtrl.placeAlightingCommuterFromTrain(pAlight, {
+  const arrival = {
     station: ta,
-    train: { id: 'krl_1', passengersCrossing: 0 },
+    train: { id: 'krl_1', passengersCrossing: 0, doorOpen: 1 },
     spots: [[ta.platX, ta.yPlat, ta.platZ]],
-  }, 0), true);
+  };
+  rCtrl.beginRailFrame([arrival.train]);
+  assert.equal(rCtrl.placeAlightingCommuterFromTrain(pAlight, arrival), false);
+  assert.ok(rCtrl.txMgr.beginRailBoard(arrival.train.id, pAlight.id));
+  assert.ok(rCtrl.txMgr.completeRailBoard(arrival.train.id, pAlight.id));
+  assert.equal(rCtrl.placeAlightingCommuterFromTrain(pAlight, arrival, 0), true);
   assert.equal(pAlight.st, 'rail_alight');
 
   const tjCtrl = createTransJakartaNpcController(ctx, {
@@ -164,6 +169,11 @@ test('5. Live hub realizer helpers (station + halte queue/alight placement) neve
   assert.equal(pTj.st, 'queue_door');
   assert.ok(Number.isFinite(pTj.stT) && pTj.stT >= 75 && pTj.stT <= 135, `queue_door stT=${pTj.stT}`);
   const pBusAlight = { id: 202 };
-  assert.equal(tjCtrl.placeAlightingCommuterFromBus(pBusAlight, { door: dr, bus: { id: 'tj_1' } }), true);
+  const bus = { id: 'tj_1', dwell: 4, doorOpen: true };
+  tjCtrl.txMgr.beginBusFrame([bus]);
+  assert.equal(tjCtrl.placeAlightingCommuterFromBus(pBusAlight, { door: dr, bus }), false);
+  assert.ok(tjCtrl.txMgr.beginBusBoard(bus.id, pBusAlight.id));
+  assert.ok(tjCtrl.txMgr.completeBusBoard(bus.id, pBusAlight.id));
+  assert.equal(tjCtrl.placeAlightingCommuterFromBus(pBusAlight, { door: dr, bus }), true);
   assert.equal(pBusAlight.st, 'alight_bus');
 });

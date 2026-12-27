@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { syncCaster, releaseCaster, shadowReceiver } from './destruction-shadow.js';
 import { craterUniforms, VOID_SINK_VERT_GLSL, VOID_SINK_FRAG_GLSL } from './crater-shader.js';
 import { evalAnomalySDF } from './alien-vortex.js';
 import { ALIEN_TUNING, evalGravityKinematics } from './alien-tuning.js';
@@ -96,6 +97,7 @@ export function createFractureLattice(ctx, sim) {
           gl_Position = projectionMatrix * mvPosition;
         }`
       );
+      sh.vertexShader = shadowReceiver(sh.vertexShader,'vLatW');
       sh.fragmentShader = VOID_SINK_FRAG_GLSL + 'varying vec3 vLatW;\n' + sh.fragmentShader.replace(
         /void\s+main\s*\(\s*\)\s*\{/, '$&\nif (inVoidDome(vLatW) || outOfSlab(vLatW)) discard;'
       );
@@ -133,6 +135,7 @@ export function createFractureLattice(ctx, sim) {
     const { world } = rapier();
     for (let i = 0; i < lat.tiles.length; i++) {
       const t = lat.tiles[i];
+      releaseCaster(ctx,t.mesh);
       t.mesh?.removeFromParent();
       t.geo?.dispose();
       if (t.body && world) {
@@ -193,6 +196,7 @@ export function createFractureLattice(ctx, sim) {
           mesh.position.set(x, flushY, z);
           mesh.visible = false; // Stay hidden until actual subsurface uplift/strain breaks the crust
           ctx.scene.add(mesh);
+          syncCaster(ctx,mesh,true);
         }
         tiles.push({
           id: tid++,
@@ -544,6 +548,7 @@ export function createFractureLattice(ctx, sim) {
         if (swallowed) {
           // NEVER splice lat.tiles — lat.bonds indexes directly into lat.tiles (b.a / b.b)!
           t.swallowed = true;
+          releaseCaster(ctx,t.mesh);
           t.mesh?.removeFromParent();
           t.mesh = null;
           t.geo?.dispose();
@@ -560,6 +565,7 @@ export function createFractureLattice(ctx, sim) {
           const onSlab = !sim.inside || sim.inside(t.px, t.pz);
           if (!onSlab) {
             t.swallowed = true;
+            releaseCaster(ctx,t.mesh);
             t.mesh?.removeFromParent(); t.mesh = null;
             t.geo?.dispose(); t.geo = null;
             try { world.removeRigidBody(t.body); } catch {}
@@ -588,6 +594,7 @@ export function createFractureLattice(ctx, sim) {
           const onSlabB = !sim.inside || sim.inside(t.px, t.pz);
           if (!onSlabB) {
             t.swallowed = true;
+            releaseCaster(ctx,t.mesh);
             t.mesh?.removeFromParent(); t.mesh = null;
             t.geo?.dispose(); t.geo = null;
             continue;

@@ -27,6 +27,7 @@ import { indexStaticTriangles } from '../index-static-triangles.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { installCraterShader } from '../../disaster/crater-shader.js';
 import { installDamageShader } from '../../disaster/damage-gpu.js';
+import { pushDynamicObstacleCircle, OBS_PROP } from '../../sim/local-crowd-nav.js';
 
 function prepNonIndexed(geo) {
   const g = geo.index ? geo.toNonIndexed() : geo;
@@ -518,6 +519,10 @@ export function buildUnifiedApillSystem({
     return { cells, list, geos, extra: null };
   };
   const cantGroup = makeCells(cantGeos, cantPlacements);
+  for (let i = 0; i < cantPlacements.length; i++) pushDynamicObstacleCircle(ctx, cantPlacements[i].x, cantPlacements[i].z, 0.24, cantPlacements[i].y - 0.15, cantPlacements[i].y + 3.0, OBS_PROP);
+  for (let i = 0; i < strPlacements.length; i++) pushDynamicObstacleCircle(ctx, strPlacements[i].x, strPlacements[i].z, 0.18, strPlacements[i].y - 0.15, strPlacements[i].y + 3.0, OBS_PROP);
+  for (let i = 0; i < pedPlacements.length; i++) pushDynamicObstacleCircle(ctx, pedPlacements[i].x, pedPlacements[i].z, 0.16, pedPlacements[i].y - 0.15, pedPlacements[i].y + 2.6, OBS_PROP);
+  for (let i = 0; i < cabinetSpots.length; i++) pushDynamicObstacleCircle(ctx, cabinetSpots[i].x, cabinetSpots[i].z, 0.44, cabinetSpots[i].y - 0.15, cabinetSpots[i].y + 1.8, OBS_PROP);
   const strGroup = makeCells(strGeos, strPlacements);
   const pedGroup = makeCells(pedGeos, pedPlacements);
 

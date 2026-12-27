@@ -25,7 +25,7 @@
 
 <br/>
 
-<img src="docs/screenshots/jakarta-diorama-overview.jpg" alt="Jakarta Real-Time 3D Architectural Diorama Overview" width="100%"/>
+<img src="docs/screenshots/jakarta-sandbox-world-overview.jpg" alt="JakSim sandbox world of Jakarta: persistent, destructible 3D city overview" width="100%"/>
 
 <br/>
 
@@ -44,7 +44,7 @@
 
 > [!NOTE]
 > **Under Active Development & Deployment · Open Source**
-> JakSim is evolving from an architectural diorama into a persistent, agent-based, destructible urban simulation sandbox of Jakarta. Anyone can fork this repo or submit Pull Requests for landmarks, parcels, procedural kits, simulation systems, or disaster archetypes, either by hand or paired with **Gemini**, **Claude**, **Codex**, or **Devin** via [`AGENTS.md`](AGENTS.md).
+> JakSim is a persistent, agent-based, destructible urban simulation sandbox of Jakarta built on one authoritative world state and evidence-driven world reconstruction. Anyone can fork this repo or submit Pull Requests for landmarks, parcels, procedural kits, simulation systems, or disaster archetypes, either by hand or paired with **Gemini**, **Claude**, **Codex**, or **Devin** via [`AGENTS.md`](AGENTS.md), the [sandbox world contract](docs/jaksim-contract.md), and the [world reconstruction authority](docs/world-reconstruction.md).
 
 <br/>
 
@@ -164,7 +164,9 @@ JakSim is built as a custom simulation engine on top of **WebGL2 / Three.js r180
 
 ## Contribute Procedural Assets
 
-JakSim is **procedural WebGL2-first** (selective `.glb` assets permitted only when procedural fidelity is insufficient) and builds towers, facades, props, vehicles, fluid shaders, and simulation systems in modular ES files across [`src/`](src/). Anyone can extend it rapidly using **Gemini**, **Claude**, **Codex**, or **Devin** with [`AGENTS.md`](AGENTS.md) and [`CLAUDE.md`](CLAUDE.md).
+For visual changes read the [citywide miniature rendering workflow](docs/jaksim-contract.md#citywide-rendering) and [repeatable benchmark protocol](docs/perf/citywide-rendering.md).
+
+JakSim is **procedural WebGL2-first** (selective `.glb` assets permitted only when procedural fidelity is insufficient) and builds towers, facades, props, vehicles, fluid shaders, and simulation systems in modular ES files across [`src/`](src/). Anyone can extend it rapidly using **Gemini**, **Claude**, **Codex**, or **Devin** with [`AGENTS.md`](AGENTS.md), the [sandbox world contract](docs/jaksim-contract.md), and the [world reconstruction authority](docs/world-reconstruction.md).
 
 <table>
   <thead>
@@ -325,7 +327,9 @@ Open **[http://127.0.0.1:8098/](http://127.0.0.1:8098/)** in a WebGL2-capable br
 
 For the [experimental WebGPU backends](docs/hybrid-webgpu.md), append `?backend=webgpu-native` (live 50/50 WebGL2 vs zero-bridge Native WebGPU split), `?backend=webgpu-native&split=1` (100% exclusive Native WebGPU render graph with single-encoder GPU compute and indirect draw), or `?backend=webgpu` (legacy mote-pass bridge baseline). Use `window.__dio.setNativeSplit(0..1)` and `window.__dio.backendAudit()` to control and inspect the backend. WebGL2 remains the default with zero WebGPU bytes downloaded.
 
-For a production build, local preview, and full verification (`npm test` + `audit:perf` + `audit:geo` + `build`):
+For a **single local review build** of all integrated changes, run `npm run preview:unified` from the main working tree and open **http://127.0.0.1:8210/**. It bundles the expanded and canonical atlases together, without overwriting `dist/` or deploying. After code changes, stop that preview and rerun the same command. Older preview ports are snapshots, not source branches. If site data is reported stale, coordinate `npm run compile:sites` before rebuilding.
+
+For a production build, local preview, and full verification (`npm test` + `audit:perf` + `audit:geo` + `audit:world` + `build`):
 
 ```bash
 npm run build

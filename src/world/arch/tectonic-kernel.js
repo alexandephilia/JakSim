@@ -734,7 +734,9 @@ export function emitCappedHollowParapetToGB(gb, rings, yRoof, parapetH, wallThic
  */
 export function emitClosedHipRoofToGB(gb, rings, yEave, roofH, eaveOut, seed, st, topH, fl, fid, hs, col, mh) {
   const outer = rings[0];
-  const eaveRing = offR(outer, eaveOut);
+  const rawObb = computeWallAlignedOBB(outer);
+  const safeEaveOut = Math.min(eaveOut, Math.max(0.18, Math.min(rawObb.len, rawObb.wid) * 0.14));
+  const eaveRing = offR(outer, safeEaveOut);
   const fasciaH = Math.min(0.26, Math.max(0.14, roofH * 0.14));
   const ySoffit = yEave - fasciaH;
 
@@ -758,17 +760,29 @@ export function emitClosedHipRoofToGB(gb, rings, yEave, roofH, eaveOut, seed, st
     }
   }
   if (ridgeIns) {
-    // Wide civic / limasan footprint: 2-tier pitched hip slope so wide roofs rise cleanly to a true ridge instead of a giant flat box
+    // Wide civic / limasan footprint: 2-tier pitched hip slope rising cleanly to a crisp ridge spine + 3D nok ridge cap!
     const innerSpan = Math.max(0, minSpan - usedIns * 2);
-    const upperIns = innerSpan >= 4.2 ? safeInset(ridgeIns, Math.min(innerSpan * 0.36, Math.max(1.2, roofH * 0.75))) : null;
+    const upperIns = innerSpan >= 3.2 ? safeInset(ridgeIns, Math.min(innerSpan * 0.45, Math.max(1.2, roofH * 1.15))) : null;
+    const yPeak = yEave + roofH;
     if (upperIns) {
-      const yMid = yEave + roofH * 0.68;
+      const yMid = yEave + roofH * 0.56;
       gb.insetRoof(eaveRing, ridgeIns, yEave, yMid, seed, st, topH, fl, fid, hs, col, mh);
-      gb.insetRoof(ridgeIns, upperIns, yMid, yEave + roofH, seed, st, topH, fl, fid, hs, col, mh);
-      gb.cap([upperIns], yEave + roofH, seed, st, topH, fl, fid, hs, col, mh);
+      gb.insetRoof(ridgeIns, upperIns, yMid, yPeak, seed, st, topH, fl, fid, hs, col, mh);
+      gb.cap([upperIns], yPeak, seed, st, topH, fl, fid, hs, col, mh);
+      // Raised 3D ridge cap (nok/bubungan) along top spine for unmistakable silhouette
+      const nokRing = offR(upperIns, 0.14);
+      if (nokRing && nokRing.length >= 3) {
+        gb.walls(nokRing, yPeak, yPeak + 0.22, seed, st, topH + 0.22, fl, fid, hs, col, mh);
+        gb.cap([nokRing], yPeak + 0.22, seed, st, topH + 0.22, fl, fid, hs, col, mh);
+      }
     } else {
-      gb.insetRoof(eaveRing, ridgeIns, yEave, yEave + roofH, seed, st, topH, fl, fid, hs, col, mh);
-      gb.cap([ridgeIns], yEave + roofH, seed, st, topH, fl, fid, hs, col, mh);
+      gb.insetRoof(eaveRing, ridgeIns, yEave, yPeak, seed, st, topH, fl, fid, hs, col, mh);
+      gb.cap([ridgeIns], yPeak, seed, st, topH, fl, fid, hs, col, mh);
+      const nokRing = offR(ridgeIns, 0.14);
+      if (nokRing && nokRing.length >= 3) {
+        gb.walls(nokRing, yPeak, yPeak + 0.20, seed, st, topH + 0.20, fl, fid, hs, col, mh);
+        gb.cap([nokRing], yPeak + 0.20, seed, st, topH + 0.20, fl, fid, hs, col, mh);
+      }
     }
   } else {
     // Compact footprint: safe tapered frustum toward interior point

@@ -14,6 +14,7 @@
  *      and `cleanCoplanarAndInternalFaces` pre-merge pipeline.
  */
 import fs from 'node:fs';
+import { ROAD_CURVE_DEFAULTS } from '../src/world/road-bevel-geometry.js';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
@@ -146,10 +147,28 @@ if (mtaRec?.r?.[0]) {
   if (bad > 0) failures.push(`[PLANTER-BOWL] emitSteppedPlanterBowl produced ${bad} coplanar/depth defects`);
 }
 
+// 5) Global Mechanical Ban on Raw 90-Degree Square Butt-End Road/Sidewalk Chops & Dropped Curve Gaps
+{
+  const roadsSrc = fs.readFileSync(new URL('../src/world/roads.js', import.meta.url), 'utf8');
+  if (!roadsSrc.includes('pushBeveledStrip') || !roadsSrc.includes('emitRoundedBullnoseEndCap') || !roadsSrc.includes('extractBeveledSideRuns')) {
+    failures.push('[ROAD-BEVEL-CURVE] src/world/roads.js must route 3D sidewalks & kanstin kerbs through pushBeveledStrip + emitRoundedBullnoseEndCap + extractBeveledSideRuns (raw 90-deg butt-ends are banned globally)');
+  }
+  if (/innerDx\s*\*\s*tx\s*\+\s*innerDz\s*\*\s*tz\s*<=\s*0\)\s*continue/.test(roadsSrc)) {
+    failures.push('[ROAD-BEVEL-CURVE] src/world/roads.js contains banned raw segment-drop curve hole (`innerDx*tx + innerDz*tz <= 0 continue`); use extractBeveledSideRuns with clampMiterNormal');
+  }
+  if (!roadsSrc.includes('makeCurbCrossRoadGuard') || !roadsSrc.includes('groundMotorKeepout')) {
+    failures.push('[ROAD-BEVEL-CURVE] src/world/roads.js missing groundMotorKeepout / makeCurbCrossRoadGuard cross-road & Busway keepout splitter');
+  }
+  if (ROAD_CURVE_DEFAULTS.desktopMaxStepAngle > 0.10 || ROAD_CURVE_DEFAULTS.desktopMaxSteps < 8 || ROAD_CURVE_DEFAULTS.junctionArcStepsDesktop < 8 || ROAD_CURVE_DEFAULTS.bullnoseSegments < 4) {
+    failures.push(`[ROAD-BEVEL-CURVE] ROAD_CURVE_DEFAULTS regressed below smooth-curve floor (${JSON.stringify(ROAD_CURVE_DEFAULTS)})`);
+  }
+}
+
 console.log('=== JakSim World Geometry Integrity Gate ===');
 console.log(`[SOURCE] Scanned ${surfSource.scannedFiles} world files -> ${surfSource.violations.length} banned-hack violation(s).`);
 console.log(`[CORRIDOR] Indexed ${roadSurf.registered} road/sidewalk surfaces (${dedupe.stats.roadsClamped} roads clamped, ${dedupe.stats.sidewalksSuppressed} inner sidewalks suppressed).`);
 console.log(`[MTA-SW-ROOF] Audited ${mtaParts} parts -> ${mtaCoplanar} coplanar, ${mtaNearRisk} near-depth risk (${mtaDedupRemoved} hidden internal tris culled).`);
+console.log(`[ROAD-BEVEL-CURVE] Locked chamfer bevel (${ROAD_CURVE_DEFAULTS.bevelWidthM}m), ${ROAD_CURVE_DEFAULTS.bullnoseSegments}-seg bullnose caps, ${(ROAD_CURVE_DEFAULTS.desktopMaxStepAngle * 180 / Math.PI).toFixed(2)}deg curve chords & ${ROAD_CURVE_DEFAULTS.junctionArcStepsDesktop}-step junction arcs.`);
 if (failures.length > 0) {
   for (const f of failures) console.error(f);
   process.exit(1);

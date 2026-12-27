@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { craterUniforms } from './crater-shader.js';
 import { meteorCap } from './meteor.js';
-import { arrival, impactEnergy, nuclearProfile, sizeOf } from './energy.js';
+import { groundArrival, arrival, impactEnergy, nuclearProfile, sizeOf } from './energy.js';
 import { COLUMNS, MUSH_STRIDE } from './nuclear-cloud.js';
 
 // vec4 slots per raymarched mushroom in uMush (see post/dust-wake.js).
@@ -39,10 +39,10 @@ export function seismicProfile(e) {
 // pitch in radians, at `age` seconds after contact and `dist` metres away.
 export function shakeAt(age, dist, e) {
   const P = seismicProfile(e);
-  const near = Math.exp(-1.2 * dist / e.reach);
+  const near = Math.exp(-(e.nuclear ? 1.2 : 2.1) * dist / e.reach);
   // The ground wave outruns the air: it leads the pressure front by a margin
   // that grows with distance.
-  const air = age - arrival(e, dist), ground = e.nuclear ? air : age - Math.min(arrival(e, dist), dist / (e.speed * 6));
+  const air = age - arrival(e, dist), ground = e.nuclear ? air : age - groundArrival(e, dist);
   let a = 0, b = 0, roll = 0, pitch = 0;
   if (ground > 0) {
     const u = ground, w = 2 * Math.PI * P.freq;
@@ -201,14 +201,20 @@ export function gatherLights(sim, focus, out, heat, scratch) {
     }
     scratch[i] = score; heat[i] = power; out[i].set(x, y, z, reach);
   };
-  for (const f of sim.ledger.fires) push(f.x, f.y + f.radius * 1.4, f.z, f.radius * 5.5, .9 * f.intensity);
+  for (const f of sim.ledger.fires) {
+    const h=f.flameHeight??f.radius*2.8;
+    push(f.x+(f.wx||0)*.024*h,f.y+.5*h,f.z+(f.wz||0)*.024*h,
+      f.radius*5.5,.9*(f.heat??f.intensity));
+  }
   for (const e of sim.ledger.impacts) {
     const age = sim.time - e.time;
     // The rising fireball lights the city and its own smoke from inside.
     const col = e.nuclear && COLUMNS.get(e);
     if (col?.glow > .02) push(col.x, e.y + Math.max(col.span * .5, col.top - col.span * .35), col.z,
       col.span * 2.35 + e.radius * 3, (e.regional ? 2.25 : 1.85) * col.glow ** 1.4);
-    if (e.water || age < 0 || age > CRATER_GLOW_LIFE) continue;
+    // The alien terrain cut enters the same impact ledger but is not incandescent
+    // ejecta. Its active red light and cooling wall seams have their own owners.
+    if ((e.implode && e.riftId != null) || e.water || age < 0 || age > CRATER_GLOW_LIFE) continue;
     const cool = (1 - age / CRATER_GLOW_LIFE) ** 2;
     push(e.x, e.y + e.crater * .12, e.z, e.crater * (e.secondary ? .7 : 1.15), (e.secondary ? .5 : 1.1) * cool);
   }

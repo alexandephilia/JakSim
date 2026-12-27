@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { cleanCoplanarAndInternalFaces, planeKey } from '../src/world/arch/face-dedup.js';
+import { cleanCoplanarAndInternalFaces, cleanFaceGroups, planeKey } from '../src/world/arch/face-dedup.js';
 import { cleanCoplanarAndInternalFaces as reference } from './fixtures/face-dedup-reference.mjs';
 
 // tests/fixtures/face-dedup-reference.mjs is the string-keyed cleaner as of 187ca4d. The fast cleaner must cull exactly the same triangles.
@@ -59,6 +59,22 @@ test('fast face cleaner culls exactly what the string-keyed reference culls', ()
     assert.ok(sa.selfDupCulled + sa.internalCulled + sa.coplanarCulled > 0 || opt.span, `seed ${seed} exercised nothing`);
   }
   assert.ok(culled > 1000, `only ${culled} triangles culled across cases`);
+});
+
+test('dense streamed feature remains byte-identical across yields and interleaved scratch use', () => {
+  const parts = () => Array.from({ length: 260 }, (_, i) => ({
+    fid: 7, roleRank: 3, geo: new THREE.BoxGeometry().translate(i % 100, 0, 0).toNonIndexed(),
+  }));
+  const a = parts(), b = parts();
+  const job = cleanFaceGroups([a], true);
+  let next = job.next(), yields = 0;
+  while (!next.done) {
+    cleanCoplanarAndInternalFaces(scene(++yields, { buildings: 1, parts: 2 }));
+    next = job.next();
+  }
+  assert.ok(yields > 2);
+  assert.deepEqual(next.value, reference(b));
+  assert.deepEqual(snapshot(a), snapshot(b));
 });
 
 test('plane keys are injective, including bucket edges and the string fallback', () => {

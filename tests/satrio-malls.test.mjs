@@ -3,11 +3,20 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import test from 'node:test';
 import { clearance, inPoly } from '../src/world/landmarks/grogol-campus-plan.js';
-import { FESTIVAL_ROOFS, IDS, PARTS, SATRIO_MALLS_CURATION, ZONES, planMallStreets } from '../src/world/landmarks/satrio-malls-plan.js';
+import { FESTIVAL_ROOFS, IDS, PARTS, SATRIO_MALLS_CURATION, ZONES, planMallStreets, planSatrioRegion } from '../src/world/landmarks/satrio-malls-plan.js';
+import { runRegionalSlices } from '../src/world/landmarks/regional-slices.js';
 
 const data = JSON.parse(gunzipSync(readFileSync(new URL('../public/data/jakpus.json.gz', import.meta.url)))), pts = a => { const o = []; for (let i = 0; i < a.length; i += 2) o.push([a[i] / 2, a[i + 1] / 2]); return o; };
 const roads = data.filter(r => r.k === 'r').map(r => ({ w: r.w || 3, c: r.c, l: pts(r.p) })), bs = data.filter(r => r.k === 'b'), blds = bs.map(b => pts(b.r[0]));
 const lots = data.filter(r => r.k === 'a' && /^(pa|pi|pv|wa)$/.test(r.t)).map(r => pts(r.r[0])), plan = planMallStreets(roads, blds, lots);
+
+test('Satrio decodes only local geometry and reproduces the full city plan in order', () => {
+  const REC = { b: bs, r: data.filter(r => r.k === 'r'), a: data.filter(r => r.k === 'a') };
+  let decoded = 0;
+  const streamed = planSatrioRegion({ REC, Qd: 0.5, pts2: a => { decoded++; return pts(a); } });
+  assert.deepEqual(runRegionalSlices({}, streamed), plan);
+  assert.ok(decoded < bs.length / 5, `decoded ${decoded} records`);
+});
 
 test('mall ids and parts exist in the extract', () => {
   const ids = new Set(data.map(r => r.id));

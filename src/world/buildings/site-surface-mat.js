@@ -24,7 +24,7 @@ function makeFallbackTrim() {
       const o = (y * W + x) * 4;
       const col = Math.floor(x / 32), row = Math.floor(y / 32);
       const idx = row * 4 + col;
-      const rgb = idx === 0 ? [142, 142, 140] : idx === 1 ? [158, 156, 150] : idx === 2 ? [72, 73, 76] : idx === 3 ? [98, 96, 92] : idx === 4 ? [76, 120, 52] : idx === 5 ? [88, 72, 52] : idx === 6 ? [112, 108, 102] : [132, 138, 120];
+      const rgb = idx === 0 ? [142, 142, 140] : idx === 1 ? [158, 156, 150] : idx === 2 ? [72, 73, 76] : idx === 3 ? [98, 96, 92] : idx === 4 ? [66, 102, 46] : idx === 5 ? [54, 48, 38] : idx === 6 ? [104, 102, 98] : [132, 138, 120];
       alb[o] = rgb[0]; alb[o + 1] = rgb[1]; alb[o + 2] = rgb[2]; alb[o + 3] = 255;
       pbr[o] = 140; pbr[o + 1] = idx >= 4 ? 226 : 204; pbr[o + 2] = 4; pbr[o + 3] = 228;
     }
@@ -164,16 +164,39 @@ export function createSiteSurfaceMaterial(ctx, trimData = null) {
           _sRough = _pb.g;
           _sMetal = _pb.b;
           _sAO = _pb.a;
-          /* Macro tropical dirt/wear variation + crisp apron edge contact darkening near curbs/walls */
+          /* Deep physical building-to-apron contact shadow skirt + weathered curb edge darkening & organic humus fringe (locks volumes to ground!) */
           float _macroW = vnoise(vWPos.xz * 0.19);
-          float _wear = 0.92 + 0.16 * _macroW;
-          float _wallAO = mix(0.90, 1.0, smoothstep(0.0, 0.14, vEdge.y));
-          diffuseColor.rgb = _al.rgb * diffuseColor.rgb * _wear * _sAO * _wallAO;
-          float _eRim = 1.0 - smoothstep(0.0, 0.12, min(min(vEdge.x, 1.0 - vEdge.x), 1.0 - vEdge.y));
-          if (_eRim > 0.01 && !_isOrgTile) {
-            float _rimN = smoothstep(0.32, 0.78, vnoise(vWPos.xz * 0.55));
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.12, 0.16, 0.06), _eRim * _rimN * 0.34);
+          float _wear = 0.84 + 0.24 * _macroW;
+          float _wallAO = mix(0.54, 1.0, smoothstep(0.0, 0.24, vEdge.y));
+          float _sGao = sampleAO2D(mapUV(vWPos));
+          float _sOccContact = mix(1.0, 0.64, (1.0 - smoothstep(0.14, 0.72, _sGao)) * (1.0 - uCel));
+          float _edgeMin = min(min(vEdge.x, 1.0 - vEdge.x), 1.0 - vEdge.y);
+          float _outerEdge = 1.0 - smoothstep(0.0, 0.11, _edgeMin);
+          float _curbContactAO = mix(1.0, 0.70, _outerEdge * (1.0 - float(_isOrgTile)));
+          /* Chamfered stone kerb lip highlight just inside hardscape outer edge + organic humus/pebble edge darkening on soil/grass beds */
+          float _curbLip = smoothstep(0.025, 0.06, _edgeMin) * (1.0 - smoothstep(0.06, 0.12, _edgeMin)) * (1.0 - float(_isOrgTile));
+          diffuseColor.rgb = _al.rgb * diffuseColor.rgb * _wear * _sAO * _wallAO * _sOccContact * _curbContactAO * (1.0 + 0.07 * _curbLip);
+          if (_stIdx >= 1.5 && _stIdx < 2.5) {
+            /* Match deep basalt mineral parking asphalt + crisp aggregate grit to ground.js roads */
+            float _apAgg = 0.84 + 0.32 * (vnoise(vWPos.xz * 7.2) * 0.48 + vnoise(vWPos.xz * 19.0) * 0.52);
+            diffuseColor.rgb *= vec3(0.76, 0.77, 0.80) * _apAgg;
+          } else if (_stIdx >= 3.5 && _stIdx < 4.5) {
+            /* Photorealistic tropical lawn beds matching ground.js (warm olive chlorophyll + dry thatch + micro-blade grain!) */
+            float _lgBlade = 0.82 + 0.36 * (vnoise(vWPos.xz * 4.8) * 0.55 + vnoise(vWPos.xz * 14.5) * 0.45);
+            float _lgThatch = smoothstep(0.46, 0.84, vnoise(vWPos.xz * 0.24 + 5.1));
+            diffuseColor.rgb *= vec3(1.06, 0.88, 0.84) * _lgBlade;
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.22, 1.08, 0.74), _lgThatch * 0.32);
+          } else if (_stIdx >= 4.5 && _stIdx < 5.5) {
+            /* Damp tropical garden humus tone + fine soil grain (prevents bright orange-brown mud rectangles!) */
+            diffuseColor.rgb *= vec3(0.76, 0.74, 0.70) * (0.86 + 0.28 * vnoise(vWPos.xz * 3.6));
           }
+          float _eRim = 1.0 - smoothstep(0.0, 0.16, _edgeMin);
+          if (_eRim > 0.01) {
+            float _rimN = smoothstep(0.24, 0.78, vnoise(vWPos.xz * 0.55));
+            vec3 _rimTint = _isOrgTile ? vec3(0.14, 0.13, 0.10) : vec3(0.11, 0.13, 0.07);
+            diffuseColor.rgb = mix(diffuseColor.rgb, _rimTint, _eRim * _rimN * (_isOrgTile ? 0.50 : 0.42));
+          }
+          _sRough = clamp(_sRough + (_outerEdge * 0.10 - (1.0 - _macroW) * 0.08), 0.24, 0.96);
           /* Optional aMatRole override if caller tags wood/ceramic/fabric deck quads */
           if (_sRole == 2) { _sRough = mix(_sRough, 0.56, 0.7); }
           else if (_sRole == 6) { _sRough = mix(_sRough, 0.30, 0.75); }

@@ -19,6 +19,7 @@ import {
   AFF_CITIZEN_EVENT_ROLE,
 } from '../src/sim/events/citizen-random-events.js';
 import { createEventParticipationHook } from '../src/sim/pedestrian/activities/event-participation.js';
+import { createActivityRunner } from '../src/sim/pedestrian/activities/activity-runner.js';
 import { createTransitHandoff } from '../src/sim/pedestrian/mobility/transit-handoff.js';
 import { createPedestrianSpatialHash } from '../src/sim/pedestrian/spatial/spatial-hash.js';
 import { ST_WALK_SURFACE, SURF_SIDEWALK, SURF_CARRIAGEWAY, SURF_SOLID } from '../src/sim/pedestrian/contracts/states.js';
@@ -38,6 +39,48 @@ import {
   UPPER_NONE,
 } from '../src/sim/human-rig-bat.js';
 
+test('a reserved seat cannot displace a waiting pedestrian or release another owner', () => {
+  const spatialHash = createPedestrianSpatialHash();
+  const stats = { seatsUsed: 0 };
+  const act = createActivityRunner({ navWorld: makeMockNavWorld(), spatialHash, stats, rng: () => 0 });
+  const seat = { occ: 1184, x: -223.79, z: -1709.94, yaw: 0 };
+  const h = { id: 1184, active: true, st: ST_WALK_SURFACE, seatRef: seat, x: -225, z: -1710 };
+  const waiter = { id: 858, active: true, st: 'wait_gate', x: -223.72, z: -1709.68 };
+  spatialHash.rebuild([h, waiter]);
+  assert.equal(act.beginSeatedRest(h), false);
+  assert.equal(seat.occ, -1);
+  assert.equal(h.x, -225);
+  seat.occ = waiter.id;
+  h.seatRef = seat;
+  spatialHash.rebuild([h]);
+  assert.equal(act.beginSeatedRest(h), false);
+  assert.equal(seat.occ, waiter.id);
+  seat.occ = h.id;
+  h.seatRef = seat;
+  assert.equal(act.beginSeatedRest(h), true);
+  assert.equal(stats.seatsUsed, 1);
+});
+
+test('incident helpers cannot step or snap through a wall, busway, or another person', () => {
+  for (const block of ['solid', 'busway', 'peer']) {
+    let released = 0;
+    const aff = { eventId: 1, kind: 'help_push_car', onClaim: () => true, onRelease: () => released++ };
+    const worldEvents = {
+      activeEvents: [{ id: 1, state: 'ACTIVE', data: { pushSlots: [{ id: 1, x: 0, z: 0 }] } }],
+      getActiveEventAffordances(x, z, r, out) { out.length = 0; out.push(aff); },
+    };
+    const navWorld = makeMockNavWorld({ blockedFn: x => x > -0.25 && block !== 'peer' ? block : null });
+    const spatialHash = createPedestrianSpatialHash();
+    const h = { id: 1, active: true, st: ST_WALK_SURFACE, x: -0.3, z: 0, y: 0.24 };
+    if (block === 'peer') spatialHash.rebuild([h, { id: 2, active: true, x: 0.3, z: 0 }]);
+    const hook = createEventParticipationHook({ ctx: { worldEvents }, navWorld, spatialHash });
+    hook.evaluatePedEventStep(h, 0.1);
+    hook.evaluatePedEventStep(h, 0.1);
+    assert.equal(h.x, -0.3, block);
+    if (block !== 'peer') assert.equal(released, 1);
+  }
+});
+
 function makeMockNavWorld({ blockedFn = null } = {}) {
   return {
     isInCertifiedRegion: () => true,
@@ -49,7 +92,7 @@ function makeMockNavWorld({ blockedFn = null } = {}) {
       out.clearanceM = blk ? 0 : 3.2;
       out.gradX = 0; out.gradZ = 0;
       out.isRoad = blk === 'road';
-      out.isBusway = false;
+      out.isBusway = blk === 'busway';
       out.isCrosswalk = false;
       return out;
     },

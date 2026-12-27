@@ -298,7 +298,15 @@ test('tower roof strike propagates to bearings for generic, landmark and multipa
     assert.equal(final.cutY,0);
     const upper = lane.bodies.find(b => b.top===195);
     assert.ok(upper.floor <= 0 && upper.sink >= upper.cut);
-    assert.ok(lane.bodies.some(b => b.cut===0 && b.top===first.cutY));
+    const base=lane.bodies.filter(b=>b.id==='tower' && b.cut<first.cutY).sort((a,b)=>a.cut-b.cut);
+    assert.ok(base.length>1);
+    assert.equal(base[0].cut,0);
+    for(let i=1;i<base.length;i++){
+      assert.equal(base[i-1].top,base[i].cut);
+      assert.equal(base[i].lower,base[i-1]);
+    }
+    assert.equal(base.at(-1).top,first.cutY);
+    assert.ok(Math.abs(base.reduce((sum,b)=>sum+b.initialMassKg,0)-final.massKg*first.cutY/195)<1e-5);
     sim.dispose();
   }
 });
@@ -329,5 +337,100 @@ test('partial meteor failure follows the visible roll without solving or showeri
   assert.equal(changes[1].lastWaveAt, at);
   assert.ok(changes[0].cutY > changes[1].cutY);
   assert.equal(debris.filter(p => p.sheet).length, 2);
+  sim.dispose();
+});
+
+test('a sustained fire removes real support paths and commits the resulting partial collapse through the simulation', () => {
+  const {sim,lane,changes,debris}=setup([feature('burning',[rect(30,-8,20,16)],32)]);
+  const entity=sim.query(40,0,25)[0];
+  const e=wave({crater:0});
+  const hit=contact(entity,e);
+  const base=solve(sim,e,hit,null);
+  assert.ok(base);
+  const masks=Array(base.floors).fill(31);
+  sim.damage({...base,material:'timber',state:2,cutY:entity.y1,demand:0,graph:{masks,failedAt:-1,baseLoad:0,undermined:0}},e);
+  const f={entityId:entity.id,x:hit.x,y:entity.y0+base.pitch*2.5,z:hit.z,intensity:1};
+  sim.ledger.fires.push(f);
+  for(let i=1;i<=3000 && changes.length===1;i++) {
+    sim.time=i/60;
+    lane.step(1/60);
+  }
+  const final=sim.worldDamage.building(entity.id);
+  assert.equal(changes.length,2);
+  assert.equal(final.state,3);
+  assert.equal(final.cutY,entity.y0+2*base.pitch);
+  assert.equal(final.graph.masks[2],0);
+  assert.equal(final.graph.masks[1],31);
+  assert.ok(debris.length>0);
+  sim.reset();
+  assert.equal(sim.worldDamage.building(entity.id),undefined);
+  sim.dispose();
+});
+
+test('rift separates a deck toward its own well, closes with the aperture and leaves no rubble on later strikes',()=>{
+  const {sim,lane,step,debris}=setup([feature('tower',[rect(55,-7,14,14)],28),feature('far',[rect(165,5,10,12)],15)]);
+  const well={id:'rift:7',mode:'gravity_inward',x:0,y:6,z:0,baseY:0,Rx:12,Ry:9,Rz:12,targetRx:30,clearR:90,pullRadius:210,pullG:130,spinSign:1,strength:1,active:true};
+  sim.gravityWells.push({...well,id:'rift:8',x:95},well);
+  lane.impact(wave({id:'rift:7:g3',riftId:7,alien:true,implode:true,mode:'gravity_inward',reach:105,crater:0,captureR:90,domeRx:30,speed:2200}));
+  step(.2);
+  const r=sim.ledger.entities.get('tower');
+  assert.equal(r.capturedBy,7);
+  assert.equal(r.state,4);
+  assert.ok(!r.sink && lane.bodies.length>0);
+  assert.ok(lane.bodies.every(b=>b.implodeWell===well));
+  for(let i=1;i<=32;i++)step(.2+i/60);
+  const shards=debris.filter(p=>p.hull && p.capturedBy===7);
+  assert.ok(shards.length>0);
+  assert.ok(shards.every(p=>p.vx<0 && Number.isFinite(p.vy+p.vz)));
+  assert.ok(lane.bodies.length>0);
+  well.collapsing=true;
+  well.collapsePinch=.8;
+  step(.75);
+  well.collapsePinch=1;
+  step(.77);
+  assert.equal(lane.bodies.length,0,'no captured floor survives the last active tick');
+  well.active=false;
+  sim.onRiftPinchOff({id:7,x:0,z:0,y:0,clearR:90,Rx:30});
+  for(let i=0;i<55;i++)step(1+i/60);
+  assert.equal(lane.bodies.length,0);
+  lane.impact(wave({time:2,x:60,crater:30}));
+  step(3);
+  assert.equal(lane.stats().surfaces,0);
+  assert.equal(sim.ledger.entities.get('tower').capturedBy,7);
+  assert.equal(sim.ledger.entities.has('far'),false);
+  sim.dispose();
+});
+
+test('late building owners inherit the cut exactly once without a second impact or fresh rubble',()=>{
+  const {sim,lane,changes,debris}=setup([feature('late',[rect(20,-4,8,8)],35)]);
+  const query=sim.query;
+  sim.query=()=>[];
+  sim.onRiftPinchOff({id:0,x:0,z:0,clearR:60});
+  sim.query=query;
+  sim.replayLateRegion({x0:80,z0:80,x1:100,z1:100});
+  assert.equal(changes.length,0);
+  sim.replayLateRegion();
+  sim.replayLateRegion();
+  assert.equal(changes.length,1);
+  assert.equal(changes[0].capturedBy,0);
+  assert.equal(changes[0].absorbed,true);
+  assert.equal(lane.bodies.length+debris.length+sim.ledger.impacts.length,0);
+  sim.dispose();
+});
+
+test('pinch-off removes the persistent heap of an earlier impact, without changing the distant block',()=>{
+  const {sim,lane,step}=setup([feature('a',[rect(-7,-6,14,12)],36),feature('b',[rect(130,-6,12,12)],15)]);
+  lane.impact(wave({fid:0,crater:35}));
+  step(0);step(2);
+  assert.ok(lane.stats().surfaces>0);
+  const info={id:0,x:0,y:0,z:0,clearR:80,Rx:32};
+  sim.onRiftPinchOff(info);
+  assert.equal(sim.ledger.entities.get('a').capturedBy,0);
+  assert.equal(sim.ledger.entities.get('a').absorbed,true);
+  assert.equal(lane.stats().surfaces,0);
+  assert.equal(lane.bodies.length,0);
+  assert.ok(!sim.ledger.entities.has('b'));
+  sim.reset();
+  assert.equal(sim.ledger.entities.size,0);
   sim.dispose();
 });

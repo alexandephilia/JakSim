@@ -1,3 +1,4 @@
+import { portePanels } from './hotel-indonesia-frontage.js';
 import { hotelSite } from './hotel-site.js';
 import * as THREE from 'three';
 import { put3DText, measure3DText } from './text-3d.js';
@@ -109,9 +110,16 @@ export function buildHotelIndonesia(ctx, M, fid) {
     lobby.doors(0,5.2,2);
     for(const u of [-8.4,8.4])lobby.bed(u,1.8,4.1,1.1);
     lobby.finish();
-    bx(M.white, P.x0, P.x1, P.z0, P.z1, P.y, P.y + 0.55);
-    bx(M.dark, P.x1 - 0.12, P.x1, P.z0, P.z1, P.y - 0.25, P.y + 0.75);
-    bx(M.warmLed, P.x0 + 0.6, P.x1 - 0.6, P.z0 + 0.6, P.z1 - 0.6, P.y - 0.04, P.y);
+    const shell = new Map();
+    for (const {m,p} of portePanels()) {
+      if (!shell.has(m)) shell.set(m, []);
+      shell.get(m).push(...quad(...p).flat());
+    }
+    for (const [m,positions] of shell) {
+      // LK.tris auto-orients downward normals up, so preserve the actual soffit winding here.
+      const g=new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+      g.computeVertexNormals(); put(M[m],g);
+    }
     for (const z of P.cols) {
       put(mTanStone, cyl(P.colX, z, -0.15, P.y + 0.15, 0.36, 0.32, 12));
       put(M.dark, cyl(P.colX, z, -0.05, 0.5, 0.55, 0.5, 12));

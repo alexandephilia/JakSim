@@ -1,5 +1,7 @@
+import { bindStationBatch, stationFinish, patchStationRoof } from './station-roof.js';
 import { GAMBIR_ROOF, gambirFrame, gambirSpans, gambirCanopy } from './gambir-station.js';
 import { registerScreens, attachmentBatch } from '../../disaster/attachments.js';
+import { gambirGroundConflict } from '../gambir-ground-admission.js';
 import * as THREE from 'three';
 import { instanceCells } from '../spatial-split.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -292,6 +294,7 @@ export async function initTransitDecor(ctx) {
       for (const [ox, oz] of offsets) {
         const cx = ax + ox, cz = az + oz;
         if (isSterileVT(cx, cz) || inRingAny(cx, cz, 1.4) || roadNear(cx, cz, -1, 1.35)) continue;
+        if (roadIntelVT && roadIntelVT.isOnGroundCarriageway(cx, cz, 1.4)) continue;
         /* NEVER mount a tall LED videotron inside/beside an elevated LRT/MRT/KRL viaduct, buffer stop, flyover deck, or JPO! */
         if (nearSegVT(elevRailSegsVT, cx, cz, 26.0) || nearJpoVT(cx, cz, 10.5) || window.__elevDeckAt?.(cx, cz, 5.5)) continue;
         if (nearSegVT(elevRailSegsVT, cx + utx * (w * 0.5), cz + utz * (w * 0.5), 18.0) || nearSegVT(elevRailSegsVT, cx - utx * (w * 0.5), cz - utz * (w * 0.5), 18.0)) continue;
@@ -448,11 +451,11 @@ export async function initTransitDecor(ctx) {
     const PATHC = new Set(['footway', 'path', 'pedestrian']), inPlaza = (x, z) => Math.abs(x - mx) < 66 && Math.abs(z - mz) < 66;
     for (const rd of ROADS) { if (!PATHC.has(rd.r.c) || rd.r.y || !TR) continue; const pl = rd.pl, o = (rd.r.w || 2) / 2 + 0.7; if (pl.L < 12) continue;
       for (let u = 5, k = 0; u < pl.L - 3; u += 15, k++) { const [x, z, tx, tz] = pl.at(u), sd = k % 2 ? 1 : -1, px = x + tz * o * sd, pz = z - tx * o * sd;
-        if (!inRing(px, pz, TR) || inPlaza(px, pz) || roadNear(px, pz, -1, 0.4) || inBld(px, pz, 0)) continue;
+        if (gambirGroundConflict(ctx,px,pz,.02,.14,.14) || !inRing(px, pz, TR) || inPlaza(px, pz) || roadNear(px, pz, -1, 0.4) || inBld(px, pz, 0)) continue;
         G2.pole.push(new THREE.CylinderGeometry(0.08, 0.14, 4.4, 6).translate(px, 2.2, pz));
         G2.pole.push(new THREE.BoxGeometry(0.92, 0.08, 0.08).rotateY(Math.atan2(-tz, tx)).translate(px, 4.25, pz));
         G2.lamp.push({ x: px + tx * 0.42, z: pz + tz * 0.42 }, { x: px - tx * 0.42, z: pz - tz * 0.42 });
-        if (k % 2) { const bo = o - 0.15, bx = x - tz * bo * sd + tx * 3, bz = z + tx * bo * sd + tz * 3; if (!roadNear(bx, bz, -1, 0.4) && !inPlaza(bx, bz)) G2.bench.push(new THREE.BoxGeometry(1.8, 0.45, 0.5).rotateY(Math.atan2(-tz, tx)).translate(bx, 0.23, bz)); } } }
+        if (k % 2) { const bo = o - 0.15, bx = x - tz * bo * sd + tx * 3, bz = z + tx * bo * sd + tz * 3; if (!gambirGroundConflict(ctx,bx,bz,.02,.9,.25,Math.atan2(-tz,tx)) && inRing(bx, bz, TR) && !inBld(bx, bz, 0.8) && !roadNear(bx, bz, -1, 0.4) && !inPlaza(bx, bz)) G2.bench.push(new THREE.BoxGeometry(1.8, 0.45, 0.5).rotateY(Math.atan2(-tz, tx)).translate(bx, 0.23, bz)); } } }
     const mk = (a, m, sh = true) => { if (!a.length) return; const g = mergeGeometries(a.map(g => clean(g))); g.computeBoundingSphere(); const me = new THREE.Mesh(g, m); me.castShadow = sh; me.receiveShadow = true; scene.add(me); };
     const lampM = patch(new THREE.MeshStandardMaterial({ color: 0xf8eed6, roughness: 0.26 }), 'parkLamp', sh => { sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.12, 0.86, 0.48) * max(uNight, uStormDark * 0.90) * 4.4;'); });
     const paveParkM = patch(new THREE.MeshStandardMaterial({ color: 0x8d8b85, roughness: 0.84 }), 'parkPave');
@@ -731,7 +734,8 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
   if (spans) {
     const stationPart = batch => (g,hex)=>{
       const col=[(hex>>16)/255,((hex>>8)&255)/255,(hex&255)/255];
-      batch.push(colorize(g.index?g.toNonIndexed():g,()=>col));
+      const part = colorize(g.index?g.toNonIndexed():g,()=>col);
+      batch.push(batch===RG ? stationFinish(part,gFrame,hex) : part);
     };
     gambirCanopy(gFrame,spans,stationPart(RG),stationPart(G));
     FT[id].top = 25.35;
@@ -748,21 +752,20 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
     if (!isGd) for (const [a, b] of PLAT) { const vm = (a + b) / 2; for (let u = u0 + 6; u < u1 - 4; u += 12) bx(0.5, 0.6, b - a + 4, u, hy(vm - vc) - 0.45, vm, WHT); } /* balok melintang di kepala kolom */ }
   const gm = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.15 }), 'gambir', sh => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); totalEmissiveRadiance += diffuseColor.rgb * max(uNight, uStormDark * 0.90) * (Nw.y < -0.5 ? 2.2 : 0.15) * vec3(1.0, 0.95, 0.86); }'); });
-  const _gGmb = mergeGeometries(G);
+  const _gGmb = bindStationBatch(mergeGeometries(G), id);
   if (ctx.CFG?.mobileLite) quantizeMobileGeometry(_gGmb, { dropMeta: true });
   attachCpuDropOnUpload(_gGmb, !ctx.CFG?.mobileLite);
   const m = new THREE.Mesh(_gGmb, gm); m.castShadow = m.receiveShadow = true; scene.add(m); PICK.push(m);
   for (let i = 0; i < G.length; i++) G[i].dispose(); G.length = 0;
-  /* atap = mesh sendiri: cutaway diorama. Saat zoom dekat atap memudar (tetap memberi bayangan), jadi lorong peron & kereta yang melintas terbaca */
-  const rm = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.25, transparent: false, side: THREE.FrontSide }), 'gambirR', sh => {
-    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float isGlass = step(0.68, diffuseColor.b); totalEmissiveRadiance += diffuseColor.rgb * max(uNight, uStormDark * 0.90) * (Nw.y < -0.5 ? 2.4 : (isGlass > 0.5 ? 0.95 : 0.14)) * vec3(1.0, 0.92, 0.76); }'); });
+  // Opaque spatial cutaway, retaining cast shadows over the platforms.
+  const rm = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.04 }), 'gambirR', patchStationRoof);
   if (GDR.length) {
     /* eave fascia and ridge cap so the gable reads as a pitched roof, not a flat slab */
     const hwG = (v1 - v0) / 2 + 3, vcG = (v0 + v1) / 2;
     for (const sgn of [-1, 1]) { const g = new THREE.BoxGeometry(u1 - u0 + 6.2, 0.7, 0.2); const [x, z] = W2(um, vcG + sgn * hwG); g.rotateY(Math.atan2(-ax[1], ax[0])).translate(x, 15.4 - 0.2, z); GDR.push(colorize(g.index ? g.toNonIndexed() : g, () => [0.36, 0.16, 0.11])); }
     { const g = new THREE.BoxGeometry(u1 - u0 + 6.2, 0.3, 0.9); const [x, z] = W2(um, vcG); g.rotateY(Math.atan2(-ax[1], ax[0])).translate(x, 20.4 + 0.12, z); GDR.push(colorize(g.index ? g.toNonIndexed() : g, () => [0.36, 0.16, 0.11])); }
     const gdM = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.0 }), 'gondangdiaRoof');
-    const gdG = mergeGeometries(GDR);
+    const gdG = bindStationBatch(mergeGeometries(GDR), id);
     if (ctx.CFG?.mobileLite) quantizeMobileGeometry(gdG, { dropMeta: true });
     attachCpuDropOnUpload(gdG, false);
     const gdMesh = new THREE.Mesh(gdG, gdM); gdMesh.castShadow = gdMesh.receiveShadow = true; scene.add(gdMesh);
@@ -770,7 +773,8 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
     window.__gondangdiaRoof = true;
   }
   if (RG.length) {
-  const _gGmbR = mergeGeometries(RG);
+  const _gGmbR = bindStationBatch(mergeGeometries(RG), id);
+  if (!_gGmbR.attributes.aStationFinish) stationFinish(_gGmbR, null, 0);
   if (ctx.CFG?.mobileLite) quantizeMobileGeometry(_gGmbR, { dropMeta: true });
   attachCpuDropOnUpload(_gGmbR, false);
   ST.roof = new THREE.Mesh(_gGmbR, rm); ST.roof.castShadow = true; ST.roof.receiveShadow = true; ST.roof.renderOrder = 2; scene.add(ST.roof);
@@ -1024,7 +1028,7 @@ await ctx.tick0?.();
     if (waSeats) {
       for (const a of [-0.62, -0.48, 0.48, 0.62]) {
         const sx = ox + Math.cos(a) * (rx + 4.6), sz = oz + Math.sin(a) * (rx + 4.6);
-        if (!roadNear(sx, sz, -1, 0.35)) {
+        if (!roadNear(sx, sz, -1, 0.35) && !inBld(sx, sz, 0.6)) {
           putBox(G, 0.54, 0.45, 2.0, sx, 0.58, sz, -a, C_WOOD);
           waSeats.push({ x: sx, y: 0.38, z: sz, yaw: -a, kind: 'shelter', occ: -1 });
         }

@@ -11,7 +11,7 @@ import { safeInset, safeRoofBox, dominantWallAngle, tubeBetween } from '../arch/
  * Zero new `patch()` shader keys, zero `Math.random()`, strict `safeInset` / `safeRoofBox`
  * containment on all concave footprints, and `PLINTH_EMBED_Y = -0.15 m` grounding.
  */
-export function initBlokmMblocSquareDetail(ctx, shared) {
+export function* initBlokmMblocSquareDetail(ctx, shared) {
   const { frame } = ctx.LK;
   const {
     LMK, addDet, addFeat, archSolidPBR, box, cyl, edges, ext, goldM,
@@ -32,6 +32,8 @@ export function initBlokmMblocSquareDetail(ctx, shared) {
   /* Additional shared-shader PBR accents (archSolidPBR ONLY — zero new patch() shader keys!) */
   const matGalvalume   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xcbd0d6, roughness: 0.32, metalness: 0.52, side: THREE.DoubleSide }), 'mblGalv', { scale: 0.30, wetK: 0.16 });
   const matTrackRed    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xa44a3c, roughness: 0.84, metalness: 0.02 }), 'bhayTrk', { scale: 0.42, wetK: 0.24 });
+  const matPitchTurfA  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x39542a, roughness: 0.84, metalness: 0.01 }), 'bhayTrfA', { scale: 0.55, wetK: 0.22 });
+  const matPitchTurfB  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x466333, roughness: 0.82, metalness: 0.01 }), 'bhayTrfB', { scale: 0.55, wetK: 0.22 });
   const matBlokMOrange = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe2832e, roughness: 0.36, metalness: 0.18 }), 'bmsqOrg', { scale: 0.34, wetK: 0.16 });
   const matBlokMTeal   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3b8e8c, roughness: 0.38, metalness: 0.16 }), 'bmsqTel', { scale: 0.34, wetK: 0.16 });
   const matTactileYel  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe6bf28, roughness: 0.56, metalness: 0.04 }), 'jktTact', { scale: 0.40, wetK: 0.18 });
@@ -291,14 +293,37 @@ export function initBlokmMblocSquareDetail(ctx, shared) {
     ['w498427715', 4.6, matCswWhite, false],    // Peruri East Guardhouse / Covered Gate
   ];
   for (const [pid, pH, wallM, hasMural] of peruriTerracottaHalls) {
+    yield;
     addDet(pid, ({ fid, ring }) => {
-      const inR = safeInset(ring, 0.10) || ring;
+      const glsR = safeInset(ring, 0.56) || scaleR(ring, 0.94);
+      const spandR = safeInset(ring, 0.12) || ring;
       const rfR = safeInset(ring, 0.55) || scaleR(ring, 0.94);
-      LMK.put(stoneLM, ext([ring], -0.15, 0.65), fid);
-      LMK.put(wallM, ext([inR], 0.65, pH - 0.8), fid);
-      LMK.put(matMblocWarm, ringWallBand(ring, 1.1, 3.6, 0.22, 0.36), fid);
-      LMK.put(matRoster, ringWallBand(ring, 4.4, Math.min(pH - 1.6, 6.4), 0.26, 0.42), fid);
+      /* Stone foundation plinth + recessed 1950s Dutch-Indonesian industrial heritage glazing core */
+      LMK.put(stoneLM, ext([ring], -0.15, 0.75), fid);
+      LMK.put(matMrtGlass, ext([glsR], 0.75, pH - 0.75), fid);
+      /* Lower dado masonry wall, mid-floor horizontal concrete belt, overhanging Jengki eyebrow & crown cornice */
+      LMK.put(wallM, ext([spandR], 0.75, 1.45), fid);
+      if (pH >= 7.2) {
+        LMK.put(wallM, ext([spandR], 3.75, 4.95), fid);
+        LMK.put(matJengkiWhite, ringWallBand(ring, 3.65, 3.95, 0.72, -0.15), fid);
+      }
+      LMK.put(wallM, ext([spandR], pH - 1.45, pH - 0.55), fid);
       LMK.put(matJengkiWhite, ringWallBand(ring, pH - 0.85, pH + 0.35, 0.66, 0.5), fid);
+      /* Rhythmic structural masonry pilasters & dark steel industrial window mullions along ALL exterior walls */
+      for (const e of edges(spandR, 4.5)) {
+        const nP = Math.max(2, Math.floor(e.l / 4.4));
+        const bayW = e.l / nP;
+        for (let k = 0; k <= nP; k++) {
+          LMK.put(wallM, box(e.fr, k * bayW, -0.32, 0.72, 0.62, pH - 1.30, 0.76), fid);
+          if (k < nP) {
+            /* Vertical steel window mullion centered inside each recessed bay */
+            LMK.put(matCswSteel, box(e.fr, (k + 0.5) * bayW, -0.52, 1.40, 0.12, pH - 2.80, 0.18), fid);
+            /* Ground-level recessed steel transom bar + upper gallery transom bar */
+            LMK.put(matCswSteel, box(e.fr, (k + 0.5) * bayW, -0.52, 2.55, bayW - 0.58, 0.12, 0.16), fid);
+            if (pH >= 8.0) LMK.put(matCswSteel, box(e.fr, (k + 0.5) * bayW, -0.52, 6.20, bayW - 0.58, 0.12, 0.16), fid);
+          }
+        }
+      }
       LMK.put(matTerra, ext([rfR], pH - 0.3, pH + 0.25), fid);
       /* Terracotta hipped/gabled heritage roof strictly contained via safeRoofBox (ZERO U-courtyard float!) */
       const rb = safeRoofBox(ring, { maxW: 72.0, maxD: 26.0, minW: 4.5, minD: 3.5, margin: 0.7 });
@@ -327,6 +352,7 @@ export function initBlokmMblocSquareDetail(ctx, shared) {
     ['w539176962', 8.2, matJengkiWhite, woodLM], // Kedai Kopi Nopo corner
   ];
   for (const [sid, sH, wM, awnM] of mblocSouthRow) {
+    yield;
     addDet(sid, ({ fid, ring }) => {
       buildCommercialBlock(ring, fid, {
         H: sH, podH: 3.6, wallMat: wM, glassMat: matMrtGlass,
@@ -417,6 +443,7 @@ export function initBlokmMblocSquareDetail(ctx, shared) {
         Exact Satellite + Street View Mei 2025/2026: 400m Red Running Track, Dual Soccer Pitches,
         Grandstand, Twin Gold-Medallion POLRI Iron Gate (Palatehan) & Pendopo Gate (Trunojoyo)!
      ========================================================================= */
+  yield;
   addDet('w1296446324', ({ fid, f, o }) => {
     /* Covered Grandstand Tribunes on North Edge of Lapangan Bhayangkara */
     const L = Math.max(44, o.L * 0.96), W = Math.max(9.5, o.W * 0.94);
@@ -442,22 +469,36 @@ export function initBlokmMblocSquareDetail(ctx, shared) {
     const cx = -2867.5, cz = 6294.0;
     const fid = addFeat('m', { id: 'jaksel_lapangan_bhayangkara', n: 'Lapangan Bhayangkara Mabes Polri', t: 'park', h: 16 }, [cx, cz], 10);
     const fBh = frame(cx, cz, 0);
-    /* Base park turf + 400m oval synthetic red running track + white lane lines */
-    LMK.put(matGrassPark, box(fBh, 0, 0, 0.02, 138, 0.12, 100), fid);
-    LMK.put(matTrackRed, box(fBh, 0, 0, 0.12, 78, 0.08, 66), fid);
-    for (const sd of [-39, 39]) {
-      LMK.put(matTrackRed, cyl(cx + sd, cz, 0.12, 0.08, 33.0, 33.0, 28), fid);
+    /* Compute true terrain crest across Lapangan Bhayangkara so the dead-level stadium plateau clears SW terrain DEM cleanly with zero bleed-through! */
+    const rawGY = typeof ctx.getGroundY === 'function' ? ctx.getGroundY : () => 0;
+    let bhMaxY = 0;
+    for (const dx of [-64, -32, 0, 32, 64]) {
+      for (const dz of [-44, -22, 0, 22, 44]) {
+        const gy = rawGY(cx + dx, cz + dz);
+        if (gy > bhMaxY) bhMaxY = gy;
+      }
     }
-    /* Inner lush green soccer/mini-soccer field + crisp white touchlines & twin center circles (matching Satellite photo!) */
-    LMK.put(matGrassPark, box(fBh, 0, 0, 0.18, 76, 0.08, 50), fid);
-    for (const sd of [-38, 38]) LMK.put(matGrassPark, cyl(cx + sd, cz, 0.18, 0.08, 25.0, 25.0, 24), fid);
-    LMK.put(matCswWhite, box(fBh, 0, -23.5, 0.26, 74, 0.03, 0.32), fid);
-    LMK.put(matCswWhite, box(fBh, 0,  23.5, 0.26, 74, 0.03, 0.32), fid);
-    LMK.put(matCswWhite, box(fBh, -37, 0, 0.26, 0.32, 0.03, 47.4), fid);
-    LMK.put(matCswWhite, box(fBh,  37, 0, 0.26, 0.32, 0.03, 47.4), fid);
-    LMK.put(matCswWhite, box(fBh,   0, 0, 0.26, 0.32, 0.03, 47.4), fid);
+    const yPlat = Math.max(0.24, bhMaxY + 0.06);
+    /* Base natural park lawn + 400m oval synthetic red running track + manicured striped athletic turf pitch */
+    LMK.put(matGrassPark, box(fBh, 0, 0, -0.15, 134, yPlat + 0.15, 94), fid);
+    LMK.put(matTrackRed, box(fBh, 0, 0, yPlat, 78, 0.08, 66), fid);
+    for (const sd of [-39, 39]) {
+      LMK.put(matTrackRed, cyl(cx + sd, cz, yPlat, 0.08, 33.0, 33.0, 28), fid);
+    }
+    /* Inner manicured stadium/artificial soccer pitch (alternating 7.6 m mowed emerald stripes, cleanly above track & terrain DEM!) */
+    for (const sd of [-38, 38]) LMK.put(matPitchTurfA, cyl(cx + sd, cz, yPlat + 0.07, 0.08, 25.0, 25.0, 24), fid);
+    const nStripes = 10, stW = 76 / nStripes;
+    for (let si = 0; si < nStripes; si++) {
+      const su = -38 + (si + 0.5) * stW;
+      LMK.put(si % 2 === 0 ? matPitchTurfA : matPitchTurfB, box(fBh, su, 0, yPlat + 0.08, stW + 0.04, 0.08, 50), fid);
+    }
+    LMK.put(matCswWhite, box(fBh, 0, -23.5, yPlat + 0.17, 74, 0.03, 0.32), fid);
+    LMK.put(matCswWhite, box(fBh, 0,  23.5, yPlat + 0.17, 74, 0.03, 0.32), fid);
+    LMK.put(matCswWhite, box(fBh, -37, 0, yPlat + 0.17, 0.32, 0.03, 47.4), fid);
+    LMK.put(matCswWhite, box(fBh,  37, 0, yPlat + 0.17, 0.32, 0.03, 47.4), fid);
+    LMK.put(matCswWhite, box(fBh,   0, 0, yPlat + 0.17, 0.32, 0.03, 47.4), fid);
     for (const offX of [-18.5, 18.5]) {
-      LMK.put(matCswWhite, new THREE.TorusGeometry(6.8, 0.16, 4, 24).rotateX(Math.PI * 0.5).translate(cx + offX, 0.27, cz), fid);
+      LMK.put(matCswWhite, new THREE.TorusGeometry(6.8, 0.16, 4, 24).rotateX(Math.PI * 0.5).translate(cx + offX, yPlat + 0.18, cz), fid);
     }
     /* 4 Stadium Floodlight Masts */
     for (const sx of [-58, 58]) {
@@ -505,6 +546,7 @@ export function initBlokmMblocSquareDetail(ctx, shared) {
      3) KANTOR PUSAT PT PLN (PERSERO) (w28715519, w659855758, r10674798, w659855760)
         Exact Mei 2025 Street View (step_55.png) + Satellite Waffle-Skylight Atrium!
      ========================================================================= */
+  yield;
   addDet('w28715519', ({ fid, cx, cz, ring }) => {
     /* Main PLN HQ Slab (white horizontal spandrels + teal ribbon glazing + signature BRIGHT PLN-BLUE cantilevered roof fascia!) */
     const H = 36.0;
@@ -613,6 +655,7 @@ export function initBlokmMblocSquareDetail(ctx, shared) {
     buildMalBlokMOctagonDome(cx, cz, fid);
   });
 
+  yield;
   addDet('w539176312', ({ fid, ring }) => {
     /* 4A) Exact 42-vertex OSM polygon of Blok M Hub / Terminal Blok M Southern Underground Concourse Spine (NO giant 340x48 m OBB box!) */
     const inR = safeInset(ring, 0.14) || ring;
@@ -698,6 +741,7 @@ export function initBlokmMblocSquareDetail(ctx, shared) {
      5) BLOK M SQUARE (w516775426) — COMPLETE 4-SIDE + 5-TIER CHECKERED SPIRE +
         ROOFTOP MASJID NURUL IMAN REBUILD (EXACT MEI 2025 / AGU 2024 STREET VIEW!)
      ========================================================================= */
+  yield;
   addDet('w516775426', ({ fid, cx, cz, ring, f }) => {
     const H = 26.8;
     const baseR = safeInset(ring, 0.08) || ring;
@@ -857,6 +901,7 @@ export function initBlokmMblocSquareDetail(ctx, shared) {
         Blue X-Brace Modern Commercial, 65 Jl. Sunan Kalijaga Neoclassical Ruko,
         Scarlett's House Blok M, Nirmana Falatehan!)
      ========================================================================= */
+  yield;
   addDet('w498430711', ({ fid, cx, cz, ring, o }) => {
     /* Bara Futsal (25x72 m): FULL-SPAN modern curved silver-galvalume sports arena roof + teal fascia + warm glow! */
     const H = 8.6;
@@ -907,6 +952,7 @@ export function initBlokmMblocSquareDetail(ctx, shared) {
     ['w539176324', 5.8,  matJengkiWhite, matKejagGreen, woodLM],
   ];
   for (const [id, h, wM, accM, awnM] of sunanKalijagaCluster) {
+    yield;
     addDet(id, ({ fid, ring }) => {
       buildCommercialBlock(ring, fid, {
         H: h, podH: 3.8, wallMat: wM, glassMat: matMrtGlass,
@@ -1036,6 +1082,7 @@ export function initBlokmMblocSquareDetail(ctx, shared) {
     ['w529429601', 7.6,  matSqCream, matBrickRed, woodLM],
   ];
   for (const [id, h, wM, accM, awnM] of falatehanStrip) {
+    yield;
     addDet(id, ({ fid, ring }) => {
       buildCommercialBlock(ring, fid, {
         H: h, podH: 3.6, wallMat: wM, glassMat: matMrtGlass,
@@ -1130,6 +1177,7 @@ export function initBlokmMblocSquareDetail(ctx, shared) {
     ['w659808515', 9.2,  matJengkiWhite, matCswSteel, woodLM],
   ];
   for (const [id, h, wM, accM, awnM] of melawaiRing) {
+    yield;
     addDet(id, ({ fid, ring }) => {
       buildCommercialBlock(ring, fid, {
         H: h, podH: 3.8, wallMat: wM, glassMat: matMrtGlass,

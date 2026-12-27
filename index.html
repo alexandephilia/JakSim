@@ -12,10 +12,41 @@
 html,body{margin:0;height:100%;background:#10120f;color-scheme:dark;overflow:hidden}
 #loader{position:fixed;inset:0;z-index:9;background:#10120f}
 html:not(.css-ok) body>:not(#loader){visibility:hidden}
-html:not(.css-ok) #loader>*{visibility:hidden}
-#loader .lcap{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
-html:not(.fonts-ok) #loader .lcap{opacity:0;transition:none}
-html:not(.css-ok) #loader *{transition:none!important;animation:none!important}
+/* Paint the same skyline and wordmark before and after the modules arrive. */
+html:not(.css-ok) #loader{--lime:#c9f23b;color:#f6f7f2;font:500 12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
+html:not(.css-ok) #loader :is(.lmast,.lorigin,#lmap){display:none}
+#loader .lfoot{position:absolute;top:50%;inset-inline:clamp(20px,4vw,72px);display:grid;justify-items:center;transform:translateY(7dvh);isolation:isolate}
+#loader .llogo{display:grid;justify-items:center;font-size:clamp(38px,min(5.4vw,7.2vh),72px);isolation:isolate}
+#loader .lartw{position:relative;width:5.4em;aspect-ratio:400/170}
+#loader .lart,#loader .lflame{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+#loader .lart{mask:linear-gradient(#000 50%,#0008 72%,transparent 96%)}
+#loader .lart path{fill:none;stroke:var(--lime);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#loader .lart .sky,#loader .lart .tree,#loader .lart .gnd{stroke-opacity:.7}
+#loader .lart .mon{stroke-width:2.2}
+#loader .lflame{fill:var(--lime);transform-origin:50% 20%}
+#loader .lt{position:relative;display:flex;margin-top:-.65em;line-height:1;font-family:var(--menu,system-ui,sans-serif);letter-spacing:-.01em;text-shadow:0 2px 12px #080c08}
+/* Start on first paint, independent of module loading and GPU detection. */
+#loader .lstate{padding-top:clamp(2px,.55vh,6px);display:flex;align-items:center;justify-content:center;gap:1em;max-width:100%;font-size:14px;text-align:center;color:#d8e0d3;text-shadow:0 1px 4px #080c08}
+#loader #ltxt{text-wrap:balance;overflow-wrap:anywhere}
+#loader #lpct{flex:none;color:var(--lime);font-size:clamp(22px,1.9vw,33px);font-variant-numeric:tabular-nums}
+#loader .lprogress{position:absolute;top:100%;inset-inline:0;overflow:hidden}
+@media(prefers-reduced-motion:no-preference){
+  #loader .lfoot{animation:lsettle .62s cubic-bezier(.32,0,.18,1) .16s backwards}
+  #loader .lstate{animation:lpeek .38s cubic-bezier(.22,.72,.24,1) .68s backwards}
+  #loader .lflame{animation:lflame 1.6s ease-in-out infinite alternate}
+}
+@keyframes lsettle{from{transform:translateY(-50%)}}
+@keyframes lpeek{from{transform:translateY(-100%);opacity:0}}
+@keyframes lflame{from{opacity:.72;transform:scale(.95,.9)}to{opacity:1;transform:scale(1.04,1.08)}}
+@media(max-width:680px){
+  #loader .lstate{font-size:13px}
+  #loader .llogo{font-size:clamp(31px,9.6vw,43px)}
+}
+@media(max-height:460px){
+  #loader .lfoot{transform:translateY(5dvh)}
+  #loader #lpct{font-size:21px}
+  #loader .llogo{font-size:min(38px,9vh)}
+}
 </style>
 <title>JakSim | Diorama</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
@@ -33,7 +64,7 @@ html:not(.css-ok) #loader *{transition:none!important;animation:none!important}
 <header id="top" class="ui">
   <div>
     <div id="brand">
-      <svg class="logo" xmlns="http://www.w3.org/2000/svg" viewBox="84 12 352 184" role="img" aria-label="JakSim" style="--g:#52a67f;--l:#8bc7aa;--w:#f6f7f2"><path d="M169 84a95 95 0 0 1 182 0M190 172q70 40 140 0" fill="none" stroke="var(--l)" stroke-width="2.6" stroke-linecap="round"/><g transform="translate(244 28.5) scale(0.397)" stroke="var(--g)" stroke-width="2.8" stroke-linejoin="round"><path fill="var(--l)" d="M41 0c3 15-12 22-13 34-1 9 5 16 13 20 12-8 18-20 14-31-2-6-6-11-5-18-3 7-7 11-10 16 2-8 3-13 1-21Z"/><path fill="var(--w)" d="M15 57h50l-7 12H22Zm17 16h16l5 58H27Zm-12 62h40v9H20Zm-10 13h60v8H10Z"/></g><path d="m206 76-6-8m12 5-1-11m-11 19-10-4m124-1 6-8m-12 5 1-11m11 19 10-4" fill="none" stroke="var(--l)" stroke-width="2.1" stroke-linecap="round" opacity=".85"/><path d="M119 91h282M119 164h282" stroke="var(--l)" stroke-width="2.2" stroke-linecap="round" opacity=".88"/><path d="M5.61 212.04 0 166.2Q3.74 167.13 7.33 167.45Q10.91 167.76 11.54 167.76Q20.89 167.76 26.35 164.33Q31.81 160.9 33.99 153.41Q36.17 145.93 36.17 134.08V4.37H86.69V134.39Q86.69 160.59 79.2 178.05Q71.72 195.51 56.75 204.24Q41.78 212.97 19.33 212.97Q14.66 212.97 11.85 212.66Q9.04 212.35 5.61 212.04ZM99.47 210.17 168.38 4.37H233.86L302.46 210.17H247.9L201.75 45.21H199.88L153.41 210.17ZM138.45 173.68V138.14H269.72V173.68ZM316.18 210.17V4.37H366.7V92.3Q381.67 87.31 393.05 78.11Q404.43 68.91 412.54 57.06Q420.64 45.21 425.94 31.65Q431.24 18.09 434.05 4.37H490.8Q487.06 22.14 480.04 37.89Q473.03 53.63 462.43 66.73Q451.82 79.83 437.79 89.96Q423.76 100.09 405.99 106.64V109.14Q425.01 107.58 437.48 111.47Q449.95 115.37 457.75 122.86Q465.54 130.34 470.07 139.85Q474.59 149.36 477.71 159.03L494.23 210.17H438.1L426.26 164.33Q423.45 153.1 418.3 146.09Q413.16 139.07 405.05 135.95Q396.94 132.83 384.47 132.83H366.7V210.17Z" fill="var(--w)" transform="translate(119 99) scale(0.282)"/><path d="M591.21 214.53Q569.38 214.53 553.01 209.54Q536.64 204.55 525.72 195.2Q514.81 185.84 509.67 172.59Q504.52 159.34 505.14 143.12L551.92 132.83Q552.54 147.18 558 156.06Q563.45 164.95 572.81 169.16Q582.16 173.37 593.7 173.37Q603.06 173.37 610.23 171.03Q617.4 168.69 621.61 164.48Q625.82 160.27 625.82 154.66Q625.82 147.18 620.21 142.34Q614.59 137.51 604.77 134.08Q594.95 130.65 582.48 127.22Q569.07 123.48 555.82 118.96Q542.56 114.44 531.65 107.58Q520.74 100.72 514.03 89.8Q507.33 78.89 507.33 62.68Q507.33 42.72 517.46 28.69Q527.6 14.66 545.53 7.33Q563.45 0 586.53 0Q610.85 0 629.87 8.26Q648.89 16.53 659.18 32.43Q669.47 48.33 667.29 71.41L621.14 78.89Q621.45 69.54 619.27 62.36Q617.09 55.19 612.57 50.2Q608.04 45.21 601.18 42.56Q594.32 39.91 584.97 39.91Q575.3 39.91 568.91 42.41Q562.52 44.9 559.25 49.27Q555.97 53.63 555.97 59.25Q555.97 65.79 560.96 70.16Q565.95 74.52 575.3 77.8Q584.66 81.07 597.44 84.5Q610.85 88.24 624.42 92.77Q637.98 97.29 649.52 104.61Q661.05 111.94 668.07 123.48Q675.09 135.02 675.09 152.79Q675.09 173.37 664.33 187.09Q653.57 200.81 634.71 207.67Q615.84 214.53 591.21 214.53ZM692.86 210.17V4.37H743.69V210.17ZM768.63 210.17V4.37H844.4L886.5 150.61H887.12L928.28 4.37H1000V210.17H953.23V55.19H952.6L906.14 210.17H861.86L816.03 55.19H815.4V210.17Z" fill="var(--g)" transform="translate(119 99) scale(0.282)"/><path d="M0-10 2.7-2.7 10 0 2.7 2.7 0 10-2.7 2.7-10 0-2.7-2.7Z" fill="var(--l)" transform="translate(96 128) scale(0.95)"/><path d="M0-10 2.7-2.7 10 0 2.7 2.7 0 10-2.7 2.7-10 0-2.7-2.7Z" fill="var(--l)" transform="translate(424 128) scale(0.95)"/><circle cx="260" cy="17" r="2.8" fill="var(--l)"/></svg>
+      <svg class="logo" xmlns="http://www.w3.org/2000/svg" viewBox="84 12 352 184" role="img" aria-label="JakSim"><g id="jaksim-mark" style="--g:#52a67f;--l:#8bc7aa;--w:#f6f7f2"><path d="M169 84a95 95 0 0 1 182 0M190 172q70 40 140 0" fill="none" stroke="var(--l)" stroke-width="2.6" stroke-linecap="round"/><g transform="translate(244 28.5) scale(0.397)" stroke="var(--g)" stroke-width="2.8" stroke-linejoin="round"><path fill="var(--l)" d="M41 0c3 15-12 22-13 34-1 9 5 16 13 20 12-8 18-20 14-31-2-6-6-11-5-18-3 7-7 11-10 16 2-8 3-13 1-21Z"/><path fill="var(--w)" d="M15 57h50l-7 12H22Zm17 16h16l5 58H27Zm-12 62h40v9H20Zm-10 13h60v8H10Z"/></g><path d="m206 76-6-8m12 5-1-11m-11 19-10-4m124-1 6-8m-12 5 1-11m11 19 10-4" fill="none" stroke="var(--l)" stroke-width="2.1" stroke-linecap="round" opacity=".85"/><path d="M119 91h282M119 164h282" stroke="var(--l)" stroke-width="2.2" stroke-linecap="round" opacity=".88"/><path d="M5.61 212.04 0 166.2Q3.74 167.13 7.33 167.45Q10.91 167.76 11.54 167.76Q20.89 167.76 26.35 164.33Q31.81 160.9 33.99 153.41Q36.17 145.93 36.17 134.08V4.37H86.69V134.39Q86.69 160.59 79.2 178.05Q71.72 195.51 56.75 204.24Q41.78 212.97 19.33 212.97Q14.66 212.97 11.85 212.66Q9.04 212.35 5.61 212.04ZM99.47 210.17 168.38 4.37H233.86L302.46 210.17H247.9L201.75 45.21H199.88L153.41 210.17ZM138.45 173.68V138.14H269.72V173.68ZM316.18 210.17V4.37H366.7V92.3Q381.67 87.31 393.05 78.11Q404.43 68.91 412.54 57.06Q420.64 45.21 425.94 31.65Q431.24 18.09 434.05 4.37H490.8Q487.06 22.14 480.04 37.89Q473.03 53.63 462.43 66.73Q451.82 79.83 437.79 89.96Q423.76 100.09 405.99 106.64V109.14Q425.01 107.58 437.48 111.47Q449.95 115.37 457.75 122.86Q465.54 130.34 470.07 139.85Q474.59 149.36 477.71 159.03L494.23 210.17H438.1L426.26 164.33Q423.45 153.1 418.3 146.09Q413.16 139.07 405.05 135.95Q396.94 132.83 384.47 132.83H366.7V210.17Z" fill="var(--w)" transform="translate(119 99) scale(0.282)"/><path d="M591.21 214.53Q569.38 214.53 553.01 209.54Q536.64 204.55 525.72 195.2Q514.81 185.84 509.67 172.59Q504.52 159.34 505.14 143.12L551.92 132.83Q552.54 147.18 558 156.06Q563.45 164.95 572.81 169.16Q582.16 173.37 593.7 173.37Q603.06 173.37 610.23 171.03Q617.4 168.69 621.61 164.48Q625.82 160.27 625.82 154.66Q625.82 147.18 620.21 142.34Q614.59 137.51 604.77 134.08Q594.95 130.65 582.48 127.22Q569.07 123.48 555.82 118.96Q542.56 114.44 531.65 107.58Q520.74 100.72 514.03 89.8Q507.33 78.89 507.33 62.68Q507.33 42.72 517.46 28.69Q527.6 14.66 545.53 7.33Q563.45 0 586.53 0Q610.85 0 629.87 8.26Q648.89 16.53 659.18 32.43Q669.47 48.33 667.29 71.41L621.14 78.89Q621.45 69.54 619.27 62.36Q617.09 55.19 612.57 50.2Q608.04 45.21 601.18 42.56Q594.32 39.91 584.97 39.91Q575.3 39.91 568.91 42.41Q562.52 44.9 559.25 49.27Q555.97 53.63 555.97 59.25Q555.97 65.79 560.96 70.16Q565.95 74.52 575.3 77.8Q584.66 81.07 597.44 84.5Q610.85 88.24 624.42 92.77Q637.98 97.29 649.52 104.61Q661.05 111.94 668.07 123.48Q675.09 135.02 675.09 152.79Q675.09 173.37 664.33 187.09Q653.57 200.81 634.71 207.67Q615.84 214.53 591.21 214.53ZM692.86 210.17V4.37H743.69V210.17ZM768.63 210.17V4.37H844.4L886.5 150.61H887.12L928.28 4.37H1000V210.17H953.23V55.19H952.6L906.14 210.17H861.86L816.03 55.19H815.4V210.17Z" fill="var(--g)" transform="translate(119 99) scale(0.282)"/><path d="M0-10 2.7-2.7 10 0 2.7 2.7 0 10-2.7 2.7-10 0-2.7-2.7Z" fill="var(--l)" transform="translate(96 128) scale(0.95)"/><path d="M0-10 2.7-2.7 10 0 2.7 2.7 0 10-2.7 2.7-10 0-2.7-2.7Z" fill="var(--l)" transform="translate(424 128) scale(0.95)"/><circle cx="260" cy="17" r="2.8" fill="var(--l)"/></g></svg>
       <div>
         <div class="t1 sr">JakSim</div>
         <div class="t2">
@@ -102,6 +133,11 @@ html:not(.css-ok) #loader *{transition:none!important;animation:none!important}
     </button>
     <button class="pill-tog" id="celb" aria-pressed="false" aria-label="Switch between Realism and Illustration" title="Switch visual style (C)"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 19H22 M4 19V11H9V19 M9 12L15 6V19 M15 10H20V19 M12 12V14 M7 6A2 2 0 1 1 3 6A2 2 0 1 1 7 6"/></svg>
       <span id="celLbl">Realism</span>
+    </button>
+    <button type="button" class="ib" id="tilt-toggle" aria-pressed="true" aria-label="Tilt-shift" aria-keyshortcuts="B" title="Tilt-shift (B)">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M4 4h16M4 20h16M3 12h2m14 0h2"/><circle cx="12" cy="12" r="4"/>
+      </svg>
     </button>
   </div>
   <div class="row rail">
@@ -209,14 +245,26 @@ html:not(.css-ok) #loader *{transition:none!important;animation:none!important}
 <div id="mini" class="ui glass"><canvas id="mm" width="240" height="240" aria-label="Minimap, click to move the camera"></canvas><div class="lbl"><span>Map</span><span>N ↑</span></div></div>
 
 <div id="tipwrap"><div id="tip"></div></div>
-<div id="loader" lang="id"><canvas id="lmap" aria-hidden="true"></canvas><div class="lcap"><div class="llogo"><div class="lartw"><svg class="lart" viewBox="0 0 400 170" aria-hidden="true">
+<div id="loader" lang="id">
+  <div class="lorigin" aria-hidden="true"></div>
+  <canvas id="lmap" aria-hidden="true"></canvas>
+  <div class="lcap">
+    <div class="lmast">
+      <div class="lcoord">6.17539° S &nbsp; 106.82714° E</div>
+    </div>
+    <div class="lfoot">
+      <div class="llogo"><div class="lartw"><svg class="lart" viewBox="0 0 400 170" aria-hidden="true">
 <path class="gnd" d="M8 150H392"/>
 <path class="sky" d="M18 150V124H30V108H42V128H52V96H66V114H76V84H86V72H92V84H102V120H114V102H126V126H138V112H150V150"/>
 <path class="sky" d="M250 150V126H262V98H272V62H280V56H286V62H292V108H304V90H316V118H326V76H338V104H350V122H362V110H374V128H384V150"/>
 <path class="tree" d="M24 150v-6a7 7 0 1 1 6-11a6 6 0 1 1 10 4a6 6 0 0 1-4 13M58 150v-5a8 8 0 1 1 9-10a7 7 0 1 1 9 9a5 5 0 0 1-6 6M118 150v-5a6 6 0 1 1 7-8a6 6 0 1 1 8 7a4 4 0 0 1-4 6M140 150v-4a5 5 0 1 1 7-5a4 4 0 1 1 3 9"/>
 <path class="tree" d="M258 150v-4a5 5 0 1 1 7-6a5 5 0 1 1 6 7a4 4 0 0 1-4 3M300 150v-6a8 8 0 1 1 9-10a7 7 0 1 1 9 10a5 5 0 0 1-6 6M342 150v-5a7 7 0 1 1 8-9a6 6 0 1 1 8 8a4 4 0 0 1-5 6M372 150v-4a5 5 0 1 1 6-6a5 5 0 1 1 5 8"/>
 <path class="mon" d="M146 150L158 138H242L254 150M164 138L172 128H228L236 138M193.5 128L196.6 42H203.4L206.5 128M191 42L194 37H206L209 42"/>
-</svg><svg class="lflame" viewBox="0 0 400 170" aria-hidden="true"><path d="M200 13C195.5 20 193.6 26.5 196.4 33.5H203.6C206.4 26.5 204.5 20 200 13Z"/></svg></div><div class="lt" role="img" aria-label="JakSim">JakSim</div></div><div class="ls">Jakarta<span class="sep">⁕</span>Diorama</div><div class="lpw"><span id="lpct">0%</span></div><div class="bar"><div id="lbar"></div></div><div class="lmeta"><span id="lquip" aria-hidden="true">Membuka peta Jakarta…</span></div><div id="ltxt" class="sr" role="status" aria-live="polite">Memuat data OSM…</div></div></div>
+</svg><svg class="lflame" viewBox="0 0 400 170" aria-hidden="true"><path d="M200 13C195.5 20 193.6 26.5 196.4 33.5H203.6C206.4 26.5 204.5 20 200 13Z"/></svg></div><div class="lt" role="img" aria-label="JakSim">JakSim</div></div>
+      <div class="lprogress"><div class="lstate"><span id="ltxt" role="status" aria-live="polite">Membuka peta Jakarta…</span><span id="lpct">0%</span></div></div>
+    </div>
+  </div>
+</div>
 <a id="creator" href="https://github.com/alexandephilia/JakSim" target="_blank" rel="noopener">0xNihilist · Creator</a>
 <div id="err"></div>
 

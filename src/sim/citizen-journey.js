@@ -147,21 +147,27 @@ function followSurface(ctx, p, dt) {
 }
 
 function trackProgress(p, now) {
-  // The same sidewalk/door loop can change steering state several times without advancing.
+  // Catch both standing stalls and tight in-place circling (delta < 0.85 m over 2.8 s).
   const delta = Math.hypot(p.x - p._journeyX, p.y - p._journeyY, p.z - p._journeyZ);
-  if (!(delta < 0.65) || !(now >= p._journeyStart)) {
+  if (!(delta < 0.85) || !(now >= p._journeyStart)) {
     p._journeyX = p.x;
     p._journeyY = p.y;
     p._journeyZ = p.z;
     p._journeyStart = now;
+    if (delta >= 1.8) p._journeyStalls = 0;
     return;
   }
-  if (now - p._journeyStart < 4) return;
+  if (now - p._journeyStart < 2.8) return;
   p._journeyStart = now;
   p._journeyStalls++;
   p._journeyRouteDue = now;
+  // After 3 repeated stalls toward an unreachable door/spot, force an immediate destination re-pick.
+  if (p._journeyStalls >= 3) {
+    p._journeyReview = now;
+    p._journeyStalls = 0;
+  }
   // Let the existing collision-aware recovery pick the escape route.
-  p._stuckT = Math.max(3.2, p._stuckT || 0);
+  p._stuckT = Math.max(3.5, p._stuckT || 0);
 }
 
 function chooseIntent(ledger, p, cid, world, now) {

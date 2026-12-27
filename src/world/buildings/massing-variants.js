@@ -1,16 +1,18 @@
 /* Massing variants for unnamed OSM buildings. The ground storey always keeps the full footprint,
    so doors, carports, fences and shopfronts stay on the mapped walls; only the storeys above change. */
-export const HOUSE_TINTS = ['#e8dcc4', '#c9d6c8', '#d9b89a', '#b9c7d3', '#e3c9b8', '#d4d0c6', '#c78f6d'];
-export const SHOP_TINTS = ['#d98c6a', '#e2c77c', '#8fb0a5', '#c7cdd2', '#b7846a', '#dfd8c8', '#9fb3c4'];
+export const HOUSE_TINTS = ['#ece2ce', '#d5e0d4', '#e3c8ae', '#cad6e0', '#e8d4c6', '#dedad2', '#d2a184'];
+export const SHOP_TINTS = ['#e09f80', '#e8d294', '#a2c0b5', '#d5dbe0', '#c89a82', '#e7e1d4', '#b4c5d4'];
 
-/* Wall finish of unnamed offices, shops and institutions: painted concrete, brick, cladding panel or glass */
+/* Wall finish of unnamed offices, shops, mid-rise apartments and institutions: painted concrete, brick, cladding panel or glass */
 const FINISHES = [
-  { st: 0, c: ['#e9e4d8', '#e4d6bd', '#d3dbd8', '#efe9df'] }, { st: 1, c: ['#a4583c', '#b5684a', '#8d4a36'] },
-  { st: 3, c: ['#c9764f', '#3f5f7a', '#4c6e62', '#d9a441', '#7d8a96', '#8c3f3a'] }, { st: 2, c: ['#4d7c9a', '#3f6f74', '#6b7f8f', '#8a7250'] },
+  { st: 0, c: ['#eee9df', '#e8dac2', '#d7e2de', '#ede5da', '#e0dbd0'] },
+  { st: 1, c: ['#b86f54', '#c37b5f', '#a15f4a', '#af715b'] },
+  { st: 3, c: ['#cc8360', '#51708b', '#5a7e72', '#d2a558', '#7f8d9a', '#965650', '#5c6773'] },
+  { st: 2, c: ['#5886a4', '#4b7a80', '#738797', '#907a5c'] },
 ];
 export function blockFinish(typ, h, A, a, b) {
-  if (!/^(kantor|komersial|institusi|hotel)$/.test(typ) || h < 8 || h > 60 || A < 180) return null;
-  const f = FINISHES[a < 0.34 ? 0 : a < 0.5 ? 1 : a < 0.8 || h < 13 ? 2 : 3];
+  if (!/^(kantor|komersial|institusi|hotel|apartemen|ruko)$/.test(typ) || h < 5.5 || h > 60 || A < 42) return null;
+  const f = FINISHES[a < 0.28 ? 0 : a < 0.48 ? 1 : a < 0.82 || h < 13 ? 2 : 3];
   return { st: f.st, c: f.c[Math.floor(b * f.c.length)] };
 }
 
@@ -38,19 +40,33 @@ export function sliceRing(ring, origin, axis, t0, t1) {
  * @returns null, or { kind, base, parts: [{ ring, y1, roof, col }], terraces: [ring], strips: [[u0,u1,v0,v1]] }
  *   roof is 'hip', 'gable' or 'flat'; the first part always reaches h. Strips are gables laid straight on the base.
  */
-export function planMassing({ ring, o, A, h, fl, typ, zone, elite, rnd, frontDir = null }) {
+export function planMassing({ ring, o, A, h, fl, typ, zone, elite, rnd, frontDir = null, frontOut = null }) {
   const L = o.u1 - o.u0, W = o.v1 - o.v0, rect = A / Math.max(1, L * W);
-  if (rect < 0.86 || ring.length > 8 || Math.min(L, W) < 4) return null;
+  if (rect < 0.80 || ring.length > 8 || Math.min(L, W) < 4) return null;
   const along = (frontDir ? Math.abs(frontDir[0] * o.u[0] + frontDir[1] * o.u[1]) >= 0.7 : L >= W), axis = along ? o.u : o.v;
-  const lo = along ? o.u0 : o.v0, hi = along ? o.u1 : o.v1, span = hi - lo, deep = along ? W : L, longU = L >= W, c = [o.cx, o.cz];
+  const perp = along ? o.v : o.u;
+  const lo = along ? o.u0 : o.v0, hi = along ? o.u1 : o.v1, span = hi - lo;
+  const pLo = along ? o.v0 : o.u0, pHi = along ? o.v1 : o.u1, deep = pHi - pLo;
+  const longU = L >= W, c = [o.cx, o.cz];
   const at = (a, b) => sliceRing(ring, c, axis, lo + span * a, lo + span * b);
   const k = rnd(1), k2 = rnd(2), floor = Math.max(3.5, Math.min(4.4, fl + 0.4)), flip = rnd(3) < 0.5, side = (a, b) => flip ? at(1 - b, 1 - a) : at(a, b);
+  const frontHigh = frontOut ? ((frontOut[0] * perp[0] + frontOut[1] * perp[1]) >= 0) : (rnd(4) < 0.5);
+  const depth = (a, b) => frontHigh
+    ? sliceRing(ring, c, perp, pHi - deep * b, pHi - deep * a)
+    : sliceRing(ring, c, perp, pLo + deep * a, pLo + deep * b);
+  const sideOf = (sub, a, b) => flip
+    ? sliceRing(sub, c, axis, lo + span * (1 - b), lo + span * (1 - a))
+    : sliceRing(sub, c, axis, lo + span * a, lo + span * b);
   const strips = n => Array.from({ length: n }, (_, i) => longU ? [o.u0 + L * i / n, o.u0 + L * (i + 1) / n, o.v0, o.v1] : [o.u0, o.u1, o.v0 + W * i / n, o.v0 + W * (i + 1) / n]);
-  const solid = m => m && m.parts.every(p => p.ring.length >= 3 && areaOf(p.ring) > 8) && m.terraces.every(t => t.length >= 3 && areaOf(t) > 5) ? m : null;
+  const solid = m => m && m.parts.every(p => p.ring.length >= 3 && areaOf(p.ring) > 7.5) && m.terraces.every(t => t.length >= 3 && areaOf(t) > 4.5) ? m : null;
   const plan = (kind, base, parts = [], terraces = [], extra = {}) => solid({ kind, base, parts, terraces, strips: [], ...extra });
 
   if (typ === 'kampung') {
     if (A < 24 || A > 140 || h > 9.2) return null;
+    if (h >= floor + 1.8 && span >= 4.8 && deep >= 4.4 && k >= 0.46 && k < 0.82) {
+      const mLoteng = plan('kampung-loteng', floor, [{ ring: depth(0.32, 1), y1: h, roof: rnd(6) < 0.65 ? 'gable' : 'hip' }], [depth(0, 0.32)]);
+      if (mLoteng) return mLoteng;
+    }
     if (k < 0.17) return plan('dak', h);
     if (k < 0.46) return plan('pelana', h, [], [], { strips: strips(1) });
     return null;
@@ -62,24 +78,86 @@ export function planMassing({ ring, o, A, h, fl, typ, zone, elite, rnd, frontDir
     parts.unshift(parts.splice(full, 1)[0]);
     return plan(kind, floor, parts);
   };
+  if (typ === 'ruko') {
+    if (h >= floor + 2.4 && span >= 4.4 && deep >= 5.5 && k2 < 0.58) {
+      const baseR = Math.max(floor, +(h - Math.max(2.6, Math.min(3.6, fl))).toFixed(2));
+      if (h - baseR >= 2.2) {
+        const mRuko = plan('ruko-balkon', baseR, [{ ring: depth(0.26, 1), y1: h, roof: 'flat' }], [depth(0, 0.26)], { garden: rnd(7) < 0.35 });
+        if (mRuko) return mRuko;
+      }
+    }
+    return null;
+  }
   if (typ === 'rumah') {
-    if (long >= 19 && wide <= 26 && A > 260 && h >= floor + 2.2 && k < (elite ? 0.3 : 0.72)) return row('deret', Math.min(6, Math.round(long / 7.5)), HOUSE_TINTS, rnd(6) < 0.6 ? 'gable' : 'hip', 0.9);
-    if (h < floor + 2.2 || span < 7.5 || deep < 5) return null;
-    if (elite && A > 170) {
-      if (k2 < 0.55) return plan('vila', floor, [{ ring: side(0, 0.62), y1: h, roof: 'hip' }], [side(0.62, 1)], { garden: true, pool: A > 240 });
-      if (k2 < 0.8) return plan('sayap', floor, [{ ring: at(0.28, 0.72), y1: h, roof: 'hip' }, { ring: at(0, 0.28), y1: h - 1.3, roof: 'hip' }, { ring: at(0.72, 1), y1: h - 1.3, roof: 'hip' }]);
+    if (long >= 19 && wide <= 26 && A > 260 && h >= floor + 2.2 && k < (elite ? 0.3 : 0.72)) {
+      const nRow = Math.min(6, Math.round(long / 7.5));
+      const sliceW = long / Math.max(1, nRow);
+      const sliceAsp = Math.max(sliceW, wide) / Math.max(0.1, Math.min(sliceW, wide));
+      const rowRoof = (sliceW >= 5.2 && wide >= 5.0 && sliceAsp <= 2.6) ? (rnd(6) < 0.6 ? 'gable' : 'hip') : 'flat';
+      return row('deret', nRow, HOUSE_TINTS, rowRoof, 0.9);
+    }
+    // 1-storey articulated houses: raised rear main hip/gable + lower front pavilion/porch wing (kills flat 1-storey boxes!)
+    if (h >= 3.2 && h < floor + 1.8 && span >= 5.2 && deep >= 4.6) {
+      const base1 = +(h - 0.85).toFixed(2);
+      if (base1 >= 2.35) {
+        if (k2 < 0.52) {
+          const mPav = plan('paviliun-teras', base1, [{ ring: depth(0.28, 1), y1: h, roof: rnd(6) < 0.55 ? 'hip' : 'gable' }], [depth(0, 0.28)]);
+          if (mPav) return mPav;
+        }
+        if (k2 < 0.82) {
+          const mSplit = plan('split-atap', +(h - 0.72).toFixed(2), [{ ring: side(0, 0.64), y1: h, roof: rnd(6) < 0.5 ? 'gable' : 'hip' }], [side(0.64, 1)]);
+          if (mSplit) return mSplit;
+        }
+      }
       return null;
     }
-    if (k2 < 0.26) return plan('undak', floor, [{ ring: side(0, 0.6), y1: h, roof: rnd(6) < 0.5 ? 'gable' : 'hip' }], [side(0.6, 1)], { garden: rnd(7) < 0.5 });
-    if (k2 < 0.44) return plan('kembar', floor, [{ ring: side(0, 0.56), y1: h, roof: 'gable' }, { ring: side(0.56, 1), y1: h - Math.min(1.5, (h - floor) * 0.4), roof: rnd(6) < 0.5 ? 'gable' : 'hip' }]);
-    if (k2 < 0.54) return plan('kotak', floor, [{ ring: side(0, 0.66), y1: h, roof: 'flat', col: HOUSE_TINTS[Math.floor(rnd(8) * 7)] }], [side(0.66, 1)], { garden: true });
+    if (h < floor + 1.8 || span < 5.2 || deep < 4.4) return null;
+    if (elite && A > 170) {
+      if (k2 < 0.42) return plan('vila', floor, [{ ring: side(0, 0.62), y1: h, roof: 'hip' }], [side(0.62, 1)], { garden: true, pool: A > 240 });
+      if (k2 < 0.68) return plan('sayap', floor, [{ ring: at(0.28, 0.72), y1: h, roof: 'hip' }, { ring: at(0, 0.28), y1: h - 1.3, roof: 'hip' }, { ring: at(0.72, 1), y1: h - 1.3, roof: 'hip' }]);
+      if (k2 < 0.90) {
+        const fb = depth(0, 0.36);
+        const mL = plan('sayap-L', floor, [
+          { ring: depth(0.36, 1), y1: h, roof: 'hip' },
+          { ring: sideOf(fb, 0, 0.56), y1: +(h - 0.55).toFixed(2), roof: 'gable' },
+        ], [sideOf(fb, 0.56, 1)], { garden: true });
+        if (mL) return mL;
+      }
+      return null;
+    }
+    if (k2 < 0.24) {
+      const fb = depth(0, 0.36);
+      const mL = plan('sayap-L', floor, [
+        { ring: depth(0.36, 1), y1: h, roof: rnd(6) < 0.5 ? 'hip' : 'gable' },
+        { ring: sideOf(fb, 0, 0.56), y1: +(h - Math.min(0.65, (h - floor) * 0.22)).toFixed(2), roof: 'gable' },
+      ], [sideOf(fb, 0.56, 1)], { garden: rnd(7) < 0.55 });
+      if (mL) return mL;
+    }
+    if (k2 < 0.46) {
+      const mFront = plan('teras-depan', floor, [{ ring: depth(0.30, 1), y1: h, roof: rnd(6) < 0.55 ? 'hip' : 'gable' }], [depth(0, 0.30)], { garden: rnd(7) < 0.55 });
+      if (mFront) return mFront;
+    }
+    if (k2 < 0.64) return plan('undak', floor, [{ ring: side(0, 0.62), y1: h, roof: rnd(6) < 0.5 ? 'gable' : 'hip' }], [side(0.62, 1)], { garden: rnd(7) < 0.5 });
+    if (k2 < 0.80) return plan('kembar', floor, [{ ring: side(0, 0.56), y1: h, roof: 'gable' }, { ring: side(0.56, 1), y1: h - Math.min(1.5, (h - floor) * 0.4), roof: rnd(6) < 0.5 ? 'gable' : 'hip' }]);
+    if (k2 < 0.92) return plan('kotak', floor, [{ ring: side(0, 0.66), y1: h, roof: 'flat', col: HOUSE_TINTS[Math.floor(rnd(8) * 7)] }], [side(0.66, 1)], { garden: true });
     return null;
   }
   if (h < 14) {
-    if (typ !== 'institusi' && typ !== 'komersial') return null;
+    if (typ !== 'institusi' && typ !== 'komersial' && typ !== 'apartemen') return null;
     if (long >= 18 && wide <= 24 && h >= floor + 2.2 && zone !== 'civic' && k < 0.4) return row('petak', Math.min(8, Math.round(long / 5.5)), SHOP_TINTS, 'flat', 2.2);
     if (rect > 0.93 && h < 9.5 && A > 450 && zone !== 'civic' && k < 0.62) return plan('gudang', h, [], [], { strips: strips(Math.max(2, Math.min(5, Math.round(long / 11)))) });
     if (h >= floor + 3 && span > 14 && k < 0.82) return plan('teras', floor, [{ ring: side(0, 0.6), y1: h, roof: 'flat' }], [side(0.6, 1)], { garden: true });
+    // Mid-size 2-4 story commercial/kos/apartemen blocks (65..260 m²): stepped terrace OR pitched limasan/pelana crown instead of uniform flat beige cubes!
+    if (h >= 6.5 && A >= 65 && span >= 8.0 && deep >= 5.2 && zone !== 'civic') {
+      const asp = long / Math.max(0.1, wide);
+      if (k < 0.38) {
+        const usePitch = rect >= 0.88 && asp <= 2.4 && k2 < 0.55;
+        return plan('teras-atas', floor, [{ ring: side(0, 0.66), y1: h, roof: usePitch ? 'hip' : 'flat', col: SHOP_TINTS[Math.floor(k2 * SHOP_TINTS.length)] }], [side(0.66, 1)], { garden: true });
+      }
+      if (k < 0.64 && rect >= 0.88 && asp <= 2.4) {
+        return plan('limasan-mid', floor, [{ ring, y1: h, roof: 'hip', col: SHOP_TINTS[Math.floor(k2 * SHOP_TINTS.length)] }]);
+      }
+    }
     return null;
   }
   if (!/^(kantor|komersial|apartemen|hotel|institusi)$/.test(typ) || A < 260 || span < 18 || h > 90) return null;

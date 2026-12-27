@@ -8,10 +8,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp } from './unified-agent-kernel.js';
+import { blockedHIParking } from './parked-cars.js';
 import { resetHazardSample } from './world-context.js';
 import {
   createAnimalLedger,
   buildQuadrupedGeometry,
+  buildChickenGeometry, ANIMAL_CHICKEN, ANIMAL_ST_SNIFF,
   createConsolidatedFaunaMaterial,
   ANIMAL_DOG,
   ANIMAL_ST_LEASH_WALK,
@@ -170,9 +172,11 @@ export function initAmbientCityLife(ctx, deps) {
       const ox = px + tz * side, oz = pz - tx * side;
       if (roadNear(ox, oz, -1, 0.25) || (inBld && inBld(ox, oz, 0.35))) continue;
       if ((_isThamrinSudirman && _isThamrinSudirman(ox, oz, e.r?.n)) || nearCrosswalk(ox, oz)) continue;
+      const yaw=Math.atan2(-tz, tx) + rr(-0.22, 0.22);
+      if (blockedHIParking(ctx,ox,oz,yaw,'motoOjol')) continue;
       OJOL_STANDS.push({
         x: ox, y: e.rd.y0 + 0.03, z: oz,
-        yaw: Math.atan2(-tz, tx) + rr(-0.22, 0.22),
+        yaw,
         col: new THREE.Color(pick(OJOL, [1, 1, 1])),
       });
       k++;
@@ -261,8 +265,9 @@ export function initAmbientCityLife(ctx, deps) {
   birdMesh.userData.dyn = true;
   scene.add(birdMesh);
 
-  const animalLedger = createAnimalLedger({ capacity: CFG.mobileLite ? DEFAULT_MOBILE_ANIMALS : DEFAULT_DESKTOP_ANIMALS });
-  animalLedger.seedCitywide(CITY_INTEL, citizenLedger, { obstacles: localCrowdNav.obstacles, inBld, roadNear });
+  const flockSize=ctx._zoningStats?.gardens?.birds??0;
+  const animalLedger = createAnimalLedger({ capacity: (CFG.mobileLite ? DEFAULT_MOBILE_ANIMALS : DEFAULT_DESKTOP_ANIMALS)+flockSize });
+  animalLedger.seedCitywide(CITY_INTEL, citizenLedger, { obstacles: localCrowdNav.obstacles, inBld, roadNear, lots:ctx._zonedLots,getGroundY:ctx.getGroundY,inPrivateGarden:ctx.terrain?.inPrivateGarden });
   ctx.animalLedger = animalLedger;
   if (worldStore) worldStore.animals = animalLedger;
   if (typeof window !== 'undefined') window.__animalAudit = () => animalLedger.getAudit();
@@ -283,6 +288,27 @@ export function initAmbientCityLife(ctx, deps) {
   animalMesh.count = 0;
   scene.add(animalMesh);
   ctx.animalMesh = animalMesh;
+  const flockScope=ctx.resources?.createScope?.('yard-chickens');
+  const flocks=Array.from({length:6},(_,breed)=>{
+    const geo=buildChickenGeometry(breed);
+    const attr=new THREE.InstancedBufferAttribute(new Float32Array(ANIMAL_VIS_CAP*4),4);
+    attr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aB',attr);
+    const mesh=new THREE.InstancedMesh(geo,birdMat,ANIMAL_VIS_CAP);
+    mesh.name='yard-'+geo.name;
+    mesh.userData.dyn=true;
+    mesh.frustumCulled=false;
+    mesh.castShadow=mesh.receiveShadow=true;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.count=0;
+    flockScope?.trackGeometry?.(geo);
+    scene.add(mesh);
+    return {mesh,attr};
+  });
+  if(typeof window!=='undefined') window.__yardAudit=()=>Array.from(animalLedger.yards,([i,y])=>({
+    id:i,owner:y.bed.owner,x:animalLedger.posX[i],z:animalLedger.posZ[i],yaw:y.bed.yaw,
+    state:animalLedger.state[i],alive:animalLedger.alive[i],breed:flocks[y.breed].mesh.geometry.name,visibleCount:flocks[y.breed].mesh.count
+  }));
 
   const LEASH_MAX = CFG.mobileLite ? 32 : 96;
   const leashGeo = new THREE.CylinderGeometry(0.012, 0.012, 1.0, 4, 1);
@@ -323,6 +349,9 @@ export function initAmbientCityLife(ctx, deps) {
   let _cfdBikeWriteReal = true;
   let _cfdBikeCfdOn = false;
   let _leashBindAcc = 0;
+  let animalTime = 0;
+  const animalStep = {peds:PEDS,obstacles:localCrowdNav.obstacles,inBld,roadNear,
+    getGroundY:ctx.getGroundY,activeRadius:480};
 
   function stepLivingCity(dt) {
     const writeReal = U.uCel.value <= 0.35;
@@ -489,7 +518,7 @@ export function initAmbientCityLife(ctx, deps) {
       const walkWindow = (hrA >= 5.5 && hrA <= 9.5) || (hrA >= 16.0 && hrA <= 19.5);
       if (walkWindow && (wCtx.rain || 0) < 0.20) {
         for (let ai = 0; ai < animalLedger.count && animalLedger.leashedCount < 12; ai++) {
-          if (animalLedger.species[ai] !== ANIMAL_DOG || animalLedger.leashOwnerSlot[ai] >= 0) continue;
+          if (animalLedger.species[ai] !== ANIMAL_DOG || animalLedger.ownerCid[ai]<0 || animalLedger.leashOwnerSlot[ai] >= 0) continue;
           const ax = animalLedger.posX[ai], az = animalLedger.posZ[ai];
           if (Math.hypot(ax - camX, az - camZ) > 380) continue;
           for (let pi = 0; pi < PEDS.length; pi++) {
@@ -505,32 +534,45 @@ export function initAmbientCityLife(ctx, deps) {
         }
       }
     }
-    animalLedger.step(dt, t, wCtx, {
-      peds: PEDS,
-      tripods: ctx.disaster?.alien?.units || null,
-      hazardField: ctx.disaster?.hazardField || null,
-      obstacles: localCrowdNav.obstacles,
-      inBld,
-      roadNear,
-      camX, camZ,
-      activeRadius: 480,
-    });
+    animalStep.camX=camX; animalStep.camZ=camZ;
+    animalStep.tripods=ctx.disaster?.alien?.units || null;
+    animalStep.hazardField=ctx.disaster?.hazardField || null;
+    animalTime+=dt;
+    while(animalTime>=.05){
+      animalTime-=.05;
+      animalLedger.step(.05,t-animalTime,wCtx,animalStep);
+    }
 
     const showAnimals = camZoom >= 0.72 && U.uCel.value <= 0.35;
-    let aVis = 0, lVis = 0;
+    let aVis = 0, lVis = 0, hVis=0;
+    for(const {mesh} of flocks) mesh.count=0;
     if (showAnimals) {
       const rad2 = 340 * 340;
-      for (let ai = 0; ai < animalLedger.count && aVis < ANIMAL_VIS_CAP; ai++) {
+      for (let ai = 0; ai < animalLedger.count; ai++) {
         if (!animalLedger.alive[ai]) continue;
         const ax = animalLedger.posX[ai], az = animalLedger.posZ[ai];
         const dx = ax - camX, dz = az - camZ;
         if (dx * dx + dz * dz > rad2) continue;
         const isDog = animalLedger.species[ai] === ANIMAL_DOG;
-        const scA = animalLedger.scale[ai] * (isDog ? 1.05 : 0.72);
+        const hen=animalLedger.species[ai]>=ANIMAL_CHICKEN;
+        if ((hen?hVis:aVis)>=ANIMAL_VIS_CAP) continue;
+        const scA = animalLedger.scale[ai] * (hen?1:isDog ? 1.05 : 0.72);
         _animQ.setFromAxisAngle(_animY, animalLedger.yaw[ai]);
-        _animP.set(ax, animalLedger.posY[ai] || 0.20, az);
+        _animP.set(ax, animalLedger.posY[ai], az);
         _animS.set(scA, scA, scA);
         _animM.compose(_animP, _animQ, _animS);
+        if(hen) {
+          const {breed}=animalLedger.yards.get(ai);
+          const {mesh,attr}=flocks[breed],henData=attr.array;
+          mesh.setMatrixAt(mesh.count,_animM);
+          const off=4*mesh.count++;
+          hVis++;
+          henData[off]=animalLedger.coatSeed[ai];
+          henData[off+1]=Math.min(1,animalLedger.speed[ai]*1.8);
+          henData[off+2]=animalLedger.state[ai]===ANIMAL_ST_SNIFF?5.4:-9;
+          henData[off+3]=4+breed;
+          continue;
+        }
         animalMesh.setMatrixAt(aVis, _animM);
         const o4 = aVis * 4;
         quadABArr[o4] = animalLedger.coatSeed[ai];
@@ -563,6 +605,10 @@ export function initAmbientCityLife(ctx, deps) {
           }
         }
       }
+    }
+    for(const {mesh,attr} of flocks){
+      mesh.visible=mesh.count>0;
+      if(mesh.count){_uploadRange(mesh.instanceMatrix,mesh.count);_uploadRange(attr,mesh.count);}
     }
     animalMesh.count = aVis;
     animalMesh.visible = aVis > 0;

@@ -1,3 +1,5 @@
+import { runRegionalSlices } from './regional-slices.js';
+import { collectLocalFootprints } from './regional-inputs.js';
 import * as THREE from 'three';
 import { PLINTH_EMBED_Y, safeRoofBox, tubeBetween } from '../arch/tectonic-kernel.js';
 import {
@@ -40,6 +42,10 @@ const UP = new THREE.Vector3(0, 1, 0);
  * (z17–z20) & Street View (2021–2026).
  */
 export function initSudirmanMidCorridor(ctx) {
+  return runRegionalSlices(ctx, emitSudirmanMidCorridor(ctx));
+}
+
+function* emitSudirmanMidCorridor(ctx) {
   const {
     LMK, LMK_DETAIL, LK, LMSKIP, REC, ROADS, addDet, addFeat,
     archGlassPBR, archSolidPBR, patch, rep, w1PO, orient, pts2,
@@ -282,6 +288,7 @@ export function initSudirmanMidCorridor(ctx) {
   /* 1) SUDIRMAN 7.8 (w1068757721 — 104 m, VERIFIED SV Aug 2024 & May 2025:
         Pixelated gradient facade transitioning from cream precast square grid (#E5DFD3)
         to charcoal frames (#3A3E42) & reflective blue-silver glass (#5C798E) + FamilyMart!) */
+  yield;
   addDet('w1068757721', ({ fid, cx, cz, ring }) => {
     const H = 104.0;
     const wf = wallFrame(ring, cx, cz);
@@ -341,6 +348,7 @@ export function initSudirmanMidCorridor(ctx) {
   });
 
   /* 3) KAV. 7–8 CONNECTING PARKING & LANDSCAPED DECK (w120827502 — clipped strictly x=-739..-712.5 for zero overlap!) */
+  yield;
   addDet('w120827502', ({ fid, ring }) => {
     const H = 15.0;
     const safeR = clipRangeX(ring, -739.0, -712.5);
@@ -410,6 +418,7 @@ export function initSudirmanMidCorridor(ctx) {
   });
 
   /* 7) MIDPLAZA ENTRANCE CANOPY (w655780519 — glass-and-bronze architectural porte-cochere) */
+  yield;
   addDet('w655780519', ({ fid, cx, cz, ring }) => {
     const wf = wallFrame(ring, cx, cz);
     const yC = 6.2;
@@ -429,6 +438,7 @@ export function initSudirmanMidCorridor(ctx) {
         Cream-white neoclassical European Baroque tower (#ECE4D5) with Corinthian pilasters,
         grand triangular pediment, circular rose window, tall arched windows, grey-green ribbed
         domed cupola crown (#7F928E), cobblestone arrival plaza & gold 3D DA VINCI monument!) */
+  yield;
   addDet('w494146330', ({ fid, cx, cz, ring }) => {
     const pMid = getPartRing('w1068757723') || safeInset(ring, 3.2) || scaleR(ring, 0.84);
     const pUp  = getPartRing('w1068757720') || safeInset(pMid, 2.2) || scaleR(pMid, 0.86);
@@ -500,6 +510,7 @@ export function initSudirmanMidCorridor(ctx) {
   });
 
   /* 9) WISMA TAMARA (w120827511 — 57 m, granite-and-bronze Sudirman office + BCA/CIMB Niaga branch) */
+  yield;
   addDet('w120827511', ({ fid, cx, cz, ring }) => {
     const H = 57.0;
     const wf = wallFrame(ring, cx, cz);
@@ -559,6 +570,7 @@ export function initSudirmanMidCorridor(ctx) {
   /* 12) PLAZA MAREIN (w120827513 — 83.2 m, VERIFIED SV Aug 2024 & May 2025:
          Cream stone & bronze-mullion square tower + iconic open white lattice pergola roof frame,
          red-paved driveway (#9B473D) & emerald-green PLAZA MAREIN monument sign!) */
+  yield;
   addDet('w120827513', ({ fid, cx, cz, ring }) => {
     const H = 83.2;
     const wf = wallFrame(ring, cx, cz);
@@ -635,6 +647,7 @@ export function initSudirmanMidCorridor(ctx) {
   });
 
   /* 14) CHASE PLAZA PODIUM & PARKING GARAGE (w494146331 — 28 m, 7F podium + 5-level parking + Bank BCA + curved corner LED!) */
+  yield;
   addDet('w494146331', ({ fid, cx, cz, ring }) => {
     const H = 28.0;
     const inner = safeInset(ring, 0.65) || scaleR(ring, 0.94);
@@ -698,6 +711,7 @@ export function initSudirmanMidCorridor(ctx) {
      ========================================================================= */
 
   /* 18) THE PEAK RESORT PODIUM (w511887636 — FIXED from 151 m wall to 14 m resort deck + pool + wrought-iron fence!) */
+  yield;
   addDet('w511887636', ({ fid, cx, cz, ring }) => {
     const H = 14.0;
     const wf = wallFrame(ring, cx, cz);
@@ -759,6 +773,7 @@ export function initSudirmanMidCorridor(ctx) {
   /* 23–24) GEREJA HKBP RESSORT SUDIRMAN (w511887632) & GEDUNG DR. I.L. NOMMENSEN (w511887634)
             VERIFIED SV Mar 2021: Batak steeply pitched maroon/terracotta saddle-gable roofs (#8B3A3A),
             warm cream stucco lower walls (#E8DEC8), steeple cross & brick-paver parking lot! */
+  yield;
   addDet('w511887632', ({ fid, cx, cz, ring }) => {
     const H = 8.6;
     const wf = wallFrame(ring, cx, cz);
@@ -814,6 +829,7 @@ export function initSudirmanMidCorridor(ctx) {
   addDet('w482155903', buildSetiabudiSchool(M.sdnGreen, M.tactileYel, 'SDN SETIABUDI 01', false));
 
   /* 27–28) KANTOR KECAMATAN SETIABUDI (w157344274) & KANTOR KELURAHAN SETIABUDI (w157344276) */
+  yield;
   addDet('w157344274', ({ fid, cx, cz, ring }) => {
     /* Verified SV: 4-story civic building, dark charcoal/navy vertical columns (#2B303A), white spandrels, green sunshades, DKI crest! */
     const H = 15.5;
@@ -875,6 +891,7 @@ export function initSudirmanMidCorridor(ctx) {
 
   /* 31) CITYLOFTS SUDIRMAN (w155097883 — 30.5..116.5 m rising cleanly above CityWalk Sudirman south wing!
          VERIFIED SV May 2025: stacked white cantilevered rectangular loft boxes (#EFEFEF) over dark glazing!) */
+  yield;
   addDet('w155097883', ({ fid, cx, cz, ring }) => {
     const y0 = 30.4, H = 116.5;
     const wf = wallFrame(ring, cx, cz);
@@ -963,6 +980,7 @@ export function initSudirmanMidCorridor(ctx) {
       }
     }
   };
+  yield;
   addDet('w494970790', buildSahidResidence(162.3, true));
   addDet('w655780523', buildSahidResidence(163.2, false));
 
@@ -1026,6 +1044,7 @@ export function initSudirmanMidCorridor(ctx) {
     }
   });
 
+  yield;
   addDet('w162657891', ({ fid, cx, cz, ring }) => {
     /* Masjid Jami' Sahid Nurul Iman (VERIFIED SV: cream stone portal #E8DFCE, tall pointed Islamic arch,
        teal-blue mashrabiya lattice #286C75, silver dome, metallic lettering & koi pond courtyard!) */
@@ -1085,6 +1104,7 @@ export function initSudirmanMidCorridor(ctx) {
     const eW = bestEdgeFacing(ring, -1, 0);
     if (eW) put3DText(LMK, L3D.gold, label, eW.mx + eW.nx * 0.36, H - 4.0, eW.mz + eW.nz * 0.36, eW.nx, eW.nz, 1.85, 0.28, fid, 0.14, 0.08);
   };
+  yield;
   addDet('w561043953', buildSudirmanParkTower('SUDIRMAN PARK A'));
   addDet('w561043954', buildSudirmanParkTower('SUDIRMAN PARK B'));
 
@@ -1137,6 +1157,7 @@ export function initSudirmanMidCorridor(ctx) {
   });
 
   /* 50) SMK NEGERI 38 JAKARTA (w334982997 — south of Shangri-La: cream-blue school wings + terracotta hip roof + upacara courtyard!) */
+  yield;
   addDet('w334982997', ({ fid, cx, cz, ring }) => {
     const H = 10.8;
     const wf = wallFrame(ring, cx, cz);
@@ -1206,6 +1227,7 @@ export function initSudirmanMidCorridor(ctx) {
         - Istana Sahid 2 red tennis courts (w455445347) + palm loop
      4) Multi-Layer Tropical Vegetation (Tree-Clearance & Road-Clearance Verified!)
      ========================================================================= */
+  yield;
   {
     const fidEnv = addFeat('m', { id: 'sudirman_mid_corridor_env', n: 'Promenade, Transit MRT/JPO & Lanskap Koridor Sudirman–Karet–Setiabudi', t: 'streetscape', h: 10 }, [-700, 2750], 14);
     const extraShrubs = typeof window !== 'undefined' ? (window.__EXTRA_SHRUBS ||= []) : [];
@@ -1213,14 +1235,10 @@ export function initSudirmanMidCorridor(ctx) {
     /* Pre-collect local building footprints for strict zero-clipping tree & prop validation */
     const localBlds = [];
     if (REC?.b && pts2) {
-      for (const b of REC.b) {
-        if (!b.r?.[0]) continue;
-        const rg = orient(b.r.map(pts2))[0];
-        let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
-        for (const [x, z] of rg) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
-        if (x1 < -1240 || x0 > -240 || z1 < 1980 || z0 > 3200) continue;
+      yield* collectLocalFootprints(ctx, -1240, 1980, -240, 3200, (b, ring, x0, x1, z0, z1) => {
+        const rg = orient([ring])[0];
         localBlds.push({ rg, x0: x0 - 2.0, x1: x1 + 2.0, z0: z0 - 2.0, z1: z1 + 2.0 });
-      }
+      });
     }
     const inPoly = (px, pz, rg) => {
       let c = false;
@@ -1261,6 +1279,7 @@ export function initSudirmanMidCorridor(ctx) {
       if (!isSudirman && !isMasMansyur) continue;
       const pMid = rd.pl.at(rd.pl.L * 0.5);
       if (pMid[1] < 2280 || pMid[1] > 3160 || pMid[0] < -1220 || pMid[0] > -260) continue;
+      yield;
       const hw = (r.w || 10) * 0.5;
 
       if (isSudirman) {
@@ -1312,6 +1331,7 @@ export function initSudirmanMidCorridor(ctx) {
 
     /* C) VERIFIED FOREST-GREEN STEEL WARREN-TRUSS JPO SUDIRMAN (Menara Astra <-> Indofood Tower, SV May 2025!)
           Spans cleanly at yDeck = 6.2 m across Jl. Sudirman with side ASTRA corporate banners & road-clear piers! */
+    yield;
     {
       const pW = [-636.0, 2634.0], pE = [-586.0, 2656.0];
       const dx = pE[0] - pW[0], dz = pE[1] - pW[1], span = Math.hypot(dx, dz);
@@ -1374,6 +1394,7 @@ export function initSudirmanMidCorridor(ctx) {
     }
 
     /* E) SUDIRMAN PARK RESORT LAGOON POOL (w655011386 at [-1064, 2444]) & ISTANA SAHID 2 RED TENNIS COURTS (w455445347 at [-966, 2903]) */
+    yield;
     {
       const spFr = frame(-1062.0, 2444.0, 0.08);
       const spPoly = [[-13, -6], [-5, -9], [5, -8], [13, -4], [14, 5], [6, 9], [-6, 8], [-13, 4]].map(([u, v]) => spFr.P(u, v));
@@ -1457,6 +1478,7 @@ export function initSudirmanMidCorridor(ctx) {
     /* F1) AUTO-POPULATE ALL REAL OSM SURFACE PARKING LOTS (`t === 'pa'`) IN CORRIDOR */
     const areaList = REC?.a || [];
     let landbankPoly = null;
+    yield;
     for (const a of areaList) {
       if (!a.r?.[0]) continue;
       const rg = orient(a.r.map(pts2))[0];
@@ -1534,6 +1556,7 @@ export function initSudirmanMidCorridor(ctx) {
       }
 
       /* F2) DETAIL ALL 5 REAL OSM SPORTS PITCHES (`t === 'pi'`) CAUGHT BARE IN SCREENSHOTS! */
+      yield;
       if (a.t === 'pi' && a.id !== 'w455445347') {
         const cxP = (x0 + x1) * 0.5, czP = (z0 + z1) * 0.5;
         const wfP = wallFrame(rg, cxP, czP);
@@ -1544,6 +1567,7 @@ export function initSudirmanMidCorridor(ctx) {
         /* Grounded apron & painted court/turf surface */
         LMK.put(M.graniteLt, box(fr, 0, 0, PLINTH_EMBED_Y, L, 0.28, W), fidEnv);
         LMK.put(isSoccer ? M.courtGreen : M.courtBlue, box(fr, 0, 0, 0.13, cL, 0.05, cW), fidEnv);
+        yield;
         if (isSoccer) {
           /* Alternating mowed turf bands + crisp white soccer field markings + goals + corner floodlights + dugout! */
           const nBands = Math.max(4, Math.floor(cL / 5.5));
@@ -1596,6 +1620,7 @@ export function initSudirmanMidCorridor(ctx) {
           LMK.put(M.pureWhite,  box(fr, 0.65, -cW * 0.48, 8.23, 1.3, 0.42, 0.06), fidEnv);
         }
         /* Perimeter mesh safety fence + benches around every pitch */
+        yield;
         for (const sd of [-1, 1]) {
           LMK.put(M.meshFence, box(fr, 0, sd * (W * 0.48), 0.15, L * 0.96, 3.2, 0.08), fidEnv);
           LMK.put(M.meshFence, box(fr, sd * (L * 0.48), 0, 0.15, 0.08, 3.2, W * 0.96), fidEnv);
@@ -1661,6 +1686,7 @@ export function initSudirmanMidCorridor(ctx) {
       /* Menara Da Vinci Cobblestone Arrival Fountain + European Wrought-Iron Perimeter Fence */
       if (safeGroundSpot(-778, 2934, 0.8, 0.8)) {
         LMK.put(M.davCream,  cyl(-778, 2934, PLINTH_EMBED_Y, 0.65, 4.2, 4.5, 16), fidEnv);
+        yield;
         LMK.put(M.poolTile,  cyl(-778, 2934, 0.35, 0.24, 3.6, 3.6, 16), fidEnv);
         LMK.put(M.davCream,  cyl(-778, 2934, 0.55, 1.85, 0.55, 0.95, 12), fidEnv);
         LMK.put(M.davGold,   cyl(-778, 2934, 2.38, 0.42, 0.18, 0.45, 10), fidEnv);
@@ -1731,6 +1757,7 @@ export function initSudirmanMidCorridor(ctx) {
         /* Two Sudirman & Shangri-La south buffer lawns */
         [-808, 2398, 0.28, 20, 9, true],    [-764, 2468, 0.28, 16, 7, false],
       ];
+      yield;
       for (const [gx, gz, gyaw, gL, gW, withBench] of greenPatches) {
         if (!safeGroundSpot(gx, gz, 1.5, 2.0) || inOccupied(gx, gz, 1.0)) continue;
         props.putMultiLayerGreenPatch(gx, gz, gyaw, gL, gW, { withBollards: true, withBench, fid: fidEnv });
@@ -1807,7 +1834,9 @@ export function initSudirmanMidCorridor(ctx) {
     /* Deterministic jittered ecological canopy sweep across EVERY remaining bare open pocket in the corridor! */
     const compactSp = ['ketapang_tier', 'palem', 'tabebuya', 'tabebuya_yel', 'glodokan'];
     const parkSp = ['angsana', 'ketapang_tier', 'palem', 'tabebuya', 'tabebuya_yel', 'flamboyan'];
+    yield;
     for (let gx = -1205; gx <= -268; gx += 15.0) {
+      yield;
       for (let gz = 2075; gz <= 3165; gz += 15.0) {
         const tx = gx + (hj(gx * 0.63, gz * 0.91) - 0.5) * 9.0;
         const tz = gz + (hj(gz * 0.77, gx * 0.53) - 0.5) * 9.0;

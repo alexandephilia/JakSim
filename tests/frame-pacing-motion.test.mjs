@@ -92,8 +92,8 @@ test('frame-loop.js enforces single-rAF guard, clean _dispMs, immediate JIT.proj
   assert.match(fl, /_focusBandCur \+= \(bandGoal - _focusBandCur\) \* bandAlpha/);
   assert.doesNotMatch(fl, /fxW = MOUSE\.gx;/);
   // Every swap uses a bounded staging draw before shadow and colour passes.
-  assert.match(fl, /architectureLOD\?\.commit\(inCelPre,_inLod2Overview,.*uploadArchitecture\)/);
-  assert.match(fl, /sm\.geometry\.setDrawRange\(0, 3\)/);
+  assert.match(fl, /architectureLOD\?\.commit\(inCelPre,_inLod2Overview,.*uploadArchitecture,\s*_loaderOccluded \? 6 : \(_camMovingNow \? 3 : 2\)\)/);
+  assert.match(fl, /const uploadArchitecture = createArchitectureUpload\(ctx, renderer, ortho\)/);
 });
 
 test('pipeline.js stabilizes Bokeh prefilter, smooth fgBypass, cloud lobeTex decoupling, continuous SSCS, 1:1 cirrus camera lockstep, and zero mid-pan desktop RT reallocs', () => {
@@ -134,6 +134,7 @@ test('shadows-wind-aq.js and streamers eliminate 6Hz CITYSH rebakes, off-frustum
   assert.match(sf, /if \(ppmNow < 0\.72 \* tierMul\)/);
   assert.match(sf, /i < 2 && residentBytes > targetBytes/);
 
-  assert.match(main, /if \(camMoving\) return loaderPipeline\.yieldTask\(\{ interactive: true, preferRaf: true \}\)/);
+  assert.match(main, /const yieldFrame = .*loaderPipeline\.yieldTask\(\{ interactive: true, preferRaf: true \}\)/);
+  assert.match(main, /const yieldSlice = async [^]*?await yieldFrame\(\);\s*if \(!document\.hidden\) await yieldBoot\(\);/);
   assert.match(osm, /evictedNow < 2/);
 });

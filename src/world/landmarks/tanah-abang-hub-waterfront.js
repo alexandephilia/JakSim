@@ -1371,10 +1371,8 @@ export function initTanahAbangHubWaterfront(ctx) {
           LMK.put(matCharc,    cyl(bx, bz, y0 + 1.00, 0.07, 0.11, 0.09, 8), -1);
         };
         const putTreePit = (tx, tz, sp, sc = 0.84, y0 = 0.22) => {
-          const fTp = frame(tx, tz, 0);
-          LMK.put(matAndesite, box(fTp, 0, 0, y0, 2.35, 0.20, 2.35), -1);
-          LMK.put(matConcCap,  box(fTp, 0, 0, y0 + 0.20, 2.48, 0.07, 2.48), -1);
-          LMK.put(matTurfBkb,  box(fTp, 0, 0, y0 + 0.22, 1.88, 0.06, 1.88), -1);
+          LMK.put(matAndesite, cyl(tx, tz, y0 - 0.02, 0.09, 1.06, 1.12, 12), -1);
+          LMK.put(matCharc,    cyl(tx, tz, y0 + 0.01, 0.07, 0.92, 0.94, 12), -1);
           EXTRA_TREES.push([tx, tz, sp, sc, 0.85, 3]);
           _nTreesAdded++;
         };

@@ -25,6 +25,25 @@ import { computeSteerCommand } from '../src/sim/pedestrian/locomotion/steering-a
 const WORLD_DATA = JSON.parse(zlib.gunzipSync(fs.readFileSync('public/compiled/world.json.gz')));
 const SIM_SEMANTICS_JSON = JSON.parse(fs.readFileSync('public/compiled/sim-semantics.json', 'utf8'));
 
+test('semantic hydration waits for the manifest and requests only the resolved asset', async t => {
+  const runtime = createSimSemanticsRuntime();
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    requests.push(url);
+    return { ok: true, json: async () => SIM_SEMANTICS_JSON };
+  });
+  const { promise, resolve } = Promise.withResolvers();
+  const loaded = runtime.loadAsync({ assetManager: {
+    manifestPromise: promise,
+    resolveUrl: path => `/assets/${path.replace('.json', '.rev.json')}`,
+  } });
+  await Promise.resolve();
+  assert.deepEqual(requests, []);
+  resolve();
+  assert.equal(await loaded, true);
+  assert.deepEqual(requests, ['/assets/compiled/sim-semantics.rev.json']);
+});
+
 test('1. Unified Barrier & Compound Gate Graph blocks cross-fence Gambir arcs and binds all 7 real Gambir gates', () => {
   const q = WORLD_DATA[0].q;
   const barRec = WORLD_DATA.find((r) => r.k === 'bar');

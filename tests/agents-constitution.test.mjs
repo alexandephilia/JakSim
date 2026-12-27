@@ -9,7 +9,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const MAX_AGENTS_BYTES = 16384; // Keep well below ~24 KB harness truncation ceilings.
 
-test('AGENTS.md stays within 16 KB truncation budget and carries core simulation constitution', () => {
+test('AGENTS.md stays within 16 KB truncation budget and carries core sandbox world constitution', () => {
   const buf = fs.readFileSync(path.join(ROOT, 'AGENTS.md'));
   assert.ok(
     buf.byteLength <= MAX_AGENTS_BYTES,
@@ -21,27 +21,48 @@ test('AGENTS.md stays within 16 KB truncation budget and carries core simulation
   assert.match(src, /one authoritative world state/i);
   assert.match(src, /Sandbox Destruction Doctrine/);
   assert.match(src, /Zero Decorative Movement/);
-  assert.match(src, /npm test && npm run audit:perf && npm run audit:geo && npm run build/);
+  assert.match(src, /Sandbox World is the only world model/);
+  assert.match(src, /Cinematic Miniature is presentation language only/);
+  assert.match(src, /npm test && npm run audit:perf && npm run audit:geo && npm run audit:world && npm run build/);
   assert.doesNotMatch(src, /\bcomplimentary\b/i, 'use complementary, not complimentary');
+  for (const rule of [
+    'Four-layer geography, fail closed',
+    'Topology-first roads',
+    'Building QC',
+    'Height provenance',
+    'Object provenance',
+    'Deterministic seeds',
+    'Simulation LOD',
+    'Fixed-step time scaling',
+    'Persistent destruction',
+    'Event-driven emergence',
+    'Verified-vs-target status',
+  ]) {
+    assert.ok(src.includes(rule), `AGENTS.md missing hard rule: ${rule}`);
+  }
 });
 
-test('CLAUDE.md points to @AGENTS.md and all routed docs/scripts/modules exist', () => {
-  const claude = read('CLAUDE.md');
-  assert.match(claude, /@AGENTS\.md/);
+test('CLAUDE.md stays retired and all routed contract docs/scripts exist', () => {
+  assert.equal(fs.existsSync(path.join(ROOT, 'CLAUDE.md')), false, 'CLAUDE.md stays deleted; AGENTS.md is the single constitution');
 
   const requiredFiles = [
+    'docs/jaksim-contract.md',
+    'docs/world-reconstruction.md',
     'docs/simulation-architecture.md',
     'docs/world-reactivity-architecture.md',
     'docs/reconstruction-playbook.md',
     'docs/site-reconstruction.md',
     'docs/disaster-contract.md',
     'docs/research/_TEMPLATE.md',
+    'scripts/audit-world-reconstruction.mjs',
   ];
   const agents = read('AGENTS.md');
   for (const rel of requiredFiles) {
     assert.ok(agents.includes(rel), `AGENTS.md router must reference ${rel}`);
-    assert.ok(fs.existsSync(path.join(ROOT, rel)), `routed doc missing: ${rel}`);
+    assert.ok(fs.existsSync(path.join(ROOT, rel)), `routed doc/script missing: ${rel}`);
   }
+  assert.match(agents, /npm run audit:world/);
+  assert.match(agents, /npm run audit:world:release/);
 
   // Verify every explicit scripts/*.mjs reference in AGENTS.md exists on disk.
   for (const m of agents.matchAll(/`(scripts\/[a-z0-9._/-]+\.mjs)`/gi)) {
@@ -52,6 +73,75 @@ test('CLAUDE.md points to @AGENTS.md and all routed docs/scripts/modules exist',
     if (m[1].includes('<')) continue;
     assert.ok(fs.existsSync(path.join(ROOT, m[1])), `AGENTS.md references missing doc: ${m[1]}`);
   }
+});
+
+test('contract docs and README retire the diorama world-model term', () => {
+  const files = [
+    'AGENTS.md',
+    'README.md',
+    'docs/jaksim-contract.md',
+    'docs/world-reconstruction.md',
+    'docs/cinematic-miniature.md',
+    'docs/simulation-architecture.md',
+    'docs/world-reactivity-architecture.md',
+    'docs/disaster-contract.md',
+  ];
+  for (const rel of files) {
+    assert.ok(fs.existsSync(path.join(ROOT, rel)), `contract doc missing: ${rel}`);
+    assert.doesNotMatch(read(rel), /diorama/i, `${rel} still uses retired world-model terminology`);
+  }
+  const contract = read('docs/jaksim-contract.md');
+  assert.match(contract, /Sandbox World/);
+  assert.match(contract, /Cinematic Miniature/);
+  for (const phrase of ['One street, one clock', 'Simulation LOD (hard rule)', 'Persistent destruction', 'Emergent urban behaviour', 'Contract gates']) {
+    assert.ok(contract.includes(phrase), `jaksim-contract.md missing section: ${phrase}`);
+  }
+});
+
+test('docs/world-reconstruction.md defines layers, admission, height provenance and honest baseline', () => {
+  const wr = read('docs/world-reconstruction.md');
+  for (const phrase of [
+    'Four-layer authority (fail closed)',
+    'Candidate snapshot schemas',
+    'Building classification and admission',
+    'Height provenance',
+    'Road topology first',
+    'Mechanical gates',
+    'Release status',
+  ]) {
+    assert.ok(wr.includes(phrase), `world-reconstruction.md missing section: ${phrase}`);
+  }
+  for (const status of ['Verified', 'Corroborated', 'Inferred', 'Delegated', 'Uncertain', 'Conflicting', 'Invalid', 'Duplicate']) {
+    assert.ok(wr.includes(`\`${status}\``), `world-reconstruction.md missing status: ${status}`);
+  }
+  for (const reason of [
+    'owned-site', 'name-or-source', 'geometry', 'held', 'roof-child',
+    'podium-tower', 'curated_cleanup_clash', 'road_centroid_overlap',
+    'road_area_overlap', 'verified_landmark_overlap', 'invalid-ring',
+    'small-footprint', 'overlapping-footprint',
+  ]) {
+    assert.ok(wr.includes(`\`${reason}\``), `world-reconstruction.md missing classification reason: ${reason}`);
+  }
+  for (const phrase of ['Approved', 'Needs review', 'Rejected']) {
+    assert.ok(wr.includes(phrase), `world-reconstruction.md missing admission label: ${phrase}`);
+  }
+  for (const source of [
+    'exact_osm_height', 'verified_overture_height', 'inferred_osm_levels',
+    'heuristic_type_area_estimate', 'missing_procedural_estimate',
+    'legacy_compact_height_unprovenanced', 'curated_bespoke_override',
+  ]) {
+    assert.ok(wr.includes(source), `world-reconstruction.md missing height provenance source: ${source}`);
+  }
+  assert.match(wr, /live atlas remains authoritative/i);
+  assert.match(wr, /audit:world:release.*red|red.*live atlas/i);
+});
+
+test('package.json wires world reconstruction audit gates and check chain', () => {
+  const pkg = JSON.parse(read('package.json'));
+  assert.equal(pkg.scripts['audit:world'], 'node scripts/audit-world-reconstruction.mjs');
+  assert.equal(pkg.scripts['audit:world:release'], 'node scripts/audit-world-reconstruction.mjs --release --variant all');
+  assert.match(pkg.scripts.check, /npm run audit:world/);
+  assert.match(pkg.scripts.check, /npm test && npm run audit:perf && npm run audit:geo && npm run audit:world && npm run build/);
 });
 
 test('docs/simulation-architecture.md defines 6-field activity contract, 12 affordances, and target-spec honesty label', () => {
@@ -108,7 +198,7 @@ test('docs/world-reactivity-architecture.md covers unified reactivity, 6 respond
 });
 
 test('repo root contains no stray markdown files outside tool-required allowlist', () => {
-  const allowed = new Set(['AGENTS.md', 'README.md', 'CLAUDE.md', 'HANDOFF.md']);
+  const allowed = new Set(['AGENTS.md', 'README.md', 'HANDOFF.md']);
   const stray = fs.readdirSync(ROOT).filter((f) => f.endsWith('.md') && !allowed.has(f));
   assert.deepEqual(stray, [], `Move extra markdown files into docs/: ${stray.join(', ')}`);
 });

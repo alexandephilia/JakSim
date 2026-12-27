@@ -81,14 +81,14 @@ test('numeric CITY_SCHED.dayMode (1=Jumat, 2=CFD) maps to evaluateWorldContext s
   assert.ok(wCfd.cfdK > 0.5, `expected Sunday cfdK > 0.5, got ${wCfd.cfdK}`);
 });
 
-test('flushStage1Trees preserves _treeArr & instanceMatrix when !isFinal and disposes replaced InstancedMesh', () => {
+test('flushStage1Trees preserves live matrices until final and disposes replaced InstancedMesh', () => {
   const twb = read('src/world/vegetation/trees-wind-bakes.js');
   const rIdx = twb.indexOf('const removeAndDispose =');
   const rEnd = twb.indexOf('farSpMeshes.set(sp, parts);', rIdx);
   const seg = twb.slice(rIdx, rEnd);
   assert.match(seg, /im\.dispose\?\.\(\)/, 'removeAndDispose must call im.dispose() to free instanceMatrix VBO');
-  assert.match(seg, /buildTreeBuffers\(arr,\s*isFinal\)/, 'TREE_FAR_CITY rebuild must pass isFinal, not hardcoded true');
-  assert.match(seg, /isFinal\s*\?\s*null\s*:\s*arr/, 'TREE_FAR_CITY rebuild must preserve srcArr when !isFinal');
+  assert.match(seg, /buildTreeBuffers\(arr,\s*isFinal[,)]/, 'TREE_FAR_CITY rebuild must pass isFinal, not hardcoded true');
+  assert.match(seg, /_allTreeInstAttrs\.delete\(im\.instanceMatrix\)/, 'do not retain obsolete matrices until the last region');
 });
 
 test('PlaceStreamer marks _cpuDropBound for coldStore and disposes brand InstancedMesh VBOs', () => {

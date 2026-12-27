@@ -103,12 +103,15 @@ void main() {
         axis * (position.y * width + (position.y - 1.0) * speed * 0.031);
     }
   } else if (kind == 3) {
-    float flicker = 0.88 + 0.12 * sin(clock * 8.0 + effect.w * 37.0);
-    r *= sqrt(effect.y) * flicker;
-    vec3 rise = mat3(viewMatrix) * vec3(motion.x * 0.053, 1.37, motion.z * 0.053);
-    vec2 axis = length(rise.xy) > 0.001 ? normalize(rise.xy) : vec2(0.0, 1.0);
-    eye.xyz += rise * r * 0.7;
-    eye.xy += r * (vec2(axis.y, -axis.x) * position.x + axis * position.y * (0.85 + length(rise.xy) * 0.74));
+    vRad=max(.02,r*sqrt(effect.y));
+    vFacing=max(.1,motion.y);
+    vNormal=vec3(motion.x,0.,motion.z)*(.058*vFacing);
+    vec3 mid=.5*(vNormal+vec3(0.,vFacing,0.));
+    vec3 right=vec3(viewMatrix[0].x,viewMatrix[1].x,viewMatrix[2].x);
+    vec3 up=vec3(viewMatrix[0].y,viewMatrix[1].y,viewMatrix[2].y);
+    vec2 span=abs((mat3(viewMatrix)*mid).xy)+vec2(vRad*1.12);
+    vPos=mid+right*position.x*span.x+up*position.y*span.y;
+    eye.xyz+=mat3(viewMatrix)*vPos;
   } else {
     if (kind == 11 || kind == 12 || kind == 14 || kind == 16) vPos = motion.xyz;
     else if (kind == 0) vRad = r * (0.86 + 2.25 * sqrt(effect.z));
@@ -347,16 +350,31 @@ vec4 cloud(vec2 uv, float chord, int kind) {
   return vec4(colour * alpha, alpha);
 }
 
-vec4 flame(vec2 uv) {
-  vec3 p = vec3(uv * vec2(2.4, 1.61), vFx.w * 22.0);
-  p.y -= clock * 4.6;
-  float n = field(p) * 0.65 + field(p * 2.37) * 0.35;
-  float y = uv.y + 0.23;
-  float width = 1.0 - 0.36 * y;
-  float fuel = 0.85 + (n - 0.5) * 1.18 - abs(uv.x + 0.1 * sin(p.y * 3.1) * y) / width - y * y * 0.61;
-  float a = smoothstep(0.04, 0.53, fuel) * (1.0 - smoothstep(0.4, 1.0, dot(uv,uv))) * vFx.y;
-  vec3 c = vec3(3.8, 0.29, 0.017) + vec3(3.2, 2.4, 0.65) * smoothstep(0.34, 1.02, fuel);
-  return vec4(a * c, a * 0.73);
+vec4 flame() {
+  // Intersect the camera ray with the sheared fuel volume in local space.
+  vec3 ray=isOrthographic ? -vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z)
+    : normalize(vCentre+vPos-cameraPosition);
+  vec3 scale=vec3(vRad,vFacing,vRad);
+  vec3 o=(vPos-vNormal*(vPos.y/vFacing))/scale;
+  vec3 d=normalize((ray-vNormal*(ray.y/vFacing))/scale);
+  vec3 inv=1./mix(d,vec3(1e-5),lessThan(abs(d),vec3(1e-5)));
+  vec3 a=(vec3(-1.,0.,-1.)-o)*inv,b=(vec3(1.)-o)*inv;
+  vec3 lo=min(a,b),hi=max(a,b);
+  float nearT=max(lo.x,max(lo.y,lo.z)),farT=min(hi.x,min(hi.y,hi.z));
+  if(farT<=nearT)discard;
+  float ds=(farT-nearT)/8.,T=1.;
+  vec3 light=vec3(0.);
+  for(int j=0;j<8;j++){
+    vec3 p=o+d*(nearT+(float(j)+.5)*ds);
+    vec3 q=p*vec3(3.7,2.6,3.7)+vec3(vFx.w*31.,-clock*4.3,vFx.w*17.);
+    float n=.67*field(q)+.33*field(q*2.43);
+    float fuel=.81-length(p.xz)-.84*p.y+(n-.5)*(1.25+p.y);
+    float alpha=1.-exp(-ds*4.8*smoothstep(-.14,.37,fuel)*(1.-smoothstep(.74,1.,p.y)));
+    vec3 hot=mix(vec3(2.9,.19,.01),vec3(6.4,3.3,.87),smoothstep(.05,.65,fuel));
+    light+=T*alpha*hot;
+    T*=1.-alpha;
+  }
+  return vec4(light,(1.-T)*.86)*vFx.y;
 }
 
 void main() {
@@ -394,13 +412,13 @@ void main() {
     vec3 base = mix(vec3(.44,.35,.26), vec3(.53,.72,.85), vFx.w);
     vec3 light = skyCol + sunCol * (.24 + .68 * wisps) + .08;
     gl_FragColor = vec4(base * light * a, a * .85);
-  } else if (radial <= 0.0) discard;
+  } else if (kind == 3) gl_FragColor = flame();
+  else if (radial <= 0.0) discard;
   else if (kind == 9) {
     float falloff = radial * radial / (1. + 22. * (1. - radial));
     vec3 glow = mix(vec3(2.6,.69,.11), vec3(3.1,2.28,1.47), vFx.z);
     gl_FragColor = vec4(glow * vFx.y * falloff, 0.);
   }
-  else if (kind == 3) gl_FragColor = flame(coord);
   else if (kind == 4 || kind == 5) {
     float a = radial * radial * (1.0 - vFx.z) * vFx.y;
     gl_FragColor = kind == 5 ? vec4(vec3(0.58, 0.86, 1.14) * a, a * 0.8)

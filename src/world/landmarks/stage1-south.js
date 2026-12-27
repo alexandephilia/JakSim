@@ -27,10 +27,7 @@ export function getSouthLandmarkTasks(ctx) {
   ctx.CUSTOM_STERILE_RECTS ||= [];
   ctx.CUSTOM_NO_TREE_RECTS ||= [];
   return [
-    ['senayanGbkDpr', () => initSenayanGbkDpr({
-      ...ctx,
-      addDet: (id, fn) => (OVERRIDDEN_GBK_VENUE_IDS.has(id) ? undefined : ctx.addDet(id, fn)),
-    })],
+    ['senayanGbkDpr', () => initSenayanGbkDpr(ctx, OVERRIDDEN_GBK_VENUE_IDS)],
     ['gbkVenuesDetail', () => initGbkVenuesDetail(ctx)],
     ['senayanCityZone', () => initSenayanCityZone(ctx)],
     ['senayanPrecinctDetail', () => initSenayanPrecinctDetail(ctx)],

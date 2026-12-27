@@ -38,7 +38,8 @@ test('identical seeded contacts independent of frame cadence; different envelope
     assert.notDeepEqual(hits, fly(size, 2, 83));
     assert.ok(hits.some(h => h.secondary && Math.hypot(h.x, h.z) > 10));
     const e = hits.find(h => !h.secondary);
-    assert.ok(e.crater > last && e.reach < 600);
+    assert.ok(e.crater > last);
+    assert.equal(e.reach, { kecil:180, besar:450, raksasa:950 }[size]);
     last = e.crater;
   }
 });

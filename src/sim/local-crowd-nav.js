@@ -1606,7 +1606,148 @@ export class ObstacleWorldIndex {
     return added;
   }
 
-  /** Evict all static circles & capsules associated with a streamed cell `tag > 0` with amortized compaction. */
+  /**
+   * Exact O(1) continuous circle + capsule collision check against ALL static obstacles
+   * (poles, signs, nameplates, lamps, APILL posts, tree trunks, cabinets, trafos, fences, walls).
+   * Zero allocations; writes outward normal `(nx, nz)` and penetration depth `pen` into `out`.
+   */
+  queryStaticObstacle(x, z, y = 0.24, pedR = 0.24, out = {}) {
+    out.hit = false; out.nx = 0; out.nz = 0; out.pen = 0; out.kind = 0; out.r = 0;
+    const gx = Math.floor(x * this.invCell);
+    const gz = Math.floor(z * this.invCell);
+    const cX = this.circX, cZ = this.circZ, cR = this.circR;
+    const cY0 = this.circYMin, cY1 = this.circYMax, cK = this.circKind;
+    const cHead = this._circHead, cNext = this._circNext, mask = this.tableMask;
+    let bestPen = 0;
+
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oz = -1; oz <= 1; oz++) {
+        let id = cHead[hash2i(gx + ox, gz + oz, mask)];
+        while (id !== -1) {
+          const r = cR[id];
+          if (r > 0 && y >= cY0[id] && y <= cY1[id]) {
+            const dx = x - cX[id], dz = z - cZ[id];
+            const minD = r + pedR;
+            const d2 = dx * dx + dz * dz;
+            if (d2 < minD * minD) {
+              const d = Math.sqrt(d2);
+              const pen = minD - d;
+              if (pen > bestPen) {
+                bestPen = pen;
+                out.hit = true;
+                out.nx = d > 1e-4 ? dx / d : 1;
+                out.nz = d > 1e-4 ? dz / d : 0;
+                out.pen = pen;
+                out.kind = cK[id];
+                out.r = r;
+              }
+            }
+          }
+          id = cNext[id];
+        }
+        const caps = this._capGrid.get(this._gridKey(gx + ox, gz + oz));
+        if (caps) {
+          for (let i = 0; i < caps.length; i++) {
+            const cid = caps[i];
+            const r = this.capR[cid];
+            if (!(r > 0) || y < this.capYMin[cid] || y > this.capYMax[cid]) continue;
+            const ax = this.capAx[cid], az = this.capAz[cid];
+            const ex = this.capBx[cid] - ax, ez = this.capBz[cid] - az;
+            const l2 = ex * ex + ez * ez;
+            let u = l2 > 1e-8 ? ((x - ax) * ex + (z - az) * ez) / l2 : 0;
+            if (u < 0) u = 0; else if (u > 1) u = 1;
+            const dx = x - (ax + ex * u), dz = z - (az + ez * u);
+            const minD = r + pedR;
+            const d2 = dx * dx + dz * dz;
+            if (d2 < minD * minD) {
+              const d = Math.sqrt(d2);
+              const pen = minD - d;
+              if (pen > bestPen) {
+                bestPen = pen;
+                out.hit = true;
+                out.nx = d > 1e-4 ? dx / d : 1;
+                out.nz = d > 1e-4 ? dz / d : 0;
+                out.pen = pen;
+                out.kind = this.capKind[cid];
+                out.r = r;
+              }
+            }
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Zero-GC predictive tangential avoidance around poles, signs, nameplates, lamps, trees & fences
+   * within `lookAheadM` ahead of `(x, z)` along `(dirX, dirZ)`.
+   */
+  computeStaticAvoidance(x, z, y, dirX, dirZ, lookAheadM = 2.0, pedR = 0.26, out = {}) {
+    out.active = false; out.steerX = 0; out.steerZ = 0; out.minDist = Infinity; out.side = 0;
+    const gx = Math.floor(x * this.invCell);
+    const gz = Math.floor(z * this.invCell);
+    const leftX = dirZ, leftZ = -dirX;
+    const cX = this.circX, cZ = this.circZ, cR = this.circR;
+    const cY0 = this.circYMin, cY1 = this.circYMax;
+    const cHead = this._circHead, cNext = this._circNext, mask = this.tableMask;
+    let sumX = 0, sumZ = 0, minD = Infinity, bestSide = 0;
+
+    const _accum = (ox, oz, obsR) => {
+      const rx = ox - x, rz = oz - z;
+      const fwd = rx * dirX + rz * dirZ;
+      if (fwd < -obsR * 0.5 || fwd > lookAheadM + obsR) return;
+      const lat = rx * leftX + rz * leftZ;
+      const clearNeed = obsR + pedR + 0.18;
+      const absLat = Math.abs(lat);
+      if (absLat >= clearNeed) return;
+      const urgency = clamp(1 - Math.max(0, fwd) / (lookAheadM + 0.25), 0.15, 1.0);
+      const latNeed = clamp((clearNeed - absLat) / Math.max(0.25, clearNeed), 0.15, 1.0);
+      // Push laterally AWAY from the obstacle's side (if obstacle is on our left `lat >= 0`, step right `-1`)
+      const pushSide = lat >= 0 ? -1 : 1;
+      const w = urgency * latNeed * 1.15;
+      sumX += leftX * pushSide * w;
+      sumZ += leftZ * pushSide * w;
+      if (fwd < minD) { minD = fwd; bestSide = pushSide; }
+    };
+
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oz = -1; oz <= 1; oz++) {
+        let id = cHead[hash2i(gx + ox, gz + oz, mask)];
+        while (id !== -1) {
+          const r = cR[id];
+          if (r > 0 && y >= cY0[id] && y <= cY1[id]) _accum(cX[id], cZ[id], r);
+          id = cNext[id];
+        }
+        const caps = this._capGrid.get(this._gridKey(gx + ox, gz + oz));
+        if (caps) {
+          for (let i = 0; i < caps.length; i++) {
+            const cid = caps[i];
+            const r = this.capR[cid];
+            if (!(r > 0) || y < this.capYMin[cid] || y > this.capYMax[cid]) continue;
+            const ax = this.capAx[cid], az = this.capAz[cid];
+            const ex = this.capBx[cid] - ax, ez = this.capBz[cid] - az;
+            const l2 = ex * ex + ez * ez;
+            const px = x + dirX * Math.min(1.1, lookAheadM * 0.55);
+            const pz = z + dirZ * Math.min(1.1, lookAheadM * 0.55);
+            let u = l2 > 1e-8 ? ((px - ax) * ex + (pz - az) * ez) / l2 : 0;
+            if (u < 0) u = 0; else if (u > 1) u = 1;
+            _accum(ax + ex * u, az + ez * u, r);
+          }
+        }
+      }
+    }
+
+    const sLen = Math.hypot(sumX, sumZ);
+    if (sLen > 1e-4) {
+      out.active = true;
+      out.steerX = sumX;
+      out.steerZ = sumZ;
+      out.minDist = minD;
+      out.side = bestSide;
+    }
+    return out;
+  }
   evictObstaclesByTag(tag) {
     const t = tag | 0;
     if (t <= 0) return 0;
@@ -1631,6 +1772,30 @@ export class ObstacleWorldIndex {
     if (this._circTombstones >= 256) this._compactCircles();
     if (this._capTombstones >= 256) this._compactCapsules();
     return removed;
+  }
+
+  // Permanent trees use negative tags below the -1 tombstone. Compaction can
+  // move a circle, so look up a culled tree by its spatial bucket and stable id.
+  syncTreeSlots({ list, start = 0, culled, removed = [] }) {
+    for (const id of removed) {
+      const t = list[id];
+      if (!t || id >= start) continue;
+      const h = hash2i(Math.floor(t[0] * this.invCell), Math.floor(t[1] * this.invCell), this.tableMask);
+      for (let i = this._circHead[h]; i >= 0; i = this._circNext[i]) {
+        if (this.circTag[i] !== -2 - id || this.circKind[i] !== OBS_TREE) continue;
+        this.circR[i] = 0;
+        this.circTag[i] = -1;
+        this._circTombstones++;
+        this._staticRev++;
+        break;
+      }
+    }
+    for (let id = start; id < list.length; id++) {
+      const t = list[id];
+      if (!t || culled?.has(t)) continue;
+      const y = Number.isFinite(t[6]) ? t[6] : 0;
+      this.addStaticCircle(t[0], t[1], 0.38, OBS_TREE, y - 0.35, y + 3.6, -2 - id);
+    }
   }
 
   /** Ingest JakSim `TREEDATA` (`[x*2, z*2, sp, src]`) and Stage-1 `EXTRA_TREES` (`[[x, z, sp], ...]`). */
@@ -2197,7 +2362,9 @@ export class ObstacleWorldIndex {
                 minClear = c;
                 if (outMeta) {
                   outMeta.vehId = vd[o];
-                  outMeta.speed = Math.hypot(vd[o + 4], vd[o + 5]);
+                  outMeta.index = vi; outMeta.y = vd[o + 2];
+                  outMeta.vx = vd[o + 4]; outMeta.vz = vd[o + 5];
+                  outMeta.speed = Math.hypot(outMeta.vx, outMeta.vz);
                   outMeta.x = vpx; outMeta.z = vpz;
                   outMeta.hx = hx; outMeta.hz = hz;
                   outMeta.hl = hl; outMeta.hw = hw;
@@ -4661,12 +4828,13 @@ export function createLocalCrowdNavigator(opts = {}) {
     return info;
   }
 
-  function syncObstacles({ buildings, polyVerts, polyOffsets, polyCount, aabbBuf, aabbCount, treeData, extraTrees, props, packed, replace = false } = {}) {
+  function syncObstacles({ buildings, polyVerts, polyOffsets, polyCount, aabbBuf, aabbCount, trees, treeData, extraTrees, props, packed, replace = false } = {}) {
     if (replace) syncEngine.obstacles.clearStaticObstacles();
     if (buildings) syncEngine.obstacles.ingestBuildings(buildings);
     if (polyVerts && polyOffsets && polyCount > 0) syncEngine.obstacles.ingestBuildingPolygonFlat(polyVerts, polyOffsets, polyCount);
     if (aabbBuf) syncEngine.obstacles.ingestObstacleAabbs(aabbBuf, aabbCount ?? -1);
-    if (treeData || extraTrees) syncEngine.obstacles.ingestTreeData(treeData, extraTrees);
+    if (trees) syncEngine.obstacles.syncTreeSlots(trees);
+    else if (treeData || extraTrees) syncEngine.obstacles.ingestTreeData(treeData, extraTrees);
     if (props) syncEngine.obstacles.ingestStreetProps(props);
     if (packed) syncEngine.obstacles.ingestPackedObstacles(packed);
     if (useWorker) {
@@ -4832,6 +5000,18 @@ export function createLocalCrowdNavigator(opts = {}) {
     steerAroundStaticInto: (out, px, py, pz, dx, dz, la, rI, exX, exZ, exR, prefSide, incVeh = true, yMin, yMax) => syncEngine.obstacles.steerAroundStaticInto(out, px, py, pz, dx, dz, la, rI, exX, exZ, exR, prefSide, incVeh, yMin, yMax),
     isStaticBlocked: (x, y, z, rI, th, yMin, yMax) => syncEngine.obstacles.isStaticBlocked(x, y, z, rI, th, yMin, yMax),
     measureStaticClearance: (x, y, z, rI, exX, exZ, exR, yMin, yMax) => syncEngine.obstacles.measureStaticClearance(x, y, z, rI, exX, exZ, exR, yMin, yMax),
+    // Pedestrian routing uses XZ + deck height. Keep the same OBB data and
+    // vertical clearance as the live crowd solver, including stopped cars.
+    queryVehicleBlock(x, z, y, radius, out = {}) {
+      const gap = syncEngine.obstacles.measureVehicleClearance(x, y, z, radius, out);
+      out.hit = gap < 0;
+      out.vehSpeed = out.hit ? out.speed : 0;
+      out.pushX = out.hit ? -gap * out.nx : 0;
+      out.pushZ = out.hit ? -gap * out.nz : 0;
+      return out;
+    },
+    queryStaticObstacle: (x, z, y, pedR, out) => syncEngine.obstacles.queryStaticObstacle(x, z, y, pedR, out),
+    computeStaticAvoidance: (x, z, y, dirX, dirZ, lookAheadM, pedR, out) => syncEngine.obstacles.computeStaticAvoidance(x, z, y, dirX, dirZ, lookAheadM, pedR, out),
     measureVehicleClearance: (x, y, z, rI, outMeta, ySlab) => syncEngine.obstacles.measureVehicleClearance(x, y, z, rI, outMeta, ySlab),
     findLocalDetourInto: (out, sx, py, sz, gx, gz, rI, avoidFn, yMin, yMax) => syncEngine.obstacles.findLocalDetourInto(out, sx, py, sz, gx, gz, rI, avoidFn, yMin, yMax),
     findCrosswalkBumperDetourInto: (out, sx, sz, ex, ez, py, rI, spd, margin, gapHint) => syncEngine.obstacles.findCrosswalkBumperDetourInto(out, sx, sz, ex, ez, py, rI, spd, margin, gapHint),

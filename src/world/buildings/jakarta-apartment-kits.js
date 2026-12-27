@@ -596,7 +596,8 @@ export function emitApartmentEntrance(p) {
   const [mX, mZ] = P(m, 0.5);
   const rClr = frame ? frame.frontClearM : (roadNear ? roadNear(mX, mZ, 16) : 4.5);
   const apronD = Math.min(11.5, Math.max(0, rClr - 0.48));
-  const canD = Math.min(4.6, Math.max(2.2, rClr - 1.2));
+  const facadeOwnsThreshold = p.facadeThresholdDepth > 0;
+  const canD = facadeOwnsThreshold ? p.facadeThresholdDepth : Math.min(4.6, Math.max(2.2, rClr - 1.2));
   const TEAK = [0.46, 0.30, 0.18], CHAMP = [0.78, 0.70, 0.54], STONE = [0.24, 0.25, 0.27];
 
   const ledger = frame
@@ -613,7 +614,7 @@ export function emitApartmentEntrance(p) {
   ledger.reserveForce(m - cw * 0.52, m + cw * 0.52, 0, Math.min(apronD, canD + 0.55), 'canopy');
   ledger.reserveForce(m - Math.max(3.2, cw * 0.36), m + Math.max(3.2, cw * 0.36), 0, Math.max(canD + 0.6, apronD), 'entry_corridor');
 
-  if (sink && ef) {
+  if (!facadeOwnsThreshold && sink && ef) {
     // Grounded threshold arrival plinth embedded to -0.15 m + -0.06 m into host wall!
     const uMidEf = ef.uOf(m);
     const [ax, az] = ef.P(uMidEf, canD * 0.5);
@@ -634,7 +635,7 @@ export function emitApartmentEntrance(p) {
       plinthCol: STONE,
       minZ: 0.48,
     });
-  } else {
+  } else if (!facadeOwnsThreshold) {
     // Fallback if called without CellGeometryBuilder (embedded -0.04 m into wall, zero air gap)
     at('box', m, -0.04, mh, cw + 1.4, 0.22, canD + 0.64, [0.46, 0.46, 0.45]);
     at('box', m, -0.04, mh + 4.42, cw + 0.32, 0.44, canD + 0.16, canCol);
@@ -653,7 +654,7 @@ export function emitApartmentEntrance(p) {
   at('winShop', m, -0.01, mh + 0.22, Math.min(cw * 0.72, 7.2), 4.02, 1, [1.0, 0.84, 0.58]);
 
   // Flanking tropical square fan-palm planters (checked against ledger!)
-  if (rClr > 2.2) {
+  if (!facadeOwnsThreshold && rClr > 2.2) {
     const potO = Math.min(canD * 0.65, rClr - 0.95);
     for (const s of [-1, 1]) {
       const potU = m + s * (cw * 0.52 + 0.75);
@@ -665,9 +666,14 @@ export function emitApartmentEntrance(p) {
   }
 
   // Upgrade apartment compound site with real Jakarta security, parking gate, ATM, moto shelter & perimeter fence!
-  if (sink && ef && apronD >= 3.2) {
+  if (!facadeOwnsThreshold && sink && ef && apronD >= 3.2) {
     emitApartmentGroundSite({ fam, H, l, m, cw, canD, apronD, ef, sink, ledger, hs, DARK, WHITE, ctx, frame, ang, P });
-  } else if (rClr > 4.2 && l >= 14) {
+  } else if (facadeOwnsThreshold && sink && ef && apronD >= 3.2 && ctx) {
+    // Dropping decorative compound props must not let street furniture grow into
+    // the original driveway. Keep the same exclusion as the legacy site kit.
+    const [cx,cz]=P(l*0.5,apronD*0.5);
+    registerParcelExclusion(ctx,cx,cz,l*0.5,apronD*0.5,frame ? frame.ang : ang,'apartment_compound');
+  } else if (!facadeOwnsThreshold && rClr > 4.2 && l >= 14) {
     // Legacy fallback when `bld` is unavailable
     const [gx, gz] = P(m - cw * 0.5 - 1.6, Math.min(3.2, rClr - 1.3));
     add('boomGate', gx, mh, gz, ang, 0.92, 0.92, 0.92, [0.94, 0.62, 0.12]);
@@ -676,7 +682,7 @@ export function emitApartmentEntrance(p) {
   }
 
   // Thamrin Residence & Menteng Park signature: Indonesian Merah-Putih Flagpole + Reflecting Basin (only if spacious setback beyond canopy!)
-  if ((fam === 'thamrin_court' || fam === 'menteng_slab') && apronD > canD + 2.8 && l >= 15) {
+  if (!facadeOwnsThreshold && (fam === 'thamrin_court' || fam === 'menteng_slab') && apronD > canD + 2.8 && l >= 15) {
     const fO = Math.min(apronD - 1.65, canD + 1.55);
     const ignoreCorridor = new Set(['entry_corridor']);
     if (ledger.tryReserve(m - 2.3, m + 2.3, fO - 1.45, fO + 1.45, 'fountain', 0.10, ignoreCorridor)) {
@@ -691,16 +697,33 @@ export function emitApartmentEntrance(p) {
   if (frame && bld) {
     emitApartmentParcel(frame, { fam, hs, l, canD }, bld);
   }
+  if (ctx?.worldSimRegistry?.emitPortal && r?.id) {
+    const [outX, outZ] = P(m, Math.min(2.6, Math.max(1.1, rClr * 0.5)));
+    ctx.worldSimRegistry.emitPortal({
+      id: `apt_${r.id}`, owner: r.id, kind: 'apartment_lobby',
+      x: mX, y: mh + 0.24, z: mZ, outX, outZ,
+      widthM: Math.min(cw * 0.72, 4.5),
+    });
+    if (apronD >= 1.6 && ctx.worldSimRegistry.emitWalkSurface) {
+      const [acx, acz] = P(m, apronD * 0.5);
+      ctx.worldSimRegistry.emitWalkSurface({
+        id: `apt_apron_${r.id}`, owner: r.id, surface: 'plaza',
+        x0: acx - l * 0.45, z0: acz - apronD * 0.45, x1: acx + l * 0.45, z1: acz + apronD * 0.45, y: mh + 0.24,
+      });
+    }
+  }
 }
 
 /**
- * Emit photo-accurate Apartment Rooftop Crowns & Sky-Amenities using wall-aligned `dominantWallAngle`
- * and strictly contained `safeRoofBox(ring, { margin: 1.8, holes })` (ZERO PCA OBB overhang!).
+ * Single-Owner Deterministic Apartment Rooftop Assemblies (1 family = 1 cohesive roof set).
+ * Uses wall-aligned `dominantWallAngle` and strictly contained `safeRoofBox(ring, { margin: 1.8, holes })`
+ * with ZERO random scatter or 3-pass stacking!
  */
 export function emitApartmentRooftop(p) {
   const {
     r, H, At, top = null, holes = null, coreBox = null,
-    placedHeli, pick, fitRect, claimRect = null, add, hs, DARK,
+    placedHeli, fitRect, claimRect = null, add, hs, DARK,
+    TANK = [[0.82, 0.34, 0.14], [0.16, 0.42, 0.68], [0.76, 0.78, 0.80]],
   } = p;
   const fam = resolveAptFamily(r, H, hs);
 
@@ -711,85 +734,97 @@ export function emitApartmentRooftop(p) {
   const uLen = p.uLen ?? (coreBox ? coreBox.pw + 3.6 : 12);
   const vLen = p.vLen ?? (coreBox ? coreBox.pd + 3.6 : 10);
 
-  /* 1) Slanted Architectural Crown (Casa Domaine beveled glass & Green Central diagonal mechanical roof!) */
+  /* 1) High-Rise Beveled Crown Penthouse (casa_glass & cosmo_mixed >= 28 m) — single clean architectural crown */
   if ((fam === 'casa_glass' || fam === 'cosmo_mixed') && H >= 28 && At >= 115 && !placedHeli) {
     const wBox = top
-      ? safeRoofBox(top, { maxW: Math.min(18, uLen * 0.62), maxD: Math.min(11, vLen * 0.54), minW: 4.4, minD: 3.4, margin: 1.8, holes })
+      ? safeRoofBox(top, { maxW: Math.min(18, uLen * 0.58), maxD: Math.min(11, vLen * 0.50), minW: 4.4, minD: 3.4, margin: 1.8, holes })
       : coreBox;
     if (wBox && (!fitRect || fitRect(wBox.cx, wBox.cz, wBox.pw * 0.5, wBox.pd * 0.5, false))) {
-      const wH = Math.min(6.4, Math.max(3.2, H * 0.068));
-      const crownCol = fam === 'casa_glass' ? [0.56, 0.72, 0.82] : [0.52, 0.56, 0.60];
-      add('wedge', wBox.cx, H, wBox.cz, -wBox.ang, wBox.pw, wH, wBox.pd, crownCol);
+      const wH = Math.min(5.6, Math.max(3.0, H * 0.062));
+      const wOa = -wBox.ang, wCa = Math.cos(wOa), wSa = Math.sin(wOa);
+      const crownCol = fam === 'casa_glass' ? [0.48, 0.62, 0.72] : [0.46, 0.50, 0.54];
+      add('rbox', wBox.cx, H, wBox.cz, wOa, wBox.pw, 0.45, wBox.pd, [0.38, 0.40, 0.43]);
+      add('wedge', wBox.cx, H + 0.45, wBox.cz, wOa, wBox.pw * 0.94, wH, wBox.pd * 0.92, crownCol);
+      // Integrated screened chiller louver box tucked flush along crown back
+      const cOff = wBox.pd * 0.22;
+      add('rbox', wBox.cx + wSa * cOff, H + 0.45, wBox.cz + wCa * cOff, wOa, wBox.pw * 0.48, 1.8, wBox.pd * 0.28, DARK);
       claimRect?.(wBox.cx, wBox.cz, wBox.pw * 0.5, wBox.pd * 0.5);
+      return true;
     }
   }
 
-  /* 2) Sky-Pool Turquoise + Orange Timber Deck + Flanking Palm Pots (strictly >= 1.8 m inside parapet!) */
-  if (At >= 120 && !placedHeli && (H <= 25 || fam === 'menteng_slab' || fam === 'thamrin_court' || fam === 'casa_glass' || fam === 'cosmo_mixed') && hs(112) < 0.82) {
+  /* 2) Structured Sky-Pool & Timber Amenity Deck (menteng_slab & thamrin_court — deterministic, zero random scatter!) */
+  if (At >= 135 && !placedHeli && (fam === 'menteng_slab' || fam === 'thamrin_court')) {
     const pBox = top
-      ? safeRoofBox(top, { maxW: 15.0, maxD: 8.0, minW: 7.1, minD: 4.8, margin: 1.8, holes })
+      ? safeRoofBox(top, { maxW: 14.5, maxD: 7.6, minW: 7.0, minD: 4.6, margin: 1.8, holes })
       : null;
-    let px = 0, pz = 0, pw = 0, pd = 0, pOa = oa, pCa = ca, pSa = sa, ok = false;
     if (pBox && (!fitRect || fitRect(pBox.cx, pBox.cz, pBox.pw * 0.5, pBox.pd * 0.5, true))) {
-      px = pBox.cx; pz = pBox.cz;
-      pw = Math.max(5.5, pBox.pw - 1.6);
-      pd = Math.max(3.2, pBox.pd - 1.6);
-      pOa = -pBox.ang; pCa = Math.cos(pOa); pSa = Math.sin(pOa);
+      const px = pBox.cx, pz = pBox.cz;
+      const pw = Math.max(5.4, pBox.pw - 1.6);
+      const pd = Math.max(3.0, pBox.pd - 1.6);
+      const pOa = -pBox.ang, pCa = Math.cos(pOa), pSa = Math.sin(pOa);
       claimRect?.(px, pz, pBox.pw * 0.5, pBox.pd * 0.5);
-      ok = true;
-    } else if (pick) {
-      pw = Math.min(13.5, Math.max(5.5, uLen * 0.42));
-      pd = Math.min(6.4, Math.max(3.2, vLen * 0.32));
-      const pp = pick(114, (pw + 1.6) * 0.5, (pd + 1.6) * 0.5, true);
-      if (pp) { px = pp[0]; pz = pp[1]; ok = true; }
-    }
-    if (ok) {
-      add('rbox', px, H, pz, pOa, pw + 1.6, 0.24, pd + 1.6, [0.76, 0.52, 0.26]); // warm orange timber deck
-      add('rbox', px, H + 0.24, pz, pOa, pw + 0.4, 0.14, pd + 0.4, [0.88, 0.86, 0.82]); // stone coping
-      add('rbox', px, H + 0.30, pz, pOa, pw - 0.2, 0.12, pd - 0.2, [0.14, 0.68, 0.82]); // bright turquoise pool
+      add('rbox', px, H, pz, pOa, pw + 1.6, 0.24, pd + 1.6, [0.62, 0.44, 0.24]); // weathered teak deck
+      add('rbox', px, H + 0.24, pz, pOa, pw + 0.4, 0.14, pd + 0.4, [0.76, 0.74, 0.70]); // stone coping
+      add('rbox', px, H + 0.30, pz, pOa, pw - 0.2, 0.12, pd - 0.2, [0.12, 0.58, 0.72]); // turquoise sky pool
       for (const sd of [-1, 1]) {
-        const lx = sd * (pw * 0.5 + 0.45);
-        add('palmPot', px + pCa * lx, H + 0.24, pz - pSa * lx, pOa, 0.88, 0.96, 0.88, [1, 1, 1]);
+        const lx = sd * (pw * 0.5 + 0.48);
+        add('rbox', px + pCa * lx, H + 0.24, pz - pSa * lx, pOa, 0.85, 0.48, pd * 0.65, [0.22, 0.38, 0.20]);
       }
       return true;
     }
   }
 
-  /* 3) Biophilic Sky-Garden Pergola & Green Planter Beds (wall-aligned & strictly >= 1.8 m inside parapet!) */
-  if (At >= 100 && fam === 'trop_bio') {
+  /* 3) Biophilic Sky-Garden Pergola (trop_bio — aligned pergola + twin trough planters, zero loose random pick() cubes!) */
+  if (At >= 100 && !placedHeli && fam === 'trop_bio') {
     const gBox = top
-      ? safeRoofBox(top, { maxW: 8.3, maxD: 5.4, minW: 4.8, minD: 3.6, margin: 1.8, holes })
+      ? safeRoofBox(top, { maxW: 9.2, maxD: 5.8, minW: 4.8, minD: 3.6, margin: 1.8, holes })
       : null;
-    let px = 0, pz = 0, pw = 0, pd = 0, gOa = oa, gCa = ca, gSa = sa, ok = false;
     if (gBox && (!fitRect || fitRect(gBox.cx, gBox.cz, gBox.pw * 0.5, gBox.pd * 0.5, true))) {
-      px = gBox.cx; pz = gBox.cz;
-      pw = Math.max(4.0, gBox.pw - 0.8);
-      pd = Math.max(2.8, gBox.pd - 0.8);
-      gOa = -gBox.ang; gCa = Math.cos(gOa); gSa = Math.sin(gOa);
+      const px = gBox.cx, pz = gBox.cz;
+      const pw = Math.max(4.0, gBox.pw - 0.8);
+      const pd = Math.max(2.8, gBox.pd - 0.8);
+      const gOa = -gBox.ang, gCa = Math.cos(gOa), gSa = Math.sin(gOa);
       claimRect?.(px, pz, gBox.pw * 0.5, gBox.pd * 0.5);
-      ok = true;
-    } else if (pick) {
-      pw = Math.min(7.5, Math.max(4.0, uLen * 0.34));
-      pd = Math.min(4.6, Math.max(2.8, vLen * 0.30));
-      const pp = pick(118, (pw + 0.8) * 0.5, (pd + 0.8) * 0.5, true);
-      if (pp) { px = pp[0]; pz = pp[1]; ok = true; }
-    }
-    if (ok) {
-      add('rbox', px, H, pz, gOa, pw + 0.8, 0.22, pd + 0.8, [0.56, 0.40, 0.24]);
-      add('trellis', px - gSa * (pd * 0.5 + 0.2), H + 2.55, pz - gCa * (pd * 0.5 + 0.2), gOa, pw + 0.4, 0.20, pd + 0.4, [0.46, 0.30, 0.18]);
+      add('rbox', px, H, pz, gOa, pw + 0.8, 0.22, pd + 0.8, [0.50, 0.38, 0.25]);
+      add('trellis', px - gSa * (pd * 0.5 + 0.2), H + 2.55, pz - gCa * (pd * 0.5 + 0.2), gOa, pw + 0.4, 0.20, pd + 0.4, [0.42, 0.28, 0.18]);
       for (const [lu, lv] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
         const lx = lu * (pw / 2 - 0.12), lz = lv * (pd / 2 - 0.12);
         add('col', px + gCa * lx + gSa * lz, H + 0.22, pz - gSa * lx + gCa * lz, 0, 0.16, 2.34, 0.16, DARK);
       }
-      if (pick) {
-        for (let g = 0; g < 3; g++) {
-          const gp = pick(122 + g * 3, 1.1, 0.6, true);
-          if (gp) add('rbox', gp[0], H, gp[1], gOa, 2.1, 0.42, 1.0, [0.22, 0.48, 0.22]);
-        }
+      // Two neat symmetric perimeter planter troughs aligned with the deck
+      for (const sd of [-1, 1]) {
+        const lx = sd * (pw * 0.5 + 0.15);
+        add('rbox', px + gCa * lx, H + 0.22, pz - gSa * lx, gOa, 0.72, 0.46, pd * 0.84, [0.22, 0.40, 0.20]);
       }
       return true;
     }
   }
 
-  return false;
+  /* 4) Unified Coherent Apartment MEP Core (rusunami / compact towers / fallback) — 1 neat bulkhead + screened chiller + twin tanks */
+  const mBox = top
+    ? safeRoofBox(top, { maxW: Math.min(11.0, uLen * 0.40), maxD: Math.min(6.4, vLen * 0.34), minW: 3.6, minD: 2.6, margin: 1.8, holes })
+    : coreBox;
+  if (mBox && !placedHeli && (!fitRect || fitRect(mBox.cx, mBox.cz, mBox.pw * 0.5, mBox.pd * 0.5, true))) {
+    const mOa = -mBox.ang, mCa = Math.cos(mOa), mSa = Math.sin(mOa);
+    const pw = mBox.pw, pd = mBox.pd;
+    claimRect?.(mBox.cx, mBox.cz, pw * 0.5, pd * 0.5);
+    // Concrete plinth pad + neat elevator/stair bulkhead + louvered chiller bank + twin aligned roof water tanks
+    add('rbox', mBox.cx, H, mBox.cz, mOa, pw, 0.22, pd, [0.42, 0.43, 0.44]);
+    const bulkW = pw * 0.46, bulkH = Math.min(3.4, Math.max(2.2, H * 0.08));
+    add('rbox', mBox.cx - mCa * (pw * 0.24), H + 0.22, mBox.cz + mSa * (pw * 0.24), mOa, bulkW, bulkH, pd * 0.82, [0.58, 0.57, 0.54]);
+    add('rbox', mBox.cx - mCa * (pw * 0.24), H + 0.22 + bulkH, mBox.cz + mSa * (pw * 0.24), mOa, bulkW + 0.22, 0.18, pd * 0.86, DARK);
+    add('rbox', mBox.cx + mCa * (pw * 0.22), H + 0.22, mBox.cz - mSa * (pw * 0.22), mOa, pw * 0.38, 1.35, pd * 0.68, DARK);
+    if (pw >= 5.2) {
+      const tkCol = TANK[Math.floor(hs(61) * TANK.length) % TANK.length];
+      for (const sd of [-1, 1]) {
+        const tx = mBox.cx + mCa * (pw * 0.22) + mSa * (sd * pd * 0.18);
+        const tz = mBox.cz - mSa * (pw * 0.22) + mCa * (sd * pd * 0.18);
+        add('tank', tx, H + 1.57, tz, mOa, 1.05, 1.15, 1.05, tkCol);
+      }
+    }
+    return true;
+  }
+
+  return true; // Always own apartemen rooftops so Zone C / loose tank NEVER double-stack!
 }

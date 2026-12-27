@@ -32,6 +32,14 @@ import {
   build3DChannelTextGeo,
   build3DCivicEmblemGeo,
 } from '../landmarks/text-3d.js';
+import {
+  civicKindToServiceDomain,
+  registerServiceStationAnchor,
+} from '../../data/public-facilities-registry.js';
+import {
+  emitStreetParcelBridge,
+  registerStreetParcelLink,
+} from '../arch/street-parcel-connector.js';
 
 /**
  * 10 Non-Generic, Multi-Variant, Host-Driven Indonesian Civic & Public Building Kits.
@@ -369,55 +377,6 @@ function buildSchoolGapuraGate(sink, ef, uCenter, oPos, gateW, accentCol, label,
   }
 }
 
-/** Build 3D Fire Engine (Mobil Damkar) parked on apparatus forecourt. */
-function buildFireTruckUnit(sink, ef, uEf, oPos, minZ = 0.55) {
-  const anchor = anchorAt(ef, uEf, 0, oPos);
-  const redBody = [
-    frameBox(ef, uEf, 0.52, oPos + 1.35, 2.28, 1.95, 1.85), // cab
-    frameBox(ef, uEf, 0.52, oPos - 1.15, 2.34, 2.15, 3.15), // water pump & hose tank
-    frameBox(ef, uEf, 2.67, oPos - 0.90, 2.26, 0.22, 2.80), // roof rail
-  ];
-  const trim = [
-    frameBox(ef, uEf, 1.25, oPos - 1.15, 2.39, 0.22, 3.05), // white/silver stripe
-    frameBox(ef, uEf - 0.55, 2.86, oPos - 1.05, 0.36, 0.14, 3.80), // aluminum roof ladder
-    frameBox(ef, uEf + 0.55, 2.86, oPos - 1.05, 0.36, 0.14, 3.80),
-  ];
-  const glass = [
-    frameBox(ef, uEf, 1.52, oPos + 2.26, 2.02, 0.72, 0.08), // windshield
-    frameBox(ef, uEf, 2.52, oPos + 1.65, 1.32, 0.18, 0.26), // lightbar
-  ];
-  const wheels = [
-    frameBox(ef, uEf, 0.02, oPos + 1.55, 2.36, 0.76, 0.76),
-    frameBox(ef, uEf, 0.02, oPos - 1.75, 2.36, 0.76, 0.76),
-  ];
-  emitParts(sink, 'prop', redBody, anchor, { rgb: [0.80, 0.11, 0.11], matRole: MAT_ROLE.PAINTED_STEEL, minZ });
-  emitParts(sink, 'metal', trim, anchor, { rgb: [0.92, 0.93, 0.94], matRole: MAT_ROLE.ALUMINUM_TRIM, minZ });
-  emitParts(sink, 'win', glass, anchor, { rgb: [0.22, 0.42, 0.68], matRole: MAT_ROLE.ARCH_GLASS, minZ });
-  emitParts(sink, 'prop', wheels, anchor, { rgb: [0.12, 0.13, 0.15], matRole: MAT_ROLE.CONCRETE, minZ });
-}
-
-/** Build 3D White-Red Indonesian Ambulance (Puskesmas / RSUD). */
-function buildAmbulanceUnit(sink, ef, uEf, oPos, minZ = 0.58) {
-  const anchor = anchorAt(ef, uEf, 0, oPos);
-  const body = [
-    frameBox(ef, uEf, 0.38, oPos, 1.88, 1.82, 4.75),
-    frameBox(ef, uEf, 2.20, oPos + 1.25, 0.96, 0.16, 0.24),
-  ];
-  const redCross = [
-    frameBox(ef, uEf, 1.02, oPos, 1.94, 0.20, 4.65),
-    frameBox(ef, uEf, 1.44, oPos - 0.55, 1.95, 0.48, 0.16),
-    frameBox(ef, uEf, 1.60, oPos - 0.55, 1.95, 0.16, 0.48),
-  ];
-  const darkP = [
-    frameBox(ef, uEf, 1.38, oPos + 2.36, 1.64, 0.62, 0.08),
-    frameBox(ef, uEf, 0.02, oPos + 1.45, 1.90, 0.62, 0.62),
-    frameBox(ef, uEf, 0.02, oPos - 1.45, 1.90, 0.62, 0.62),
-  ];
-  emitParts(sink, 'prop', body, anchor, { rgb: [0.96, 0.96, 0.95], matRole: MAT_ROLE.PAINTED_STEEL, minZ });
-  emitParts(sink, 'prop', redCross, anchor, { rgb: [0.84, 0.12, 0.12], matRole: MAT_ROLE.PAINTED_STEEL, minZ });
-  emitParts(sink, 'prop', darkP, anchor, { rgb: [0.14, 0.16, 0.19], matRole: MAT_ROLE.CONCRETE, minZ });
-}
-
 /** Build 3D Medical Cross emblem mounted flush onto a canopy fascia or wall. */
 function buildMedicalCrossEmblem(sink, ef, uEf, yCenter, oFace, size = 0.92, col = RED_ID, minZ = 0.48) {
   const anchor = anchorAt(ef, uEf, yCenter, oFace);
@@ -440,7 +399,8 @@ export function emitCivicMacro({ B, bld, env, civicKind, hs, sink }) {
   const { areaR, inRing } = env;
   const { r, top, holes = [], machRing = null } = B;
   // Never superimpose a second pyramidal/monitor roof cap on a building that already has a sloped hip/gable roof
-  if (r.hasPitch || r.civRoof || r.rf === 1) return false;
+  // (Exception: DAMKAR's tall red-white hose/watchtower rises cleanly above pitched fire-station roofs too!)
+  if ((r.hasPitch || r.civRoof || r.rf === 1) && civicKind !== CIVIC_KIND.DAMKAR) return false;
   const H = r.h || 6;
   const At = Math.abs(areaR(top));
   if (At < 28) return false;
@@ -521,14 +481,15 @@ export function emitCivicMacro({ B, bld, env, civicKind, hs, sink }) {
         const [x, z] = place(hu * 0.86, 0), h = Math.min(12, H + 4); drum(x, z, H - 0.1, 0.55, h, CREAM); onion(x, z, H + h - 0.1, 0.62);
       }
     } else {
-      // Variant C: Compact Neighborhood Musholla Cupola
-      const domeR = Math.max(1.15, Math.min(span * 0.34, 2.6));
-      const drumG = new THREE.CylinderGeometry(domeR * 1.04, domeR * 1.08, 0.68, 8);
-      drumG.translate(cx, H + 0.30, cz);
-      sink.emit('conc', (drumG.index ? drumG.toNonIndexed() : drumG), anchor, { rgb: WHITE, matRole: MAT_ROLE.CONCRETE, minZ: 0.30, isRoof: true });
-      const domeG = makeWorldRibbedDome(cx, H + 0.62, cz, domeR, domeR * 1.02);
-      sink.emit('metal', domeG, anchor, { rgb: hs(94) < 0.6 ? EMERALD_DKI : [0.74, 0.78, 0.82], matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.28, isRoof: true });
-      add('cyl', cx, H + 0.62 + domeR * 0.98, cz, 0, 0.11, 0.85, 0.11, GOLD_ID);
+      // Variant C: Refined 2-Tier Betawi/Javanese Tajug Pyramidal Roof (ZERO primitive cartoon sphere cupolas!)
+      const hw0 = Math.min(core.pw * 0.47, 5.4), hd0 = Math.min(core.pd * 0.47, 5.4);
+      const roofCol = hs(94) < 0.55 ? [0.54, 0.28, 0.18] : [0.24, 0.32, 0.30];
+      const tiers = [
+        makeWorldPyramidalRoof(cx, H - 0.06, cz, hw0, hd0, 1.25, 0, ang),
+        makeWorldPyramidalRoof(cx, H + 1.12, cz, hw0 * 0.56, hd0 * 0.56, 1.32, 0, ang),
+      ];
+      emitParts(sink, 'conc', tiers, anchor, { rgb: roofCol, matRole: MAT_ROLE.CONCRETE, minZ: 0.25, isRoof: true });
+      add('cyl', cx, H + 2.40, cz, 0, 0.12, 0.85, 0.12, GOLD_ID);
     }
     return true;
   }
@@ -579,7 +540,7 @@ export function emitCivicMacro({ B, bld, env, civicKind, hs, sink }) {
 
   // 4) DAMKAR (Pemadam Kebakaran): Tall Red-White Hose Drying & Watch Tower + Strobe
   if (civicKind === CIVIC_KIND.DAMKAR) {
-    const tBox = pickSafeBox(3.4, 3.4, 2.0, 2.0, true, 0.9);
+    const tBox = pickSafeBox(3.4, 3.4, 1.6, 1.6, true, 0.65);
     if (tBox) {
       const ang = -tBox.ang;
       const tH = Math.max(5.8, Math.min(9.2, H * 0.8 + 4.2));
@@ -591,30 +552,73 @@ export function emitCivicMacro({ B, bld, env, civicKind, hs, sink }) {
     return true;
   }
 
-  // 5) RUMAH SAKIT: Emergency Helipad (H >= 20m) + Red Cross Roof Marker
-  if (civicKind === CIVIC_KIND.RUMAH_SAKIT) {
-    if (H >= 20 && At >= 260) {
+  // 5) RUMAH SAKIT & PUSKESMAS: Emergency Helipad (RS H >= 20m) + High-Contrast Red Cross Roof Marker
+  if (civicKind === CIVIC_KIND.RUMAH_SAKIT || civicKind === CIVIC_KIND.PUSKESMAS) {
+    if (civicKind === CIVIC_KIND.RUMAH_SAKIT && H >= 20 && At >= 260) {
       const hBox = pickSafeBox(11.4, 11.4, 10.6, 10.6, true, 1.6);
       if (hBox) add('heli', hBox.cx, H + 0.05, hBox.cz, -hBox.ang, 10.8, 1, 10.8, [1, 1, 1]);
     }
-    const cBox = pickSafeBox(4.2, 4.2, 2.2, 2.2, true, 1.2);
+    const cBox = pickSafeBox(4.2, 4.2, 2.0, 2.0, true, 0.85);
     if (cBox) {
       const ang = -cBox.ang;
-      add('rbox', cBox.cx, H, cBox.cz, ang, 3.6, 0.16, 3.6, WHITE);
-      add('rbox', cBox.cx, H + 0.16, cBox.cz, ang, 2.4, 0.12, 0.72, RED_ID);
-      add('rbox', cBox.cx, H + 0.16, cBox.cz, ang, 0.72, 0.12, 2.4, RED_ID);
+      const sz = Math.min(3.6, Math.min(cBox.pw, cBox.pd));
+      add('rbox', cBox.cx, H, cBox.cz, ang, sz, 0.16, sz, WHITE);
+      add('rbox', cBox.cx, H + 0.16, cBox.cz, ang, sz * 0.68, 0.12, sz * 0.22, RED_ID);
+      add('rbox', cBox.cx, H + 0.16, cBox.cz, ang, sz * 0.22, 0.12, sz * 0.68, RED_ID);
     }
     return true;
   }
 
-  // 6) PASAR RAKYAT: Ventilated Clerestory Monitor Roof Ridge
+  // 6) PASAR RAKYAT / COMMERCIAL HALLS: 4 Contextual Jakarta Market Roof Sets (zero copy-paste center hats!)
   if (civicKind === CIVIC_KIND.PASAR) {
-    const mBox = pickSafeBox(Math.min(uLen * 0.76, 28), Math.min(vLen * 0.42, 7.5), 4.0, 2.6, true, 1.1);
+    const mBox = pickSafeBox(Math.min(uLen * 0.86, 42), Math.min(vLen * 0.78, 22), 4.5, 3.2, true, 0.95);
     if (mBox) {
-      const ang = -mBox.ang;
-      add('rbox', mBox.cx, H, mBox.cz, ang, mBox.pw, 1.45, mBox.pd * 0.72, [0.34, 0.38, 0.44]);
-      const monRoof = makeWorldPyramidalRoof(mBox.cx, H + 1.40, mBox.cz, mBox.pw * 0.54, mBox.pd * 0.52, 1.25, mBox.pw * 0.42, ang);
-      sink.emit('metal', monRoof, [mBox.cx, H, mBox.cz], { rgb: hs(96) < 0.5 ? [0.16, 0.46, 0.68] : [0.18, 0.50, 0.34], matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.25, isRoof: true });
+      const ang = -mBox.ang, ca = Math.cos(ang), sa = Math.sin(ang);
+      const putM = (lu, dy, lv, sx, sy, sz, col) =>
+        add('rbox', mBox.cx + ca * lu + sa * lv, H + dy, mBox.cz - sa * lu + ca * lv, ang, sx, sy, sz, col);
+      const variant = Math.floor(hs(96) * 4) % 4;
+      const roofPal = [
+        [0.32, 0.36, 0.42], // weathered zinc slate
+        [0.48, 0.30, 0.22], // muted terracotta steel
+        [0.24, 0.40, 0.46], // coastal teal galvanized
+        [0.36, 0.42, 0.36], // muted sage corrugated
+      ];
+      const rCol = roofPal[Math.floor(hs(97) * roofPal.length) % roofPal.length];
+      if (variant === 0) {
+        // Set A: Multi-bay sawtooth daylight market sheds spanning roof width
+        const nBays = Math.max(2, Math.min(5, Math.floor(mBox.pw / 5.5)));
+        const bayW = (mBox.pw - 0.8) / nBays;
+        const parts = [];
+        for (let bi = 0; bi < nBays; bi++) {
+          const lu = -mBox.pw * 0.5 + 0.4 + (bi + 0.5) * bayW;
+          const bx = mBox.cx + ca * lu, bz = mBox.cz - sa * lu;
+          parts.push(makeWorldPyramidalRoof(bx, H + 0.12, bz, bayW * 0.46, mBox.pd * 0.47, 1.35, bayW * 0.32, ang));
+          putM(lu - bayW * 0.36, 0, 0, 0.24, 0.92, mBox.pd * 0.88, [0.22, 0.28, 0.34]);
+        }
+        emitParts(sink, 'metal', parts, [mBox.cx, H, mBox.cz], { rgb: rCol, matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.25, isRoof: true });
+      } else if (variant === 1) {
+        // Set B: Twin parallel longitudinal ventilated clerestory ridges + perimeter exhaust fans
+        const parts = [];
+        for (const sv of [-0.26, 0.26]) {
+          const lv = sv * mBox.pd;
+          const bx = mBox.cx + sa * lv, bz = mBox.cz + ca * lv;
+          putM(0, 0, lv, mBox.pw * 0.86, 0.95, mBox.pd * 0.22, [0.38, 0.40, 0.44]);
+          parts.push(makeWorldPyramidalRoof(bx, H + 0.92, bz, mBox.pw * 0.46, mBox.pd * 0.16, 0.88, mBox.pw * 0.40, ang));
+        }
+        emitParts(sink, 'metal', parts, [mBox.cx, H, mBox.cz], { rgb: rCol, matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.25, isRoof: true });
+        for (const su of [-0.36, 0, 0.36]) add('tank', mBox.cx + ca * (su * mBox.pw), H + 0.06, mBox.cz - sa * (su * mBox.pw), ang, 0.95, 0.58, 0.95, STEEL);
+      } else if (variant === 2) {
+        // Set C: Wide stepped barrel-vault metal hall crown + recessed maintenance walkway
+        putM(0, 0, 0, mBox.pw * 0.92, 0.34, mBox.pd * 0.86, [0.36, 0.38, 0.41]);
+        putM(0, 0.34, 0, mBox.pw * 0.88, 0.58, mBox.pd * 0.68, rCol);
+        putM(0, 0.92, 0, mBox.pw * 0.84, 0.46, mBox.pd * 0.44, [rCol[0] * 1.08, rCol[1] * 1.08, rCol[2] * 1.08]);
+        putM(0, 1.38, 0, mBox.pw * 0.78, 0.22, mBox.pd * 0.18, [0.22, 0.32, 0.40]);
+      } else {
+        // Set D: Full-span low-pitched market hall hip roof + linear ridge vent
+        const fullRoof = makeWorldPyramidalRoof(mBox.cx, H - 0.04, mBox.cz, mBox.pw * 0.49, mBox.pd * 0.49, Math.min(2.4, 0.95 + mBox.pd * 0.10), mBox.pw * 0.36, ang);
+        sink.emit('metal', fullRoof, [mBox.cx, H, mBox.cz], { rgb: rCol, matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.25, isRoof: true });
+        putM(0, Math.min(2.35, 0.90 + mBox.pd * 0.10), 0, mBox.pw * 0.66, 0.32, 0.68, [0.30, 0.33, 0.37]);
+      }
     }
     return true;
   }
@@ -657,25 +661,29 @@ export function emitCivicFacadeEdge({ civicKind, at, ef, sink, l, y0, y1, mh, H,
   // 1) DAMKAR: Tall red-white fire apparatus folding bay doors on ground front + red upper trim!
   if (civicKind === CIVIC_KIND.DAMKAR) {
     frames();
-    if (isCanonFront && l >= 6.5 && mh < 0.5) {
-      const nBays = Math.max(2, Math.min(4, Math.floor((l - 1.2) / 3.9)));
-      const bayPitch = (l - 1.4) / nBays;
-      const doorW = Math.min(3.35, bayPitch - 0.58);
-      const doorH = Math.min(3.95, Math.max(2.9, H - 0.8));
+    if (isCanonFront && l >= 4.2 && mh < 0.5) {
+      const nBays = Math.max(1, Math.min(4, Math.floor((l - 0.8) / 3.6)));
+      const bayPitch = (l - 1.0) / nBays;
+      const doorW = Math.min(3.35, Math.max(2.2, bayPitch - 0.48));
+      const doorH = Math.min(3.95, Math.max(2.8, H - 0.75));
       const anchor = anchorAt(ef, 0, 0, 0);
-      const redTrim = [], steelDoors = [], hazard = [];
+      const redTrim = [], steelDoors = [], doorSlats = [], hazard = [];
       for (let i = 0; i < nBays; i++) {
-        const uE = 0.7 + (i + 0.5) * bayPitch;
+        const uE = 0.5 + (i + 0.5) * bayPitch;
         const uF = ef.uOf(uE);
-        // Apparatus bay recessed steel rolling door + overhead red lintel + yellow-black safety jambs
-        steelDoors.push(frameBox(ef, uF, 0.02, 0.04, doorW, doorH, 0.14));
-        redTrim.push(frameBox(ef, uF, doorH + 0.02, 0.08, doorW + 0.46, 0.42, 0.28));
+        // Deep apparatus bay cavity + crimson folding steel shutter + horizontal louver ribs + yellow-black safety jambs
+        steelDoors.push(frameBox(ef, uF, 0.02, 0.03, doorW, doorH, 0.14));
+        for (let sy = 0.55; sy < doorH - 0.25; sy += 0.62) {
+          doorSlats.push(frameBox(ef, uF, sy, 0.10, doorW - 0.14, 0.08, 0.06));
+        }
+        redTrim.push(frameBox(ef, uF, doorH + 0.02, 0.10, doorW + 0.48, 0.46, 0.30));
         hazard.push(frameBox(ef, uF - doorW * 0.5 - 0.14, 0.0, 0.08, 0.24, doorH, 0.22));
         hazard.push(frameBox(ef, uF + doorW * 0.5 + 0.14, 0.0, 0.08, 0.24, doorH, 0.22));
       }
-      emitParts(sink, 'metal', steelDoors, anchor, { rgb: [0.76, 0.15, 0.14], matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.48 });
-      emitParts(sink, 'metal', redTrim, anchor, { rgb: RED_ID, matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.48 });
-      emitParts(sink, 'prop', hazard, anchor, { rgb: [0.94, 0.78, 0.10], matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.55 });
+      emitParts(sink, 'metal', steelDoors, anchor, { rgb: [0.76, 0.13, 0.12], matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.44 });
+      emitParts(sink, 'metal', doorSlats, anchor, { rgb: [0.92, 0.90, 0.86], matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.52 });
+      emitParts(sink, 'metal', redTrim, anchor, { rgb: RED_ID, matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.44 });
+      emitParts(sink, 'prop', hazard, anchor, { rgb: [0.94, 0.78, 0.10], matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.52 });
     }
     at('box', l / 2, -0.02, y1 - 0.48, l + 0.35, 0.48, 0.42, RED_ID);
     return true;
@@ -740,9 +748,9 @@ export function emitCivicFacadeEdge({ civicKind, at, ef, sink, l, y0, y1, mh, H,
     return true;
   }
 
-  // 6) MASJID & MUSHOLLA: Serambi veranda columns + scalloped/pointed arcade lintels + kerawang accent band
+  // 6) MASJID & MUSHOLLA: Serambi veranda columns + refined architectural plaster/stone trim (zero garish neon-green plastic!)
   if (civicKind === CIVIC_KIND.MASJID) {
-    const accent = hs(85) < 0.55 ? EMERALD_DKI : [0.74, 0.58, 0.24];
+    const accent = hs(85) < 0.55 ? [0.34, 0.42, 0.36] : [0.64, 0.54, 0.34];
     const serD = 0.72;
     const bay = Math.max(2.6, Math.min(3.8, l / Math.max(2, Math.round(l / 3.2))));
     for (let u = 0.45; u <= l - 0.35; u += bay) {
@@ -827,13 +835,45 @@ export function emitCivicEntranceAndCompound({ B, civicKind, effectiveName = '',
   const mh = frame.mh || 0;
   const m = l * 0.5;
   const rClr = frame.frontClearM || 3.0;
-  const isSecondaryWing = frame.compoundRole === COMPOUND_ROLE.SECONDARY_WING;
+  const fullRoadClr = Math.max(rClr, Number(frame.roadClearM || rClr));
+  // Never demote an explicitly verified/named Damkar, Polsek, Puskesmas, Klinik, RSUD, or wide-courtyard School into an anonymous annex wing!
+  const isNamedPrimaryService = !!(r._verifiedCivic || (rawCivicName && (
+    civicKind === CIVIC_KIND.DAMKAR || civicKind === CIVIC_KIND.POLISI
+    || civicKind === CIVIC_KIND.PUSKESMAS || civicKind === CIVIC_KIND.KLINIK_APOTEK || civicKind === CIVIC_KIND.RUMAH_SAKIT
+  )) || (civicKind === CIVIC_KIND.SEKOLAH && rClr >= 3.8 && l >= 8.0));
+  const isSecondaryWing = frame.compoundRole === COMPOUND_ROLE.SECONDARY_WING && !isNamedPrimaryService;
   const apronD = Math.min(11.5, Math.max(0, rClr - 0.38));
 
   // Register compound apron exclusion so street furniture never invades civic forecourts!
-  if (ctx && apronD >= 1.6) {
+  if (ctx && apronD >= 1.4) {
     const [fcx, fcz] = frame.P(m, apronD * 0.5);
     registerParcelExclusion(ctx, fcx, fcz, l * 0.5 + 0.35, apronD * 0.5 + 0.35, frame.ang, `civic_${civicKind}`);
+    if (ctx.worldSimRegistry?.emitWalkSurface && r?.id) {
+      ctx.worldSimRegistry.emitWalkSurface({
+        id: `civic_apron_${r.id}`, owner: r.id, surface: 'plaza',
+        x0: fcx - l * 0.45, z0: fcz - apronD * 0.45, x1: fcx + l * 0.45, z1: fcz + apronD * 0.45, y: mh + 0.24,
+      });
+    }
+  }
+  if (!isSecondaryWing && r?.id) {
+    const [cx, cz] = frame.P(m, 0.05);
+    const [ox, oz] = frame.P(m, Math.min(2.4, Math.max(0.85, rClr * 0.5)));
+    if (ctx?.worldSimRegistry?.emitPortal) {
+      ctx.worldSimRegistry.emitPortal({
+        id: `civic_${r.id}`, owner: r.id, kind: 'civic',
+        x: cx, y: mh + 0.24, z: cz, outX: ox, outZ: oz, widthM: 3.6,
+      });
+    }
+    const svcDomain = civicKindToServiceDomain(civicKind);
+    if (ctx && svcDomain) {
+      registerServiceStationAnchor(ctx, {
+        id: r.id, kind: svcDomain, civicKind,
+        name: rawCivicName || formatCivicChannelLabel(civicKind, rawCivicName),
+        x: cx, z: cz, outX: ox, outZ: oz,
+        source: r._verifiedCivic?.source || 'osm_parcel',
+        provenance: r._verifiedCivic?.provenance || (rawCivicName ? 'verified' : 'named'),
+      });
+    }
   }
 
   // Secondary annex wings inside multi-building compounds get clean cool paving & modest canopy only (no duplicate main gates/flagpoles!)
@@ -855,7 +895,7 @@ export function emitCivicEntranceAndCompound({ B, civicKind, effectiveName = '',
         : { c1: [0.84, 0.14, 0.14], c2: [0.06, 0.38, 0.74] }; // Pertamina default
 
   // 1) Grounded Multi-Material Compound Paving (Charcoal Asphalt Driveways / Basalt Granite Plazas / Cool Conblock + Framed Green Tropical Lawn Beds!)
-  if (apronD >= 1.6 && l >= 4.5) {
+  if (apronD >= 1.2 && l >= 3.5) {
     const surfTile = (civicKind === CIVIC_KIND.SPBU || civicKind === CIVIC_KIND.PASAR || civicKind === CIVIC_KIND.POLISI || (civicKind === CIVIC_KIND.SEKOLAH && apronD >= 5.0)) ? 2
       : (civicKind === CIVIC_KIND.DAMKAR) ? 1
       : (civicKind === CIVIC_KIND.KEMENTERIAN || civicKind === CIVIC_KIND.RUMAH_SAKIT || civicKind === CIVIC_KIND.MASJID) ? 3
@@ -863,6 +903,7 @@ export function emitCivicEntranceAndCompound({ B, civicKind, effectiveName = '',
     const isGranite = surfTile === 3;
     const baseTint = surfTile === 2 ? [0.95, 0.96, 0.98] : [0.91, 0.93, 0.95];
     emitApronQuad(frame, bld, 0.08, l - 0.08, 0.04, apronD, 0.024, baseTint, surfTile, isGranite ? 0.3 : 0, surfTile === 2 ? 4.8 : 4.0, 0, isGranite ? 0.72 : null);
+    frame._hadParcelPad = true;
     // Framed flanking tropical front lawn beds on civic compounds (skip Damkar turnout & SPBU pump forecourt!)
     if (civicKind !== CIVIC_KIND.DAMKAR && civicKind !== CIVIC_KIND.SPBU && civicKind !== CIVIC_KIND.PASAR && apronD >= 3.2 && l >= 8.5) {
       const lw = Math.min(2.8, Math.max(1.1, l * 0.18));
@@ -871,27 +912,66 @@ export function emitCivicEntranceAndCompound({ B, civicKind, effectiveName = '',
     }
     const cutHalf = civicKind === CIVIC_KIND.DAMKAR ? Math.min(l * 0.45, 7.5) : Math.min(l * 0.34, 4.0);
     const curbStyle = (civicKind === CIVIC_KIND.DAMKAR || civicKind === CIVIC_KIND.POLISI || civicKind === CIVIC_KIND.PASAR) ? 'yw' : 'bw';
-    emitRoadsideDrainAndCurb(frame, bld, 0.08, l - 0.08, apronD, m - cutHalf, m + cutHalf, curbStyle);
+    if (apronD >= 1.6) emitRoadsideDrainAndCurb(frame, bld, 0.08, l - 0.08, apronD, m - cutHalf, m + cutHalf, curbStyle);
+  } else if (l >= 3.0) {
+    const tightD = Math.max(0.45, Math.min(1.10, rClr > 0.3 ? rClr - 0.18 : 0.75));
+    emitApronQuad(frame, bld, 0.06, l - 0.06, 0.02, tightD, 0.022, [0.89, 0.91, 0.93], 1, 0, 3.2);
+    frame._hadParcelPad = true;
   }
 
   const civicLabel = formatCivicChannelLabel(civicKind, rawCivicName);
   const emblemKind = resolveCivicEmblemKind(civicKind, rawCivicName);
 
-  // 2) DAMKAR: Obstacle-free concrete turnout apron + 3D DAMKAR Header Lettermark + Fire Truck!
+  // 2) DAMKAR: Zero-gap concrete turnout apron bridging straight onto asphalt + yellow hazard stripes + 3D DAMKAR Header + Fire Truck!
   if (civicKind === CIVIC_KIND.DAMKAR) {
-    ledger.reserveForce(0.6, l - 0.6, 0.0, Math.min(apronD, 8.5), 'damkar_turnout');
-    emit3DMarkAndLetters(sink, efFront, {
-      uCenter: efFront.uOf(m), yCenter: Math.min(H - 0.45, 4.45), oFace: 0.22,
-      maxSpanW: Math.min(l - 1.2, 9.5), charH: 0.42,
-      emblemKind: 'damkar_shield', emblemCol: GOLD_ID, text: civicLabel, textCol: [0.98, 0.98, 0.96], minZ: 0.42,
+    const turnoutD = Math.min(8.5, Math.max(apronD, fullRoadClr - 0.45));
+    ledger.reserveForce(0.5, l - 0.5, 0.0, Math.max(turnoutD, 1.5), 'damkar_turnout');
+    // Bridge the full fire-bay frontage directly across publicStripM to the asphalt carriageway (ZERO grass moat!)
+    const brD = emitStreetParcelBridge(frame, bld, {
+      apronD: Math.max(0.4, apronD),
+      driveU0: 0.25,
+      driveU1: l - 0.25,
+      vergeTile: 1,
+      driveTile: 1,
+      driveTint: [0.84, 0.85, 0.86],
     });
-    if (apronD >= 5.2 && l >= 8.5) {
-      const tu = Math.min(l - 2.4, m + 1.8);
-      const to = Math.min(apronD - 2.9, 3.2);
-      if (to >= 2.2) buildFireTruckUnit(sink, efFront, efFront.uOf(tu), to, 0.48);
+    registerStreetParcelLink(ctx, frame, { kind: 'damkar', doorU: m, hasDriveway: true, walkHalfW: l * 0.45 });
+    // High-visibility yellow-black turnout apron border strip right at the bay turnout threshold
+    if (turnoutD >= 1.4 && l >= 4.2) {
+      const stripO = Math.min(turnoutD - 0.20, Math.max(1.1, (brD.bridgeEndM || turnoutD) - 0.35));
+      emitLocalQuad(frame, bld, 0.35, l - 0.35, Math.max(0.35, stripO - 0.32), stripO, 0.029, [0.94, 0.78, 0.12], 0, 1, 1);
     }
-    if (apronD >= 2.6 && l >= 6.0) {
-      buildCivicMonumentSign(sink, efFront, efFront.uOf(Math.max(1.8, l - 2.0)), Math.min(apronD - 0.9, 2.2), RED_ID, WHITE, 0.50, civicLabel, 'damkar_shield', GOLD_ID, officialAtlasId, BRAND_SIGNS);
+    // Red overhead header fascia + 3D DAMKAR lettering + red roof siren beacons
+    const hdrY = Math.min(Math.max(3.6, H - 0.55), 4.55);
+    const hdrAnc = anchorAt(efFront, efFront.uOf(m), hdrY, 0.16);
+    emitParts(sink, 'metal', [
+      frameBox(efFront, efFront.uOf(m), hdrY - 0.36, 0.12, Math.min(l - 0.4, 11.5), 0.72, 0.24),
+    ], hdrAnc, { rgb: RED_ID, matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.40 });
+    emitParts(sink, 'metal', [
+      frameBox(efFront, efFront.uOf(m) - Math.min(l * 0.32, 3.2), hdrY + 0.40, 0.18, 0.28, 0.28, 0.24),
+      frameBox(efFront, efFront.uOf(m) + Math.min(l * 0.32, 3.2), hdrY + 0.40, 0.18, 0.28, 0.28, 0.24),
+    ], hdrAnc, { rgb: [0.98, 0.18, 0.12], matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.42 });
+    emit3DMarkAndLetters(sink, efFront, {
+      uCenter: efFront.uOf(m), yCenter: hdrY, oFace: 0.26,
+      maxSpanW: Math.min(l - 1.0, 9.5), charH: 0.42,
+      emblemKind: 'damkar_shield', emblemCol: GOLD_ID, text: civicLabel, textCol: [0.98, 0.98, 0.96], minZ: 0.40,
+    });
+    // Unified Sculpted Damkar Gulkarmat 112 Fire Engine (`VGEO.truckFire` via `parkVehicle` — ZERO duplicate primitive boxes!)
+    // Deep forecourt (>= 8.2m): park nose-out toward street; tight bay turnout (3.0..8.2m): park parallel cleanly inside apron.
+    if (turnoutD >= 3.0 && l >= 8.2) {
+      const noseOut = turnoutD >= 8.2;
+      const tu = noseOut ? Math.min(l - 2.0, m + (l >= 10.0 ? 1.8 : 0.0)) : m;
+      const to = noseOut ? 4.35 : Math.max(1.55, Math.min(turnoutD - 1.35, 2.35));
+      const [fx, fz] = frame.P(tu, to);
+      const fireYaw = noseOut
+        ? Math.atan2(-(frame.n[1] || 0), frame.n[0] || 1)
+        : Math.atan2(-(frame.t[1] || 0), frame.t[0] || 1);
+      parkVehicle(ctx, fx, fz, fireYaw, mh + 0.04, 'truckFire');
+    }
+    if (turnoutD >= 2.0 && l >= 5.2) {
+      buildCivicMonumentSign(sink, efFront, efFront.uOf(Math.max(1.4, l - 1.6)), Math.min(Math.max(apronD, 1.8) - 0.55, 2.0), RED_ID, WHITE, 0.46, civicLabel, 'damkar_shield', GOLD_ID, officialAtlasId, BRAND_SIGNS);
+      const [hx, hz] = frame.P(Math.min(1.1, l * 0.18), Math.min(Math.max(apronD, 1.5) - 0.45, 1.5));
+      bld.addPrim('streetHydrantBox', hx, mh, hz, frame.ang, 1, 1, 1, [0.88, 0.14, 0.14]);
     }
     return true;
   }
@@ -966,17 +1046,30 @@ export function emitCivicEntranceAndCompound({ B, civicKind, effectiveName = '',
                       ? { fascia: [0.12, 0.44, 0.72], soffit: STEEL, steel: DARK, yS: 3.65, fH: 0.56, maxW: 14.0, maxD: 3.0, sup: 'tension_rods', cross: false }
                       : { fascia: TERRACOTTA, soffit: CREAM, steel: CREAM, yS: 3.55, fH: 0.48, maxW: 11.0, maxD: 3.2, sup: 'columns', cross: false }; // SEKOLAH / KAMPUS
 
-  if (l >= 5.2 && apronD >= 1.65 && !ledger.hasKind('canopy')) {
-    const pW = Math.min(canCfg.maxW, l * 0.62);
-    const cD = Math.min(canCfg.maxD, Math.max(1.35, apronD - 0.85));
-    const ySoffit = Math.min(canCfg.yS, Math.max(2.95, H - canCfg.fH - 0.35));
+  if (l >= 4.0 && apronD >= 1.15 && !ledger.hasKind('canopy')) {
+    const pW = Math.min(canCfg.maxW, l * 0.66);
+    const cD = Math.min(canCfg.maxD, Math.max(1.05, apronD - 0.55));
+    const ySoffit = Math.min(canCfg.yS, Math.max(2.90, H - canCfg.fH - 0.35));
     ledger.reserveForce(m - pW * 0.52, m + pW * 0.52, 0, cD + 0.45, 'canopy');
-    ledger.reserveForce(m - Math.max(2.6, pW * 0.32), m + Math.max(2.6, pW * 0.32), 0, Math.max(cD + 0.8, apronD - 0.35), 'entry_corridor');
+    ledger.reserveForce(m - Math.max(2.4, pW * 0.32), m + Math.max(2.4, pW * 0.32), 0, Math.max(cD + 0.8, apronD - 0.35), 'entry_corridor');
     buildAnchoredCanopy(sink, efFront, {
       uCenter: efFront.uOf(m), width: pW, ySoffit, fasciaH: canCfg.fH, depth: cD,
       support: canCfg.sup, fasciaCol: canCfg.fascia, soffitCol: canCfg.soffit,
       steelCol: canCfg.steel, plinthCol: [0.36, 0.37, 0.40], minZ: 0.44,
     });
+    // High-contrast 3D Medical Cross plaque on Puskesmas / Klinik / RS canopies & Blue-Red Beacon on Polri canopies!
+    if (canCfg.cross) {
+      const crU = efFront.uOf(m - pW * 0.38);
+      const crY = ySoffit + canCfg.fH * 0.52;
+      const crAnc = anchorAt(efFront, crU, crY, cD + 0.04);
+      emitParts(sink, 'conc', [frameBox(efFront, crU, crY - 0.46, cD + 0.02, 0.96, 0.92, 0.12)], crAnc, { rgb: WHITE, matRole: MAT_ROLE.CONCRETE, minZ: 0.42 });
+      buildMedicalCrossEmblem(sink, efFront, crU, crY, cD + 0.08, 0.72, canCfg.crossCol || RED_ID, 0.42);
+    } else if (civicKind === CIVIC_KIND.POLISI) {
+      const bY = ySoffit + canCfg.fH + 0.04;
+      const bAnc = anchorAt(efFront, efFront.uOf(m), bY, cD);
+      emitParts(sink, 'metal', [frameBox(efFront, efFront.uOf(m) - 0.38, bY, cD - 0.08, 0.68, 0.20, 0.22)], bAnc, { rgb: [0.10, 0.42, 0.96], matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.42 });
+      emitParts(sink, 'metal', [frameBox(efFront, efFront.uOf(m) + 0.38, bY, cD - 0.08, 0.68, 0.20, 0.22)], bAnc, { rgb: [0.92, 0.14, 0.14], matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.42 });
+    }
     // TRUE 3D Shaped Architectural Emblem + 3D Extruded Channel Letters mounted flush on entrance canopy fascia!
     const embColor = (civicKind === CIVIC_KIND.POLISI || civicKind === CIVIC_KIND.KELURAHAN || civicKind === CIVIC_KIND.KEMENTERIAN || civicKind === CIVIC_KIND.MASJID || civicKind === CIVIC_KIND.GEREJA || civicKind === CIVIC_KIND.VIHARA_PURA)
       ? GOLD_ID
@@ -1005,32 +1098,50 @@ export function emitCivicEntranceAndCompound({ B, civicKind, effectiveName = '',
         bayPitch: 1.45, pierW: 0.32, pierDepth: 0.48, frameCol: DARK, pierCol: CREAM, minZ: 0.52,
       });
     }
+  } else if (l >= 3.2 && (civicKind === CIVIC_KIND.POLISI || civicKind === CIVIC_KIND.PUSKESMAS || civicKind === CIVIC_KIND.KLINIK_APOTEK || civicKind === CIVIC_KIND.RUMAH_SAKIT)) {
+    // Tight-setback wall-mounted civic header board + 3D Medical Cross / Polri emblem (never anonymous on narrow streets!)
+    const fW = Math.min(l - 0.5, 6.8);
+    const fY = Math.min(Math.max(3.1, H - 0.55), 3.85);
+    const anc = anchorAt(efFront, efFront.uOf(m), fY, 0.12);
+    emitParts(sink, 'metal', [frameBox(efFront, efFront.uOf(m), fY - 0.32, 0.08, fW, 0.64, 0.18)], anc, { rgb: canCfg.fascia, matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.42 });
+    emit3DMarkAndLetters(sink, efFront, {
+      uCenter: efFront.uOf(m), yCenter: fY, oFace: 0.20,
+      maxSpanW: Math.max(1.8, fW - 0.6), charH: 0.30,
+      emblemKind, emblemCol: civicKind === CIVIC_KIND.POLISI ? GOLD_ID : RED_ID,
+      text: civicLabel, textCol: civicKind === CIVIC_KIND.POLISI ? GOLD_ID : [0.98, 0.98, 0.96], minZ: 0.42,
+    });
+    if (canCfg.cross) {
+      buildMedicalCrossEmblem(sink, efFront, efFront.uOf(m - fW * 0.42), fY, 0.20, 0.68, canCfg.crossCol || RED_ID, 0.42);
+    }
   }
 
   // 5) Compound Infrastructure: Tiang Bendera Merah Putih, Pos Penjagaan, Monument Sign, Perimeter Fence, & Context Vehicles!
   const needsFlagpole = civicKind === CIVIC_KIND.POLISI || civicKind === CIVIC_KIND.KELURAHAN
     || civicKind === CIVIC_KIND.KEMENTERIAN || civicKind === CIVIC_KIND.SEKOLAH || civicKind === CIVIC_KIND.KAMPUS;
 
-  if (needsFlagpole && apronD >= 3.6 && l >= 8.0) {
-    const fO = Math.min(apronD - 1.45, Math.max(2.4, apronD * 0.56));
-    const fU = ledger.findFreeSlotU(1.9, fO - 1.0, fO + 1.0, 1.6, l - 1.6, 0.25, 0.20);
-    if (fU !== null && ledger.tryReserve(fU - 0.95, fU + 0.95, fO - 0.95, fO + 0.95, 'flagpole', 0.12)) {
+  if (needsFlagpole && apronD >= 2.6 && l >= 6.5) {
+    const fO = Math.min(apronD - 1.05, Math.max(1.8, apronD * 0.56));
+    const fU = ledger.findFreeSlotU(1.6, fO - 0.85, fO + 0.85, 1.2, l - 1.2, 0.25, 0.20);
+    if (fU !== null && ledger.tryReserve(fU - 0.85, fU + 0.85, fO - 0.85, fO + 0.85, 'flagpole', 0.10)) {
       buildFlagpoleMerahPutih(sink, efFront, efFront.uOf(fU), fO, 0.44);
     }
   }
 
-  // School Upacara / Futsal / Basketball Court Markings + Twin Hoops when wide forecourt exists
-  if (civicKind === CIVIC_KIND.SEKOLAH && apronD >= 6.0 && l >= 13.0) {
-    const cW = Math.min(11.0, l - 3.6), cD = Math.min(5.2, apronD - 1.8);
-    const o0 = 1.1, o1 = o0 + cD;
+  // School Upacara / Futsal / Basketball Court Markings + Twin Hoops when forecourt exists
+  if (civicKind === CIVIC_KIND.SEKOLAH && apronD >= 4.2 && l >= 6.8) {
+    const cW = Math.min(12.0, l - 1.4), cD = Math.min(4.8, Math.max(2.6, apronD - 1.8));
+    const o1 = Math.max(3.4, apronD - 0.75);
+    const o0 = Math.max(0.85, o1 - cD);
+    emitLocalQuad(frame, bld, m - cW * 0.5, m + cW * 0.5, o0, o1, 0.027, [0.16, 0.46, 0.34], 0, 1, 1);
     emitLocalQuad(frame, bld, m - cW * 0.5, m + cW * 0.5, o0, o0 + 0.08, 0.031, WHITE, 0, 1, 1);
     emitLocalQuad(frame, bld, m - cW * 0.5, m + cW * 0.5, o1 - 0.08, o1, 0.031, WHITE, 0, 1, 1);
     emitLocalQuad(frame, bld, m - cW * 0.5, m - cW * 0.5 + 0.08, o0, o1, 0.031, WHITE, 0, 1, 1);
     emitLocalQuad(frame, bld, m + cW * 0.5 - 0.08, m + cW * 0.5, o0, o1, 0.031, WHITE, 0, 1, 1);
-    const oMid = (o0 + o1) * 0.5;
+    emitLocalQuad(frame, bld, m - 0.04, m + 0.04, o0, o1, 0.031, WHITE, 0, 1, 1);
+    const oMid = Math.min(o1 - 0.55, Math.max((o0 + o1) * 0.5, 3.65));
     for (const sd of [-1, 1]) {
       const hu = m + sd * (cW * 0.5 - 0.25);
-      if (ledger.tryReserve(hu - 0.65, hu + 0.65, oMid - 0.65, oMid + 0.65, 'basket_hoop', 0.08)) {
+      if (ledger.tryReserve(hu - 0.55, hu + 0.55, oMid - 0.55, oMid + 0.55, 'basket_hoop', 0.06)) {
         const [hx, hz] = frame.P(hu, oMid);
         bld.addPrim('basketHoop', hx, mh, hz, frame.ang + (sd < 0 ? Math.PI * 0.5 : -Math.PI * 0.5), 1, 1, 1, [1, 1, 1]);
       }
@@ -1038,12 +1149,12 @@ export function emitCivicEntranceAndCompound({ B, civicKind, effectiveName = '',
   }
 
   // Papan Nama Instansi monument sign with official institutional crest near street curb
-  const needsMonument = needsFlagpole || civicKind === CIVIC_KIND.PUSKESMAS || civicKind === CIVIC_KIND.RUMAH_SAKIT;
-  if (needsMonument && apronD >= 3.2 && l >= 9.0) {
-    const sO = Math.min(apronD - 0.95, 3.8);
-    const sU = ledger.findFreeSlotU(3.3, sO - 0.6, sO + 0.6, 1.9, l - 1.9, 0.80, 0.25);
-    if (sU !== null && ledger.tryReserve(sU - 1.65, sU + 1.65, sO - 0.55, sO + 0.55, 'monument_sign', 0.12)) {
-      buildCivicMonumentSign(sink, efFront, efFront.uOf(sU), sO, canCfg.fascia, WHITE, 0.48, civicLabel, emblemKind, GOLD_ID, officialAtlasId, BRAND_SIGNS);
+  const needsMonument = needsFlagpole || civicKind === CIVIC_KIND.PUSKESMAS || civicKind === CIVIC_KIND.RUMAH_SAKIT || civicKind === CIVIC_KIND.KLINIK_APOTEK;
+  if (needsMonument && apronD >= 2.2 && l >= 6.5) {
+    const sO = Math.min(apronD - 0.72, 3.6);
+    const sU = ledger.findFreeSlotU(2.8, sO - 0.55, sO + 0.55, 1.4, l - 1.4, 0.80, 0.22);
+    if (sU !== null && ledger.tryReserve(sU - 1.45, sU + 1.45, sO - 0.50, sO + 0.50, 'monument_sign', 0.10)) {
+      buildCivicMonumentSign(sink, efFront, efFront.uOf(sU), sO, canCfg.fascia, WHITE, 0.46, civicLabel, emblemKind, GOLD_ID, officialAtlasId, BRAND_SIGNS);
     }
   }
 
@@ -1065,19 +1176,26 @@ export function emitCivicEntranceAndCompound({ B, civicKind, effectiveName = '',
     }
   }
 
-  // Context-Accurate Civic Vehicles (Ambulance at RSUD/Puskesmas, Patwal at Polisi, Moto shelter at Sekolah/Kampus/Pasar)
-  if ((civicKind === CIVIC_KIND.RUMAH_SAKIT || civicKind === CIVIC_KIND.PUSKESMAS) && apronD >= 5.2 && l >= 11.0) {
-    const aO = Math.min(apronD - 2.6, 3.2);
-    const aU = ledger.findFreeSlotU(2.4, aO - 2.4, aO + 2.4, 1.5, l - 1.5, 0.78, 0.22);
-    if (aU !== null && ledger.tryReserve(aU - 1.15, aU + 1.15, aO - 2.45, aO + 2.45, 'ambulance', 0.12)) {
-      if (!parkVehicle(ctx, ...frame.P(aU, aO), frame.ang - Math.PI / 2, mh, 'ambulance')) buildAmbulanceUnit(sink, efFront, efFront.uOf(aU), aO, 0.54);
+  // Context-Accurate Civic Vehicles (Unified Sculpted Fleet via `parkVehicle` — ZERO primitive box fallbacks!)
+  if ((civicKind === CIVIC_KIND.RUMAH_SAKIT || civicKind === CIVIC_KIND.PUSKESMAS) && apronD >= 3.0 && l >= 7.2) {
+    const aO = Math.max(1.75, Math.min(apronD - 1.45, 3.0));
+    const aU = ledger.findFreeSlotU(2.2, aO - 2.0, aO + 2.0, 1.2, l - 1.2, 0.78, 0.20);
+    if (aU !== null && ledger.tryReserve(aU - 1.10, aU + 1.10, aO - 2.25, aO + 2.25, 'ambulance', 0.10)) {
+      parkVehicle(ctx, ...frame.P(aU, aO), frame.ang - Math.PI / 2, mh + 0.04, 'ambulance');
     }
-  } else if (civicKind === CIVIC_KIND.POLISI && apronD >= 4.6 && l >= 10.0) {
-    const pO = Math.min(apronD - 2.4, 3.0);
-    const pU = ledger.findFreeSlotU(2.4, pO - 2.2, pO + 2.2, 1.5, l - 1.5, 0.76, 0.22);
-    if (pU !== null && ledger.tryReserve(pU - 1.1, pU + 1.1, pO - 2.1, pO + 2.1, 'patwal', 0.12)) {
+  } else if (civicKind === CIVIC_KIND.POLISI && apronD >= 2.6 && l >= 6.5) {
+    const pO = Math.max(1.65, Math.min(apronD - 1.35, 2.8));
+    const pU = ledger.findFreeSlotU(2.2, pO - 1.9, pO + 1.9, 1.2, l - 1.2, 0.76, 0.20);
+    if (pU !== null && ledger.tryReserve(pU - 1.05, pU + 1.05, pO - 2.0, pO + 2.0, 'patwal', 0.10)) {
       const [px, pz] = frame.P(pU, pO);
-      if (!parkVehicle(ctx, px, pz, frame.ang - Math.PI / 2, mh, 'patwal')) bld.addPrim('parkedCar', px, mh, pz, frame.ang, 0.94, 0.94, 0.94, [0.14, 0.24, 0.44]);
+      parkVehicle(ctx, px, pz, frame.ang - Math.PI / 2, mh + 0.04, 'patwal');
+    }
+  } else if (civicKind === CIVIC_KIND.KLINIK_APOTEK && apronD >= 2.0 && l >= 5.5) {
+    const mO = Math.max(1.05, Math.min(apronD - 0.75, 1.8));
+    const mU = ledger.findFreeSlotU(2.0, mO - 0.85, mO + 0.85, 1.0, l - 1.0, 0.78, 0.18);
+    if (mU !== null && ledger.tryReserve(mU - 0.95, mU + 0.95, mO - 0.80, mO + 0.80, 'clinic_moto', 0.08)) {
+      const [mx, mz] = frame.P(mU, mO);
+      parkVehicle(ctx, mx, mz, frame.ang - Math.PI / 2, mh + 0.04, 'moto', [0.22, 0.24, 0.28]);
     }
   } else if ((civicKind === CIVIC_KIND.KAMPUS || civicKind === CIVIC_KIND.PASAR || civicKind === CIVIC_KIND.KELURAHAN) && apronD >= 4.4 && l >= 13.5 && !ledger.hasKind('moto_shelter')) {
     const shW = Math.min(4.6, l * 0.26);
@@ -1087,10 +1205,8 @@ export function emitCivicEntranceAndCompound({ B, civicKind, effectiveName = '',
       buildMotoShelterBay(sink, efFront, { uCenter: efFront.uOf(slotU), o: shO, width: shW, depth: 2.1 });
       const [mx, mz] = frame.P(slotU, shO + 0.08);
       const mYaw = frame.ang + 0.15, mc = Math.cos(mYaw), ms = Math.sin(mYaw), mRy = mYaw - Math.PI / 2;
-      if (!(parkVehicle(ctx, mx - 0.46 * mc + 0.04 * ms, mz + 0.46 * ms + 0.04 * mc, mRy + 0.22, mh, 'moto', [0.22, 0.24, 0.28])
-        && parkVehicle(ctx, mx + 0.44 * mc - 0.04 * ms, mz - 0.44 * ms - 0.04 * mc, mRy - 0.16, mh, 'moto', [0.76, 0.22, 0.20]))) {
-        bld.addPrim('motoPark', mx, mh, mz, mYaw, 0.94, 0.94, 0.94, [1, 1, 1]);
-      }
+      parkVehicle(ctx, mx - 0.46 * mc + 0.04 * ms, mz + 0.46 * ms + 0.04 * mc, mRy + 0.22, mh + 0.04, 'moto', [0.22, 0.24, 0.28]);
+      parkVehicle(ctx, mx + 0.44 * mc - 0.04 * ms, mz - 0.44 * ms - 0.04 * mc, mRy - 0.16, mh + 0.04, 'moto', [0.76, 0.22, 0.20]);
     }
   }
 
@@ -1140,6 +1256,18 @@ export function emitCivicEntranceAndCompound({ B, civicKind, effectiveName = '',
       }
     }
   }
+
+  // Zero-gap street-to-compound driveway & pedestrian bridge across publicStripM (eliminates green grass moat!)
+  const gateHalf = Math.min(l * 0.34, 4.0);
+  const brCiv = emitStreetParcelBridge(frame, bld, {
+    apronD: Math.max(0.45, apronD),
+    driveU0: m - gateHalf,
+    driveU1: m + gateHalf,
+    pedU: m,
+    pedHalfW: Math.min(2.0, gateHalf * 0.6),
+    vergeTile: 0,
+  });
+  registerStreetParcelLink(ctx, frame, { kind: `civic_${civicKind}`, doorU: m, hasDriveway: brCiv.hasDriveway });
 
   return true;
 }

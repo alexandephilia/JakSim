@@ -1,8 +1,8 @@
 # JakSim Simulation Architecture: Persistent Agent-Based Urban Life
 
-JakSim has moved beyond an architectural diorama into an **agent-based, open-world urban simulation sandbox** of Jakarta. Its core paradigm is **Persistent Agent-Based Urban Life Simulation**, with **Activity-Based Mobility Simulation** as the transport foundation.
+JakSim is an **agent-based, open-world urban simulation sandbox** of Jakarta built on one authoritative, destructible world state. Its core paradigm is **Persistent Agent-Based Urban Life Simulation**, with **Activity-Based Mobility Simulation** as the transport foundation. The canonical experience and engine contract is [jaksim-contract.md](jaksim-contract.md); geography admission lives in [world-reconstruction.md](world-reconstruction.md).
 
-Three.js, GLSL, skeletal animation, and physics are strictly the **visual representation of simulation state**. No subsystem may invent its own private version of the city, its own decorative population, or its own disconnected clock.
+Three.js, GLSL, skeletal animation, and physics presentation are strictly the **visual representation of simulation state**; physics writes contacts and damage back to world state. No subsystem may invent its own private version of the city, its own decorative population, or its own disconnected clock.
 
 > **Honesty boundary:** This document distinguishes the **existing runtime substrate** in `src/sim/` from **target invariants** that all new simulation work must converge toward. Never report a target behavior as currently verified in production unless backed by a passing automated test or live runtime trace.
 

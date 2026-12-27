@@ -1,3 +1,4 @@
+import { regionalDetail, runRegionalSlices } from './regional-slices.js';
 import { emitTigaDari } from './plataran-tiga-dari.js';
 import { buildTvriFrontage } from './gerbang-pemuda-frontage.js';
 import { PEMUDA as SNY_MONUMENT, PEMUDA_PARK, PEMUDA_POOL, fitPemudaVerge } from '../pemuda-island-plan.js';
@@ -183,7 +184,15 @@ export const SENAYAN_GBK_DPR_CURATION = {
   w122159938:  { n: 'Gedung E Kemendikbudristek', h: 79, st: 1, t: 'public', own: true, note: 'Menara utama Kementerian Pendidikan berfasad kisi peneduh beton krem-putih di Senayan.' },
 };
 
-export function initSenayanGbkDpr(ctx) {
+export function initSenayanGbkDpr(ctx, overridden) {
+  const builders = overridden ? {
+    ...ctx,
+    addDet: (id, fn) => overridden.has(id) ? undefined : ctx.addDet(id, fn),
+  } : ctx;
+  return runRegionalSlices(ctx, emitSenayanGbkDpr(builders));
+}
+
+function* emitSenayanGbkDpr(ctx) {
   const { frame, hip, safeInset, hollowParapet, hipOBB, polyLimasan, offR } = ctx.LK;
   const {
     LMK, REC, ROADS, SLAB_CLIP, addDet, addFeat, archGlassPBR, archSolidPBR, box, centroid, cyl, edges, ext,
@@ -472,6 +481,7 @@ export function initSenayanGbkDpr(ctx) {
   const pushRoofQuadW = (arr, a, b, c, d) => { pushRoofTriW(arr, a, b, c); pushRoofTriW(arr, a, c, d); };
 
   /* 1A) GEDUNG NUSANTARA ("GEDUNG KURA-KURA" — w1372619986) + FULL NE CEREMONIAL PLAZA AXIS (1:1 PHOTO 1, 2, 3!) */
+  yield;
   addDet('w1372619986', ({ fid }) => {
     /* 1) Podium modernis terbuka: dinding tirai kaca gelap lantai-ke-langit (matGbkGlass) bermullion putih rapat 2.45 m
           + transom tengah + lobi reses berpencahayaan hangat + pelat fascia kantilever putih tebal + huruf 3D GEDUNG NUSANTARA!
@@ -988,6 +998,7 @@ export function initSenayanGbkDpr(ctx) {
          + HURUF TIMBUL RAKSASA "MAJELIS PERMUSYAWARATAN RAKYAT · DEWAN PERWAKILAN RAKYAT · DEWAN PERWAKILAN DAERAH"
            menghadap DEAD NORTHEAST ke Jl. Gatot Subroto & Tol Dalam Kota
          + RELIEF MURAL MERAH TERAKOTA di dinding sisi SE menghadap Kolam Air Mancur! */
+  yield;
   addDet('w367725586', ({ fid, ring }) => {
     /* Lantai dasar pilotis reses gelap agar kotak travertin atas tampak melayang (persis Photo #5!) */
     LMK.put(matAndesite,      ext([safeInset(ring, 0.2)], -0.15, 0.45), fid);
@@ -1295,6 +1306,7 @@ export function initSenayanGbkDpr(ctx) {
            on ALL 4 sides, 4 recessed rooftop chiller/mechanical wells, raised sage-green core penthouse & twin aviation masts)
          - 3 Real Connectors (Center-North sage-green pitched bridge, South travertine bridge, NW Jl. DPR/MPR pedestrian skybridge)
          - Lush Nusantara I–II courtyard garden + SW palm park lawn, red-brick walkways & SW official parking apron! */
+  yield;
   addDet('w367725587', ({ fid, ring }) => {
     const Hpod = 10.6;
     /* A) Monumental Warm-Travertine Stone Podium Base with shaded recessed colonnade arcade */
@@ -1507,6 +1519,7 @@ export function initSenayanGbkDpr(ctx) {
 
   /* 1D) GEDUNG NUSANTARA III (w367725584 — REBUILT 1:1 TO PHOTO 03_dpr_complex & GOOGLE EARTH IMAGE 2!)
          Exact OSM UV flush fit: front steps at v=-53.1 (u=21..52) and v=-47.0 (u=52..176)! */
+  yield;
   addDet('w367725584', ({ fid, ring }) => {
     const Hpod = 11.2, Htow = 34.8;
     LMK.put(matAndesite,  ext([safeInset(ring, 0.08)], -0.15, 0.65), fid);
@@ -1602,6 +1615,7 @@ export function initSenayanGbkDpr(ctx) {
 
   /* 1F) GEDUNG SEKRETARIAT JENDERAL DPR RI (w367725589 — REBUILT 1:1 TO GOOGLE EARTH IMAGE 2 CENTER!)
          Exact OSM offset wings: SE half u=60.5..81.0 v=-146.5..-113.7 (solar), NW half u=67.0..88.5 v=-175.0..-142.0 (3 circular cooling towers)! */
+  yield;
   addDet('w367725589', ({ fid, ring }) => {
     const H = 22.8;
     LMK.put(matDprWhite,  ext([safeInset(ring, 0.12)], -0.15, 3.0), fid);
@@ -1679,6 +1693,7 @@ export function initSenayanGbkDpr(ctx) {
 
   /* 1I) REMAINING DPR CAMPUS ANNEXES (w493555396, w367725598, w496025641, w493555408, w367725583)
          100% aligned to Soejoedi `fDpr` axis — real solar arrays & louvered chiller courts (ZERO crooked generic boxes!) */
+  yield;
   for (const [id, H, bounds] of [
     ['w493555396', 14.5, [15.5, 74.5, -335.0, -316.0, true]],  // Administrasi NW (solar array!)
     ['w367725598', 12.2, [-246.0, -226.5, -139.5, -103.5, true]], // Kantin DPR (solar array!)
@@ -1810,6 +1825,7 @@ export function initSenayanGbkDpr(ctx) {
      - w1389275300 & w496025666/668/669/670 : Sayap Auditorium, Studio & Utilitas TVRI
      - w1389275312 / w1389275313 / w1390073982 : Pos Keamanan & Gerbang Utama LPP TVRI di Jl. Gerbang Pemuda!
      ========================================================================= */
+  yield;
   addDet('w1389275301', ({ fid, ring }) => {
     const H = 8.2;
     LMK.put(matAndesite,     ext([safeInset(ring, 0.10)], -0.15, 0.95), fid);
@@ -1953,6 +1969,7 @@ export function initSenayanGbkDpr(ctx) {
   });
 
   /* GEDUNG TVRI JAKARTA & NEWSROOM (w228377018, 16x77 m, h=9.5 m) — sayap penghubung antara Menara TVRI, GPPS & GPO */
+  yield;
   addDet('w228377018', ({ fid, cx, cz, ring }) => {
     const H = 9.5;
     LMK.put(matAndesite,     ext([safeInset(ring, 0.08)], -0.15, 0.95), fid);
@@ -2067,6 +2084,7 @@ export function initSenayanGbkDpr(ctx) {
     });
   }
   /* MUSEUM KEHUTANAN IR. DJAMALUDIN SURYOHADIKUSUMO (w496025643 — sculpted 8-petal floral pavilion + teak-terracotta polyLimasan roof + glowing skylight lantern!) */
+  yield;
   addDet('w496025643', ({ fid, cx, cz, ring }) => {
     const H = 9.2;
     LMK.put(matKlhkCream, ext([safeInset(ring, 0.15)], -0.15, 2.2), fid);
@@ -2131,7 +2149,7 @@ export function initSenayanGbkDpr(ctx) {
        - 'gelora' (Jl. Gelora / Lapangan Tembak, May 2025): same white plinth and posts, but the bar panel is backed by a
          black steel sheet up to the mid rail and every bar ends in a bronze spear tip above the top rail.
        Posts sit at bay joints, so a run clipped by a building or gate still ends on a post. */
-    const buildFenceRun = (pts, style, gateSpans = []) => {
+    function* buildFenceRun(pts, style, gateSpans = []) {
       const gel = style === 'gelora';
       const post = (x, z, ang) => {
         const fr = frame(x, z, ang);
@@ -2149,6 +2167,7 @@ export function initSenayanGbkDpr(ctx) {
         const nBay = Math.max(1, Math.round(L / 5.0)), step = L / nBay;
         let prevOk = false;
         for (let b = 0; b < nBay; b++) {
+          if ((b & 7) === 0) yield;
           const s0 = b * step, sMid = s0 + step * 0.5;
           const mx = ax + ux * sMid, mz = az + uz * sMid;
           const ok = !gateSpans.some(([gx, gz, gr]) => Math.hypot(mx - gx, mz - gz) < gr) &&
@@ -2195,8 +2214,9 @@ export function initSenayanGbkDpr(ctx) {
       [DPR_GATES.geloraService.at[0], DPR_GATES.geloraService.at[1], DPR_GATES.geloraService.half + 1.8],
       [DPR_GATES.sportCentre.at[0],   DPR_GATES.sportCentre.at[1],   DPR_GATES.sportCentre.half + 1.2],
     ];
+    yield;
     for (const run of dprFenceRuns(westRd ? pts2(westRd.p) : null, (() => { const nr = (REC?.r || []).find(r => r.id === DPR_NORTH_ROAD_ID); return nr ? pts2(nr.p) : null; })())) {
-      buildFenceRun(run.p, run.id.startsWith('front') ? 'front' : 'gelora', run.id === 'west' ? westGateSpans : []);
+      yield* buildFenceRun(run.p, run.id.startsWith('front') ? 'front' : 'gelora', run.id === 'west' ? westGateSpans : []);
     }
 
     /* GERBANG UTAMA DPR/MPR RI (1:1 PHOTO #4 — SEJAJAR JL. GATOT SUBROTO & TOL DALAM KOTA!)
@@ -2281,6 +2301,7 @@ export function initSenayanGbkDpr(ctx) {
       /* Front apron (aerial photo daac4435.png + Street View Oct 2025): kerbed island with alternating B&W kanstin blocks,
          grass & hedge bed fronting inner piers, outer grass strips with black-and-gold cylindrical bollards, concrete Jersey
          barriers flanking outer fence toe, and green painted bicycle lane strip along Jl. Gatot Subroto! */
+      yield;
       {
         const isl = [frG.P(-15.4, -1.2), frG.P(13.7, -1.2), frG.P(16.2, -14.6), frG.P(-17.9, -14.6)];
         const ring = isl;
@@ -2359,6 +2380,7 @@ export function initSenayanGbkDpr(ctx) {
        - Red-and-charcoal striped paving-block pedestrian crossing with yellow tactile strip
        - Inner monumental gold `GARUDA PANCASILA` emblem wall visible straight through the open gateway!
        ========================================================================= */
+    yield;
     {
       const panCtr = DPR_GATES.pancasila.canopyAt;
       const panAng = DPR_GATES.pancasila.a;
@@ -2447,6 +2469,7 @@ export function initSenayanGbkDpr(ctx) {
         LMK.put(matDprIron,      box(frW, 0, 0,  2.90, L + 0.1, 0.12, 0.68), fidF);
       };
       const [nwA_x, nwA_z] = fPan.P(-21.6, 0.0);
+      yield;
       addGraniteWing(nwA_x, nwA_z, -3332.6, 3192.4); // NW black granite wall meeting Jl. Gelora white fence!
       const [seA_x, seA_z] = fPan.P(25.2, 0.0);
       addGraniteWing(seA_x, seA_z, -3312.8, 3226.4); // SE black granite wall meeting Jl. Gelora south white fence!
@@ -2527,6 +2550,7 @@ export function initSenayanGbkDpr(ctx) {
         LMK.put(matDprWhite, box(frS, pu, 0, 0.40, 0.95, 2.75, 0.95), fidF);
         whiteCap(frS, pu, 3.15);
       }
+      yield;
       LMK.put(matDprIron, box(frS, 0, 0.25, -0.02, half * 4 + 2, 0.05, 0.08), fidF);
       for (const [lu, lv] of [[-half * 0.5, 0.25], [half * 0.5, 0.25]]) {
         const w = half;
@@ -2594,20 +2618,22 @@ export function initSenayanGbkDpr(ctx) {
         LMK.put(matDprPave, box(fDpr, 120.0, 138.0, -0.18, 88.0, 0.39, 192.0), fidF);
       }
 
-      /* 2) Build ALL 5 Sport Courts directly from their EXACT OSM polygons (w1379246750..754 — 1:1 step_8.png!):
-            - Courts 1, 2, 3 (w1379246750, w1379246752, w1379246751): Forest-Green basketball courts with Terracotta-Red 3-pt keys & center circle!
-            - Courts 4, 5 (w1379246753, w1379246754): Sandstone-bordered Terracotta-Clay outdoor tennis courts with stretched nets & chain-link fences!
-            - Elevation stack: granite curb (-0.18..0.42 m, >10 cm above 0.316 m service roads!) -> surface (0.42..0.48 m) -> keys/inner (0.48..0.53 m) -> white lines (0.53..0.57 m) */
+      /* Five mapped DPR courts. Use precise geometry + the retained OSM sport
+         tag; the old hardcoded labels confused futsal/volleyball with basketball/tennis.
+         The surface stays owned here even if a future atlas has no sport tag. */
       const COURT_SPECS = [
-        { id: 'w1379246750', kind: 'basket', fb: [-2900.8, 2931.4, 27.8, 14.2] },
-        { id: 'w1379246752', kind: 'basket', fb: [-2887.4, 2947.4, 31.6, 16.3] },
-        { id: 'w1379246751', kind: 'basket', fb: [-2876.1, 2967.0, 27.4, 14.2] },
-        { id: 'w1379246753', kind: 'tennis', fb: [-2862.3, 2991.9, 21.3, 12.8] },
-        { id: 'w1379246754', kind: 'tennis', fb: [-2847.8, 3008.6, 21.3, 12.8] },
+        { id: 'w1379246750', fb: [-2900.8, 2931.4, 27.8, 14.2] },
+        { id: 'w1379246752', fb: [-2887.4, 2947.4, 31.6, 16.3] },
+        { id: 'w1379246751', fb: [-2876.1, 2967.0, 27.4, 14.2] },
+        { id: 'w1379246753', fb: [-2862.3, 2991.9, 21.3, 12.8] },
+        { id: 'w1379246754', fb: [-2847.8, 3008.6, 21.3, 12.8] },
       ];
       for (const spec of COURT_SPECS) {
         let cxC = spec.fb[0], czC = spec.fb[1], cL = spec.fb[2], cW = spec.fb[3], cAng = DPR_ANG;
         const recC = (REC?.a || []).find(a => a.id === spec.id);
+        const evidence=recC?.placementContext;
+        if(evidence?.offGround || evidence?.covered) continue;
+        const sport=evidence?.kind==='pitch' ? evidence.sport : null;
         if (recC && recC.r && recC.r[0]) {
           const rg = orient([pts2(recC.r[0])])[0];
           let rcx = 0, rcz = 0;
@@ -2637,7 +2663,7 @@ export function initSenayanGbkDpr(ctx) {
         const fCt = frame(cxC, czC, cAng);
         /* Solid embedded granite plinth (-0.18..+0.42 m -> ZERO Z-fighting with ground or roads!) */
         LMK.put(matAndesite, box(fCt, 0, 0, -0.18, cL + 2.2, 0.60, cW + 2.2), fidF);
-        if (spec.kind === 'basket') {
+        if (sport === 'basketball') {
           /* 1:1 step_8.png: Deep forest-green basketball surface + Terracotta-red 3-point key arcs & center jump circle */
           LMK.put(matHedgeGrn,    box(fCt, 0, 0, 0.42, cL + 0.6, 0.06, cW + 0.6), fidF);
           /* Terracotta-red center circle & painted semi-circular 3-pt keys at both ends (y = 0.48..0.53 m) */
@@ -2667,31 +2693,46 @@ export function initSenayanGbkDpr(ctx) {
             }
           }
         } else {
-          /* 1:1 step_8.png lower-right: Outdoor Clay/Hard Tennis Courts (sandstone run-off apron + terracotta clay inner court + stretched tennis net + perimeter fence!) */
-          LMK.put(matDprTravertine, box(fCt, 0, 0, 0.42, cL + 0.6, 0.06, cW + 0.6), fidF);
-          LMK.put(matDprMuralRed,   box(fCt, 0, 0, 0.48, cL - 2.6, 0.05, cW - 2.4), fidF);
-          /* Crisp white tennis court sidelines, baselines, service boxes & center service line (y = 0.53..0.57 m) */
-          LMK.put(matDprWhite, box(fCt, 0, 0, 0.53, (cL - 2.8) * 0.54, 0.04, 0.16), fidF);
-          for (const sd of [-1, 1]) {
-            LMK.put(matDprWhite, box(fCt, sd * (cL * 0.5 - 1.45), 0, 0.53, 0.18, 0.04, cW - 2.6), fidF);
-            LMK.put(matDprWhite, box(fCt, sd * (cL * 0.5 - 4.8), 0, 0.53, 0.16, 0.04, cW - 4.4), fidF);
-            LMK.put(matDprWhite, box(fCt, 0, sd * (cW * 0.5 - 1.35), 0.53, cL - 2.8, 0.04, 0.18), fidF);
-            LMK.put(matDprWhite, box(fCt, 0, sd * (cW * 0.5 - 2.25), 0.53, cL - 2.8, 0.04, 0.14), fidF);
-            /* Tennis net posts + stretched dark mesh + crisp white net top tape */
-            LMK.put(matDprIron, cyl(...fCt.P(0, sd * (cW * 0.5 - 0.75)), 0.48, 1.15, 0.07, 0.07, 6), fidF);
-            /* Perimeter tennis court fence posts & rails */
-            LMK.put(matDprIron, box(fCt, sd * (cL * 0.5 + 0.85), 0, 3.15, 0.08, 0.08, cW + 1.4), fidF);
-            for (const dvF of [-cW * 0.48, 0, cW * 0.48]) {
-              LMK.put(matDprIron, cyl(...fCt.P(sd * (cL * 0.5 + 0.85), dvF), 0.42, 2.85, 0.06, 0.06, 6), fidF);
+          LMK.put(matDprMuralRed,box(fCt,0,0,.42,cL,.06,cW),fidF);
+          if(sport==='futsal'||sport==='volleyball'){
+            const l=Math.min(sport==='volleyball'?18:cL-2,cL-2);
+            const w=Math.min(sport==='volleyball'?9:cW-2,cW-2);
+            for(const sd of [-1,1]){
+              LMK.put(matDprWhite,box(fCt,0,sd*w/2,.481,l,.016,.055),fidF);
+              LMK.put(matDprWhite,box(fCt,sd*l/2,0,.481,.055,.016,w),fidF);
+            }
+            LMK.put(matDprWhite,box(fCt,0,0,.481,.055,.016,w),fidF);
+            if(sport==='futsal'){
+              const cd=Math.min(2.1,w*.15);
+              LMK.put(matDprWhite,new THREE.TorusGeometry(cd,.035,4,24).rotateX(Math.PI*.5).translate(cxC,.50,czC),fidF);
+              for(const sd of [-1,1]){
+                const u=sd*(l*.5-.18);
+                const postSep=Math.min(3,w*.4),barH=2.44;
+                for(const v of [-postSep/2,postSep/2]){
+                  LMK.put(matDprWhite,box(fCt,u,v,.48,.075,1.96,.075),fidF);
+                  LMK.put(matDprIron,box(fCt,u+sd*.42,v,.49,.84,.04,.04),fidF);
+                }
+                LMK.put(matDprWhite,box(fCt,u,0,barH,.075,.075,postSep+.075),fidF);
+                for(let i=0;i<=8;i++){
+                  const v=(i/8-.5)*postSep;
+                  LMK.put(matDprWhite,box(fCt,u+sd*.56,v,.5,.014,1.93,.014),fidF);
+                }
+                for(let i=1;i<=6;i++)LMK.put(matDprWhite,box(fCt,u+sd*.56,0,.49+i*.275,.014,.014,postSep),fidF);
+              }
+            }else{
+              for(const sd of [-1,1]){
+                LMK.put(matDprWhite,box(fCt,sd*Math.min(3,l*.3),0,.481,.055,.016,w),fidF);
+                LMK.put(matDprIron,cyl(...fCt.P(0,sd*(w/2+.36)),.48,2.54,.045,.045,8),fidF);
+              }
+              // Thin bars read as mesh without making an opaque wall across the court.
+              for(let i=0;i<=24;i++)LMK.put(matDprIron,box(fCt,0,(i/24-.5)*(w+.72),1.94,.016,1,.016),fidF);
+              for(let i=1;i<5;i++)LMK.put(matDprIron,box(fCt,0,0,1.94+i*.20,.016,.016,w+.72),fidF);
+              LMK.put(matDprWhite,box(fCt,0,0,2.94,.027,.045,w+.72),fidF);
             }
           }
-          LMK.put(matRoofDark, box(fCt, 0, 0, 0.58, 0.08, 0.86, cW - 1.6), fidF);
-          LMK.put(matDprWhite, box(fCt, 0, 0, 1.44, 0.10, 0.12, cW - 1.5), fidF);
-          /* Umpire chair at mid-court sideline */
-          LMK.put(matDprWhite, box(fCt, 0, -cW * 0.5 - 0.55, 0.48, 0.85, 1.75, 0.85), fidF);
         }
-        /* Twin corner court floodlight poles with warm luminaire heads */
-        for (const sdU of [-1, 1]) {
+        // Only explicit lit=yes evidence authorizes an additional floodlight kit.
+        for (const sdU of evidence?.lit ? [-1, 1] : []) {
           const [flX, flZ] = fCt.P(sdU * (cL * 0.5 + 0.9), cW * 0.5 + 0.85);
           LMK.put(matDprIron, cyl(flX, flZ, 0.40, 7.6, 0.10, 0.07, 6), fidF);
           LMK.put(lbGlow,     box(frame(flX, flZ, cAng), 0, 0, 8.0, 0.72, 0.24, 0.46), fidF);
@@ -2708,6 +2749,7 @@ export function initSenayanGbkDpr(ctx) {
         { u: 127.0, v: 140.8, L: 54.0, W: 4.2, stepT: 8.5,  sp: [2, 3, 11, 2] },    // Tree/palm median between Tennis 1 & 2!
         { u: 124.0, v: 162.8, L: 64.0, W: 3.8, stepT: 9.0,  sp: [11, 2, 3, 11] },   // Green buffer separating Tennis 2 from SE Staff Carpark!
       ];
+      yield;
       for (let mi = 0; mi < MEDIAN_ISLANDS.length; mi++) {
         const m = MEDIAN_ISLANDS[mi];
         LMK.put(matDprWhite, box(fDpr, m.u, m.v, -0.16, m.L,       0.66, m.W), fidF);
@@ -2797,6 +2839,7 @@ export function initSenayanGbkDpr(ctx) {
         }
       }
       /* East court-side parking stalls (u = 148..154, v = 54..156 — 1:1 row of parked cars beside courts in step_8.png!) */
+      yield;
       for (let pv = 55; pv <= 155; pv += 4.2) {
         if (Math.abs(pv - 68.5) < 4 || Math.abs(pv - 91.2) < 4 || Math.abs(pv - 115.8) < 5 || Math.abs(pv - 140.8) < 4) continue;
         if (rndD() < 0.25) continue;
@@ -2936,6 +2979,7 @@ export function initSenayanGbkDpr(ctx) {
   /* =========================================================================
      2) STASIUN KRL PALMERAH (w605539345) & MENARA TVRI (w1390073974)
      ========================================================================= */
+  yield;
   addDet('w605539345', ({ fid, cx, cz, f, o }) => {
     /* STASIUN KRL PALMERAH: 100% RAIL-ALIGNED OPEN-BAY DOUBLE-DECK STATION
        Centered strictly on tracks w498447358 & w1311968230 (fixes 11.75 m lateral track collision!),
@@ -3049,7 +3093,8 @@ export function initSenayanGbkDpr(ctx) {
         Undulating Temu Gelang elliptical ring roof + 96 cantilevered rafters +
         exterior spiral ramps + 1962 vertical colonnade + subtle inner LED halo + official GBK portal!
      ========================================================================= */
-  addDet('r9474954', ({ fid, cx, cz, f, o }) => {
+  yield;
+  yield* regionalDetail(ctx, fn => addDet('r9474954', fn), function* ({ fid, cx, cz, f, o }) {
     const ang = o.a;
     const SP = SUGBK_PLAN, Y = SP.y, TR = SP.track, PT = SP.pitch, FC = SP.facade, RP = SP.plaza;
     const matGarudaSugbk = mkOfficialLogoMat(ctx, 'garuda-pancasila', { mode: 'cutout', wPx: 512, hPx: 512, nightGain: 1.55 });
@@ -3149,6 +3194,7 @@ export function initSenayanGbkDpr(ctx) {
     LMK.put(matDprWhite, ellipseRing(cx, cz, ang, rxS + 0.05, rzS + 0.05, rxS - 0.5, rzS - 0.5, Y.plinthTop, 1.9, 96), fid);
     let prevTop = Y.apronTop + 0.02;
     for (const t of SP.tiers) {
+      yield;
       const n = Math.round((t.d1 - t.d0) / 2), w = (t.d1 - t.d0) / n;
       const mat = t.seat === 'R' ? matGbkSeatR : matGbkSeatW;
       if (t.d0 > 0) LMK.put(matDprWhite, ellipseRing(cx, cz, ang, rxS + t.d0 + 0.05, rzS + t.d0 + 0.05, rxS + t.d0 - 0.45, rzS + t.d0 - 0.45, prevTop - 0.02, t.y0 + 1.0, 96), fid);
@@ -3169,6 +3215,7 @@ export function initSenayanGbkDpr(ctx) {
     const nAng = th => ang + Math.atan2(rxO * Math.sin(th), rzO * Math.cos(th));
     LMK.put(matDprWhite, eRing(FC.backOut, FC.backIn, Y.plinthTop - SP.embed, FC.backTop), fid);
     for (const L of FC.levels) {
+      yield;
       LMK.put(matDprWhite, eRing(FC.slabOut, FC.slabIn, L - FC.slabT, L), fid);
       /* Rails 0.05 m thick sit inside 0.14 m posts, so rail and post faces stay >= 0.045 m apart */
       LMK.put(matGbkSteel, eRing(FC.slabOut - 0.045, FC.slabOut - 0.095, L + FC.railH - 0.07, L + FC.railH - 0.02), fid);
@@ -3194,6 +3241,7 @@ export function initSenayanGbkDpr(ctx) {
     /* Gate pavilions at grade: white slab roof on side walls, red sign band, steel turnstile line */
     const PV = SP.pavilion;
     for (const thA of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
+      yield;
       const ds = Math.hypot(rxO * Math.sin(thA), rzO * Math.cos(thA));
       for (const sg of [-1, 1]) {
         const th = thA + sg * PV.tangentialOffset / ds;
@@ -3225,6 +3273,7 @@ export function initSenayanGbkDpr(ctx) {
       for (const B of [onGirder(th, rxO + FC.fasciaIn - 0.55), onGirder(th, rxO - 8.0), onGirder(th + 2 * dTh, rxO + 1.2)]) LMK.put(matGbkMetal, tubeBetween(A, B, 0.16, 6), fid);
     }
     for (let k = 0; k < SP.ribs; k++) {
+      if ((k & 15) === 0) yield;
       const th = ((k + 0.5) / SP.ribs) * Math.PI * 2;
       /* Ribs and girders start 5 cm inside the oculus ring and stop 0.35 m short of the fascia inner face */
       const [[ax, az], [bx, bz]] = girderAB(th);
@@ -3240,6 +3289,7 @@ export function initSenayanGbkDpr(ctx) {
      4) ISTORA SENAYAN GBK (w403720892) — 23-Pleat Zigzag Folded-Plate Roof!
         + Suppress duplicate overlapping OSM polygon w1471818359!
      ========================================================================= */
+  yield;
   addDet('w1471818359', () => { /* intentionally suppressed duplicate polygon overlapping Istora */ });
 
   addDet('w403720892', ({ fid, f, o }) => {
@@ -3355,6 +3405,7 @@ export function initSenayanGbkDpr(ctx) {
         Persis foto indonesia_arena.jpg: podium kolonade beton 2 lantai berjajar kolom ramping
         + overhang tritisan putih + drum metalik perak elips mulus bertingkat + kubah atap datar melengkung!
      ========================================================================= */
+  yield;
   addDet('w29203124', ({ fid, cx, cz, f, o }) => {
     const ang = o.a;
     const L = Math.min(138, Math.max(108, o.L * 0.90)), W = Math.min(108, Math.max(86, o.W * 0.88));
@@ -3424,6 +3475,7 @@ export function initSenayanGbkDpr(ctx) {
   });
 
   /* STADION TENIS OUTDOOR GBK (r20307851 — Center Court x:-3132..-3063, z:3909.5..3979.5, persis top-right Image #2!) */
+  yield;
   addDet('r20307851', ({ fid, cx, cz }) => {
     const fC = frame(-3097.5, 3944.6, 0);
     const W = 68.5, D = 69.5, stT = 13.5, H = 10.8;
@@ -3517,6 +3569,7 @@ export function initSenayanGbkDpr(ctx) {
      8) SENAYAN PARK (SPARK — FULL LAKESIDE ARCHITECTURAL REWORK!), THE DOME (PULAU SATU),
         HOTEL MULIA, FAIRMONT, PLAZA SENAYAN, SENAYAN CITY, FX SUDIRMAN, SUMMITMAS & KEMENDIKBUD
      ========================================================================= */
+  yield;
   addDet('w754516405', ({ fid, cx, cz, ring, f, o }) => {
     /* SENAYAN PARK (SPARK):
        - Concave-safe `safeInset` organic white horizontal ribbon facade + shimmering cyan-glass curtain wall!
@@ -3653,6 +3706,7 @@ export function initSenayanGbkDpr(ctx) {
   });
 
   /* THE DOME — SENAYAN PARK PULAU SATU (w1396235455 — 29 m iconic white-ribbed circular geodesic lakeside pavilion!) */
+  yield;
   addDet('w1396235455', ({ fid, cx, cz }) => {
     const R = 14.5;
     LMK.put(woodLM,        cyl(cx, cz, 0.04, 0.42, R + 3.8, R + 3.4, 32), fid);
@@ -3763,6 +3817,7 @@ export function initSenayanGbkDpr(ctx) {
        setiap 3.5 m + kaca perunggu reses + mahkota kisi K22 Sky Bar + logo skrip resmi `Fairmont`!)
      - Taman Podium Lantai 4 + kolam renang resor 25 m + kolam anak + cabana kayu jati + pepohonan organik!
      ========================================================================= */
+  yield;
   addDet('r14717268', ({ fid }) => {
     const H = 128.0, podH = 14.0;
     /* 1) PODIUM INTI 4 LANTAI (100% akurat sesuai sudut chamfer OSM r14717268, bebas menelan porte-cochère!) */
@@ -3960,6 +4015,7 @@ export function initSenayanGbkDpr(ctx) {
 
   /* FAIRMONT JAKARTA WEST LOBBY PORTE-COCHÈRE (r14717269 — x:-3222..-3200.5, z:4241..4266)
      + MEDIAN ARRIVAL ISLAND (x:-3228.0 — 100% BEBAS Jl. Asia Afrika x=-3235 & Driveway w167044074 x=-3219.5!) */
+  yield;
   addDet('r14717269', ({ fid }) => {
     const fPc = frame(-3211.2, 4253.5, 0);
     /* Apron batu granit drop-off + lobi kaca double-height mewah di dinding timur x = -3200.5 */
@@ -4298,7 +4354,8 @@ export function initSenayanGbkDpr(ctx) {
        sloped pitched glass teardrop skylight, linear east-parapet HVAC chiller spine (ZERO random boxes!),
        Sports Hub running track, XXI solar deck, and real `EXTRA_TREES` in NW courtyard (ZERO lollipop spheres!).
      ========================================================================= */
-  addDet('w119772912', ({ fid, cx, cz, ring }) => {
+  yield;
+  yield* regionalDetail(ctx, fn => addDet('w119772912', fn), function* ({ fid, cx, cz, ring }) {
     const H = 24.2;
     /* 1) Badan utama Plaza Senayan: batu pasir emas-ochre Kajima + upper ivory cream + vitrin butik dalam */
     LMK.put(matPsCream,     ext([safeInset(ring, 0.12)], -0.15, H - 1.2), fid);
@@ -4318,6 +4375,7 @@ export function initSenayanGbkDpr(ctx) {
     }
     /* Fasad depan tengah batu pasir emas-ochre + jendela 9-kotak medali oktagonal + wall-wash uplights (`Photos 1, 2, 3, 5`!) */
     for (const [fz, fd] of [[4592.1, 30.2], [4683.9, 30.2]]) {
+      yield;
       const fSw = frame(-3183.8, fz, 0);
       LMK.put(matPsSandstone, box(fSw, 0, 0, -0.15, 5.2, 15.8, fd), fid);
       const putMidHollowWin = (dz, y0, wH, wW, glMat, hasHoriz) => {
@@ -4377,6 +4435,7 @@ export function initSenayanGbkDpr(ctx) {
 
     /* 2) SAYAP BARAT-UTARA (SOGO) & BARAT-SELATAN (METRO) — ATAP BERSIH SAT-01 + LINEAR EAST-PARAPET CHILLER SPINE + ROOF DETAIL! */
     for (const [ax, az, aw, ad, isMetro] of [[-3154.0, 4541.0, 56.5, 64.0, false], [-3154.5, 4734.0, 56.5, 65.0, true]]) {
+      yield;
       const fA = frame(ax, az, 0);
       LMK.put(matPsCream,    box(fA, 0, 0, ryPs, aw + 1.6, 1.35, ad + 1.6), fid);
       LMK.put(matPsRoofSand, box(fA, 0, 0, ryPs + 1.10, aw - 1.8, 0.45, ad - 1.8), fid);
@@ -4445,6 +4504,7 @@ export function initSenayanGbkDpr(ctx) {
 
     /* A2) TWIN FLANKING SQUARE BACKLIT-GLASS TURQUOISE PYRAMID-ROOF CORNER TURRETS (`Photos 1, 2, 3, 5`!) */
     for (const tz of [4614.0, 4662.0]) {
+      yield;
       const txT = -3180.0;
       const fT = frame(txT, tz, 0);
       LMK.put(matPsSandstone,    box(fT, 0, 0, -0.15, 13.0, 14.95, 13.0), fid);
@@ -4556,6 +4616,7 @@ export function initSenayanGbkDpr(ctx) {
       [-3081.0, 4638.0, 10.6, 12.8, 2.6],
     ];
     for (const [qx, qz, qw, qd, qh] of sqSkylights) {
+      yield;
       const fQ = frame(qx, qz, 0);
       LMK.put(matPsCream,        box(fQ, 0, 0, ryPs, qw, 1.0, qd), fid);
       LMK.put(matPsSlateBlue,    box(fQ, 0, 0, ryPs + 1.0, qw - 0.6, qh * 0.55, qd - 0.6), fid);
@@ -4600,12 +4661,14 @@ export function initSenayanGbkDpr(ctx) {
 
       /* 5B) OSM-EDGE-ANCHORED EAST MULTI-STORY PARKING FACADE + NE STRAIGHT BASEMENT RAMP + EAST TURQUOISE TOLL CANOPY
              (Eliminates 105 floating east bays + bogus disconnected NE spiral ramp tower!) */
+      yield;
       buildPlazaSenayanEastParking({ LMK, ctx, m: psMats, roadIdx: psRoadIdx, fid });
     }
     void cx; void cz;
   });
 
   /* GEDUNG PARKIR SELATAN PLAZA SENAYAN (`w162174047`) — 4 CORNER STAIR CORES, ASYMMETRIC VINE/LOUVER ELEVATIONS, 2+3 SOLAR PV + SKYBRIDGE! */
+  yield;
   addDet('w162174047', ({ fid, ring }) => {
     const psRoadIdx = getRoadCorridorIntel(ctx);
     const psMats = {
@@ -4744,7 +4807,8 @@ export function initSenayanGbkDpr(ctx) {
        + 16 radial tension ribs, East & West Cinema XXI cream halls, North blue-teal
        multi-sport court (`w1408408525`), West resort pool garden, & 30-fan SE chiller yard!
      ========================================================================= */
-  addDet('w48036723', ({ fid, cx, cz, ring }) => {
+  yield;
+  yield* regionalDetail(ctx, fn => addDet('w48036723', fn), function* ({ fid, cx, cz, ring }) {
     const H = 28.0;
     const inCore = safeInset(ring, 0.48) || ring;
     /* 1) Podium utama ACP perak-putih + kaca curtain-wall reses nyata 0.48 m + mullion kaca ramping pada fasad timur (1:1 Photos 2 & 3!) */
@@ -4834,6 +4898,7 @@ export function initSenayanGbkDpr(ctx) {
     LMK.put(matPsCream,      box(frame(-3293.8, 4834.0, 0.22), 0, 0,  0.42, 4.4, 0.22, 31.2), fid); // raised polished cream lobby terrace (yTop=0.64m)
     // Brushed stainless steel drop-off bollards & brass planters lining Main Lobby terrace edge (`step_19`!)
     for (let bz = 4818.0; bz <= 4852.0; bz += 3.2) {
+      yield;
       const bxB = -3289.4 - Math.sin(((bz - 4818.0) / 34.0) * Math.PI) * 3.8;
       LMK.put(matMirrorSilver, cyl(bxB, bz, 0.38, 0.88, 0.08, 0.07, 8), fid);
       LMK.put(matWarmAmber,    cyl(bxB, bz, 1.18, 0.08, 0.085, 0.085, 8), fid);
@@ -4909,6 +4974,7 @@ export function initSenayanGbkDpr(ctx) {
       LMK.put(matSencyDarkGrn, box(frame(-3269.3, 4788.8, 0), 0, 0, -0.15, 0.42, 1.66, 30.0), fid);
 
       // Double-height square glazed corner pavilion (`x = -3283.8..-3276.6, z = 4781.2..4796.2, y = 1.45..7.55 m`, Photo 1!)
+      yield;
       const fMs = frame(-3280.2, 4788.7, 0);
       LMK.put(matLuxShop,     box(fMs, -0.25, 0, 1.45, 6.6, 6.05, 14.2), fid);
       LMK.put(matPaninGreenG, box(fMs,  0.00, 0, 1.45, 7.1, 6.10, 14.8), fid);
@@ -5012,6 +5078,7 @@ export function initSenayanGbkDpr(ctx) {
       // B) 2-Tiered Dark-Grey Granite Retaining Planter Terraces flanking staircase (North z=4768..4781.5 & South z=4794.5..4803.2, 1:1 step_21_shot_2!)
       //    Rich emerald foliage bed + lush overflowing broad-leaf Heliconia, dense clipped emerald hedge, crimson Canna blooms & terrace topiaries!
       for (const [z0, z1] of [[4768.2, 4781.5], [4794.5, 4803.2]]) {
+        yield;
         const zMid = (z0 + z1) * 0.5, zLen = z1 - z0;
         // Raised dark-granite curb apron meeting Jl. Asia Afrika sidewalk cleanly (`yTop=0.54m`)
         LMK.put(matSencyStairGr, box(frame(-3259.8, zMid, 0), 0, 0, -0.15, 3.4, 0.69, zLen), fid);
@@ -5073,6 +5140,7 @@ export function initSenayanGbkDpr(ctx) {
 
       // D) Twin Tall Royal-Blue `PANIN BANK` Pylons with Signature Orange Swoosh Wave (Photo 2 right, roadClr = +6.75 m & +4.91 m!)
       for (const [px, pz] of [[-3263.5, 4774.5], [-3263.5, 4798.5]]) {
+        yield;
         const fPanP = frame(px, pz, 0);
         LMK.put(matSencyDarkGrn, box(fPanP, 0, 0, -0.15, 0.85, 1.35, 2.25), fid);
         LMK.put(mat3dSenBlue,    box(fPanP, 0, 0,  1.20, 0.54, 7.60, 2.02), fid);
@@ -5236,6 +5304,7 @@ export function initSenayanGbkDpr(ctx) {
       // Warm overhanging colonnade soffit ceiling + warm linear cove light strip underneath the cantilevered curve!
       LMK.put(matSencyStone,   ext([wingPoly], 7.36, 7.62), fid);
       for (let i = 0; i < outerArc.length - 1; i++) {
+        yield;
         const [ax, az] = outerArc[i], [bx, bz] = outerArc[i + 1];
         const mx = (ax + bx) * 0.5, mz = (az + bz) * 0.5;
         const segL = Math.hypot(bx - ax, bz - az);
@@ -5294,6 +5363,7 @@ export function initSenayanGbkDpr(ctx) {
       // B) ICONIC ELECTRIC COBALT-BLUE VERTICAL CORNER ATRIUM SHAFT (1:1 Alex Photo 5 center-left!)
       //    Positioned on the exact SW shoulder of the curved limestone wing (`-3295.4, 4896.2`), rising proudly
       //    from ground (`-0.15 m`) to crown (`29.0 m`) with vivid deep electric cobalt glass & crisp dark horizontal louvers!
+      yield;
       const fCobalt = frame(-3295.2, 4896.0, -0.42);
       LMK.put(mat3dSenBlue,   box(fCobalt, 0.0,  0.0, -0.15, 4.7, 29.05, 4.5), fid);
       LMK.put(matSencyArcade, box(fCobalt, 0.0,  0.0, 28.88, 4.96, 0.36, 4.76), fid);
@@ -5417,6 +5487,7 @@ export function initSenayanGbkDpr(ctx) {
 
       // B) NE Weathered Concrete Deck Panel Grid, Panin Stair Access Bulkhead, Maintenance Walkway & Linear HVAC/AHU Bank (`SAT-SC-01/03`)
       for (let gx = -3324.0; gx <= -3292.0; gx += 8.0) {
+        yield;
         LMK.put(matSencyDeckLt, box(frame(gx, 4800.0, 0), 0, 0, rySc + 0.02, 0.16, 0.05, 29.0), fid);
       }
       for (let gz = 4786.0; gz <= 4810.0; gz += 8.0) {
@@ -5658,6 +5729,7 @@ export function initSenayanGbkDpr(ctx) {
     {
       // East upper glass wall right next to Panin Tower (`[-3284,4781] -> [-3285,4804.5]`):
       // Mounted proud on a clean solid brushed-silver fascia backing bar so ZERO glass mullions or lancet arches collide with letters!
+      yield;
       const fEastSign = frame(-3283.95, 4793.5, 0.043);
       LMK.put(matSencyAcp, box(fEastSign, 0, 0, 21.85, 0.52, 3.85, 24.4), fid);
       LMK.put(matDprWhite, box(fEastSign, 0.26, 0, 21.85, 0.08, 0.16, 24.5), fid);
@@ -5712,6 +5784,7 @@ export function initSenayanGbkDpr(ctx) {
   });
 
   /* KANOPI VALET OCULUS SELATAN & TENGGARA SENAYAN CITY (`w1503119106` & `w1503119108`, VERIFIED `SAT-SC-05` step_18.png!) */
+  yield;
   addDet('w1503119106', ({ fid, ring }) => {
     // Authentic projecting rectangular South Valet porte-cochere with DIAGONAL ~35° OVAL OCULUS CUTOUT (`-3400.5, 4920.2`)
     // + 6-beam slatted translucent skylight bridge + East recessed wing twin circular oculi + road-clear V-columns!
@@ -5827,6 +5900,7 @@ export function initSenayanGbkDpr(ctx) {
      - Bold alternating wide light-silver precast/ACP structural blades framing luminous emerald-jade glass curtain wall!
      - Authentic SE-curved quarter-lens crown with NW OPEN WHITE STRUCTURAL BEAM GRID + weathered dark SE deck!
      - TRUE 3D `PANIN` Peak Emblem & Channel Letters on North, South & East upper facades! */
+  yield;
   addDet('w1408408527', ({ fid, cx, cz, ring }) => {
     const H = 108;
     const inCore = safeInset(ring, 0.48) || ring;
@@ -5914,6 +5988,7 @@ export function initSenayanGbkDpr(ctx) {
      - TRUE Satellite-Verified Rooftop: T/Cross-shaped pitched terracotta-red ribbed roofs + NE Best Western cream pagoda cupola turret w/ terracotta pyramid cap & finial + flat cream/grey mechanical perimeter decks w/ grouped chiller banks (ZERO fake waffle skylight, ZERO fake blue sphere dome!)
      - REAL-WORLD 3D `STC / SENAYAN` (`put3DStcMark`: bold royal-blue `STC` + crimson red bar + white `SENAYAN`) on upper NW/South cornices + yellow/blue/red North Driveway Stepped Monument Totem & West parking sign!
      - Complete surroundings: 5 faceted dark Prisma LED pylons on maroon planters, Indonesian flagpole, SW twin-lane arched polycarbonate parking gatehouse, North amber barrel-vault parking gatehouse + zebra crossing + speed bumps + bamboo border, South moto parking corral & populated SE/North car lots! */
+  yield;
   addDet('w119772927', ({ fid, cx, cz, ring }) => {
     const H = 26.6;
     /* Strict 3-tier nested non-coplanar facade hierarchy (ZERO coplanar Z-fighting at any zoom or angle!):
@@ -6291,6 +6366,7 @@ export function initSenayanGbkDpr(ctx) {
     blue:mat3dSenBlue, red:mat3dSenRed, zinc:matDprZincRoof, turf:matGbkTurf,
     paving:matDprPaverG, lawn:matDprLawn, yellow:matDprGold, tactile:matDprTactile,
   };
+  yield;
   addDet('w119772925', b=>bankBuilding(ctx,panin,b,false));
   addDet('w659759469', b=>senayanPorch(ctx,panin,b));
   addDet('w659759472', b=>paninDriveThru(ctx,panin,b));
@@ -6373,6 +6449,7 @@ export function initSenayanGbkDpr(ctx) {
   /* UNIVERSITAS PROF. DR. MOESTOPO (BERAGAMA) (`w228066448` U-shape 18.5 m + `w493603621` pavilion 9.5 m, VERIFIED `SAT-SC-07`!)
      - Satellite-accurate terracotta-red pitched hip roofs on West & South wings + crisp light-grey MEP roof on North-East wing
      - TRUE 3D beveled `UNIVERSITAS MOESTOPO` channel letters on maroon academic frieze (ZERO flat pasted stickers!) */
+  yield;
   addDet('w228066448', ({ fid, ring }) => {
     const H = 18.5;
     LMK.put(matAndesite,    ext([safeInset(ring, 0.08)], -0.15, 1.05), fid);
@@ -6554,6 +6631,7 @@ export function initSenayanGbkDpr(ctx) {
   /* RATU PLAZA (w119772917 — FIXED: purged crooked +0.45 brown slab & crooked +0.42 fake 3rd tower!
      Aligned strictly to dominantWallAngle (-0.637 rad) with real OSM REC.p towers:
      w656621448 Ratu Plaza Office Tower 110 m + w656621449 Apartemen Ratu Plaza 58 m!) */
+  yield;
   addDet('w119772917', ({ fid, cx, cz, ring }) => {
     const H = 22.0;
     const ang = dominantWallAngle(ring);
@@ -6660,6 +6738,7 @@ export function initSenayanGbkDpr(ctx) {
 
   /* SUMMITMAS II (w119744459 — Summitmas I w227442903 owned exclusively by scbd-district-env.js!
      Open recessed ground lobby colonnade + TRUE 3D "SUMMITMAS" channel lettering + full roofscape zoning!) */
+  yield;
   addDet('w119744459', ({ fid, cx, cz, ring }) => {
     const H = 75.0;
     const ang = dominantWallAngle(ring);
@@ -6743,6 +6822,7 @@ export function initSenayanGbkDpr(ctx) {
         - 34 Rusuk lengkung portal baja putih arsitektural + atap kaca akustik sian melengkung
         - Pita fasia biru-hijau MRT Jakarta + lampu langit-langit terowongan malam
         - Gerbang portal utara melengkung megah menghadap Bundaran Senayan + haluan median taman! */
+  yield;
   addDet('w1299042491', ({ fid }) => {
     const spine = [
       [-3158.3, 5139.8], [-3176.8, 5179.3], [-3185.8, 5204.0],
@@ -6844,6 +6924,7 @@ export function initSenayanGbkDpr(ctx) {
 
   /* D) KOMPLEKS KEMENTERIAN ATR/BPN RI (SW BUNDARAN SENAYAN: w227443129, w227443126..128, w520175318/321)
         + HALAMAN UPACARA TAMAN FORMAL & BENDERA MERAH PUTIH (mengganti lahan beton kosong kusam!) */
+  yield;
   {
     const signAtr = mkSenSign('atrBpnMainSign', 'KEMENTERIAN ATR / BPN RI', 'JL. SISINGAMANGARAJA NO. 2 · KEBAYORAN BARU', '#183654', '#ffffff', '#d4a644', 896, 176);
     addDet('w227443129', ({ fid, cx, cz, ring }) => {
@@ -6894,6 +6975,7 @@ export function initSenayanGbkDpr(ctx) {
 
     /* E) KOMPLEKS KEMENPANRB RI — SUDUT TIMUR BUNDARAN SENAYAN (w122159960, w228016837, w1047766424/425)
           Upgraded with TRUE 3D "KEMENPANRB RI" channel letters (ZERO flat pasted texture!), civic fence, guard kiosk & floral parterre! */
+    yield;
     addDet('w122159960', ({ fid, cx, cz, ring }) => {
       const H = 15.0;
       LMK.put(matAndesite,  ext([ring], -0.15, 1.55), fid);
@@ -6933,6 +7015,7 @@ export function initSenayanGbkDpr(ctx) {
         track: 0.15, embed: 0.22, carrierMat: mat3dSenRail,
       });
     });
+    yield;
     for (const [kid, kH, isLim] of [['w228016837', 8.8, true], ['w1047766424', 6.5, false], ['w1047766425', 5.5, false]]) {
       addDet(kid, ({ fid, ring }) => {
         LMK.put(matAndesite,  ext([ring], -0.15, 0.85), fid);
@@ -6983,6 +7066,7 @@ export function initSenayanGbkDpr(ctx) {
     };
 
     /* A) LAPANGAN TEMBAK SENAYAN · PERBAKIN (w496025648, x:-3429..-3339, z:3256..3292 — VERIFIED step_99 & May 2025 SV!) */
+    yield;
     addDet('w496025648', ({ fid, cx, cz, ring, o }) => {
       const H = 8.6;
       buildGeloraBuilding(ring, H, matDprWhite, matDprBronze, fid, { flH: 3.8, spH: 1.0, pilStep: 5.2, plinthH: 1.2 });
@@ -7018,6 +7102,7 @@ export function initSenayanGbkDpr(ctx) {
     });
 
     /* C) WISMA MENPORA (w228377019, x:-3140..-3099, z:3239..3288 — fixed buried glass!) */
+    yield;
     addDet('w228377019', ({ fid, cx, cz, ring }) => {
       const H = 9.2;
       buildGeloraBuilding(ring, H, matPsCream, matLuxShop, fid, { flH: 3.8, spH: 1.05, pilStep: 4.8, plinthH: 1.1 });
@@ -7091,6 +7176,7 @@ export function initSenayanGbkDpr(ctx) {
         off: 0.55, backing: { mat: matDprWhite, depth: 0.35, fid }, label: 'Kelurahan Gelora',
       });
     });
+    yield;
     for (const [id, H, accM] of [['w487354384', 7.2, matDprShell], ['w496025679', 5.8, matFxAccent]]) {
       addDet(id, ({ fid, ring }) => {
         buildGeloraBuilding(ring, H, matDprWhite, matGbkGlass, fid, { flH: 3.4, spH: 0.90, pilStep: 4.0, plinthH: 0.85, accentMat: accM });
@@ -7174,6 +7260,7 @@ export function initSenayanGbkDpr(ctx) {
          (computed midpoint between OSM w18565981 & w496025699 -> >0.55 m lateral clearance from both carriageways, zero bus clipping!) */
       const monoPts = [[-3311.2, 3254.5], [-3298.5, 3281.5], [-3285.7, 3308.5]];
       const fMed = frame(-3298.5, 3281.5, Math.atan2(3308.5 - 3254.5, -3285.7 - (-3311.2)));
+      yield;
       LMK.put(matDprPaverG, box(fMed, 0, 0, 0.04, 64.0, 0.22, 1.40), fidGel); // slim raised median island clearing both carriageways
       for (const [mx, mz] of monoPts) {
         LMK.put(matDprArchGrey,  cyl(mx, mz, -0.15, 6.2, 0.62, 0.58, 14), fidGel);
@@ -7196,6 +7283,7 @@ export function initSenayanGbkDpr(ctx) {
     /* G) SMA NEGERI 24 JAKARTA (EXACT OSM w119765250 own:true — ZERO Stage-0 generic overlap!
           VERIFIED Street View step_259.png: 3-story mint-green concrete classroom wings, white louver corridors,
           dark-grey pitched roofs, green-pier white-cap + reddish-brown spear fence along Jl. Gelora & crisp basketball court!) */
+    yield;
     addDet('w119765250', ({ fid, ring, o, cx, cz }) => {
       const H = 10.5;
       LMK.put(matAndesite, ext([ring], -0.15, 0.75), fid);
@@ -7248,6 +7336,7 @@ export function initSenayanGbkDpr(ctx) {
           Strict narrow-verge safe species (`ketapang_tier`, `glodokan`, `palem`, `tabebuya`, `tabebuya_yel`, `semak_tropis`)
           with clear exclusion zones for Gerbang Pancasila apron, Sport Centre, Tennis Courts & Jl. Gelora carriageway! */
     const EXTRA_GEL_T = (ctx.state.EXTRA_TREES ||= []);
+    yield;
     if (!window.__EXTRA_SHRUBS) window.__EXTRA_SHRUBS = [];
     const gSp = [11, 2, 3, 13, 11, 4, 15, 3, 11, 2, 13, 15];
     let gi = 0;
@@ -7330,6 +7419,7 @@ export function initSenayanGbkDpr(ctx) {
 
       /* Gerbang Utama Monumental LPP TVRI membentang rapi di antara pos jaga w1389275313 & w1389275312 (bebas jalur w760197543!) */
       const fGate = frame(-2933.2, 3308.6, gpAng);
+      yield;
       LMK.put(matTvriConcrete, box(fGate, 0, 0, 5.45, 14.5, 1.05, 2.6), fidT);
       LMK.put(matTvriNavy,     box(fGate, 0, 1.32, 5.40, 14.7, 1.15, 0.26), fidT);
       LMK.put(matWarmAmber,    box(fGate, 0, 0, 5.32, 12.2, 0.14, 1.6), fidT);
@@ -7405,6 +7495,7 @@ export function initSenayanGbkDpr(ctx) {
       LMK.put(stoneLM, box(frame(-3400.0, 5034.0, 0), 0, 0, 0.05, 68.0, 0.12, 18.2), fidB);
       /* Pos Keamanan Kampus & Palang Boom di pulau tengah antara jalur masuk x=-3395.5 & keluar x=-3384.5 */
       const fSecB = frame(-3390.0, 5039.2, 0);
+      yield;
       LMK.put(matAndesite,    box(fSecB, 0, 0, 0.14, 4.4, 0.26, 6.2), fidB);
       LMK.put(matBinusAcp,    box(fSecB, 0, -0.4, 0.40, 2.6, 2.75, 3.0), fidB);
       LMK.put(matBinusGlass,  box(fSecB, 0, -0.4, 1.25, 2.68, 1.15, 2.4), fidB);
@@ -7473,7 +7564,9 @@ export function initSenayanGbkDpr(ctx) {
   }
 
   /* Contextual Urban Environment Grammar — Jl. Asia Afrika Corridor (Plaza Senayan <-> Senayan City <-> Driving Range <-> STC) */
+  yield;
   initSenayanAsiaAfrikaCorridor(ctx, { matDprIron, matGbkSteel, matGbkTurf, matWarmAmber });
+  yield;
 
   /* Senayan · Sudirman South · Senopati Suites · Kompleks Kemendikbudristek · Summitmas Community Park */
   initSenayanSudirmanDetail(ctx, {

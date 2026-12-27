@@ -286,12 +286,12 @@ export function createConfig(gpu) {
      - Primary geometric AA: Hardware 2x MSAA on RGBA16F + Depth32F (tier >= 0, 0 on mobileUltra, clamped to WebGL2 msaaMax) directly on sceneRT.
      - Temporal stabilizer: Zero-jitter exact-affine TAAPass ON by default on desktop (opt-out via ?notaa) to stabilize sub-pixel facades, shadows, GTAO, and SSCS during camera pan/zoom without Halton wobble or FXAA boiling.
      - Fallback spatial AA: Fused FXAA-lite in GRADE runs ONLY when TAA is off (mobile / ?notaa). SMAA, projection jitter, and CAS sharpening stay OFF.
-     - Internal DPR: Desktop integer-aligned 1.00 cap (0.90/0.95 low tiers; override via ?dpr=1.25), Mobile 1.00 (mobileUltra 0.85).
-     - Desktop pxBudget capped at 1.65M so large/ultrawide windows keep consistent soft miniature density and fill-rate.
+     - Internal DPR: Desktop locked consistently per hardware tier (T4 0.90/0.95/1.00/1.00; override via ?dpr=1.25), Mobile 1.00 (mobileUltra 0.85).
+     - Desktop pxBudget = Infinity so DPR stays constant regardless of viewport size/resolution (zero dynamic DPR shrinkage on resize or 1080p/1440p/4K). Mobile/tablet keep pxBudget caps for tile-memory safety.
      - Anisotropic filtering: 8x desktop / 4x mobile (kills oblique isometric roof/road/facade texture shimmer at near-zero GPU cost). */
-  const deskDprCap = T4(0.85, 0.88, 0.90, 0.90);
-  const dprCap = mobileUltra ? 0.80 : (mobileLite || MOBILE) ? 0.90 : deskDprCap;
-  const pxBudgetTier = mobileUltra ? 0.34e6 : (mobileLite || MOBILE) ? 0.42e6 : IS_TABLET ? 0.96e6 : T4(0.98e6, 1.08e6, 1.18e6, 1.25e6);
+  const deskDprCap = T4(0.90, 0.95, 1.00, 1.00);
+  const dprCap = mobileUltra ? 0.85 : (mobileLite || MOBILE) ? 1.00 : deskDprCap;
+  const pxBudgetTier = mobileUltra ? 0.38e6 : (mobileLite || MOBILE) ? 0.46e6 : IS_TABLET ? 1.15e6 : Infinity;
   const rtHalfFloat = !mobileUltra && gpu.colorBufferHalfFloat;
   const msaaMax = Math.max(0, Math.min(rtHalfFloat ? gpu.msaaHalfFloat : gpu.msaaRgba8, gpu.msaaDepth));
   const useTaa = !fastMobile && !_qs.has('notaa');
@@ -386,7 +386,7 @@ export function createConfig(gpu) {
     },
     peds: mobileUltra ? 200 : (mobileLite ? 400 : T4(700, 1400, 2100, 2700)),
     cam: { smooth: 7.5 },
-    tilt: { band: 0.145, maxPx: 17 },
+    tilt: { band: 0.145, maxPx: mobileLite ? 12 : 16 },
     fpsCap: (gpu.isSoftware || mobileUltra) ? 30 : 60,
   };
 }

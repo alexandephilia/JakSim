@@ -175,6 +175,7 @@ export function createAlienIncursion(ctx, sim) {
         sim.lattice?.spawnLattice?.(u.id, x, gy, z, R, seed);
         if (ALIEN_TUNING.mpmEnabled > 0.5) sim.granular?.activateAt?.(x, gy, z, R * 1.15, 'emergence', st);
         sim.effects?.injectFluidBurst?.({
+          unitId: u.id,
           x, y: gy + 1.5, z, vx: 0, vy: 3.5, vz: 0,
           r: Math.max(10, R * 0.34), fine: 1.35, coarse: 0.95, soot: 0.35,
           dur: 1.8, material: 'soil', emergence: true,
@@ -191,12 +192,14 @@ export function createAlienIncursion(ctx, sim) {
         if (ALIEN_TUNING.mpmEnabled > 0.5) sim.granular?.injectBreakthroughSoil?.(x, y + 1.2, z, 0, 11, 0, spec.footPadR * 0.72);
         sim.multiphysics?.emitFractureBurst?.(x, y + 2, z, 0, 10, 0, 'asphalt', spec.footPadR * 0.68);
         sim.effects?.injectFluidBurst?.({
+          unitId: u.id,
           x, y: y + 2.5, z, centerX: st.emergeSite.x, centerZ: st.emergeSite.z,
           vx: (x - st.emergeSite.x) * 0.14, vy: 9.5 * Math.sqrt(st.scaleK / 5), vz: (z - st.emergeSite.z) * 0.14,
           r: Math.max(9, spec.footPadR * 1.45), fine: 2.6, coarse: 1.8, soot: 0.65,
           dur: 1.75, material: 'soil', emergence: true, H: st.H, time: sim.time,
         });
         sim.effects?.footContactFluid?.({
+          unitId: u.id,
           x, y, z, bodyX: st.emergeSite.x, bodyZ: st.emergeSite.z,
           padR: spec.footPadR * 1.05, H: st.H, loadK: 0.82, vy: -10,
           material: 'soil', yaw: legIdx * 2.094,
@@ -218,6 +221,7 @@ export function createAlienIncursion(ctx, sim) {
         const bMat = 'soil';
         const massK = Math.cbrt((spec.massKt || 42) / 42);
         sim.effects?.injectFluidBurst?.({
+          unitId: u.id,
           x, y: y + 4, z, vx: 0, vy: 13 * Math.sqrt(massK), vz: 0,
           r: Math.max(14, R * 0.48), fine: 3.4 * massK, coarse: 2.4 * massK, soot: 0.9 * massK,
           dur: 2.2, priority: true, material: bMat, emergence: true, H: st.H,
@@ -226,6 +230,7 @@ export function createAlienIncursion(ctx, sim) {
         for (let bi = 0; bi < 3; bi++) {
           const ba = (bi / 3) * Math.PI * 2 + (st.seed & 15) * 0.12;
           sim.effects?.injectFluidBurst?.({
+            unitId: u.id,
             x: x + Math.cos(ba) * R * 0.42, y: y + 2.5, z: z + Math.sin(ba) * R * 0.42,
             centerX: x, centerZ: z,
             vx: Math.cos(ba) * 11 * Math.sqrt(massK), vy: 7.5, vz: Math.sin(ba) * 11 * Math.sqrt(massK),
@@ -234,6 +239,7 @@ export function createAlienIncursion(ctx, sim) {
           });
         }
         sim.effects?.footContactFluid?.({
+          unitId: u.id,
           x, y, z, bodyX: x, bodyZ: z, padR: R * 0.42, H: st.H, loadK: 1.0, vy: -14,
           material: bMat, yaw: st.yaw || 0, seed: st.seed ^ 0x2e11,
           emergence: true, massScale: Math.max(1.0, massK * 0.95), priority: true, time: sim.time,
@@ -251,6 +257,7 @@ export function createAlienIncursion(ctx, sim) {
         sim.terrain?.heave?.(`emerge:${u.id}`, x, z, R, 0);
         sim.granular?.setEmergenceColliders?.(null, u.id);
         sim.effects?.injectFluidBurst?.({
+          unitId: u.id,
           x, y: y + 2, z, vx: 0, vy: 5.5, vz: 0,
           r: Math.max(12, R * 0.42), fine: 1.85, coarse: 1.25, soot: 0.45,
           dur: 1.5, material: 'soil', emergence: true, H: st.H, time: sim.time,
@@ -259,6 +266,7 @@ export function createAlienIncursion(ctx, sim) {
         sim.optics?.addTremor?.({ x, y, z, amp: 0.0030, hz: 8.5, dur: 1.0, reach: 700 + st.H * 2.8, kind: 'tremble', delay: 0 });
       },
       onFootContact: contact => {
+        contact.unitId = u.id;
         contact.kind = spec.kind;
         contact.crushH = spec.crushH;
         contact.H = u.rig.state.H;
@@ -309,7 +317,8 @@ export function createAlienIncursion(ctx, sim) {
       },
       onDeathStart: st => {
         u.anomaly = null;
-        sim.acoustics?.alienRemoveUnit?.(u.id);
+        sim.effects?.detachTripodFluid?.(u.id);
+    sim.acoustics?.alienRemoveUnit?.(u.id);
         sim.acoustics?.alienDeath?.('start', st.pelvis.x, st.pelvis.y, st.pelvis.z, st.scaleK, 1.0);
       },
       onDeathAudioCue: (st, cue, x, y, z, intensity = 1.0) => {
@@ -508,6 +517,7 @@ export function createAlienIncursion(ctx, sim) {
     sim.lattice?.removeLattice?.(u.id);
     sim.granular?.setEmergenceColliders?.(null, u.id);
     sim.terrain?.heave?.(`emerge:${u.id}`, 0, 0, 0, 0);
+    sim.effects?.detachTripodFluid?.(u.id);
     sim.acoustics?.alienRemoveUnit?.(u.id);
     u.scope?.dispose?.();
   }
@@ -654,6 +664,8 @@ export function createAlienIncursion(ctx, sim) {
     const arr = gradeU.uRift.value;
     const wArr = gradeU.uRiftWave?.value;
     const mArr = gradeU.uRiftMeta?.value;
+    const pressureLip = gradeU.uRiftPressureLip?.value;
+    pressureLip?.set(1,1);
     const reducedScale = ctx.REDUCED ? 0.35 : 1.0;
     let slot = 0;
     for (let i = 0; i < vortex.rifts.length && slot < MAX_GRADE_RIFTS; i++) {
@@ -666,6 +678,7 @@ export function createAlienIncursion(ctx, sim) {
       arr[k + 2].set(r.dimple, r.collapsePinch, r.spinSign, r.strength);
       arr[k + 3].set(r.x, r.groundY + Math.max(2.0, r.Ry * 0.45), r.z, lightReach);
       if (wArr) wArr[slot].set(r.Rz || r.Rx, r.tiltX || 0, r.tiltZ || 0, r.waveAmp || 0);
+      pressureLip?.setComponent(slot, r.pressureLip ?? 1);
       if (mArr) mArr[slot].set(r.wavePhase || 0, r.gulpEnv || 0, r.terminalK || 0, ALIEN_TUNING.domeSoftness ?? 0.25);
       slot++;
     }
@@ -698,7 +711,7 @@ export function createAlienIncursion(ctx, sim) {
       for (let i = 0; i < MAX_GRADE_RIFTS; i++) {
         const rb = vortex.rebounds[i];
         const ageNorm = rb ? Math.max(0, Math.min(1, rb.age / Math.max(0.12, rb.dur))) : 1;
-        if (rb && ageNorm < 1 && opticK > 0.002) {
+        if (rb && !rb.settleOnly && ageNorm < 1 && opticK > 0.002) {
           const easeOut = 1 - Math.pow(1 - ageNorm, 2.2);
           const curR = rb.refRx * (0.28 + easeOut * (rb.radiusMul - 0.28));
           const ringW = Math.max(12, rb.refRx * (0.48 + 0.72 * easeOut));

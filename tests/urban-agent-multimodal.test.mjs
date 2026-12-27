@@ -220,7 +220,9 @@ test('Pillar 4B: TransJakarta BRT enforces alight-before-board, dwell interlock,
   /* 4) Verify Alight-Before-Board + Bus Dwell Interlock + Offscreen Live Pose Sync + Destination Halte Selection! */
   const rider = { id: 21, x: 4.5, y: 0.24, z: 0, yaw: 0, v: 1.35, st: 'riding_tj', stT: 0, tjBusId: 201, tjOriginDeck: 0, tjDestDeckId: 1, goalX: 0, goalZ: 225, deckId: 0, onDeck: false, seatIdx: -1, seg: fakeSeg, s: 20 };
   const waiter = { id: 22, x: 1.2, y: 1.15, z: 219, yaw: 0, v: 1.35, st: 'queue_door', stT: 30, deckId: 1, tjDestDeckId: 3, goalX: 0, goalZ: 485, onDeck: true, seatIdx: -1, seg: fakeSeg, s: 240, doorRef: ctx.WORLD_ANCHORS.halteEvents.doors[1] };
-  ctrl.txMgr.completeBusBoard(201, 21, -1, 0, 225);
+  ctrl.txMgr.beginBusFrame([{ id: 201, dwell: 4, doorOpen: true }]);
+  assert.ok(ctrl.txMgr.beginBusBoard(201, 21));
+  assert.ok(ctrl.txMgr.completeBusBoard(201, 21, -1, 0, 225));
 
   /* Bus drives mid-corridor (z = 110) — rider's live (x, z) MUST track bus every tick! */
   busVeh.z = 110;
@@ -356,8 +358,10 @@ test('Pillar 4E: Disaster emergency egress releases Gojek & TransJakarta riders 
 
   /* Bus emergency egress */
   tx.beginBusFrame([{ id: 800, x: 120, y: 0.24, z: -40, dwell: 5 }]);
-  tx.completeBusBoard(800, 88, -1, 500, 500);
-  tx.completeBusBoard(800, 89, -1, 500, 500);
+  for (const id of [88, 89]) {
+    assert.ok(tx.beginBusBoard(800, id));
+    assert.ok(tx.completeBusBoard(800, id, -1, 500, 500));
+  }
   assert.equal(tx.getConservationAudit().busPassengers, 2);
   const busEgress = tx.triggerBusEmergencyEgress(800, { x: 135, y: 0.24, z: -42 });
   assert.equal(busEgress.length, 2);
@@ -430,7 +434,8 @@ test('Phase B1: 24,000-citizen citywide distribution across Central/West/South, 
 
   const firstCid = activeMap.keys().next().value;
   const secondCid = [...activeMap.keys()][1];
-  tx.completeBusBoard(901, firstCid, -1, 500, 3400);
+  assert.ok(tx.beginBusBoard(901, firstCid));
+  assert.ok(tx.completeBusBoard(901, firstCid, -1, 500, 3400));
   activeMap.get(firstCid).ridingBus = 901;
   assert.equal(tx.getConservationAudit().busPassengers, 1);
 
@@ -492,19 +497,16 @@ test('Phase B3: End-to-end runtime wiring contracts across frame-loop, main, str
   const pedSrc = fs.readFileSync('src/sim/trains-peds-life.js', 'utf8');
   const uiSrc = fs.readFileSync('src/ui/meteor-dev.js', 'utf8');
 
-  /* frame-loop: single WorldContext ticked once/frame, stepStationCommuters & stepPeds BEFORE stepTrain, PARK_MESH cel toggle */
+  /* The pedestrian tick owns the rail transaction snapshot, not a second commuter pool. */
   assert.ok(frameSrc.includes('worldContext.update(_wCtxUpdateParams)'), 'frame-loop must tick single WorldContext once per frame');
   assert.ok(frameSrc.includes('_wCtxUpdateParams.outageAt = ctx.disaster?.outageAt'), 'frame-loop must bind outageAt to WorldContext');
   assert.ok(frameSrc.includes('ctx.PARK_MESH'), 'frame-loop must toggle PARK_MESH visibility');
-  const idxSt = frameSrc.indexOf('ctx.stepStationCommuters?.(');
-  const idxPd = frameSrc.indexOf('stepPeds(');
-  const idxTr = frameSrc.indexOf('stepTrain(');
-  assert.ok(idxSt > 0 && idxPd > 0 && idxTr > 0, 'frame-loop must invoke station commuters, peds, and trains');
-  assert.ok(idxSt < idxTr && idxPd < idxTr, 'stepStationCommuters and stepPeds MUST execute before stepTrain so door-interlock is authoritative');
+  assert.match(pedSrc, /txMgr\.beginRailFrame\(TRAINS, simDt\);\s*humanSim\.stepPeds\(simDt\)/);
+  assert.match(frameSrc, /ctx\.stepPeds\(sDt\)[\s\S]*ctx\.stepTrain\(dt\)/);
 
   /* main.js: createWorldContext at boot, preserve obstacleIndex/inBld/roadNear post-cleanup, flushSubzone replayLateRegion */
   assert.ok(mainSrc.includes('createWorldContext('), 'main.js must create shared WorldContext before sim modules');
-  assert.ok(mainSrc.includes('ctx.refreshCityIntelligence?.(regBbox)'), 'flushSubzone must pass region bbox to refreshCityIntelligence');
+  assert.ok(mainSrc.includes('ctx.refreshCityIntelligence?.(regBbox, removedTrees)'), 'flushSubzone must pass region bbox and tree exclusions to refreshCityIntelligence');
   assert.ok(mainSrc.includes('ctx.disaster.replayLateRegion(regBbox'), 'flushSubzone must replay late region into disaster controller');
   assert.equal(/ctx\.inBld\s*=\s*null/.test(mainSrc), false, 'main.js must not null out post-hydration inBld');
   assert.equal(/ctx\.roadNear\s*=\s*null/.test(mainSrc), false, 'main.js must not null out post-hydration roadNear');

@@ -69,6 +69,17 @@ function transmission(sim, e, hit) {
   return low || high ? 0.72 : 1;
 }
 
+// Estimated kg/m² per occupied floor, including the frame and envelope.
+// These are simulation archetypes, not measured building weights.
+const floorMass = { timber:220, steel:460, masonry:640, concrete:820 };
+export function structureMass(entity,material,floors) {
+  let area=0;
+  for(let i=0;i<entity.rings.length;i++){
+    area+=(i===0?1:-1)*Math.abs(ringSignedArea(entity.rings[i]));
+  }
+  return Math.max(1,area)*floors*(floorMass[material]??640);
+}
+
 export function construction(entity, height) {
   const r = entity.rec || {};
   const finish = String(r.m || r['building:material'] || r.material || '').toLowerCase();
@@ -173,15 +184,28 @@ export function solve(sim, e, hit, old, gain = 1) {
     profile.pitch = arch.pitch;
     profile.floors = Math.max(1, Math.round(height / arch.pitch));
   }
+  profile.massKg = structureMass(entity,profile.material,profile.floors);
   const seed = hash(`${entity.id}:${e.seed}`);
   if (implodeRift) {
-    // Dedicated Alien singularity extraction: pull above-ground structures into FFD without
-    // meteor/nuclear shielding, arch.resist, or persist=true topples, while preserving embedded
-    // monument/statue footings (arch.root / statue plinth) and arch.section so shafts shear off
-    // their anchored foundations instead of ripping the base slab out as one block.
+    // A grazing footprint contact loads the near side. Once the load centre
+    // enters the capture disc the foundation goes with the superstructure.
+    // Keep the anchor stable as the visible dome oscillates.
+    const capture = e.captureR > 0 && e.riftId != null &&
+      Math.hypot(box.boxCx-(e.captureX??e.x),box.boxCz-(e.captureZ??e.z)) <= e.captureR;
+
     const rdx = -dx, rdz = -dz;
     const reach = Math.max(1, e.reach || 1);
     const effPressure = Math.max(pressure, 0.35 + 0.65 * clamp(1 - distance / reach));
+    if (capture) {
+      return {
+        id:entity.id, fid:entity.fid, entity, seed, state:4, cutY:entity.y0,
+        capturedBy:e.riftId, pressure:effPressure, exposure:1, shield:1,
+        arch:{...arch, persist:false, mode:'implode', root:0, snap:null},
+        demand:Math.max(old?.demand || 0,effPressure,1),
+        graph:{masks:[0],failedAt:0,undermined:31,baseLoad:effPressure},
+        ...profile, dx:rdx, dz:rdz, distance, time:sim.time,
+      };
+    }
     if (arch.ground) {
       const final = distance <= reach * 0.55 ? 2 : 1;
       return {
@@ -297,6 +321,68 @@ export function solve(sim, e, hit, old, gain = 1) {
   }
   return {
     id: entity.id, fid: entity.fid, entity, seed, state: final, cutY, pressure, exposure, shield, arch,
-    demand, graph, ...profile, dx: rdx, dz: rdz, distance, time: sim.time,
+    demand, graph, footprint, ...profile, dx: rdx, dz: rdz, distance, time: sim.time,
   };
+}
+
+// Effective full-intensity seconds per lost perimeter path. Gameplay
+// calibration, not fire resistance ratings. The fire pool already models rain.
+const burnSeconds = { timber: 6, steel: 11, masonry: 17, concrete: 24 };
+
+export function heatSupports(record, fire, dt) {
+  const { entity, arch, pitch, floors, graph, cutY } = record;
+  if (record.state === 4 || arch?.ground || arch?.ensemble || record.lean ||
+      !graph || !entity?.rings?.length || !(pitch > 0 && floors > 0 && dt > 0)) return null;
+  const bandCount = Math.min(12, floors);
+  const height = cutY - entity.y0;
+  if (!(height > 0.2)) return null;
+  const y = Math.min(cutY - 0.1, fire.y ?? cutY);
+  const band = Math.min(bandCount - 1, Math.max(0, Math.floor((y - entity.y0) / pitch * bandCount / floors)));
+  const live = graph.masks[band] ?? 31;
+  const load = Math.max(0, fire.intensity ?? 1) ** 2;
+  if (!(live & 15) || !load) return null;
+
+  // Four independent thermal histories per band. A distant flame cannot
+  // spend another bay's accumulated heat. Cache the local frame only
+  // while this building participates in the fire simulation.
+  const box = record.thermalFrame ??= computeWallAlignedOBB(entity.rings[0]);
+  const dose = record.heatDose ??= new Float32Array(4 * bandCount);
+  const x = fire.x - box.boxCx, z = fire.z - box.boxCz;
+  const u = x * box.u[0] + z * box.u[1], v = x * box.v[0] + z * box.v[1];
+  // Legacy unbounded fires describe a floor fire, not a point flame.
+  const reach = Math.max(1, fire.radius ?? Math.min(box.len, box.wid) * 0.4);
+  const energy = dt * load * (1 + clamp(record.demand || 0)) /
+    ((burnSeconds[record.material] ?? 20) * Math.max(0.5, arch?.resist ?? 1));
+  let path = 0, hottest = 0;
+  for (let i = 0; i < 4; i++) {
+    if (!(live & (1 << i))) continue;
+    const du = (i === 0 || i === 3 ? -0.38 : 0.38) * box.len - u;
+    const dv = (i < 2 ? -0.38 : 0.38) * box.wid - v;
+    const beyond = Math.max(0, Math.hypot(du,dv) - reach);
+    const slot = band * 4 + i;
+    dose[slot] += energy / (1 + beyond * beyond / (reach * reach));
+    if (dose[slot] >= 1 && dose[slot] > hottest) {
+      hottest = dose[slot];
+      path = 1 << i;
+    }
+  }
+  if (!path) return null;
+  const masks = graph.masks.slice();
+  let failedAt = graph.failedAt ?? -1;
+  let carry = live & ~path;
+  for (let i = band; i < bandCount; i++) {
+    carry &= masks[i] ?? 31;
+    const capacity = (carry & CORE ? 2 : 0) + (carry & 1) + ((carry >> 1) & 1)
+      + ((carry >> 2) & 1) + ((carry >> 3) & 1);
+    if (capacity < 3) {
+      const floor = Math.floor(i * floors / bandCount);
+      if (failedAt < 0 || floor < failedAt) failedAt = floor;
+      carry = 0;
+    }
+    masks[i] = carry;
+  }
+  const nextY = failedAt < 0 ? cutY : Math.min(cutY, entity.y0 + failedAt * pitch);
+  const state = nextY <= entity.y0 ? 4 : nextY < cutY ? 3 : 2;
+  return { ...record, graph: { ...graph, masks, failedAt }, cutY: nextY, state: Math.max(record.state, state),
+    thermalBand: band, thermalPath: path, pressure: 0.06, sink: null };
 }

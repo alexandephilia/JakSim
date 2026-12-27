@@ -1,5 +1,8 @@
+import {createPlateFailures} from './slab-fracture.js';
+import {buildingSection,sectionLoad,failureSeams,coupleSections} from './building-joints.js';
+import { syncCaster, releaseCaster, shadowReceiver } from './destruction-shadow.js';
 import { craterUniforms, QUAKE_GLSL, VOID_SINK_VERT_GLSL, VOID_SINK_FRAG_GLSL } from './crater-shader.js';
-import { BufferAttribute, BufferGeometry, Color, Frustum, MeshDepthMaterial, Sphere, RGBADepthPacking, FrontSide, Matrix4, Mesh, MeshStandardMaterial, ShapeUtils, Vector2, Vector3, Vector4 } from 'three';
+import { BufferAttribute, BufferGeometry, Color, MeshDepthMaterial, RGBADepthPacking, FrontSide, Matrix4, Mesh, MeshStandardMaterial, ShapeUtils, Vector2, Vector3, Vector4 } from 'three';
 import { rng } from './random.js';
 import { createGhostFalls } from './ghost-fall.js';
 import { evalAnomalySDF } from './alien-vortex.js';
@@ -35,6 +38,19 @@ const ROOF_TILE = 0xb0603c, ROOF_SLAB = 0x9d978d, SOFFIT = 0x4a4541;
 
 // Planar block toppling about a base edge: CoM radius R from the pivot,
 // I = m (L^2 + w^2) / 3. Returns the angular acceleration for tilt theta.
+export function angularImpulseScale(record,L,w) {
+  if (!(record.massKg>0)) return 1;
+  const h=Math.max(1,record.entity.y1-record.entity.y0);
+  const releasedMass=record.massKg*Math.min(1,L/h);
+  const inertia=releasedMass*(L*L+w*w)/3;
+  const face=Math.max(1,Math.abs(record.dz)*(record.entity.x1-record.entity.x0)
+    +Math.abs(record.dx)*(record.entity.z1-record.entity.z0));
+  if (!Number.isFinite(face) || !(inertia>0)) return 1;
+  // Impulse per exposed area, applied halfway up the released section.
+  const ratio=32000*face*L*L*.5/inertia;
+  return .25 + 1.5*ratio/(1+ratio);
+}
+
 export function toppleAccel(theta, L, w) {
   const R = 0.5 * Math.hypot(L, w), alpha = Math.atan2(w, L);
   return 3 * G * R * Math.sin(theta - alpha) / (L * L + w * w);
@@ -63,13 +79,19 @@ export function advanceBody(b, dt) {
   // Curtain panes and dome drums go first; the main mass waits for them.
   if (b.wait > 0) { b.wait -= dt; return b; }
   b.t += dt;
+  if(b.slideSpeed){
+    const drag=free?.18:1.45;
+    const decay=Math.exp(-drag*dt);
+    b.shift+=b.slideSpeed*(1-decay)/drag;
+    b.slideSpeed*=decay;
+  }
   const mode = b.mode;
-  if (mode !== 'pancake') {
+  if (mode !== 'pancake' || b.slideSpeed || b.joint) {
     // The blast's angular kick plus gravity once the CoM passes the edge. The
     // crushed leeward base removes most of the restoring margin.
-    const acc = toppleAccel(b.theta + b.alpha * 0.82, b.L, b.w);
+    const acc = mode==='pancake'?0:toppleAccel(b.theta + b.alpha * 0.82, b.L, b.w);
     b.omega += Math.max(acc, 0) * dt;
-    b.theta = Math.min(b.maxTheta, b.theta + b.omega * dt);
+    b.theta = Math.max(0,Math.min(b.maxTheta, b.theta + b.omega * dt));
     if (b.theta >= b.maxTheta) b.omega = 0;
   }
   const crush = free ? 1 : mode === 'topple' ? Math.max(0, b.t - b.lag) : b.t;
@@ -157,15 +179,13 @@ export function bodyGeometry(rings, cut, top, pitch, inset = 0.3, tints = [0xfff
 export function createCollapses(ctx, sim) {
   const bodies = [];
   const ghosts = createGhostFalls(ctx);
+  const plates = createPlateFailures(ctx,sim);
   const caps = new Map();
   let resting = 0;
   const limit = ctx.CFG?.mobileLite ? LITE_BODIES : MAX_BODIES;
   const quakeResting = ctx.CFG?.mobileLite ? QUAKE_RESTING_LITE : QUAKE_RESTING;
   let scope, spawned = 0, dropped = 0, evicted = 0;
-  const frustum = new Frustum(), view = new Matrix4(), ball = new Sphere();
-  let viewTime = -1;
   function priority(entity, L, event = null) {
-    const cam = ctx.state?.cam;
     let { x0, x1, z0, z1 } = entity;
     if (!Number.isFinite(x0 + x1 + z0 + z1)) {
       x0 = z0 = Infinity; x1 = z1 = -Infinity;
@@ -173,34 +193,8 @@ export function createCollapses(ctx, sim) {
     }
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
     const w = Math.max(3, Math.sqrt(Math.max(1, (x1 - x0) * (z1 - z0))));
-    const riftK = event?.implode && Number.isFinite(event.x + event.z)
-      ? 1 / (1 + Math.hypot(cx - event.x, cz - event.z) / Math.max(40, event.domeRx || event.crater || 60))
-      : 1;
-    if (!cam) return L * w * riftK;
-    if (viewTime !== sim.time) {
-      viewTime = sim.time;
-      view.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
-      frustum.setFromProjectionMatrix(view);
-    }
-    ball.center.set(cx, (entity.y0 + entity.y1) / 2, cz);
-    ball.radius = Math.hypot(x1 - x0, entity.y1 - entity.y0, z1 - z0) / 2;
-    const seen = frustum.intersectsSphere(ball) ? 1 : .06;
-    return seen * L * w * riftK / (1 + cam.position.distanceTo(ball.center) / 400);
-  }
-  function isBodySeen(b) {
-    const cam = ctx.state?.cam;
-    if (!cam) return true;
-    if (viewTime !== sim.time) {
-      viewTime = sim.time;
-      view.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
-      frustum.setFromProjectionMatrix(view);
-    }
-    const bx = (b.cx ?? b.px) + (b.pullOx || 0);
-    const by = b.cut + b.L * 0.5 + (b.pullOy || 0);
-    const bz = (b.cz ?? b.pz) + (b.pullOz || 0);
-    ball.center.set(bx, by, bz);
-    ball.radius = Math.max(6, Math.hypot(b.w || 10, b.L || 12) * 0.65);
-    return frustum.intersectsSphere(ball);
+    const distance = Number.isFinite(event?.x + event?.z) ? Math.hypot(cx-event.x,cz-event.z) : 0;
+    return L*w / (1 + distance / Math.max(40,event?.domeRx || event?.crater || 60));
   }
   const mat = new Matrix4(), rot = new Matrix4(), axis = new Vector3(), tmp = new Matrix4();
   const tint = new Color();
@@ -267,9 +261,11 @@ export function createCollapses(ctx, sim) {
           gl_Position = projectionMatrix * mvPosition;
         }
         if (uQk.w > 0.) {
-          mvPosition.xyz += (viewMatrix * vec4(quakeOffset(vCollapseWorld),0.)).xyz;
+          vCollapseWorld += quakeOffset(vCollapseWorld);
+          mvPosition = viewMatrix * vec4(vCollapseWorld, 1.0);
           gl_Position = projectionMatrix * mvPosition;
         }`);
+      sh.vertexShader = shadowReceiver(sh.vertexShader,'vCollapseWorld');
       sh.fragmentShader = VOID_SINK_FRAG_GLSL + `uniform float uFloor; uniform float uPitch; uniform float uCrumble;
         varying vec3 vCollapseWorld; varying float vLocalY; varying float vFfd;
       ` + sh.fragmentShader.replace(/void\s+main\s*\(\s*\)\s*\{/, `$&
@@ -284,7 +280,39 @@ export function createCollapses(ctx, sim) {
 
   // record: the committed state; top: height it was supported to before.
   // event: the strike, so the mass is pushed away from where it actually hit.
-  function release(record, top, event) {
+  // A second disaster can catch a previously released storey. Keep its
+  // current deformation and transfer it to the well that owns this event.
+  function capture(record, event) {
+    section(record);
+    const well=sim.gravityWells?.find(w=>w.active && w.id===`rift:${record.capturedBy}`);
+    for(let i=bodies.length-1;i>=0;i--){
+      const b=bodies[i];
+      if(b.id!==record.id)continue;
+      b.capturedBy=record.capturedBy;
+      if(!well){
+        if(!b.ffd) free(i);
+        else {
+          b.lastWellX=event.x; b.lastWellY=event.y; b.lastWellZ=event.z;
+          b.implodeWell=null;
+        }
+        continue;
+      }
+      if(b.persist)resting--;
+      b.persist=b.rest=b.lean=false;
+      b.lower=null;
+      b.mode='implode';
+      b.implodeWell=well;
+      b.floor=-1e5;
+      if(b.u)b.u.uFloor.value=b.floor;
+      if(!b.ffd){
+        b.ffd=createFfdLattice(b,well,constitutiveOf(b.material));
+        b.cageDetached=true;
+        b.plate=null;
+        b.t=0;
+      }
+    }
+  }
+  function release(record, top, event, wave) {
     const entity = record.entity;
     if (record.state === 4) {
       for (let i=bodies.length-1;i>=0;i--) {
@@ -312,21 +340,15 @@ export function createCollapses(ctx, sim) {
       upper.duration = Math.max(upper.duration, Math.sqrt(2 * (upper.L + upper.sink) / (G * CRUSH)) + .6);
       if (upper.u) upper.u.uFloor.value = upper.floor;
     }
-    // A full pool gives its slot to what the viewer can see best: a falling
-    // tower in frame outranks a shed behind the camera, which finishes as
-    // rubble (its stump already stands) under a puff of dust.
+    // Exposed area and distance to the load determine admission at saturation.
     const rank = priority(entity, top - (record.state === 4 ? entity.y0 : record.cutY), event);
     const cap = event?.implode ? (ctx.CFG?.mobileLite ? RIFT_LITE_BODIES : RIFT_BODIES) : limit;
     if (bodies.length >= cap) {
       let low = -1;
       for (let i = 0; i < bodies.length; i++) {
         const cand = bodies[i];
-        if (cand.persist) continue;
-        if (event?.implode && cand.ffd) {
-          // Never evict a building actively being swallowed in-frame; only recycle off-frustum or distant outer bodies.
-          if (cand.ffd.absorption > 0.25) continue;
-          if (isBodySeen(cand) && !(cand.ffd.meanRho > 3.2)) continue;
-        }
+        if (cand.persist || cand.capturedBy != null) continue;
+        if (cand.ffd && (cand.ffd.absorption > .25 || !(cand.ffd.meanRho > 3.2))) continue;
         const cr = cand.rank ?? 0;
         if (low < 0 || cr < (bodies[low].rank ?? 0)) low = i;
       }
@@ -344,15 +366,16 @@ export function createCollapses(ctx, sim) {
     const arch = record.arch || {};
     const cut = record.state === 4 ? entity.y0 : record.cutY;
     const random = rng(record.seed ^ 0x5eed);
-    let cx = 0, cz = 0;
-    for (const [x, z] of entity.rings[0]) { cx += x; cz += z; }
-    cx /= entity.rings[0].length; cz /= entity.rings[0].length;
+    const section=buildingSection(entity.rings);
+    const cx=section?.x??entity.x??entity.rings[0][0][0],cz=section?.z??entity.z??entity.rings[0][0][1];
     // A strike inside a wide plaza footprint gets the meteor's heading from the
     // solver; explosions push radially outward while gravitational implosions pull inward.
     const sign = event?.implode ? -1 : 1;
     const ex = event ? sign * (cx - event.x) : 0, ez = event ? sign * (cz - event.z) : 0;
+    const directed=event && !event.implode && (event.quake || event.secondary ||
+      (event.fid>=0 && event.fid===entity.fid) || record.distance===0) && Math.hypot(record.dx,record.dz)>0;
     const radial = Math.hypot(ex, ez) > 2;
-    const rx = radial ? ex : record.dx || 0, rz = radial ? ez : record.dz || 0;
+    const rx = radial && !directed ? ex : record.dx || 0, rz = radial && !directed ? ez : record.dz || 0;
     const dl = Math.hypot(rx, rz);
     const dx = dl ? rx / dl : 0, dz = dl ? rz / dl : 1;
     // Leeward base edge: furthest footprint point along the blast direction.
@@ -374,10 +397,11 @@ export function createCollapses(ctx, sim) {
     const crushBase = record.graph?.failedAt === 0 && !arch.snap;
     // Lateral failure rotates released sections radially away from blast zero,
     // or INWARD toward a gravitational singularity when event.implode is set.
-    const blastPush = !!(event && !event.quake && !event.secondary && !event.water);
-    const lateral = blastPush && radial && L > (event.implode ? 0.95 : event.nuclear ? 1.25 : 1.35) * w &&
+    const blastPush = !!(event && !event.thermalFailure && !event.quake && !event.secondary && !event.water);
+    const lateral = blastPush && (radial||directed) && L > (event.implode ? 0.95 : event.nuclear ? 1.25 : 1.35) * w &&
       record.pressure > (event.implode ? .24 : .32) && record.state >= 3;
-    const mode = lateral && !record.excavated && !arch.root && !arch.ground ? 'topple' :
+    const mode = event?._parentMode==='topple' ? 'topple' :
+      lateral && !record.excavated && !arch.root && !arch.ground ? 'topple' :
       arch.mode && record.state >= 2 ? arch.mode :
       crushBase ? 'pancake' : collapseMode(record, L, w);
     const spread = arch.splay || 1;
@@ -387,12 +411,37 @@ export function createCollapses(ctx, sim) {
     if (implodeActive) {
       let bestD = Infinity;
       for (const gw of sim.gravityWells) {
-        if (!gw.active) continue;
+        if (!gw.active || (event.riftId != null && gw.id !== `rift:${event.riftId}`)) continue;
         const dd = Math.hypot(gw.x - cx, gw.z - cz);
         if (dd < bestD) { bestD = dd; nearestWell = gw; }
       }
     }
     if (event?.implode && event.riftId != null && !nearestWell) return null;
+    // Split the original facade at a weakened storey. Each section retains
+    // its own pivot, momentum and landing plane as the lower bays crush.
+    const seams=failureSeams(record,cut,top,event,cap-bodies.length);
+    if(seams.length){
+      let root,lower;
+      for(let i=0;i<=seams.length;i++){
+        const seam=seams[i-1];
+        const part=release(i?{...record,state:3,cutY:seam.y}:record,seams[i]?.y??top,
+          {...event,_subSlice:true,_sliceIdx:i,_parentMode:mode},wave);
+        if(!part)continue;
+        root??=part;
+        if(lower){
+          part.lower=lower;
+          part.floor=root.floor;
+          part.sink+=part.cut-cut;
+          part.duration+=Math.sqrt(2*(part.cut-cut)/G);
+          part.jointDelay=.045+.19*matConst.ductility;
+          const resistance=(.15+seam.live*.17)*(.5+matConst.ductility)*(arch.resist||1);
+          part.joint={capacity:Math.min(part.massKg,lower.massKg)*G*resistance*(seam.capacityScale??1),damage:0,broken:false};
+          if(part.u)part.u.uFloor.value=part.floor;
+        }
+        lower=part;
+      }
+      return root;
+    }
     // Tall/hero buildings (Monas, towers) shear into 2-3 stacked vertical FFD sections (crown tears free first)
     // so they peel cleanly into the singularity instead of stretching into a single flat needle ribbon.
     if (nearestWell && !event._subSlice && !arch.ensemble && L > 34 && bodies.length < cap - 20) {
@@ -407,9 +456,9 @@ export function createCollapses(ctx, sim) {
       let head = null;
       for (let si = nSlices - 1; si >= 0; si--) {
         const sCut = bounds[si], sTop = bounds[si + 1];
-        const subRec = si === 0 ? record : { ...record, state: Math.max(3, record.state), cutY: sCut };
+        const subRec = si === 0 ? record : { ...record, state: 3, cutY: sCut };
         const subEv = { ...event, _subSlice: true, _sliceIdx: si, _sliceLag: (nSlices - 1 - si) * 0.09 };
-        const part = release(subRec, sTop, subEv);
+        const part = release(subRec, sTop, subEv, wave);
         if (!head && part) head = part;
       }
       if (head) return head;
@@ -418,13 +467,15 @@ export function createCollapses(ctx, sim) {
       id: record.id, rank, chainDepth: event?.chainDepth || 0, seed: record.seed, base: entity.y0, mode, t: 0, theta: 0, omega: 0, drop: 0, vy: 0, crumble: 0, done: false, rest: false,
       L, w, alpha: Math.atan2(w, L), cut, top, pitch: record.pitch || 3.4, facing: record.facing, material: record.material || record.facing || 'concrete', random,
       cx, cz,
+      // Effective structural volume excludes the empty space between decks.
+      massKg:record.massKg>0 ? record.massKg*L/Math.max(L,entity.y1-entity.y0) : Math.max(1, (record.footprint||w)**2*L*(matConst.density||2200)*(record.material==='steel'?.035:.13)),
       // Topple keeps its base until it has rotated through; shed crowns tip a little.
       maxTheta: mode === 'topple' ? 1.42 : mode === 'shed' ? 0.22 + 0.3 * random() : 0.05 + 0.08 * random(),
       lag: mode === 'topple' ? 0.9 + 0.5 * random() : 0,
       sink: 2, floor: entity.y0 + FLOOR_EPS, dx, dz, spread, kind: arch.kind || 'block',
       px: cx + dx * far, pz: cz + dz * far, py: cut,
       pullOx: 0, pullOy: 0, pullOz: 0, pullVx: 0, pullVy: 0, pullVz: 0,
-      implodeWell: nearestWell,
+      capturedBy: record.capturedBy, implodeWell: nearestWell,
       cageMode: !!nearestWell,
       cageDetached: false,
       cageFractureAt: nearestWell ? (0.05 + matConst.ductility * 0.12 + random() * 0.05 + (event._sliceLag || 0)) : Infinity,
@@ -451,7 +502,7 @@ export function createCollapses(ctx, sim) {
     // Blast impulse grows with the face (~L) but inertia with L^3, so the
     // kick a tall mass gets falls off as 1/L; gravity does the rest.
     const blastKick = blastPush && mode === 'topple' ? 1.38 : 1;
-    b.omega = Math.min(1.45, (0.18 + record.pressure * 0.98) * blastKick * (mode === 'pancake' ? 0.15 : 1) * Math.min(1, 16 / L));
+    b.omega = Math.min(1.45, (0.18 + record.pressure * 0.98 * angularImpulseScale(record,L,w)) * blastKick * (mode === 'pancake' ? 0.15 : 1) * Math.min(1, 16 / L));
     if (record.state === 4 && entity.y0 > record.cutY + 1) {
       b.sink += entity.y0 - record.cutY;
       b.duration += Math.sqrt(2 * (entity.y0 - record.cutY) / (G * CRUSH));
@@ -464,7 +515,7 @@ export function createCollapses(ctx, sim) {
     // push hinges on its leeward edge and stays leaning: it settles into the
     // crushed storey and stops once the remaining columns take the load.
     const quakeLean = !!record.lean && resting < quakeResting;
-    const leans = !nearestWell && (quakeLean || (event?.nuclear && !event.secondary && record.state === 3 && !arch.persist && !arch.section
+    const leans = !nearestWell && (quakeLean || (event?.nuclear && !event._subSlice && !event.secondary && record.state === 3 && !arch.persist && !arch.section
       && L > 1.3 * w && record.pressure < .95 && resting < MAX_RESTING && random() < .45));
     if (leans) {
       b.mode = 'lean';
@@ -498,6 +549,8 @@ export function createCollapses(ctx, sim) {
     // Every owned building falls as its own geometry (facade, windows, roof,
     // signage): the batch is drawn again for that owner only. The banded
     // prism remains only for a body no resident batch draws.
+    b.initialMassKg=b.massKg;
+    sectionLoad(b,section,record,event);
     const previous = sim.ledger?.entities?.get(record.id);
     b.edgeLower = event?._subSlice && event._sliceIdx > 0 ? null : { state: record.state, seed: record.seed, cutY: record.cutY };
     if (previous && previous.cutY === top) {
@@ -529,10 +582,10 @@ export function createCollapses(ctx, sim) {
       mesh.customDepthMaterial.onBeforeCompile = m.onBeforeCompile;
       mesh.customDepthMaterial.customProgramCacheKey = () => 'disaster-collapse-depth';
       ctx.scene.add(mesh);
-      ctx.shadowRegistry?.trackDynamic?.(mesh, { trackCleanup(fn) { b.untrack = fn; } });
       b.mesh = mesh; b.u = u; b.geo = geo; b.mat = m;
     }
     b.rank = rank;
+    plates.plan(b,record,event,wave);
     bodies.push(b);
     spawned++;
     pose(b);
@@ -563,8 +616,9 @@ export function createCollapses(ctx, sim) {
     // Rotate about the leeward base edge, tipping the top downwind, then drop (plus 3D inward cage lift/flight if imploding).
     axis.set(b.dz, 0, -b.dx).normalize();
     rot.makeRotationAxis(axis, b.theta);
-    mat.makeTranslation(b.px + (b.pullOx || 0), b.py - b.drop + (b.pullOy || 0), b.pz + (b.pullOz || 0)).multiply(rot).multiply(tmp.makeTranslation(-b.px, -b.py, -b.pz));
+    mat.makeTranslation(b.px+b.dx*b.shift + (b.pullOx || 0), b.py - b.drop + (b.pullOy || 0), b.pz+b.dz*b.shift + (b.pullOz || 0)).multiply(rot).multiply(tmp.makeTranslation(-b.px, -b.py, -b.pz));
     if (b.ghost) { b.pose.copy(mat); return; }
+    syncCaster(ctx,b.mesh,!b.rest);
     b.mesh.matrix.copy(mat);
     b.mesh.matrixWorldNeedsUpdate = true;
     b.u.uCrumble.value = b.crumble;
@@ -590,8 +644,9 @@ export function createCollapses(ctx, sim) {
 
   function free(i) {
     const b = bodies[i];
+    b.removed=true;
     if (b.ghost) ghosts.detach(b);
-    else { b.untrack?.(); b.mesh.customDepthMaterial.dispose(); b.mesh.removeFromParent(); b.geo.dispose(); b.mat.dispose(); }
+    else { releaseCaster(ctx,b.mesh); b.mesh.customDepthMaterial.dispose(); b.mesh.removeFromParent(); b.geo.dispose(); b.mat.dispose(); }
     if (b.persist) resting--;
     bodies.splice(i, 1);
   }
@@ -599,7 +654,7 @@ export function createCollapses(ctx, sim) {
   // Trace the free end of a toppling shaft against live neighbouring
   // footprints. A side contact bleeds angular momentum before ground contact.
   function tip(b, out) {
-    const arm = b.L*Math.sin(b.theta)-.5*b.w*Math.cos(b.theta);
+    const arm = b.shift+b.L*Math.sin(b.theta)-.5*b.w*Math.cos(b.theta);
     out.set(b.px+b.dx*arm,b.py-b.drop+b.L*Math.cos(b.theta)+.5*b.w*Math.sin(b.theta),b.pz+b.dz*arm);
   }
   const before = new Vector3(), after = new Vector3();
@@ -609,7 +664,8 @@ export function createCollapses(ctx, sim) {
     const rec = sim.ledger?.entities?.get(b.id);
     // No committed record: nothing is known to have failed under it.
     if (!rec) return null;
-    const ground = sim.terrain?.heightAt?.(b.px, b.pz) ?? ctx.getGroundY?.(b.px, b.pz) ?? b.base;
+    const x=b.px+b.shift*b.dx,z=b.pz+b.shift*b.dz;
+    const ground = sim.terrain?.heightAt?.(x,z) ?? ctx.getGroundY?.(x,z) ?? b.base;
     const stump = rec.state < 4 && !rec.excavated ? Math.min(rec.cutY, b.cut) : -Infinity;
     return Math.max(ground, stump);
   }
@@ -626,12 +682,12 @@ export function createCollapses(ctx, sim) {
         b.floor = y-.6;
         if (b.u) b.u.uFloor.value = b.floor;
       }
-      const trace = !b.rest && !b.struck && b.mode === 'topple' && b.theta > .04 &&
+      const trace = !b.rest && !b.struck && ((b.mode === 'topple' && b.theta > .04) || Math.abs(b.slideSpeed)>2) &&
         b.chainDepth < 2 && ctx.analyticalPicker?.buildingsInBox && sim.sweep && sim.fragmentContact;
       if (trace) tip(b,before);
       // Dedicated Flow-Driven FFD (Sederberg-Parry) + Lagrangian Advection + Progressive Event-Horizon Absorption:
       // NEVER deletes when centroid crosses rim; keeps streaming front-to-tail until all 4 stations cross the SDF.
-      // Survivors that did not reach the boundary before pinch-off fall to the ground as real warped wreckage!
+      // Only unbound material outside the capture disc may return to gravity.
       if ((b.implodeWell || b.ffd) && dt > 0) {
         const gw = b.implodeWell;
         const ffd = b.ffd;
@@ -656,7 +712,7 @@ export function createCollapses(ctx, sim) {
           const wrx = b.lastWellRx ?? (gw ? Math.max(12, gw.targetRx || gw.Rx || 50) : 0);
           const wcr = b.lastWellClearR || (gw?.clearR || 0);
           const engaged = !!(ffd && wx != null && ALIEN_TUNING.dbgClip > 0.5 && (
-            b.gulpActive || ffd.absorption >= 0.08 || b.cageDetached ||
+            b.capturedBy != null || b.gulpActive || ffd.absorption >= 0.08 || b.cageDetached ||
             (wrx > 0 && Math.hypot(ffd.pts[2].x - wx, ffd.pts[2].z - wz) < Math.max(wrx * 6.8, wcr * 1.25))
           ));
           if (engaged) {
@@ -778,7 +834,23 @@ export function createCollapses(ctx, sim) {
           }
 
           if (ffd) {
-            const fullyAbsorbed = stepFfdLattice(ffd, b, gw, evalAnomalySDF, dt, ctx.getGroundY);
+            let fullyAbsorbed = stepFfdLattice(ffd, b, gw, evalAnomalySDF, dt, ctx.getGroundY);
+            if (!fullyAbsorbed && b.capturedBy != null && gw.collapsing && gw.collapsePinch > 0) {
+              // Contract by the remaining radius ratio, independent of tick count.
+              const prev = b.pinch || 0;
+              b.pinch = Math.min(1, Math.max(prev, gw.collapsePinch));
+              const ratio = (1 - b.pinch) / Math.max(1e-6, 1 - prev);
+              for (const pt of ffd.pts) {
+                if (pt.absorbed) continue;
+                pt.x = gw.x + (pt.x - gw.x) * ratio;
+                pt.y = b.lastWellY + (pt.y - b.lastWellY) * ratio;
+                pt.z = gw.z + (pt.z - gw.z) * ratio;
+                pt.scale *= ratio;
+              }
+              ffd.blend = 1;
+              fullyAbsorbed = b.pinch >= .995;
+            }
+            if (!fullyAbsorbed && b.cageDetached && !gw.collapsing) plates.step(b);
             if (ffd.absorption > 0) sim.multiphysics?.transition?.(b.id, ENTITY_STAGE.VOID_INTERSECTION);
             if (fullyAbsorbed) {
               sim.multiphysics?.transition?.(b.id, ENTITY_STAGE.ABSORBED, {
@@ -791,7 +863,41 @@ export function createCollapses(ctx, sim) {
           continue;
         }
       }
+      if (b.lower) {
+        if (b.lower.done || !bodies.includes(b.lower)) b.lower = null;
+        else {
+          coupleSections(b,b.lower,dt);
+          const overlap=Math.abs(b.shift-b.lower.shift-b.lower.L*Math.sin(b.lower.theta))<b.w;
+          if(overlap)b.support = Math.max(b.support??b.floor, b.lower.top - b.lower.drop - b.lower.L*(1-Math.cos(b.lower.theta)));
+          else b.lower=null;
+          b.jointDelay -= dt;
+          if (b.lower && b.jointDelay > 0) continue;
+        }
+      }
       advanceBody(b,dt);
+      if (b.lower && b.lower.theta < .35 && b.support > b.floor && b.py-b.drop < b.support) {
+        // Inelastic contact at the seam. Transmit downward momentum until
+        // the lower block rotates clear or crushes through the stump.
+        const lower=b.lower;
+        const delta=Math.max(0,b.vy-lower.vy);
+        const transfer=delta*b.massKg/(lower.massKg+b.massKg);
+        if(delta>1 && !b.seamHit){
+          b.seamHit=true;
+          const energy=.5*delta*delta*b.massKg*lower.massKg/(b.massKg+lower.massKg);
+          const kick=Math.min(.7,Math.sqrt(energy/b.massKg)/Math.max(1,b.w));
+          b.omega+=kick*(1-constitutiveOf(b.material).ductility);
+          lower.omega*=1-.3*constitutiveOf(lower.material).ductility;
+          sim.effects?.billow?.(b.cx,b.support,b.cz,b.w,b.dx,b.dz,Math.min(1,kick*2));
+        }
+        lower.vy+=transfer;
+        b.vy-=delta-transfer;
+        b.drop=Math.max(0,b.py-b.support);
+      }
+      if (b.done && !b.implodeWell && !b.ffd && b.floor > -1e4) {
+        const highest = b.py - b.drop + b.L*Math.cos(b.theta) + b.w*Math.sin(b.theta);
+        if (highest > b.floor + .25) b.done = false;
+      }
+      plates.step(b);
       if (trace && dt>0) {
         tip(b,after);
         const hit = sim.sweep(before,after,Math.min(4,b.w*.3),{entityId:b.id});
@@ -800,8 +906,8 @@ export function createCollapses(ctx, sim) {
           b.omega *= .55;
           const speed = after.clone().sub(before).multiplyScalar(1/dt);
           const power = Math.min(.95,speed.length()*.04)*(.65**b.chainDepth);
-          if (power>.12) sim.fragmentContact({speed,entityId:b.id,chainDepth:b.chainDepth,
-            seed:b.seed,radius:b.w*.5,scale:{x:b.w,z:b.w},material:'masonry'},hit,power);
+          if (power>.12) sim.fragmentContact({speed,entityId:b.id,chainDepth:b.chainDepth,massKg:b.massKg,
+            seed:b.seed,radius:b.w*.5,scale:{x:b.w,y:b.L,z:b.w},material:b.material},hit,power);
         }
       }
       if (!was && !b.landed && (b.rest || b.done) && b.cut <= b.base + .5) {
@@ -816,7 +922,8 @@ export function createCollapses(ctx, sim) {
       if (!b.done && b.t >= b.dust) {
         b.dust = b.t + 0.22;
         const crushY = Math.max(b.floor, b.cut - b.drop) + Math.min(3, b.drop * .1);
-        sim.effects?.billow?.(b.px - b.dx * b.w * 0.5, crushY, b.pz - b.dz * b.w * 0.5, b.w, b.dx, b.dz, Math.min(1, 0.35 + b.L / 60));
+        const arm=b.shift-b.w*.5;
+        sim.effects?.billow?.(b.px+b.dx*arm, crushY, b.pz+b.dz*arm, b.w, b.dx, b.dz, Math.min(1, 0.35 + b.L / 60));
       }
       if (b.done) free(i);
     }
@@ -845,6 +952,7 @@ export function createCollapses(ctx, sim) {
   function reset() {
     while (bodies.length) free(bodies.length - 1);
     caps.clear();
+    plates.reset();
     ghosts.reset();
     resting = 0;
     scope?.dispose();
@@ -853,7 +961,7 @@ export function createCollapses(ctx, sim) {
   }
 
   return {
-    release, section, step, render, reset, bodies, rescan: ghosts.rescan, hasCandidates: ghosts.hasCandidates, probe: ghosts.probe,
+    release, capture, section, step, render, reset, bodies, rescan: ghosts.rescan, hasCandidates: ghosts.hasCandidates, probe: ghosts.probe,
     canLean: (queued = 0) => resting + queued < quakeResting,
     stats: () => { const rested = bodies.reduce((n, b) => n + (b.rest ? 1 : 0), 0); return { falling: bodies.length - rested, resting: rested, spawned, dropped, evicted, sections: caps.size, ...ghosts.stats() }; },
   };

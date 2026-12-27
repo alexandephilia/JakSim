@@ -173,7 +173,8 @@ test('damage cuts match colour/depth pixels and fit WebGL2 sampler floor', {
       const paint = section.material;
       section.visible = false;
       const stump = capture();
-      mesh.visible = false;
+      // Keep the source resident during streaming sync; hide just its paint.
+      bld.visible = false;
       section.visible = true;
       const upper = capture();
       let exclusivity = true;
@@ -189,9 +190,25 @@ test('damage cuts match colour/depth pixels and fit WebGL2 sampler floor', {
       const shown = capture();
       section.material = section.customDepthMaterial;
       const shownDepth = capture();
+      cam.layers.set(7);
+      ctx.syncDisasterGhostSources();
+      const movingLayer = capture() === shownDepth;
+      body.rest=true;
+      ghosts.update();
+      const noMovingCopy = !capture().includes('1');
+      cam.layers.set(0);
+      const restingLayer = capture() === shownDepth;
+      body.rest=false;
+      ghosts.update();
+      cam.layers.set(7);
+      const awakeLayer = capture() === shownDepth;
       section.material = paint;
       const fallDepthMatch = shown.includes('1') && shown !== upper && shown === shownDepth;
       ghosts.reset();
+      bld.visible = true;
+      mesh.visible = false;
+      const releasedLayer = !capture().includes('1');
+      cam.layers.set(0);
 
       // All index residues on this owned triangle are 0, 1, 0: the
       // former pseudo-triangle marker produced no fragment for its owner.
@@ -216,9 +233,10 @@ test('damage cuts match colour/depth pixels and fit WebGL2 sampler floor', {
         renderer.getClearColor(new THREE.Color()).getHex() === prior && renderer.getClearAlpha() === .7;
       ghosts.reset();
       return { baseline: !baseline.includes('0'), remaining: cut.split('1').length - 1,
-        quakeMatch, depthMatch, lmkMatch, gone, propBefore: propBefore === baseline,
+        fallPixels:[ones(upper),ones(shown),ones(shownDepth),shown===upper,shown===shownDepth], quakeMatch, depthMatch, lmkMatch, gone, propBefore: propBefore === baseline,
         prop: propCut.includes('0') && propCut.includes('1'), propMatch, restored,
-        craterMatch, beaconMatch, propFall, propFlex, exclusivity, fallDepthMatch, indexedProbe, samplers, error: gl.getError() };
+        craterMatch, beaconMatch, propFall, propFlex, exclusivity, fallDepthMatch, movingLayer, noMovingCopy,
+        restingLayer, awakeLayer, releasedLayer, indexedProbe, samplers, error: gl.getError() };
     }, mobile);
     t.diagnostic(JSON.stringify({ mobile, ...result }));
     assert.deepEqual(errors, []);

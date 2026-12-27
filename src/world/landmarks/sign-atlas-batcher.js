@@ -63,11 +63,11 @@ export function createSignAtlasBatcher(ctx) {
       alphaTest: isCutout ? 0.18 : 0,
       alphaToCoverage: Boolean(isCutout && (ctx.CFG?.msaa || 0) >= 2),
       side: THREE.DoubleSide,
-      roughness: 0.34,
-      metalness: 0.08,
+      roughness: 0.54,
+      metalness: 0.06,
       polygonOffset: true,
       polygonOffsetFactor: 0,
-      polygonOffsetUnits: isCutout ? -6 : -5,
+      polygonOffsetUnits: isCutout ? -4 : -3,
     });
     if (typeof patch === 'function' && typeof rep === 'function') {
       return patch(mat, 'archSignAtlas_shared', sh => {
@@ -92,13 +92,18 @@ export function createSignAtlasBatcher(ctx) {
             #endif
           #endif`);
         }
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
+          { float _asW = wetAt(vWPos.xz);
+            float _asG = 0.86 + 0.16 * vnoise(vWPos.xz * 0.40 + vWPos.y * 0.26);
+            diffuseColor.rgb *= _asG * (1.0 - 0.16 * _asW); }`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          float _asNight = smoothstep(0.06, 0.72, max(uNight, uStormDark * 0.90));
           if (vSignCtrl.y > 1.5) {
-            totalEmissiveRadiance += diffuseColor.rgb * vSignGlow.rgb * vSignGlow.w * mix(0.06, 1.55, smoothstep(0.04, 0.65, max(uNight, uStormDark * 0.90)));
+            totalEmissiveRadiance += diffuseColor.rgb * vSignGlow.rgb * vSignGlow.w * mix(0.0, 1.55, _asNight);
           } else if (vSignCtrl.y > 0.5) {
-            totalEmissiveRadiance += diffuseColor.rgb * vSignGlow.rgb * mix(vSignCtrl.x, vSignGlow.w, smoothstep(0.06, 0.72, max(uNight, uStormDark * 0.90)));
+            totalEmissiveRadiance += diffuseColor.rgb * vSignGlow.rgb * mix(0.0, vSignGlow.w, _asNight);
           } else if (vSignCtrl.x > 0.001) {
-            totalEmissiveRadiance += diffuseColor.rgb * vSignGlow.rgb * vSignCtrl.x;
+            totalEmissiveRadiance += diffuseColor.rgb * vSignGlow.rgb * vSignCtrl.x * _asNight;
           }`);
       });
     }

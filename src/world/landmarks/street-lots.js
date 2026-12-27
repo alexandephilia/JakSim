@@ -16,12 +16,21 @@ export function lotLayout(l) {
   return { sw, sd, su, sv: back + sd / 2, front: back + sd, edge: l.d / 2, yard: l.d / 2 - back - sd };
 }
 
+/* Clean-Slate Roadside Clutter gate (default ON in live browser, opt-out via ?legacyClutter=1;
+   Node unit tests can force it via ctx._cleanSlateClutter = true without breaking legacy fixtures) */
+export function isCleanSlateRoadside(ctx) {
+  if (ctx && typeof ctx._cleanSlateClutter === 'boolean') return ctx._cleanSlateClutter;
+  return typeof location !== 'undefined' && !/[?&]legacyClutter=1/.test(location.search || '');
+}
+
 /* Flower bed in a stone trough, shared by the street lots and the SCBD planting (Nano Banana 3 botanical cushions) */
 export function flowerKit(ctx) {
   const { LMK, box, stoneLM } = ctx, K = civicKit(ctx), petals = [0xd9477f, 0xe8b32e, 0xd8582c, 0xe9e2da, 0x8a4fb0, 0xc22f3c].map((c, i) => K.solid(c, 'slPetal' + i, 0.75));
   const leaf = K.solid(0x3d7a2f, 'slLeaf', 0.9);
   const { bushMat } = getFloralMats(ctx);
+  const cleanRoadside = isCleanSlateRoadside(ctx);
   const bed = (fr, u, v, y, l, w, seed = 0, trough = true) => {
+    if (cleanRoadside && y < 1.25) return;
     if (trough) { LMK.put(stoneLM, box(fr, u, v, y - 0.35, l, 0.75, w), -1); LMK.put(K.soil, box(fr, u, v, y + 0.1, l - 0.16, 0.32, w - 0.16), -1); } else LMK.put(K.soil, box(fr, u, v, y - 0.3, l, 0.36, w), -1);
     const y0 = y + (trough ? 0.36 : 0.02);
     const bloomA = 4 + (Math.abs(seed) & 3);
@@ -29,6 +38,7 @@ export function flowerKit(ctx) {
     LMK.put(bushMat, makeFlowerBedGeo(fr, u, v, y0, Math.max(0.8, l - 0.12), Math.max(0.6, w - 0.12), (seed & 1) ? 0 : 1, [bloomA, bloomB], seed + 11), -1);
   };
   const pot = (x, z, y, i) => {
+    if (cleanRoadside && y < 1.25) return;
     LMK.put(K.brick, ctx.cyl(x, z, y, 0.5, 0.24, 0.34, 8), -1);
     const cellB = (i % 3 === 0) ? 2 : (4 + (Math.abs(i) & 3));
     LMK.put(bushMat, makeBotanicalBushGeo(x, y + 0.44, z, 0.48, 0.76, (i & 1) ? 0 : 11, cellB, 300 + Math.abs(i) * 13), -1);

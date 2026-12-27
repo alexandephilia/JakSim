@@ -151,8 +151,9 @@ test('VolumetricPass full-stratum IGN, GTAOPass half-res depth snap & Ortho view
 
   // BokehPass & GRADE: half-res Nyquist floor, staggered outer ring, smooth C1 transition without 4.2px cliff
   assert.match(pip, /uHalfRes: this\.preMat\.uniforms\.uHalfRes/);
-  assert.match(pip, /vec2 radPx = max\(rad \* px, halfPx \* \(0\.55 \* smoothstep\(0\.012, 0\.08, actCoc\)\)\);/);
-  assert.match(pip, /float rOut = mod\(float\(i\), 2\.0\) < 0\.5 \? 0\.74 : 0\.96;/);
+  assert.match(pip, /vec2 bgRadPx = max\(bgRad \* px, halfPx \* \(0\.50 \* smoothstep\(0\.012, 0\.08, bgCoc\)\)\);/);
+  assert.match(pip, /vec2 fgRadPx = max\(fgRad \* px, halfPx \* \(0\.62 \* smoothstep\(0\.012, 0\.08, fgCoc\)\)\);/);
+  assert.match(pip, /int nOuter = hiQ \? 12 : 6;/);
   assert.match(pip, /bool fullBokeh = uBokehOn > 0\.5 && \(cocPx >= 5\.6 \|\| fgFeather >= 0\.96\);/);
   assert.match(pip, /float bgMix = signedCoc > 0\.0 \? smoothstep\(1\.25, 5\.4, cocPx\) : 0\.0;/);
 });

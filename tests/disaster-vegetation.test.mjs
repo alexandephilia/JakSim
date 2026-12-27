@@ -56,6 +56,21 @@ function park(t, positions) {
   return { sim, ctx, wind, tile, batch: tile.wind.get(0), pieces, veg, advance, grow };
 }
 
+test('regional quake replay never records a second quake, even from slot zero', t => {
+  const { veg, ctx, grow, sim } = park(t, [20]);
+  let samples = 0;
+  veg.shake({ x: 0, z: 0, seed: 42 }, () => {
+    assert.ok(++samples <= 5, 'unbounded replay of a single quake');
+    return { pga: 0, liq: 0 };
+  });
+  for (const start of [null, 0, []]) assert.equal(veg.replayLateRegion(null, start), 1);
+  grow([30]);
+  assert.equal(veg.replayLateRegion(null, ctx.TREES.length), 0);
+  assert.equal(samples, 5);
+  sim.reset();
+  assert.equal(veg.replayLateRegion(null, 0), 0);
+});
+
 test('radial arrival, reversible sway, lasting branch loss and root failure hit both tile LODs and overview', t => {
   const { sim, ctx, wind, tile, batch, pieces, veg, advance } = park(t, [40, 20, 80, 101, 15]);
   wind.culled.add(ctx.TREES[4]);

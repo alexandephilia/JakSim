@@ -57,6 +57,10 @@ export function resetHazardSample(out, windX = 0, windZ = 0) {
   out.windX = windX;
   out.windZ = windZ;
   out.thermalFlux = 0;
+  out.blastId = null;
+  out.blastX = out.blastZ = NaN;
+  out.thermalX = out.thermalZ = out.gustX = out.gustZ = NaN;
+  out.blastNuclear = out.thermalNuclear = false;
   out.fireHeat = 0;
   out.groundPga = 0;
   out.mmi = 0;
@@ -263,6 +267,13 @@ export class WorldContext {
         target.windX = Number.isFinite(res.windX) ? res.windX : this.windX;
         target.windZ = Number.isFinite(res.windZ) ? res.windZ : this.windZ;
         target.thermalFlux = res.thermalFlux || 0;
+        target.thermalX = res.thermalX ?? NaN; target.thermalZ = res.thermalZ ?? NaN;
+        target.gustX = res.gustX ?? NaN; target.gustZ = res.gustZ ?? NaN;
+        target.blastId = res.blastId ?? null;
+        target.blastX = res.blastX ?? NaN;
+        target.blastZ = res.blastZ ?? NaN;
+        target.blastNuclear = !!res.blastNuclear;
+        target.thermalNuclear = !!res.thermalNuclear;
         target.fireHeat = res.fireHeat || 0;
         target.groundPga = res.groundPga || 0;
         target.mmi = res.mmi || 0;

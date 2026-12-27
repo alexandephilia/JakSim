@@ -5,6 +5,9 @@ import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
 import { initMath } from '../src/core/math.js';
 import { initTraffic } from '../src/sim/traffic.js';
+import { entersUTurn } from '../src/sim/traffic/routing/uturn.js';
+import { filletGroundRoad } from '../src/world/roads.js';
+import { groundMotorWay, junctionPins, reconcilePrivateSeam } from '../src/world/junction-pins.js';
 import { UnifiedJunctionController, CTRL_SIGNALIZED } from '../src/sim/junction-control.js';
 import { doesEdgeCrossJpl, evaluateJplGateTrigger, createRailCrossingSystem } from '../src/sim/rail-crossings.js';
 import { createTrafficEventDirector, INC_MOGOK, INC_ACCIDENT, INC_ROADWORK } from '../src/sim/traffic-events.js';
@@ -41,6 +44,7 @@ async function createRealWorldTrafficSim(t, opts = {}) {
   );
 
   const ctx = {
+    junctionPilot:!!opts.pilot,
     Qd: q,
     pts2: decode,
     DX,
@@ -102,11 +106,13 @@ async function createRealWorldTrafficSim(t, opts = {}) {
 
   /* Construct native ROADS array directly from all real world.json.gz road records */
   const ROADS = [];
-  for (let i = 0; i < WORLD_DATA.length; i++) {
-    const r = WORLD_DATA[i];
-    if (r.k !== 'r' || !r.p || r.p.length < 4) continue;
+  const sourceRows=opts.pilot?reconcilePrivateSeam(WORLD_DATA.filter(r=>r.k==='r'),q):WORLD_DATA;
+  const pins=opts.pilot?junctionPins(sourceRows,q):null;
+  for (const source of sourceRows) {
+    if (source.k !== 'r' || !source.p || source.p.length < 4) continue;
+    const r=opts.smoothing?{...source}:source;
     const pts = decode(r.p);
-    const pl = new PL(pts);
+    const pl = new PL(opts.smoothing && groundMotorWay(r)?filletGroundRoad(r,pts,false,pins):pts);
     if (pl.L < 1.5) continue;
     const y0 = (r.lv || 0) > 0 ? 0.5 + r.lv * 6.2 : 0.14;
     ROADS.push({ r, pl, y0, road: [r.w || 6, 1, 0], road2: [pl.L, 0] });
@@ -194,6 +200,73 @@ async function createRealWorldTrafficSim(t, opts = {}) {
   return ctx;
 }
 
+test('compare directed road movements on the real smoothed and pinned traffic graphs',async t=>{
+  async function measure(pilot){
+    const {EDGES}=await createRealWorldTrafficSim(t,{smoothing:true,pilot});
+    const pairs=new Set(),ways=new Set();
+    let deadEnds=0;
+    for(const edge of EDGES){
+      assert.ok(Number.isFinite(edge.pl.L) && edge.pl.L>0);
+      if(!edge.out?.length)deadEnds++;
+      ways.add(edge.r.id);
+      for(const next of edge.out??[])if(next.r.id!==edge.r.id)pairs.add(`${edge.r.id}:${next.r.id}`);
+    }
+    t.diagnostic(JSON.stringify({pilot,edges:EDGES.length,ways:ways.size,pairs:pairs.size,deadEnds}));
+    return {pairs,ways,edges:EDGES};
+  }
+  const base=await measure(false),pilot=await measure(true);
+  for(const host of ['w1214636071','w1034768126']){
+    assert.ok(pilot.pairs.has(`${host}:w1105574802`) && pilot.pairs.has(`w1105574802:${host}`),host);
+  }
+  const gate=pilot.edges.filter(e=>e.r.id==='w1516637677');
+  assert.equal(gate.length,2);
+  assert.ok(gate.every(e=>e._roadAccess.car==='private'));
+  assert.ok(pilot.pairs.has('w1516637676:w1516637677') && pilot.pairs.has('w1516637677:w973921774'));
+  assert.ok(!pilot.pairs.has('w1516637676:w973921774'));
+  for(const [west,east] of [['w1041017508_w0','w1041017508'],['w1041112683','w1041112684']]){
+    assert.ok(pilot.pairs.has(`${west}:${east}`) && pilot.pairs.has(`${east}:${west}`));
+    assert.ok(pilot.edges.filter(e=>e.r.id===west || e.r.id===east).every(e=>e._roadAccess.car==='private'));
+  }
+  assert.ok(!pilot.pairs.has('w1347510295:w594820379'),'do not bypass the one-way connector');
+  const removed=[...base.pairs].filter(p=>!pilot.pairs.has(p));
+  const added=[...pilot.pairs].filter(p=>!base.pairs.has(p));
+  const roads=Object.groupBy(WORLD_DATA.filter(r=>r.k==='r'),r=>r.id);
+  const points=rows=>new Set(rows.flatMap(r=>r.p.flatMap((x,i)=>i%2?[]:[`${x},${r.p[i+1]}`])));
+  const shared=[],unreached=[];
+  for(const pair of removed){
+    const [from,to]=pair.split(':');
+    const a=roads[from],b=roads[to];
+    if(a && b){
+      const start=points(a);
+      if([...points(b)].some(k=>start.has(k)))shared.push(pair);
+    }
+    const queue=pilot.edges.filter(e=>e.r.id===from).map(e=>[e,0]);
+    const seen=new Map();
+    for(const [e,d] of queue){
+      if((seen.get(e)??Infinity)<=d || d>80)continue;
+      seen.set(e,d);
+      if(e.r.id===to)break;
+      for(const next of e.out??[])queue.push([next,d+(next.r.id===to?0:next.pl.L)]);
+    }
+    if(![...seen.keys()].some(e=>e.r.id===to))unreached.push(pair);
+    if(process.env.JAKSIM_JUNCTION_TRACE){
+      const source=base.edges.find(e=>e.r.id===from && e.out?.some(o=>o.r.id===to));
+      const dest=source.out.find(o=>o.r.id===to);
+      const end=source.pl.p.at(-1),begin=dest.pl.p[0];
+      const near=(e,p)=>Math.hypot(e[0]-p[0],e[1]-p[1])<16;
+      const describe=e=>[e.r.id,...e.pl.p[0],...e.pl.p.at(-1),e.out.map(o=>o.r.id)];
+      t.diagnostic(JSON.stringify({pair,gap:+Math.hypot(end[0]-begin[0],end[1]-begin[1]).toFixed(2),
+        ...(unreached.includes(pair)?{end,begin,nearby:pilot.edges.filter(e=>
+          (e.r.id===from && near(e.pl.p.at(-1),end)) || (e.r.id===to && near(e.pl.p[0],begin))).map(describe)}:{})}));
+    }
+  }
+  t.diagnostic(JSON.stringify({removed:removed.length,added:added.length,shared:shared.length,
+    unreached:unreached.length,sharedUnreached:unreached.filter(p=>shared.includes(p))}));
+  assert.deepEqual([...base.ways].filter(id=>!pilot.ways.has(id)),[]);
+  assert.ok(removed.length<=31 && unreached.length<=5 && shared.length<=4,'Pilot connectivity regression');
+  if(process.env.JAKSIM_JUNCTION_RELEASE==='1')assert.deepEqual(removed,[],'Review every lost directional movement');
+});
+
 function repositionVehicle(ctx, v, edge, lane, s, speed = 6.0) {
   const pool = ctx.trafficHazards;
   pool.release(v);
@@ -219,6 +292,98 @@ function repositionVehicle(ctx, v, edge, lane, s, speed = 6.0) {
   v._noExit = false;
   v.nx = pool.chooseNext(v);
 }
+
+for(const pilot of [false,true])test(`Bundaran HI sustained circulation (pilot=${pilot})`,{skip:!process.env.JAKSIM_HI_SOAK},async t=>{
+  const ctx=await createRealWorldTrafficSim(t,{hour:14,smoothing:true,pilot,camX:-540,camZ:1252});
+  const ring=ctx.EDGES.filter(e=>e._isRoundaboutRing && Math.hypot(e.midX+496,e.midZ-1256)<85);
+  const last=new Map();
+  let maxHold=0,slowest,moved=0;
+  for(let i=0;i<2400;i++){
+    ctx.state.simT+=.1;
+    ctx.stepTraffic(.1);
+    if(i%5)continue;
+    for(const e of ring)for(const lane of e.veh)for(const v of lane){
+      const p=last.get(v.uid);
+      if(!p || p.e!==e || Math.abs(p.s-v.s)>1 || i-p.last>5){
+        if(p && p.e!==e && i-p.last===5)moved++;
+        last.set(v.uid,{e,s:v.s,start:i,last:i});
+      }else{
+        p.last=i;
+        if(i-p.start>maxHold){
+          maxHold=i-p.start;
+          slowest=[v.uid,e.r.id,v.stopEvidence?.note,v.stopEvidence?.blockerId];
+        }
+      }
+    }
+  }
+  t.diagnostic(JSON.stringify({seen:last.size,moved,maxHoldSec:maxHold/10,slowest}));
+  assert.ok(moved>0 && maxHold<600);
+});
+
+test('Bundaran HI keeps all three lanes through its four metre west seam',async t=>{
+  const ctx=await createRealWorldTrafficSim(t,{hour:14,smoothing:true,pilot:true,camX:-540,camZ:1252});
+  const approach=ctx.EDGES.find(e=>e.r.id==='w1075646691' && e.pl.L>50);
+  const seam=approach.out.find(e=>e._isRoundaboutRing && e.pl.L<5);
+  assert.equal(seam.lanes.length,3);
+  const exit=seam.out.find(e=>e._isRoundaboutRing);
+  for(const [from,to] of [[approach,seam],[seam,exit]]){
+    for(let lane=0;lane<3;lane++){
+      for(const turn of [0,1,2,3]){
+        assert.equal(ctx.laneConnectors.getLegalTargetLane(from,lane,to,turn),lane);
+      }
+      const arc=ctx.laneConnectors.getConnector(from,lane,to,lane);
+      assert.ok(Math.hypot(arc.p1x-arc.p0x,arc.p1z-arc.p0z)<arc.landingS+1);
+    }
+  }
+  const [lead,follow]=ctx.VEH.filter(v=>v.type==='moto' && !v.portal && !v._bodyDetached);
+  repositionVehicle(ctx,lead,seam,2,.1,0);
+  repositionVehicle(ctx,follow,approach,2,approach.pl.L-3.2,5);
+  Object.assign(lead,{prevE:approach,prevLane:2,nx:exit,lat:-1.1});
+  Object.assign(follow,{nx:seam,nextLane:2,lat:.19});
+  for(let i=0;i<100 && lead.e===seam;i++){
+    ctx.state.simT+=.05;
+    ctx.stepTraffic(.05);
+    if(follow.e===approach && lead.e===seam){
+      assert.ok(approach.pl.L-follow.s+lead.s>=2.1,'filtering riders lost longitudinal clearance');
+    }
+  }
+  assert.ok(lead.e!==seam,'leader must clear the seam');
+});
+
+test('an interior one-way exit cannot extrapolate a box van across Grand Indonesia when all turns close',async t=>{
+  const ctx=await createRealWorldTrafficSim(t,{hour:14,smoothing:true,pilot:true});
+  const edge=ctx.EDGES.find(e=>e.r.id==='w567637538');
+  const van=ctx.VEH.find(v=>v.type==='boxvan' && !v.portal && !v._bodyDetached);
+  assert.ok(edge && !edge.atSlab && edge.out.length && van);
+  const exits=edge.out.slice();
+  const shared=exits.find(e=>e.r.id==='w567637535');
+  assert.ok(shared?._isUTurnLink);
+  assert.equal(entersUTurn(edge,shared),false);
+  assert.ok(shared._inEdges.some(e=>entersUTurn(e,shared)));
+  for(const e of exits)e._cut=true;
+  repositionVehicle(ctx,van,edge,0,edge.pl.L+3,9.5);
+  van._routeOverride={mode:'cruise'};
+  van.nx=null;
+  for(const visible of [false,true]){
+    ctx.CAM.cur.x=visible?edge.midX:edge.midX+2100;
+    ctx.CAM.cur.z=edge.midZ;
+    ctx.CAM.cur.zoom=6.5;
+    ctx.updView();
+    for(let i=0;i<40;i++){
+      ctx.state.simT+=.2;
+      ctx.stepTraffic(.2);
+      if(i>=10)assert.ok(van.s<=edge.pl.L,`escaped by ${van.s-edge.pl.L} m`);
+    }
+    assert.equal(van.e,edge);
+    assert.ok(edge.veh[van.lane].includes(van));
+  }
+  for(const e of exits)e._cut=false;
+  for(let i=0;i<80 && van.e===edge && !van.nx;i++){
+    ctx.state.simT+=.1;
+    ctx.stepTraffic(.1);
+  }
+  assert.ok(van.nx===shared || van.e===shared,'replan along Saleh Ishak after reopening');
+});
 
 test('1. Real world.json.gz graph: init order (crosswalk setbacks), perimeter portals & balanced regional boot', async (t) => {
   const ctx = await createRealWorldTrafficSim(t, { hour: 8.2 });
@@ -710,6 +875,29 @@ test('6. Jakarta Traffic Waves, e-Toll Tap, Retired Gimmicks, Pre-Computed Lane 
 
   /* D) Pre-Computed Cities: Skylines Junction Lane Connectors & Multi-Edge OD Route Planner */
   assert.ok(laneConnectors, 'ctx.laneConnectors must be exposed');
+  const link = EDGES.find(e => e.r.id === 'w1263630842' && e.veh.length === 2);
+  const approach = EDGES.find(e => e.r.id === 'w1239781919' && e.out.includes(link));
+  assert.ok(approach && link.pl.L < 12);
+  const exit = link.out.find(e => e.r.id === 'w449551338');
+  const outgoing = { ...exit, veh: [[]] };
+  const bend = { ...link, veh: [[], []], out: [outgoing] };
+  const truck = { type: 'container', e: approach, lane: 0 };
+  const other = { type: 'container', s: 2 };
+  const sizes = { container: { len: 17.65, rear: 14.6 } };
+  for (const lane of [0, 1]) {
+    const blocker = () => laneConnectors.articulatedBlocker(truck, bend, lane, sizes);
+    assert.equal(blocker(), null);
+    bend.veh[1 - lane].push(other);
+    assert.equal(blocker(), other, 'a lane fallback cannot bypass a turning trailer');
+    bend.veh[1 - lane].pop();
+    outgoing.veh[0].push(other);
+    other.prevE = bend;
+    other.s = 14.59;
+    assert.equal(blocker(), other, 'rear still on the short connector');
+    other.s = 14.61;
+    assert.equal(blocker(), null);
+    outgoing.veh[0].pop();
+  }
   const lcStats = laneConnectors.getStats();
   assert.ok(lcStats.prebakedConnectors > 5000, `expected > 5000 pre-baked junction lane connectors, got ${lcStats.prebakedConnectors}`);
   const odPlan = { ids: [], idx: 0, destX: 0, destZ: 0, goalEdgeId: -1 };

@@ -5,7 +5,7 @@ import { gunzipSync } from 'node:zlib';
 import { initMath } from '../src/core/math.js';
 import { createRoadCorridorIndex } from '../src/world/road-corridor-intel.js';
 import { repairPetojoRoadSeams, filletGroundRoad } from '../src/world/roads.js';
-import { petojoRoadTrimTarget } from '../src/world/arch/petojo-road-clearance.js';
+import { petojoRoadTrimTarget, resolveAtlasGroundRings } from '../src/world/arch/petojo-road-clearance.js';
 
 const math = {};
 initMath(math);
@@ -34,6 +34,7 @@ for (const variant of ['jakpus', 'jakpus-canonical']) {
         moved++;
         return [hit.projX + (hit.hw + target)*hit.nx, hit.projZ + (hit.hw + target)*hit.nz];
       });
+      assert.deepEqual(resolveAtlasGroundRings(row,[source],index)[0],ring,id+' production correction agrees with evidence');
       assert.deepEqual(row, orig, 'source geometry and ID unchanged');
       if (!ids.includes(id)) {
         assert.equal(moved, 0);
@@ -63,4 +64,11 @@ test('no small-road exception for other lots, other ways, changed width, or corn
   for (const change of [{ hw: 1.5 }, { roadId: 'w749310656' }, { roadId: 'w1371209380' }, { edgeClearance: 0.01 }]) {
     assert.equal(petojoRoadTrimTarget(ids[0], { ...hit, ...change }), null);
   }
+});
+
+test('unverified alignment never moves mapped buildings',()=>{
+  const roads={queryGroundRoad(){assert.fail('must not consult inferred width');}};
+  const rings=[[[0,0],[9,-2],[10,4],[1,6]]];
+  for(const id of ['w497583293','w498174190','w482134156','w482134155','w482810066','w497592409','ov_c1ba06ff2f']) assert.equal(resolveAtlasGroundRings({id},rings,roads),rings,id);
+  assert.equal(resolveAtlasGroundRings({id:'w501910595',siteClip:true},rings,roads),rings);
 });

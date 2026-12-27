@@ -1,4 +1,5 @@
 import { clearance } from './grogol-campus-plan.js';
+import { regionalInputs } from './regional-inputs.js';
 import * as THREE from 'three';
 import { FRONTAGE, KRUKUT, SURYO_ROW, ZONE, planCanalBanks, planCanalRail, planFrontage, planHarmoniGreens } from './harmoni-block-plan.js';
 import { shopRow } from './shop-row.js';
@@ -7,10 +8,9 @@ import { parkVehicle } from '../../sim/parked-cars.js';
 
 const SCALE = { trembesi: 1.0, ketapang_tier: 1.05, glodokan: 0.95, tabebuya: 0.95, palem: 0.95 };
 
-export function initHarmoniBlock(ctx) {
+export function* initHarmoniBlock(ctx) {
   const { REC, addDet, pts2 } = ctx;
-  const roads = REC.r.map(r => ({ w: r.w || 3, c: r.c, n: r.n, l: pts2(r.p) }));
-  const blds = REC.b.map(b => pts2(b.r[0])).filter(l => l.length > 2);
+  const { roads, blds } = yield* regionalInputs(ctx, [ZONE], { lotTypes: null });
   const K = clearance(roads, blds, ZONE), { trees, shrubs } = planHarmoniGreens(K);
   const krukut = REC.w?.find(w => w.id === KRUKUT.id);
   if (krukut) trees.push(...planCanalBanks(pts2(krukut.p), krukut.w || 14, K));
@@ -20,6 +20,7 @@ export function initHarmoniBlock(ctx) {
     const coping = M(0xb9b6ad, 'krukutCoping', 0), rail = M(0x2c4a3a, 'krukutRail', 0.55);
     const { runs, lamps } = planCanalRail(pts2(krukut.p), krukut.w || 14, K);
     for (const pts of runs) for (let i = 1; i < pts.length; i++) {
+      if ((i & 31) === 1) yield;
       const a = pts[i - 1], b = pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L > 4) continue;
       const f = frame((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.atan2(b[1] - a[1], b[0] - a[0]));
       LMK.put(coping, box(f, 0, 0, 0.05, L + 0.05, 0.4, 0.45), -1);
@@ -29,6 +30,7 @@ export function initHarmoniBlock(ctx) {
     for (const [x, z, a] of lamps) props.putHeritageLamp(x, z, 0.2, a);
     if (typeof window !== 'undefined') window.__krukutRail = { runs: runs.length, posts: runs.reduce((s, r) => s + r.length, 0), lamps: lamps.length };
   }
+  yield;
   buildFrontage(ctx, trees, shrubs);
   addDet(SURYO_ROW.id, b => shopRow(ctx, K, SURYO_ROW.face).shops(b, SURYO_ROW.units));
   for (const [x, z, sp] of trees) ctx.state.EXTRA_TREES.push([x, z, sp, SCALE[sp] || 1, 0.22]);

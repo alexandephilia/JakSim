@@ -90,7 +90,7 @@ function extractObjectKeysEntriesTarget(expr) {
 function scanIds(file, text, codeLines, refs, data, modMap) {
   // Never turn a reference to a rejected gap-fill candidate into ownership.
   const accepts = id => featureId.test(id) || (OVERTURE_ID.test(id) && data.get(id)?.kind === 'building');
-  if (!/\b(?:[wr]\d{6,}|syn_\w+|ov_[0-9a-f]{10})\b/.test(text) && !/\b(?:addDet|addPartDet)\s*\(/.test(text)) return;
+  if (!/\b(?:[wr]\d{6,}|syn_\w+|ov_[0-9a-f]{10})\b/.test(text) && !/\b(?:addDet|addPartDet)\s*\(|\.id\s*===?\s*[A-Z]/.test(text)) return;
   const mod = { consts: new Map(), tables: new Map(), derivedTables: [], keyIndexConsts: [], imports: [], dynamicCalls: [], tableLoops: [] };
   modMap.set(file, mod);
   const starts = [];
@@ -216,6 +216,10 @@ function scanIds(file, text, codeLines, refs, data, modMap) {
         }
       }
     }
+    if (node.type === 'BinaryExpression' && ['===', '=='].includes(node.operator) &&
+        node.left.type === 'MemberExpression' && node.left.property.name === 'id' && node.right.type === 'Identifier') {
+      mod.dynamicCalls.push({ argName: node.right.name, line: lineOf(node.start), compare: true });
+    }
     if (node.type === 'CallExpression' && !capturedLoopCalls.has(node)) {
       const cname = regCalleeName(node.callee);
       if (cname && node.arguments[0]?.type === 'Identifier') {
@@ -238,7 +242,9 @@ function scanIds(file, text, codeLines, refs, data, modMap) {
         const callee = text.slice(parent.callee.start, parent.callee.end);
         ref.kind = 'lookup'; ref.how = `${callee}(…)`;
         ref.registration = /^(?:(?:[\w$]+\.)?add(?:Part)?Det|build[A-Z]\w*)$/.test(callee);
-        siteUse = ref.registration || /^(?:getB|getRec|getRecRing|findRec|BID\.get)$/.test(callee);
+        siteUse = ref.registration || /^(?:getB|getRec|getRecRing|findRec|findFid|BID\.get)$/.test(callee);
+      } else if (parent.type === 'Property' && keyName(parent.key) === 'source' && table === 'RESTRICTED_COMPOUNDS') {
+        ref.role = 'provenance';
       } else if (parent.type === 'BinaryExpression') {
         ref.kind = 'compare'; ref.how = `${parent.operator} id`;
         siteUse = ['===', '=='].includes(parent.operator);
@@ -283,6 +289,11 @@ function loadExtract(root, acceptedRecords, includeCanonicalRoads) {
       if (r.k === 'r' && r.id && !data.has(r.id)) {
         add(r, records[0].q);
         data.get(r.id).canonicalOnly = true;
+      } else if ((r.k === 'bar' || r.k === 'lu') && Array.isArray(r.d)) {
+        for (const item of r.d) if (item?.id && !data.has(item.id)) {
+          add({ ...item, k: item.k ?? r.k }, records[0].q);
+          data.get(item.id).canonicalOnly = true;
+        }
       } else if (r.k === 'xwMeta' && Array.isArray(r.d)) {
         for (const xw of r.d) if (xw?.id && !data.has(xw.id)) {
           data.set(xw.id, { kind: 'crossing', name: xw.n, type: 'crossing', x: 0, z: 0, radius: 40, canonicalOnly: true });
@@ -356,7 +367,9 @@ export function buildOwnershipIndex(root = process.cwd(), {acceptedRecords, incl
     if (!siteBuilder(file)) continue;
     for (const call of mod.dynamicCalls) {
       const id = mod.consts.get(call.argName);
-      if (id) {
+      if (id && call.compare) {
+        refs.push({ id, file, line: call.line, role: 'use', kind: 'compare', siteUse: true, how: `id === ${call.argName}` });
+      } else if (id) {
         refs.push({ id, file, line: call.line, role: 'use', kind: 'lookup', registration: true, siteUse: true, how: `${call.calleeName}(${call.argName})` });
       }
     }
@@ -425,6 +438,7 @@ export function describeBuilding(index, id) {
   return {
     id, name: index.nameOf.get(id), data: index.data.get(id), own: index.own.get(id),
     identity: refs.filter(r => r.role === 'identity'),
+    provenance: refs.filter(r => r.role === 'provenance'),
     type: refs.findLast(r => r.role === 'identity' && r.type)?.type ?? index.data.get(id)?.type,
     uses, candidates, registrations: candidates.filter(r => r.registration), comments: refs.filter(r => r.role === 'comment'),
     parent: parentRef && { ...parentRef, how: `${parentRef.id}: ${indirect[2]}` },
@@ -434,12 +448,13 @@ export function describeBuilding(index, id) {
 
 /** Structural gaps to know about before trusting a search by ID. */
 export function findOwnershipGaps(index) {
-  const gaps = { ownWithoutBuilder: [], sharedBuilders: [], notInExtract: [], duplicateIdentity: [] };
+  const gaps = { ownWithoutBuilder: [], sharedBuilders: [], notInExtract: [], absentSources: [], duplicateIdentity: [] };
   for (const id of [...new Set([...index.byId.keys(), ...index.own.keys()])].sort()) {
     const d = describeBuilding(index, id);
     if (d.own && !d.parent && !d.candidates.length) gaps.ownWithoutBuilder.push(d);
     if (d.own && d.registrations.length + (d.parent ? 1 : 0) > 1) gaps.sharedBuilders.push(d);
     if (!d.data && !id.startsWith('syn_') && (d.identity.length || d.uses.length)) gaps.notInExtract.push(d);
+    if (!d.data && d.provenance.length) gaps.absentSources.push(d);
     if (d.identity.length > 1) gaps.duplicateIdentity.push(d);
   }
   return gaps;

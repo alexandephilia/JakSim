@@ -125,11 +125,13 @@ test('4. Tahap 2b: tower-on-podium protection, multipolygon self-dup guard, worl
 
 test('5. Tahap 2c: 420m LMK_DETAIL + SignAtlas cell split, dead vendor-motion cleanup & Gambir complex single-source parity', () => {
   const tk = fs.readFileSync(path.resolve('src/world/landmarks/toolkit.js'), 'utf8');
-  assert.ok(tk.includes('const DETAIL_CELL_M = 420;'), 'toolkit.js must declare DETAIL_CELL_M = 420');
-  assert.ok(tk.includes('const DETAIL_CELL_R = 340;'), 'toolkit.js must declare DETAIL_CELL_R = 340');
+  const batches = fs.readFileSync(path.resolve('src/world/landmarks/landmark-batches.js'), 'utf8');
+  assert.ok(batches.includes('const DETAIL_CELL_M = 420;'));
+  assert.ok(batches.includes('const DETAIL_CELL_R = 340;'));
   assert.ok(tk.includes('const macroCellM = (canMergeSolid || canMergeSolidDS) ? 1024 : 1680;'), 'toolkit.js must preserve macroCellM for overview draw-call efficiency');
-  const detailPushes = tk.match(/LMK_DETAIL\.push\([^\n]+/g) || [];
-  assert.ok(detailPushes.length >= 3, 'expected at least 3 LMK_DETAIL.push sites in toolkit.js');
+  const detailPushes = batches.match(/details\.push\([^\n]+/g) || [];
+  assert.equal(detailPushes.length, 1, 'all detail and sign paths share one spatial registration');
+  assert.ok(tk.includes('createLandmarkBatches(ctx, LMK_DETAIL'));
   for (const line of detailPushes) {
     assert.equal(line.includes('1680') || line.includes('cellR: 1200'), false, `stale large cell on LMK_DETAIL.push: ${line}`);
     assert.ok(line.includes('DETAIL_CELL_M') && line.includes('DETAIL_CELL_R'), `LMK_DETAIL.push must use DETAIL_CELL_M/R: ${line}`);

@@ -1,4 +1,6 @@
 import { flowerKit } from './street-lots.js';
+import { forecourt, fuelSites } from '../zoning/fuel-sites.js';
+import { getFloralMats, makeFlowerBedGeo } from '../vegetation/floral-props.js';
 import * as THREE from 'three';
 import { mkOfficialLogoMat, mountLogoOnFrame } from './official-logos.js';
 
@@ -29,13 +31,13 @@ import { mkOfficialLogoMat, mountLogoOnFrame } from './official-logos.js';
  *    brand-uniformed `petugas SPBU` (red Pertamina / yellow Shell / green BP / blue VIVO),
  *    then smoothly merges them back out onto live Jakarta traffic!
  */
-export function initSpbuPertaminaSim(ctx) {
+export function* initSpbuPertaminaSim(ctx) {
   const { frame, hipOBB } = ctx.LK;
   const {
-    LMK, REC, ROADS, addDet, archGlassPBR, archSolidPBR, box, cyl,
-    lbGlow, matAndesite, matWhiteClean, mkArchSign, obbOf, orient,
-    patch, pts2, putArchSign, rep, scene, spbuBlu, spbuRed, spbuYel,
-    toXZ, woodLM,
+    LMK, REC, addDet, archGlassPBR, archSolidPBR, box, cyl,
+    lbGlow, matAndesite, matWhiteClean, mkArchSign,
+    patch, putArchSign, rep, scene, spbuBlu, spbuRed, spbuYel,
+    woodLM,
   } = ctx;
 
   /* ---------- Brand & Complimentary PBR Materials ---------- */
@@ -233,39 +235,7 @@ export function initSpbuPertaminaSim(ctx) {
     blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4,
   });
 
-  /* Helper: snap driveway orientation (-v) strictly toward the nearest public arterial/street (NEVER internal service loops!) */
-  const findNearestRoadAxis = (cx, cz, fallbackYaw = 0) => {
-    const MAIN_CLS = new Set(['trunk', 'primary', 'secondary', 'tertiary', 'unclassified']);
-    let bestScore = 1e9, bestD2 = 1e9, bestTx = Math.cos(fallbackYaw), bestTz = Math.sin(fallbackYaw), bestRx = cx, bestRz = cz;
-    for (let pass = 0; pass < 2; pass++) {
-      for (const rd of (ROADS || [])) {
-        const r = rd.r, p = rd.pl && rd.pl.p;
-        if (!p || p.length < 2 || !r || r.y || r.underpass || r.c === 'motorway' || r.c === 'footway' || r.c === 'busway') continue;
-        if (pass === 0 && (r.c === 'service' || r.c === 'living_street')) continue;
-        const clsMul = MAIN_CLS.has(r.c) ? 0.42 : 1.0;
-        for (let i = 0; i < p.length - 1; i++) {
-          const ax = p[i][0], az = p[i][1], bx = p[i + 1][0], bz = p[i + 1][1];
-          const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
-          if (l2 < 4) continue;
-          const t = Math.max(0, Math.min(1, ((cx - ax) * dx + (cz - az) * dz) / l2));
-          const px = ax + t * dx, pz = az + t * dz;
-          const d2 = (cx - px) * (cx - px) + (cz - pz) * (cz - pz);
-          const sc = Math.sqrt(d2) * clsMul;
-          if (sc < bestScore) {
-            bestScore = sc; bestD2 = d2;
-            const invL = 1 / Math.sqrt(l2);
-            bestTx = dx * invL; bestTz = dz * invL;
-            bestRx = px; bestRz = pz;
-          }
-        }
-      }
-      if (bestD2 < 5625) break; // found public street within 75 m on pass 0
-    }
-    let a = Math.atan2(bestTz, bestTx);
-    const toRx = bestRx - cx, toRz = bestRz - cz;
-    if (Math.sin(a) * toRx + (-Math.cos(a)) * toRz < 0) a += Math.PI;
-    return { yaw: a, roadDist: Math.sqrt(bestD2), rx: bestRx, rz: bestRz };
-  };
+  const sites = ctx.fuelSites ?? fuelSites(ctx);
 
   /* Brand styling table */
   const BRAND_STYLE = {
@@ -311,18 +281,13 @@ export function initSpbuPertaminaSim(ctx) {
     hasMusholla = true, hasRestroom = true, hasNitrogen = true,
     hasAtm = true, hasEvCharger = false, mushollaDome = false,
     cx, cz, yaw, canL = 22.0, canW = 12.5, nIslands = 2,
-    hasBackBuilding = true, roadDist = 18.0, busyBias = 1.0, isHero = false, fid = -1,
+    hasBackBuilding = true, roadDist = 18.0, busyBias = 1.0, isHero = false, fid = -1, through = null,
   }) => {
     const B = BRAND_STYLE[brand] || BRAND_STYLE.pertamina;
     const f = frame(cx, cz, yaw);
     const y0 = 0.14;
     const H = 6.1;
-    const apronL = canL + (hasBackBuilding ? 22.0 : 17.0);
-    const roadReach = isHero ? Math.min(22.0, Math.max(15.0, roadDist * 0.52)) : Math.min(16.0, Math.max(8.5, roadDist * 0.62));
-    const backReach = hasBackBuilding ? (canW * 0.5 + 12.5) : (canW * 0.5 + 5.2);
-    const frontReach = canW * 0.5 + roadReach;
-    const apronW = backReach + frontReach;
-    const apronV = (backReach - frontReach) * 0.5;
+    const {apronL,backReach,frontReach,apronW,apronV} = forecourt({canL,canW,hasBackBuilding,roadDist,isHero,through});
 
     /* 0) Clear stray trees cleanly from forecourt & driveway via REC.p + LMSKIP */
     if (REC.p && ctx.LMSKIP) {
@@ -337,19 +302,27 @@ export function initSpbuPertaminaSim(ctx) {
     LMK.put(matApron, box(f, 0, apronV, y0, apronL, 0.10, apronW), fid);
     LMK.put(matCurb,  box(f, 0, backReach, y0 + 0.08, apronL + 0.5, 0.42, 0.48), fid);
     for (const su of [-apronL * 0.5, apronL * 0.5]) {
-      LMK.put(matCurb, box(f, su, apronV + 2.4, y0 + 0.08, 0.48, 0.42, apronW - 4.8), fid);
+      if (through) {
+        for (const [a,b] of [[-frontReach,through.laneV-3.1],[through.laneV+3.1,backReach]])
+          LMK.put(matCurb,box(f,su,(a+b)/2,y0+0.08,0.48,0.42,b-a),fid);
+        LMK.put(matSteel,box(f,su*0.94,through.laneV,y0+0.105,0.24,0.014,5.8),fid);
+      } else LMK.put(matCurb, box(f, su, apronV + 2.4, y0 + 0.08, 0.48, 0.42, apronW - 4.8), fid);
     }
     /* Central landscaped street-front median planter between MASUK & KELUAR driveway mouths! */
     const planterL = Math.max(7.5, canL * 0.48);
     const planterV = -(frontReach - 1.5);
     LMK.put(matCurb, box(f, 0, planterV, y0 + 0.10, planterL + 0.6, 0.34, 2.4), fid);
-    blooms.bed(f, 0, planterV, y0 + 0.4, planterL, 1.85, STATIONS.length, false);
+    if (through) {
+      // This planted divider belongs to the station, independent of street scatter.
+      LMK.put(matAndesite,box(f,0,planterV,y0+0.44,planterL,0.055,1.96),fid);
+      LMK.put(getFloralMats(ctx).bushMat,makeFlowerBedGeo(f,0,planterV,y0+0.495,planterL-0.16,1.74,0,5,41),fid);
+    } else blooms.bed(f, 0, planterV, y0 + 0.4, planterL, 1.85, STATIONS.length, false);
     for (const s of [-1, 1]) {
       blooms.bed(f, s * (apronL * 0.5 - 0.75), backReach - 4.5, y0 + 0.1, 0.9, 5, STATIONS.length + 2);
       for (let i = 0; i < 3; i++) blooms.pot(...f.P(s * (apronL * 0.5 - 0.9), -frontReach + 4 + i * 2.2), y0 + 0.1, i + STATIONS.length);
     }
     if (!window.__EXTRA_SHRUBS) window.__EXTRA_SHRUBS = [];
-    for (let pu = -planterL * 0.38; pu <= planterL * 0.38; pu += 3.2) {
+    for (let pu = -planterL * 0.38; !through && pu <= planterL * 0.38; pu += 3.2) {
       const [sx, sz] = f.P(pu, planterV);
       window.__EXTRA_SHRUBS.push([sx, 0.46, sz, yaw, 1.25, 0.78, 1.15, 0.20, 0.56, 0.22]);
     }
@@ -360,19 +333,15 @@ export function initSpbuPertaminaSim(ctx) {
       LMK.put(matSteel,    box(f, lu, lv, y0 + 6.48, 0.95, 0.16, 0.42), fid);
       LMK.put(matFloodLed, box(f, lu, lv, y0 + 6.38, 0.82, 0.08, 0.34), fid);
     }
-    /* Forecourt lane stripes & visitor parking bays in front of Minimarket/Musholla */
-    for (const dv of [-canW * 0.28, canW * 0.28]) {
-      for (const du of [-canL * 0.62, -canL * 0.34, 0, canL * 0.34, canL * 0.62]) {
-        LMK.put(matWhiteClean, box(f, du, dv, y0 + 0.105, 2.6, 0.018, 0.20), fid);
-      }
-    }
-    if (hasBackBuilding) {
-      for (const pkU of [-canL * 0.34, -canL * 0.22, -canL * 0.10, canL * 0.02]) {
-        LMK.put(matWhiteClean, box(f, pkU, canW * 0.5 + 1.8, y0 + 0.105, 0.16, 0.018, 3.6), fid);
-      }
+    // Grated drains across the two driveway mouths, clear of the median.
+    for (const side of [-1,1]) {
+      const u=side*(canL/2+3);
+      LMK.put(matSteel,box(f,u,-frontReach+0.42,y0+0.102,6.2,0.014,0.28),fid);
+      for (let k=-3;k<=3;k++)
+        LMK.put(matSilver,box(f,u+k*0.8,-frontReach+0.42,y0+0.117,0.055,0.01,0.28),fid);
     }
     /* Illuminated "MASUK ->" & "<- KELUAR" signs flanking driveway mouth (Indonesian LHT curbside: enter +u, exit -u) */
-    const dMouthV = -Math.min(frontReach - 1.4, canW * 0.5 + 8.5);
+    const dMouthV = through ? through.laneV+3.05 : -Math.min(frontReach - 1.4, canW * 0.5 + 8.5);
     const inU = +(canL * 0.5 + 4.0), outU = -(canL * 0.5 + 4.0);
     LMK.put(matPertGreen, box(f, inU,  dMouthV, y0 + 0.10, 2.2, 0.02, 0.55), fid);
     LMK.put(matPertRed,   box(f, outU, dMouthV, y0 + 0.10, 2.2, 0.02, 0.55), fid);
@@ -384,7 +353,7 @@ export function initSpbuPertaminaSim(ctx) {
 
     /* 2) Tangki Pendam (Underground Fuel Tank Pit: 4 steel manholes + hazard yellow curb + guard rail + 2 orange cones!) */
     {
-      const tpU = (canL * 0.5 + 4.8), tpV = -1.6;
+      const tpU = (canL * 0.5 + 4.8), tpV = through ? -2.8 : -1.6;
       LMK.put(matCurb,  box(f, tpU, tpV, y0 + 0.10, 4.4, 0.06, 6.2), fid);
       LMK.put(spbuYel,  box(f, tpU, tpV - 3.1, y0 + 0.10, 4.5, 0.08, 0.24), fid);
       LMK.put(spbuYel,  box(f, tpU, tpV + 3.1, y0 + 0.10, 4.5, 0.08, 0.24), fid);
@@ -466,7 +435,7 @@ export function initSpbuPertaminaSim(ctx) {
     /* 4) Detailed Fuel Dispenser Islands (Dual Hoses + Backlit Screens + Lubricant Oil Rack + APAR + Sand Bucket + Trash Bin + Crash Bollards!) */
     const lanes = [];
     const attendants = [];
-    const islandVs = nIslands >= 3 ? [-canW * 0.32, 0.0, canW * 0.32] : [-canW * 0.24, canW * 0.24];
+    const islandVs = through?.islands ?? (nIslands >= 3 ? [-canW * 0.32, 0.0, canW * 0.32] : [-canW * 0.24, canW * 0.24]);
 
     for (let ii = 0; ii < islandVs.length; ii++) {
       const iv = islandVs[ii];
@@ -515,7 +484,15 @@ export function initSpbuPertaminaSim(ctx) {
 
       /* Register Pump Lane & Brand-Uniformed Petugas SPBU (linked directly to real traffic.js NPCs!) */
       const isMotoLane = (ii === islandVs.length - 1);
-      const laneV = iv - (ii === 0 ? 2.55 : (islandVs[ii] - islandVs[ii - 1]) * 0.5);
+      const laneV = ii===0 ? through?.laneV ?? iv-2.55 : (iv+islandVs[ii-1])/2;
+      // Queue stop bars and painted edge guides follow the actual pump lanes.
+      const laneW = isMotoLane ? 1.45 : 2.55;
+      const stopU = islL/2 + 2.15;
+      LMK.put(matWhiteClean,box(f,stopU,laneV,y0+0.104,0.22,0.015,laneW),fid);
+      for (const side of [-1,1]) {
+        LMK.put(spbuYel,box(f,0,iv+side*0.74,y0+0.104,islL+1.44,0.014,0.095),fid);
+        LMK.put(matWhiteClean,box(f,stopU+1.7,laneV+side*laneW/2,y0+0.104,3.14,0.015,0.1),fid);
+      }
       const attSide = laneV < iv ? -0.98 : 0.98;
       const attIdx = attendants.length;
       attendants.push({
@@ -541,7 +518,7 @@ export function initSpbuPertaminaSim(ctx) {
     }
 
     /* 5) Brand Digital Price Totem Pylon (9.6 m) right at the street-side entry! */
-    const totU = -(canL * 0.5 + 5.6), totV = isHero ? -(frontReach - 2.2) : -(canW * 0.5 + 2.6);
+    const totU = -(canL * 0.5 + 5.6), totV = through ? -7.6 : isHero ? -(frontReach - 2.2) : -(canW * 0.5 + 2.6);
     LMK.put(B.totemMat, box(f, totU, totV, y0, 2.08, 9.2, 0.78), fid);
     LMK.put(B.totemTop, box(f, totU, totV, y0 + 9.2, 2.16, 0.48, 0.82), fid);
     LMK.put(matCurb,    box(f, totU, totV, y0, 2.9, 0.36, 1.55), fid);
@@ -560,6 +537,20 @@ export function initSpbuPertaminaSim(ctx) {
       const stMat = storeSigns[storeType] || storeSigns.bright;
       LMK.put(matWhiteClean, box(f, stU, bsV, y0 + 0.10, stL, 4.1, 6.2), fid);
       LMK.put(matShopGlass,  box(f, stU, bsV - 3.12, y0 + 0.35, stL * 0.84, 2.95, 0.16), fid);
+      // Keep the shop approach separate from the benches and the filling lanes.
+      const threshold = bsV-3.2;
+      LMK.put(matCurb,box(f,stU,threshold-0.42,y0+0.1,2.64,0.18,0.86),fid);
+      LMK.put(matSilver,box(f,stU,threshold-0.9,y0+0.1,2.42,0.09,0.18),fid);
+      for (const du of [-stL*0.42,-1.1,0,1.1,stL*0.42])
+        LMK.put(matSteel,box(f,stU+du,threshold-0.045,y0+0.28,0.085,3.04,0.11),fid);
+      for (const side of [-1,1]) {
+        LMK.put(matSilver,box(f,stU+side*0.16,threshold-0.13,y0+1.18,0.05,0.72,0.07),fid);
+        for (let k=0;k<3;k++) {
+          const u=stU+side*(1.86+k*1.08);
+          LMK.put(matWhiteClean,box(f,u,threshold-2.04,y0+0.105,0.075,0.012,1.98),fid);
+        }
+      }
+      LMK.put(B.accent,box(f,stU,threshold-0.52,y0+3.31,stL*0.91,0.16,1.32),fid);
       /* Authentic brand-specific multi-band fascia stripes! */
       if (storeType === 'alfamart') {
         LMK.put(matPertRed,  box(f, stU, bsV, y0 + 4.10, stL + 0.45, 0.52, 6.6), fid);
@@ -681,18 +672,37 @@ export function initSpbuPertaminaSim(ctx) {
       }
     } else if (hasNitrogen) {
       /* Compact lot SPBUs still get a crisp side Nitrogen booth + compact Restroom/Musholla box! */
-      const nU = canL * 0.5 + 3.2, nV = canW * 0.5 + 2.2;
+      const nU = through ? -11.3 : canL * 0.5 + 3.2, nV = through ? -1.15 : canW * 0.5 + 2.2;
       LMK.put(matPertGreen,  box(f, nU, nV, y0 + 0.10, 3.2, 2.6, 2.4), fid);
       LMK.put(matWhiteClean, box(f, nU, nV, y0 + 2.70, 3.6, 0.30, 2.8), fid);
+      LMK.put(matShopGlass,box(f,nU-0.48,nV-1.22,y0+1.02,1.72,1.15,0.07),fid);
+      LMK.put(matSilver,box(f,nU-0.48,nV-1.35,y0+0.94,1.88,0.09,0.35),fid);
+      LMK.put(matSteel,box(f,nU+0.95,nV-1.23,y0+0.1,0.86,2.13,0.09),fid);
+      LMK.put(matShopGlass,box(f,nU+0.95,nV-1.29,y0+0.99,0.64,1.02,0.05),fid);
+      for (const side of [-1,1]) {
+        LMK.put(matSteel,box(f,nU+side*1.61,nV,y0+1.06,0.065,1.08,1.68),fid);
+        LMK.put(matShopGlass,box(f,nU+side*1.65,nV,y0+1.13,0.035,0.94,1.52),fid);
+        LMK.put(matWhiteClean,box(f,nU+side*1.69,nV,y0+1.05,0.05,1.1,0.06),fid);
+      }
       putArchSign(signNitro, 2.9, 0.66, f, nU, nV - 1.44, y0 + 2.40, Math.PI);
-      const rU = -canL * 0.35, rV = canW * 0.5 + 2.4;
+      const rU = through ? 10.5 : -canL * 0.35, rV = through ? -8.5 : canW * 0.5 + 2.4;
       LMK.put(matRestTile, box(f, rU, rV, y0 + 0.10, 4.4, 2.9, 2.6), fid);
       LMK.put(matMushRoof, box(f, rU, rV, y0 + 3.00, 4.7, 0.32, 2.9), fid);
+      LMK.put(matCurb,box(f,rU,rV-1.63,y0+0.1,4.42,0.14,0.68),fid);
+      LMK.put(woodLM,box(f,rU-0.85,rV-1.34,y0+0.24,1.14,2.24,0.12),fid);
+      LMK.put(matSilver,box(f,rU-0.47,rV-1.43,y0+1.05,0.055,0.43,0.06),fid);
+      for (const side of [-1,1]) {
+        LMK.put(matShopGlass,box(f,rU+2.21*side,rV,y0+1.55,0.07,0.86,1.88),fid);
+        LMK.put(matSilver,box(f,rU+2.28*side,rV,y0+2.4,0.32,0.09,2.04),fid);
+      }
+      LMK.put(matShopGlass,box(f,rU+1,rV-1.33,y0+1.44,1.62,0.96,0.08),fid);
+      LMK.put(woodLM,box(f,rU+1,rV-1.59,y0+0.61,1.72,0.09,0.47),fid);
+      for (const u of [0.34,1.66]) LMK.put(matSteel,box(f,rU+u,rV-1.59,y0+0.24,0.09,0.37,0.4),fid);
       putArchSign(hasMusholla ? signMusholla : signRestroom, 3.6, 0.66, f, rU, rV - 1.48, y0 + 2.98, Math.PI);
       walkTargets.push([rU, rV - 1.8]);
     }
 
-    const roadV = isHero ? -(frontReach + 2.5) : -(canW * 0.5 + Math.min(12.0, Math.max(6.2, roadDist * 0.68)));
+    const roadV = through?.laneV ?? (isHero ? -(frontReach + 2.5) : -(canW * 0.5 + Math.min(12.0, Math.max(6.2, roadDist * 0.68))));
     const entryLocal = [+(canL * 0.5 + 9.0), roadV];
     const exitLocal  = [-(canL * 0.5 + 9.0), roadV];
     const st = {
@@ -718,14 +728,11 @@ export function initSpbuPertaminaSim(ctx) {
     /* SPBU Pertamina COCO 31.114.05 (Jl. Tomang Raya No. 59):
        Fixed orientation (+Math.PI so -v driveway/totem opens cleanly SE onto Jl. Tomang Raya frontage
        and +v 2-story rear Bright/Office/Musholla hugs the NW boundary, 100% clear of CTP Line & Panorama!) */
-    const [tx, tz] = toXZ(106.80326, -6.17421);
     buildSpbuStation({
       name: 'SPBU Pertamina 31.114.05 Tomang Raya',
       brand: 'pertamina', storeType: 'bright',
       hasMusholla: true, mushollaDome: false, hasRestroom: true, hasNitrogen: true, hasAtm: true, hasEvCharger: false,
-      cx: tx, cz: tz, yaw: Math.atan2(-0.520, 0.854) + Math.PI,
-      canL: 19.5, canW: 11.2, nIslands: 2,
-      hasBackBuilding: true, roadDist: 16.5, busyBias: 1.35, isHero: true,
+      ...sites.get('tomang:31.114.05'), busyBias: 1.35,
     });
   }
 
@@ -754,7 +761,7 @@ export function initSpbuPertaminaSim(ctx) {
     /* Shell (10 Real OSM Sites — Yellow-Red Pectin Canopy + Shell Select / Deli2Go / KFC!) */
     { id: 'w1319706058', name: 'SPBU Shell Kyai Tapa-1',          brand: 'shell', store: 'shell_select', mush: true, dome: false, rest: true, ev: false, busy: 1.30 },
     { id: 'w1319706064', name: 'SPBU Shell S. Parman-1',          brand: 'shell', store: 'shell_select', mush: true, dome: false, rest: true, ev: true,  busy: 1.25 },
-    { id: 'w1319706062', name: 'SPBU Shell Kemanggisan-1',        brand: 'shell', store: 'shell_select', mush: true, dome: false, rest: true, ev: false, busy: 1.15, yawOverride: 3.105, roadDistOverride: 29.0 },
+    { id: 'w1319706062', name: 'SPBU Shell Kemanggisan-1',        brand: 'shell', store: 'shell_select', mush: true, dome: false, rest: true, ev: false, busy: 1.15 },
     { id: 'w1318966800', name: 'SPBU Shell RP Soeroso Menteng',   brand: 'shell', store: 'shell_select', mush: true, dome: false, rest: true, ev: true,  busy: 1.20 },
     { id: 'w1318966798', name: 'SPBU Shell Menteng-1',            brand: 'shell', store: 'shell_select', mush: true, dome: false, rest: true, ev: false, busy: 1.20 },
     { id: 'w1318966802', name: 'SPBU Shell Prof. Dr. Satrio',     brand: 'shell', store: 'shell_select', mush: true, dome: false, rest: true, ev: true,  busy: 1.30 },
@@ -772,37 +779,21 @@ export function initSpbuPertaminaSim(ctx) {
   ];
 
   for (const cfg of ALL_OSM_SPBUS) {
-    const rec = REC.b.find(x => x.id === cfg.id);
-    if (!rec || !rec.r || !rec.r[0]) continue;
-    const rg = orient([pts2(rec.r[0])])[0];
-    const ob = obbOf(rg);
-    const autoAxis = findNearestRoadAxis(ob.cx, ob.cz, ob.a);
-    const yaw = cfg.yawOverride !== undefined ? cfg.yawOverride : autoAxis.yaw;
-    const roadDist = cfg.roadDistOverride !== undefined ? cfg.roadDistOverride : autoAxis.roadDist;
-    const canL = Math.max(16.5, Math.min(27.0, Math.max(ob.L, ob.W) * 0.90));
-    const canW = Math.max(10.5, Math.min(15.0, Math.min(ob.L, ob.W) * 0.88));
-    const nIslands = canW >= 12.8 ? 3 : 2;
-    const hasBack = Math.max(ob.L, ob.W) >= 18.0 || cfg.brand === 'shell' || cfg.brand === 'bp';
+    yield;
+    const plan = sites.get(cfg.id);
+    if (!plan) continue;
+    const build = fid => buildSpbuStation({
+      ...plan, name:cfg.name, brand:cfg.brand, storeType:cfg.store,
+      hasMusholla:cfg.mush, mushollaDome:cfg.dome, hasRestroom:cfg.rest,
+      hasNitrogen:true, hasAtm:plan.hasBackBuilding, hasEvCharger:cfg.ev,
+      busyBias:cfg.busy, fid,
+    });
     let built = false;
     addDet(cfg.id, ({ fid }) => {
       built = true;
-      buildSpbuStation({
-        name: cfg.name, brand: cfg.brand, storeType: cfg.store,
-        hasMusholla: cfg.mush, mushollaDome: cfg.dome, hasRestroom: cfg.rest,
-        hasNitrogen: true, hasAtm: hasBack, hasEvCharger: cfg.ev,
-        cx: ob.cx, cz: ob.cz, yaw, canL, canW, nIslands,
-        hasBackBuilding: hasBack, roadDist, busyBias: cfg.busy, fid,
-      });
+      build(fid);
     });
-    if (!built) {
-      buildSpbuStation({
-        name: cfg.name, brand: cfg.brand, storeType: cfg.store,
-        hasMusholla: cfg.mush, mushollaDome: cfg.dome, hasRestroom: cfg.rest,
-        hasNitrogen: true, hasAtm: hasBack, hasEvCharger: cfg.ev,
-        cx: ob.cx, cz: ob.cz, yaw, canL, canW, nIslands,
-        hasBackBuilding: hasBack, roadDist, busyBias: cfg.busy, fid: -1,
-      });
-    }
+    if (!built) build(-1);
   }
 
   /* Static night-pool material defaults: legacy fake SPBU attendant/queue tick loop purged (3D architecture preserved). */

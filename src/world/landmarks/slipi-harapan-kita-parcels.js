@@ -1,3 +1,5 @@
+import {buildSlipiCcb} from './slipi-tomang-frontage.js';
+import { buildWismaGarage, RBI_GROVE, RBI_LAWNS } from './wisma-slipi-block.js';
 import * as THREE from 'three';
 import { parkVehicle } from '../../sim/parked-cars.js';
 
@@ -27,12 +29,15 @@ export function initSlipiHarapanKitaParcels(ctx, shared) {
     pushSlipiTree, pushSlipiShrub, putSlipiCar, logoBcaSlipi, logoBri,
   } = shared;
 
-  /* Helper atap MEP rapi (parapet rongga + chiller terskrining + cooling tower — NOL balok hitam datar!) */
+  /* Helper atap MEP rapi (parapet rongga + coping cornice lip + chiller terskrining + cooling tower — NOL balok datar / Z-fighting!) */
   const emitRoofMEP = (ring, o, H, parMat, fid, opts = {}) => {
-    const { scaleR, cx, cz } = opts;
+    const { scaleR, cx, cz, skipDeck = false, skipParapet = false } = opts;
     const safeR = safeInset(ring, 1.8) || (scaleR ? scaleR(ring, 0.90) : ring);
-    LMK.put(matCoolGrey, ext([safeR], H - 0.30, H + 0.12), fid);
-    LMK.put(parMat,      hollowParapet(ring, H - 0.35, H + 1.25, 0.16, 0.95), fid);
+    if (!skipDeck) LMK.put(matCoolGrey, ext([safeR], H - 0.30, H + 0.12), fid);
+    if (!skipParapet) {
+      LMK.put(parMat,       hollowParapet(ring, H - 0.35, H + 1.25, 0.16, 0.95), fid);
+      LMK.put(matAluSilver, hollowParapet(ring, H + 1.25, H + 1.44, 0.28, 1.14), fid);
+    }
     const f0 = frame(cx, cz, dominantWallAngle(ring));
     const spanU = Math.max(8, (o.u1 - o.u0) * 0.44);
     const spanV = Math.max(6, (o.v1 - o.v0) * 0.36);
@@ -119,7 +124,7 @@ export function initSlipiHarapanKitaParcels(ctx, shared) {
     LMK.put(matPeninPeach,  hollowParapet(scaleR(ring, 1.072), H - 1.8, H + 1.15, 0.18, 1.10), fid);
     LMK.put(matCoolGrey,    ext([safeInset(ring, 1.4) || scaleR(ring, 0.90)], H - 0.5, H + 0.14), fid);
     LMK.put(lbGlow,         hollowParapet(scaleR(ring, 1.078), H + 0.85, H + 1.18, 0.08, 0.24), fid);
-    emitRoofMEP(ring, o, H + 0.14, matPeninPeach, fid, { scaleR, cx, cz, spire: 9.5 });
+    emitRoofMEP(ring, o, H + 0.14, matPeninPeach, fid, { scaleR, cx, cz, spire: 9.5, skipDeck: true, skipParapet: true });
     const eWPen = pickEdgeDir(ring, cx, cz, -1, 0, 12) || es[0];
     if (eWPen) mount3DSignOnEdge(eWPen, H - 1.0, 'MENARA PENINSULA', goldM, 1.55, 0.30, fid, 1.85);
   });
@@ -148,7 +153,8 @@ export function initSlipiHarapanKitaParcels(ctx, shared) {
         }
       }
       if (isTeal) {
-        LMK.put(matHarkitTeal, ext([scaleR(ring, 1.012)], wH - 1.1, wH + 0.15), fid);
+        /* Hollow fascia collar strictly below roof deck (wH - 0.32) so it NEVER z-fights emitRoofMEP's matCoolGrey deck at wH + 0.12! */
+        LMK.put(matHarkitTeal, hollowParapet(ring, wH - 1.15, wH - 0.32, 0.16, 0.88), fid);
         emitRoofMEP(ring, o, wH, matHarkitTeal, fid, { scaleR, cx, cz });
       } else {
         LMK.put(matTaCream,   ext([scaleR(ring, 1.015)], wH - 0.6, wH + 0.15), fid);
@@ -177,17 +183,9 @@ export function initSlipiHarapanKitaParcels(ctx, shared) {
          Wisma Asia II w505438000, Wisma Asia Annex w505438013,
          Wisma Slipi Parking w698260775, Wisma 77/Peninsula Parking w507212601 & w1027699883)
      ============================================================================ */
-  /* China Construction Bank (w122159934, 34 m) */
-  addDet('w122159934', ({ fid, ring, o, scaleR, cx, cz }) => {
-    const H = 34.0;
-    LMK.put(matAndesite,   ext([scaleR(ring, 1.008)], -0.15, 2.6), fid);
-    LMK.put(matW77DarkG,   ext([safeInset(ring, 0.45) || scaleR(ring, 0.96)], 2.6, H - 1.4), fid);
-    for (let y = 6.2; y < H - 1.4; y += 3.8) LMK.put(matAluSilver, ext([scaleR(ring, 1.014)], y, y + 0.72), fid);
-    LMK.put(matPolriNavy,  ext([scaleR(ring, 1.018)], H - 2.4, H + 0.2), fid);
-    emitRoofMEP(ring, o, H, matPolriNavy, fid, { scaleR, cx, cz });
-    const eW = pickEdgeDir(ring, cx, cz, -1, 0, 10) || longestEdges(ring, 10)[0];
-    if (eW) mount3DSignOnEdge(eW, H - 1.1, 'CCB INDONESIA', matWhiteClean, 1.10, 0.22, fid, 0.44);
-  });
+  addDet('w122159934',site=>buildSlipiCcb(ctx,site,{
+    base:matAndesite,glass:matW77DarkG,stone:matAluSilver,dark:matDarkCharc,white:matWhiteClean,ccbBlue:spbuBlu,
+  }));
 
   /* Asuransi Jiwasraya / Kantor S. Parman Kav. 82 (w122160000, 22 m) */
   addDet('w122160000', ({ fid, ring, o, scaleR, cx, cz }) => {
@@ -247,7 +245,7 @@ export function initSlipiHarapanKitaParcels(ctx, shared) {
     LMK.put(matAndesite,   ext([scaleR(ring, 1.008)], -0.15, 2.8), fid);
     LMK.put(matAplGlass,   ext([safeInset(ring, 0.45) || scaleR(ring, 0.96)], 2.8, H - 2.2), fid);
     for (let y = 6.8; y < H - 2.2; y += 4.0) LMK.put(matAluSilver, ext([scaleR(ring, 1.014)], y, y + 0.65), fid);
-    LMK.put(spbuBlu,       ext([scaleR(ring, 1.020)], H - 2.4, H + 0.15), fid);
+    LMK.put(spbuBlu,       hollowParapet(ring, H - 2.4, H - 0.32, 0.22, 0.90), fid);
     emitRoofMEP(ring, o, H, spbuBlu, fid, { scaleR, cx, cz, spire: 7.0 });
     const eW = pickEdgeDir(ring, cx, cz, -1, 0, 10) || longestEdges(ring, 10)[0];
     if (eW) mountOfficialOnEdge(eW, H - 1.1, 10.5, 2.6, logoBcaSlipi, spbuBlu, fid, 0.44, 0);
@@ -256,8 +254,10 @@ export function initSlipiHarapanKitaParcels(ctx, shared) {
   /* Gedung Parkir Bertingkat Terbuka: Wisma Slipi (w698260775), Wisma Asia Annex (w505438013),
      Menara Peninsula / Wisma 77 Parking Decks (w507212601 & w1027699883) —
      kolom struktural keliling, marka stall parkir + wheel stop kuning, inti tangga/lift & ramp atap (NOL mobil nangkring!) */
+  addDet('w698260775',host=>buildWismaGarage(ctx,host,{
+    sage:shared.slipiRoofSage,stone:matCoolGrey,pearl:matWhiteClean,silver:matAluSilver,
+  }));
   for (const [pid, pH] of [
-    ['w698260775', 18.0],
     ['w505438013', 15.0],
     ['w507212601', 16.5],
     ['w1027699883', 22.0],
@@ -459,14 +459,28 @@ export function initSlipiHarapanKitaParcels(ctx, shared) {
   /* 5D) SUPERBLOCK GRANITE PLAZA & PARKING SISI BARAT JL. LETJEN S. PARMAN:
          Bank BRI -> Kimia Farma -> Wisma Slipi + Gedung Parkir -> Plaza Slipi Jaya -> Pasar Slipi! */
   {
-    emitLotPad(-3444, 254, 48, 68, 0.02, stoneLM);     // Forecourt Bank BRI & Kimia Farma
-    emitLotPad(-3454, 348, 68, 76, 0.02, stoneLM);     // Plaza & driveway Wisma Slipi + Gedung Parkir
     emitLotPad(-3446, 608, 78, 86, 0.02, stoneLM);     // Plaza granit utama Plaza Slipi Jaya
     emitLotPad(-3486, 746, 68, 108, 0.02, matHospAsph);// Pelataran parkir & bongkar muat Pasar Slipi
-    emitParkStrip(-3424, 224, 6, 0, 4.8, 0, true);     // Parkir BRI & Kimia Farma
-    emitParkStrip(-3422, 326, 8, 0, 4.8, 0, true);     // Parkir Wisma Slipi
-    // Outdoor basketball court inside north end of RBI Slipi Kav. 15-16 (verified sat view!)
-    emitSchoolCourt(-3448, 418, 0, 14, 24, false);
+    // Small surfaces WITHIN the loops, not one giant stone rectangle over
+    // private access roads. Keep mapped entrances free at either end.
+    const bankApron=frame(-3424.8,239.4,-.039);
+    LMK.put(stoneLM,box(bankApron,0,0,-.15,8.4,.22,18.6),-1);
+    for(let i=-2;i<=2;i++){
+      LMK.put(matWhiteClean,box(bankApron,1.25,i*2.85,.071,4.65,.025,.11),-1);
+    }
+    for(const v of [-4.25,4.25]){const [x,z]=bankApron.P(1.25,v);putSlipiCar(x,z,Math.PI/2,matCarSlvS,.071,false,-1);}
+    // Walk and clipped planting on the far side of the Wisma porte-cochère,
+    // clear of both the 3m through-drive and its turns near z305 and z379.
+    const foot=frame(-3421,344,-.04);
+    LMK.put(stoneLM,box(foot,0,0,-.15,2.6,.25,47.2),-1);
+    for(const v of [-19,-11,12,20]){const [x,z]=foot.P(2.75,v);pushSlipiShrub(x,z,0,.95,.73,2.3,.27,.44,.22);}
+    // Tree-covered north garden. The former basketball slab crossed the
+    // w556968491 turn, rendering like two pools. No second owner for the lane.
+    for(const ring of RBI_LAWNS) LMK.put(shared.matCemLawn,ext([ring],-.15,.105),-1);
+    for(const [tx,tz] of RBI_GROVE){
+      if(!ctx.roadNear?.(tx,tz,-1,3.5)&&!ctx.inBld?.(tx,tz,4.5))
+        pushSlipiTree(tx,tz,'ketapang_tier',.68);
+    }
     // Plaza Slipi Jaya pylon (Super Indo red/blue blade) pulled safely west inside sidewalk curb!
     const pxS = -3418.2, pzS = 626.0;
     if (!ctx.roadNear?.(pxS, pzS, -1, 0.6)) {

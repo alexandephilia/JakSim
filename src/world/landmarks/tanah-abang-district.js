@@ -1,3 +1,4 @@
+import { landmarkBox as box } from './landmark-box.js';
 import { buildHospitalCourt } from './bi-visible-fronts.js';
 import { BUDI_WINGS, CIDENG_ROW, createBudiCideng, buildBudiCidengParcel } from './budi-kemuliaan-cideng.js';
 import { buildBiRearParcels } from './bi-rear-parcels.js';
@@ -21,7 +22,7 @@ import { parkVehicle } from '../../sim/parked-cars.js';
  *
  * Strictly deterministic (zero RNG calls), 0 new literal patch() keys, grounded plinths (-0.15 m).
  */
-export function initTanahAbangDistrict(ctx, shared) {
+export function* initTanahAbangDistrict(ctx, shared) {
   const {
     frame, gable, hip, offR, safeInset, hollowParapet, polyLimasan,
     dominantWallAngle, safeRoofBox,
@@ -33,7 +34,7 @@ export function initTanahAbangDistrict(ctx, shared) {
     return sb ? { ...sb, L: sb.pw, W: sb.pd, a: sb.ang } : null;
   };
   const {
-    LMK, addDet, archSolidPBR, box, cyl, ext, goldM,
+    LMK, addDet, archSolidPBR, cyl, ext, goldM,
     matAndesite, matCoolGrey, matDarkCharc,
     matLeafD, matLeafL, matWhiteClean, placeSignOnEdge, pts2,
     spbuBlu, spbuRed, spbuYel, stoneLM, tileM, w1SkyGlass, woodLM,
@@ -288,6 +289,7 @@ export function initTanahAbangDistrict(ctx, shared) {
      ============================================================================ */
 
   /* Bank Mandiri KC Tanah Abang (w491571607, upgraded from flat 3.5m -> 15 m navy-and-gold banking hall!) */
+  yield;
   addDet('w491571607', ({ r, fid, ring, cx, cz }) => {
     const H = Math.max(15.0, r.h || 15.0);
     const a = dominantWallAngle(ring);
@@ -348,6 +350,7 @@ export function initTanahAbangDistrict(ctx, shared) {
   buildWholesaleCommercial('w155111925', { wallMat: matDistSand, accentMat: matDistSlate, awnMat: matTaOrange, roofMat: matDistSlate, label: 'EXPEDISI TEKSTIL TANAH ABANG', sub: 'LOGISTIK KARGO NUSANTARA', signBg: '#1c3b57', isBigHall: true });
 
   /* Replace bare flat dark-grey canopy shed w155111924 (seen in Zone 2 Shot 1!) with a proper articulated dual-gable Jakarta wholesale pavilion */
+  yield;
   addDet('w155111924', ({ fid, ring, cx, cz }) => {
     const H = 8.4;
     const a = dominantWallAngle(ring);
@@ -441,6 +444,7 @@ export function initTanahAbangDistrict(ctx, shared) {
     }
   });
 
+  yield;
   buildCivicOrSchool('w492945011', { wallMat: matDistIvory, accentMat: matDistEmer, label: 'KELURAHAN KEBON KACANG', sub: 'KECAMATAN TANAH ABANG · DKI', hasFlag: true, minH: 10.5 });
   buildCivicOrSchool('w492944987', { wallMat: matDistSand,  accentMat: matDistEmer, label: 'IAI JAMIAT KHEIR', sub: 'PERGURUAN ISLAM TANAH ABANG · 1901', hasFlag: true, minH: 10.8 });
   buildCivicOrSchool('w291628948', { wallMat: matDistIvory, accentMat: matDistEmer, label: 'SMP JAMIAT KHEIR', sub: 'YAYASAN PENDIDIKAN JAMIAT KHEIR', hasFlag: false, minH: 12.0 });
@@ -513,6 +517,7 @@ export function initTanahAbangDistrict(ctx, shared) {
       }
     });
   };
+  yield;
   buildRusunWing('w497066159', matRusunCoral, 21.0);
   buildRusunWing('w497066154', matRusunMint,  21.0);
   buildRusunWing('w497066157', matDistGold,   16.5);
@@ -564,6 +569,7 @@ export function initTanahAbangDistrict(ctx, shared) {
   buildCivicOrSchool('w492944991', { wallMat: matDistIvory, accentMat: matDistEmer, label: 'SMK ISLAM SAID NAUM', sub: 'KEBON KACANG · TANAH ABANG', minH: 9.2 });
   buildCivicOrSchool('w492944992', { wallMat: matDistIvory, accentMat: matDistEmer, label: 'SMPIT SAID NAUM', sub: 'KOMPLEKS PENDIDIKAN SAID NAUM', hasFlag: true, minH: 9.4 });
   buildCivicOrSchool('w492944993', { wallMat: matDistIvory, accentMat: matDistEmer, label: 'SDIT SAID NAUM',  sub: 'KEBON KACANG · TANAH ABANG', minH: 9.2 });
+  yield;
   buildCivicOrSchool('w492944994', { wallMat: matDistIvory, accentMat: matDistEmer, label: 'SMA ISLAM SAID NAUM', sub: 'KEBON KACANG · TANAH ABANG', minH: 9.4 });
   buildWholesaleCommercial('w497066199', { wallMat: matTaCream, accentMat: matDistEmer, awnMat: matDistEmer, roofMat: tileM, label: 'WISMA RAUDHAH', sub: 'KEBON KACANG · TANAH ABANG', signBg: '#165a3c' });
 
@@ -616,6 +622,7 @@ export function initTanahAbangDistrict(ctx, shared) {
      ============================================================================ */
 
   /* Pusat Mode Tanah Abang / PMTA (w491034907, 24 m — NE corner of Simpang Wahid Hasyim, visible in Shot 1!) */
+  yield;
   buildWholesaleCommercial('w491034907', {
     wallMat: matWhiteClean, accentMat: matRusunCoral, awnMat: matDistMandNv, roofMat: matDistSlate,
     label: 'PUSAT MODE TANAH ABANG', sub: 'PMTA · WAHID HASYIM', signBg: '#9a242c', signAccent: '#f0c640',
@@ -676,6 +683,7 @@ export function initTanahAbangDistrict(ctx, shared) {
   buildWholesaleCommercial('w495320568', { wallMat: matTaCream,   accentMat: matDistTeal,   awnMat: matDistTeal,   roofMat: matDistSlate, label: 'HOTEL FOCUS', sub: 'KEBON KACANG · TANAH ABANG', signBg: '#125458' });
   buildWholesaleCommercial('w497054909', { wallMat: matDistSand,  accentMat: matDistTimber, awnMat: matRusunCoral, roofMat: tileM, label: 'WISMA DAVINCI', sub: 'SABRINA RESIDENCE · KEBON KACANG', signBg: '#4c2c20' });
   buildWholesaleCommercial('w497054910', { wallMat: matDistIvory, accentMat: matDistTimber, awnMat: matDistEmer,   roofMat: tileM });
+  yield;
   buildCivicOrSchool('w491571531', { wallMat: matDistIvory, accentMat: matDistEmer, label: 'SEKOLAH KAMPUNG BALI', sub: 'KECAMATAN TANAH ABANG · DKI', hasFlag: true, minH: 10.5 });
   addDet('w491571527', b=>kampungBaliSchool(ctx,shared,b,matDistEmer));
 
@@ -730,6 +738,7 @@ export function initTanahAbangDistrict(ctx, shared) {
     teal: matDistTeal, deck: matDistDeck, timber: matDistTimber, line: matDistMark, soil: matLeafD,
     red: spbuRed, orange: matTaOrange, blue: spbuBlu, yellow: spbuYel, mint: matRusunMint, green: matDistEmer,
   });
+  yield;
   addDet('w491544393', west.amaris);
   addDet('w491544394', west.westOfAmaris);
   addDet('w121706065', west.sinarOffice);
@@ -788,6 +797,7 @@ export function initTanahAbangDistrict(ctx, shared) {
   buildCivicOrSchool('w497570467', { wallMat: matDistIvory, accentMat: matDistEmer, minH: 8.8 });
   buildCivicOrSchool('w497570468', { wallMat: matDistSand,  accentMat: matDistBcaBlu, minH: 8.8 });
   buildWholesaleCommercial('w497570463', { wallMat: matTaCream,    accentMat: matDistSlate,  awnMat: matDistEmer,   roofMat: tileM });
+  yield;
   buildWholesaleCommercial('w497570466', { wallMat: matWhiteClean, accentMat: matDistBcaBlu, awnMat: matDistBcaBlu, roofMat: matDistSlate });
   buildWholesaleCommercial('w497570573', { wallMat: matDistSand,   accentMat: matRusunCoral, awnMat: matRusunCoral, roofMat: tileM });
   buildWholesaleCommercial('w497101087', { wallMat: matDistIvory,  accentMat: matDistTeal,   awnMat: matDistTeal,   roofMat: tileM });
@@ -823,6 +833,7 @@ export function initTanahAbangDistrict(ctx, shared) {
      COMPLIMENTARY ENVIRONMENTAL ARCHITECTURE, PLAZAS, COURTS & BOULEVARD GREENING
      (Mathematically pre-verified roadDist >= 1.5 m & bldgDist >= 3.0 m across ALL 8 Zones!)
      ============================================================================ */
+  yield;
   {
     /* Helper: Landscaped Granite Planter Bed with layered tropical shrubs + curb coping */
     const putPlanterBed = (cx, cz, yaw, L, W) => {
@@ -888,6 +899,7 @@ export function initTanahAbangDistrict(ctx, shared) {
       putBenchAndBin(-1402.0, 830.0, 1.75);
       putBenchAndBin(-1368.5, 832.0, -1.38);
       putBenchAndBin(-1418.0, 902.0, 1.75);
+      yield;
       putBenchAndBin(-1387.5, 922.0, -1.38);
       putPlanterBed(-1377.0, 876.0, 1.75, 8.2, 1.5);
       putPlanterBed(-1382.5, 892.0, 1.75, 7.2, 1.5);
@@ -945,6 +957,7 @@ export function initTanahAbangDistrict(ctx, shared) {
     /* 5B) ZONE 9 & 10 — TANAH ABANG I–III ENVIRONMENTAL ARCHITECTURE:
            RPTRA Hati Suci, RS Budi Kemuliaan Ambulance Court, Fachrudin / Sinarmas Plazas,
            Kali Cideng West Community Park, & Fachrudin West Commercial Pocket Courts! */
+    yield;
     {
       /* Helper: Shaded Tropical Timber Gazebo / Pergola Pavilion */
       const putPergola = (cx, cz, yaw, L, W) => {
@@ -960,46 +973,7 @@ export function initTanahAbangDistrict(ctx, shared) {
 
       hatiSuciPark(ctx,shared,matDistEmer);
 
-      /* (iii) Tanah Abang Timur / Kali Cideng West Community Park & Circular Plaza, opposite bank */
-      const fCid = frame(-1188.0, -318.0, 0.14);
-      LMK.put(stoneLM,     box(fCid, 0, 0, -0.15, 36.0, 0.34, 24.0), -1);
-      LMK.put(matCemLawn,  box(fCid, 0, 0,  0.19, 34.2, 0.08, 22.2), -1);
-      LMK.put(matCoolGrey, box(fCid, 0, 0,  0.24, 35.0, 0.06,  3.2), -1);
-      LMK.put(matCoolGrey, box(fCid, 0, 0,  0.24,  3.2, 0.06, 23.0), -1);
-      LMK.put(stoneLM,     cyl(-1188.0, -318.0, 0.20, 0.16, 6.5, 6.2, 20), -1);
-      putPergola(-1188.0, -318.0, 0.14, 5.8, 5.8);
-      putPlanterBed(...fCid.P(-10.5, -6.2), 0.14, 7.6, 2.4);
-      putPlanterBed(...fCid.P( 10.5,  6.2), 0.14, 7.6, 2.4);
-      putBenchAndBin(...fCid.P(-9.5,  5.5), 0.14);
-      putBenchAndBin(...fCid.P( 9.5, -5.5), 0.14);
-
-      /* (iv) Shot A — Bank Sinarmas / Midpoint / Ibis Landscaped Arrival Plazas ([-1310, -18], [-1332, -126], [-1366, 76]!) */
-      for (const [px, pz, yaw, pL, pW] of [
-        [-1310.0,  -18.0, 0.10, 10.5, 6.5],
-        [-1332.0, -126.0, 0.06, 16.5, 11.5],
-        [-1366.0,   76.0, 0.12, 13.5, 8.5],
-      ]) {
-        const fp = frame(px, pz, yaw);
-        LMK.put(stoneLM,     box(fp, 0, 0, -0.15, pL, 0.34, pW), -1);
-        LMK.put(matCoolGrey, box(fp, 0, 0,  0.19, pL - 1.0, 0.06, pW - 1.0), -1);
-        putPlanterBed(...fp.P(0, -pW * 0.28), yaw, pL * 0.56, 1.5);
-        putBenchAndBin(...fp.P(0,  pW * 0.24), yaw);
-      }
-
-      /* (v) Shot C — Fachrudin West Commercial Pocket Courts ([-1476, 74], [-1508, 10], [-1420, -14] — kills muddy bare ground!) */
-      for (const [px, pz, yaw, pL, pW, hasGazebo] of [
-        [-1476.0,  74.0,  0.12, 13.5,  9.5, false],
-        [-1508.0,  10.0,  0.08, 18.0, 12.5, true],
-        [-1420.0, -14.0, -0.10, 17.5, 12.0, true],
-      ]) {
-        const fp = frame(px, pz, yaw);
-        LMK.put(stoneLM,     box(fp, 0, 0, -0.15, pL, 0.34, pW), -1);
-        LMK.put(matCoolGrey, box(fp, 0, 0,  0.19, pL - 1.0, 0.06, pW - 1.0), -1);
-        if (hasGazebo) putPergola(px, pz, yaw, 5.2, 4.4);
-        putPlanterBed(...fp.P(-pL * 0.28, -pW * 0.28), yaw, 4.4, 1.6);
-        putPlanterBed(...fp.P( pL * 0.28,  pW * 0.28), yaw, 4.4, 1.6);
-        putBenchAndBin(...fp.P(pL * 0.26, -pW * 0.26), yaw);
-      }
+      /* Removed unverified synthetic Tanah Abang Timur / Shot A / Shot C pocket parks, gazebos & courts that overlapped residential blocks. */
 
       /* ============================================================================
          5C) REUSABLE JAKARTA URBAN ENVIRONMENTAL PROPS DEPLOYMENT ACROSS SHOTS 1, 2 & 3
@@ -1015,6 +989,7 @@ export function initTanahAbangDistrict(ctx, shared) {
       // Kali Krukut Reach 1 ([-1155, -214] -> [-1048, -394]), broken cleanly around yellow road bridge at [-1105, -298]!
       const kAng = Math.atan2(-394 - (-214), -1048 - (-1155));
       const knx = -Math.sin(kAng), knz = Math.cos(kAng);
+      yield;
       for (const [ax, az, bx, bz] of [[-1155, -214, -1116, -279], [-1094, -316, -1052, -387]]) {
         jup.putKaliEmbankment(ax + knx * 9.0, az + knz * 9.0, bx + knx * 9.0, bz + knz * 9.0, { side:  1, walkW: 3.0 });
         jup.putKaliEmbankment(ax - knx * 9.0, az - knz * 9.0, bx - knx * 9.0, bz - knz * 9.0, { side: -1, walkW: 3.0 });
@@ -1038,63 +1013,11 @@ export function initTanahAbangDistrict(ctx, shared) {
       const cidA = Math.atan2(-195 - (-162), -1419 - (-1315)), cnx = -Math.sin(cidA), cnz = Math.cos(cidA);
       jup.putCanalFootbridge(-1365 + cnx * 6.4, -178 + cnz * 6.4, -1365 - cnx * 6.4, -178 - cnz * 6.4, 2.6);
 
-      /* (b) Shot 3 — Full Taman RPTRA Tanah Abang II–III ([-1340, -310]), Civic Connector Plaza, Community Court, Parking Courts & Kampung Props! */
-      jup.putTamanRPTRA(-1340.0, -310.0, 0.08, 34.0, 24.0, { withPlayground: true, withFitness: true });
-      /* Granite Civic Connector Promenade bridging RPTRA ([-1340,-310]) to Off-Street Parking Bay ([-1280,-320]) — kills grey asphalt void! */
-      {
-        const fRc = frame(-1312.0, -314.0, 0.08);
-        LMK.put(stoneLM,     box(fRc, 0, 0, -0.15, 22.0, 0.34, 16.0), -1);
-        LMK.put(matCoolGrey, box(fRc, 0, 0,  0.19, 20.6, 0.06, 14.6), -1);
-        LMK.put(matCemLawn,  box(fRc, 0, -5.0, 0.22, 16.0, 0.08, 3.2), -1);
-        LMK.put(matCemLawn,  box(fRc, 0,  5.0, 0.22, 16.0, 0.08, 3.2), -1);
-        jup.putPlanterBox(...fRc.P(-4.5, -5.0), 0.08, 5.2, 1.8, 0.22);
-        jup.putPlanterBox(...fRc.P( 4.5,  5.0), 0.08, 5.2, 1.8, 0.22);
-        jup.putBenchAndBins(...fRc.P(4.5, -4.6), 0.08, 0.24);
-        jup.putBenchAndBins(...fRc.P(-4.5, 4.6), 0.08 + Math.PI, 0.24);
-        jup.putHeritageLamp(...fRc.P(-8.5, -6.2), 0.22, 0.08);
-        jup.putHeritageLamp(...fRc.P( 8.5,  6.2), 0.22, 0.08);
-      }
-      /* Lapangan Warga Kampung Bali (Shot 3 Upper-Left Community Futsal/Badminton Court at [-1462,-262], rd=22.9m, bd=13.6m!) */
-      {
-        const fS3c = frame(-1462.0, -262.0, 0.14);
-        LMK.put(stoneLM,       box(fS3c, 0, 0, -0.15, 21.0, 0.34, 14.0), -1);
-        LMK.put(matCourtGreen, box(fS3c, 0, 0,  0.19, 19.4, 0.06, 12.4), -1);
-        LMK.put(matCourtBlue,  box(fS3c, 0, 0,  0.23, 16.2, 0.05,  9.8), -1);
-        LMK.put(matDistMark,   box(fS3c, 0, -4.8, 0.27, 16.0, 0.04, 0.12), -1);
-        LMK.put(matDistMark,   box(fS3c, 0,  4.8, 0.27, 16.0, 0.04, 0.12), -1);
-        LMK.put(matDistMark,   box(fS3c, -8.0, 0, 0.27, 0.12, 0.04, 9.7), -1);
-        LMK.put(matDistMark,   box(fS3c,  8.0, 0, 0.27, 0.12, 0.04, 9.7), -1);
-        LMK.put(matDistMark,   box(fS3c,  0.0, 0, 0.27, 0.12, 0.04, 9.7), -1);
-        jup.putBenchAndBins(...fS3c.P(-4.5, -6.4), 0.14, 0.22);
-        jup.putBenchAndBins(...fS3c.P( 4.5, -6.4), 0.14, 0.22);
-        jup.putHeritageLamp(...fS3c.P(-9.5,  6.2), 0.22, 0.14);
-        jup.putHeritageLamp(...fS3c.P( 9.5, -6.2), 0.22, 0.14);
-      }
-      jup.putOffStreetParkingBay(-1280.0, -320.0, 0.08, 22.0, 12.5, { withGate: true });
-      jup.putOffStreetParkingBay(-1510.0, -290.0, 0.14, 18.0, 11.5, { withGate: true });
-      jup.putParkirGateAndMotoShelter(-1370.0, -310.0, 0.08, { withMotoShelter: true, shelterLen: 10.5 });
-      jup.putBilikAtmAndKiosk(-1300.0, -260.0, 0.10, { withKiosk: true });
-      jup.putGapuraKampung(-1454.0, -172.0, 0.24, 5.0);
-      jup.putGapuraKampung(-1386.0, -158.0, 0.08, 4.8);
-      jup.putPosKamling(-1440.0, -184.0, 0.15);
-      jup.putPosKamling(-1330.0, -130.0, 0.08);
-      jup.putWudhuPavilion(-1412.0, -134.0, 0.08);
-      jup.putGarduPLN(-1470.0, -250.0, 0.12);
-      jup.putHalteFeeder(-1510.0, -200.0, 0.22);
-
-      /* (c) Shot 2 — Upgraded Taman Kota Kali Cideng (RPTRA + Fitness + Playground), RS Budi Kemuliaan Parking & Civic Precinct Props! */
-      jup.putTamanRPTRA(-1214.0, -340.0, 0.14, 28.0, 20.0, { withPlayground: true, withFitness: true });
-      jup.putBilikAtmAndKiosk(-1214.0, -292.0, 0.14, { withKiosk: true });
-      jup.putHalteFeeder(-1178.0, -292.0, 0.14);
-      jup.putWudhuPavilion(-1118.0, -326.0, 0.12);
-      jup.putPosKamling(-1238.0, -388.0, 0.12);
+      /* (b) Removed unverified hardcoded RPTRA, granite connector, futsal court, parking bays, moto shelters, pos kamling, kiosks & gapura stamps in Tanah Abang I–III (OSM has residential houses along Jl. Kebon Jahe, not parks/courts). Keep only verified perimeter streetlamps. */
       jup.putHeritageLamp(-1094.0, -520.0, 0.20, 0.12);
       jup.putHeritageLamp(-1076.0, -408.0, 0.20, 0.12);
 
-      /* (d) Shot 1 — Commercial Forecourt Amenities around Bank Sinarmas, Midpoint Place & Fachrudin North */
-      jup.putBilikAtmAndKiosk(-1332.0, -126.0, 0.06, { withKiosk: true });
-      jup.putParkirGateAndMotoShelter(-1366.0, 76.0, 0.12, { withMotoShelter: true, shelterLen: 8.5 });
-      jup.putGarduPLN(-1310.0, -18.0, 0.10);
+      /* (d) Shot 1 — Clean perimeter lamps around Bank Sinarmas, Midpoint Place & Fachrudin North */
       jup.putHeritageLamp(-1358.0, 42.0, 0.20, 0.10);
       jup.putHeritageLamp(-1312.0, -8.0, 0.20, 0.10);
     }
@@ -1177,32 +1100,9 @@ export function initTanahAbangDistrict(ctx, shared) {
       [-1220,-300, 'ketapang_tier', 0.96, 0.3, 3], [-1220,-260, 'tabebuya_yel',  0.94, 0.7, 3],
       [-1220,-220, 'palem',         1.02, 1.4, 3],
       [-1172,-294, 'tabebuya_yel',  0.94, 0.8, 3], [-1172, -70, 'ketapang_tier', 0.96, 0.4, 3],
-      /* Zone 11: Shot 2, Shot 3 & North Tanah Abang I–III Mathematically Verified Canopy Shade Trees (rd>=2.6, bd>=3.8, wd>=3.6!) */
-      [-1580,-436, 'ketapang_tier', 0.96, 0.2, 3], [-1538,-352, 'tabebuya_yel',  0.94, 0.7, 3],
-      [-1524,-352, 'palem',         1.02, 1.1, 3], [-1524,-268, 'ketapang_tier', 0.96, 0.4, 3],
-      [-1524,-184, 'tabebuya_yel',  0.94, 0.9, 3], [-1510,-198, 'palem',         1.02, 0.3, 3],
-      [-1496,-310, 'ketapang_tier', 0.96, 0.8, 3], [-1496,-212, 'tabebuya_yel',  0.94, 1.3, 3],
-      [-1482,-310, 'palem',         1.02, 0.5, 3], [-1468,-324, 'ketapang_tier', 0.96, 1.0, 3],
-      [-1454,-282, 'ketapang_tier', 0.96, 0.6, 3],
-      [-1440,-310, 'palem',         1.02, 1.2, 3], [-1426,-310, 'tabebuya_yel',  0.94, 0.4, 3],
-      [-1412,-310, 'ketapang_tier', 0.96, 0.9, 3], [-1412,-156, 'palem',         1.00, 0.2, 3],
-      [-1398,-324, 'tabebuya_yel',  0.94, 0.7, 3], [-1384,-450, 'ketapang_tier', 0.96, 1.4, 3],
-      [-1370,-450, 'palem',         1.02, 0.3, 3], [-1370,-240, 'tabebuya_yel',  0.94, 0.8, 3],
-      [-1356,-352, 'ketapang_tier', 0.96, 1.1, 3], [-1356,-226, 'palem',         1.02, 0.5, 3],
-      [-1342,-394, 'tabebuya_yel',  0.94, 0.2, 3], [-1342,-142, 'ketapang_tier', 0.96, 0.9, 3],
-      [-1328,-338, 'palem',         1.02, 0.6, 3], [-1328,-268, 'tabebuya_yel',  0.94, 1.2, 3],
-      [-1314,-394, 'ketapang_tier', 0.96, 0.4, 3],
-      [-1314,-142, 'tabebuya_yel',  0.94, 0.1, 3],
-      [-1300,-240, 'palem',         1.00, 0.7, 3], [-1286,-408, 'tabebuya_yel',  0.94, 0.3, 3],
-      [-1272,-394, 'ketapang_tier', 0.96, 1.3, 3], [-1258,-324, 'palem',         1.02, 0.5, 3],
-      [-1244,-422, 'tabebuya_yel',  0.94, 0.9, 3], [-1244,-338, 'ketapang_tier', 0.96, 0.2, 3],
-      [-1230,-436, 'palem',         1.02, 1.1, 3], [-1230,-282, 'tabebuya_yel',  0.94, 0.6, 3],
-      [-1202,-422, 'palem',         1.02, 0.8, 3],
-      [-1202,-268, 'tabebuya_yel',  0.94, 1.2, 3], [-1174,-156, 'ketapang_tier', 0.96, 0.3, 3],
-      [-1160,-310, 'palem',         1.02, 0.7, 3], [-1160,-156, 'tabebuya_yel',  0.94, 1.0, 3],
-      [-1146,-198, 'ketapang_tier', 0.96, 0.5, 3], [-1118,-184, 'palem',         1.02, 0.1, 3],
-      [-1090,-520, 'tabebuya_yel',  0.94, 0.9, 3], [-1076,-408, 'ketapang_tier', 0.96, 0.4, 3],
+      /* Zone 11 bare-concrete scatter trees in Tanah Abang I–III removed for clean-slate residential blocks. */
     ];
+    yield;
     for (const t of DIST_TREES) ctx.state.EXTRA_TREES.push(t);
 
     /* Sterile rects for new curated courts & median planters so random procedural clutter never collides */
@@ -1214,9 +1114,7 @@ export function initTanahAbangDistrict(ctx, shared) {
       [-1323, -1307, 84, 100],    // Fachrudin North Pocket Park
       [-1752, -1738, 338, 358],   // Jatibaru Wholesale Loading Pocket
       [-1230, -1165, -356, -280], // Tanah Abang Timur / Kali Cideng RPTRA & Community Park
-      [-1384, -1264, -334, -252], // Shot 3 Taman RPTRA Tanah Abang II-III + Civic Connector + Parking Courts + ATM/Kiosk
       [-1476, -1448, -272, -252], // Shot 3 Lapangan Warga Kampung Bali Futsal/Badminton Court
-      [-1526, -1494, -304, -276], // Shot 3 West Commercial Parking Court
       [-1518, -1498, 2, 18],      // Fachrudin West Pocket Court
       [-1430, -1410, -21, -7],    // Tanah Abang II-III Pocket Court
     ]);
@@ -1224,12 +1122,10 @@ export function initTanahAbangDistrict(ctx, shared) {
       [-1229, -1199, 873, 891],   // Keep basketball court surface clear of random trees
       [-1421, -1406, 828, 842],   // Keep RSUD ambulance court clear
       [-1194, -1182, -324, -312], // Keep Tanah Abang Timur gazebo center clear
-      [-1364, -1264, -332, -290], // Keep Shot 3 RPTRA + Civic Connector Plaza + Parking Bay clear of stray trees!
       [-1476, -1448, -272, -252], // Keep Shot 3 Lapangan Warga Kampung Bali court clear!
-      [-1520, -1500, -298, -282], // Keep Shot 3 West Parking Bay stalls clear
     ]);
   }
 
   /* Extended Photo-Verified Tanah Abang Surroundings (Zones 12–15: Abdul Muis, Hati Suci, Wahid Hasyim East, Jatibaru/Cideng, Petojo Selatan!) */
-  initTanahAbangSurroundings(ctx, shared);
+  yield* initTanahAbangSurroundings(ctx, shared);
 }

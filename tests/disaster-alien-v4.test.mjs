@@ -1964,7 +1964,8 @@ test('v15 Defaults, Terrifying Audio, 1B Obsidian Legs, 2B Tiered Suction & getX
   assert.equal(typeof cols.hasCandidates, 'function', 'createCollapses must forward hasCandidates');
   colRes.dispose?.();
   const colSrc = await readFile(new URL('../src/disaster/collapse-view.js', import.meta.url), 'utf8');
-  assert.ok(!colSrc.includes('if (event?.implode) { dropped++; return null; }') && colSrc.includes('isBodySeen'));
+  assert.ok(!colSrc.includes('if (event?.implode) { dropped++; return null; }'));
+  assert.doesNotMatch(colSrc,/ctx\.state\?\.cam|isBodySeen/);
   const twSrc = await readFile(new URL('../src/world/vegetation/tree-wind.js', import.meta.url), 'utf8');
   assert.ok(twSrc.includes('aTreePulse.w <= -5000.0') && twSrc.includes('TREE_VOID_PULL'));
   const vxSrc = await readFile(new URL('../src/disaster/alien-vortex.js', import.meta.url), 'utf8');
@@ -1972,7 +1973,10 @@ test('v15 Defaults, Terrifying Audio, 1B Obsidian Legs, 2B Tiered Suction & getX
   const mobSrc = await readFile(new URL('../src/disaster/mobility.js', import.meta.url), 'utf8');
   assert.ok(mobSrc.includes('promoteVehicleToRapier') && mobSrc.includes('p._inVoidPull = true') && mobSrc.includes('Math.max(Rx * 2.8, pullR * 0.95)'));
   const pedSrc = await readFile(new URL('../src/sim/pedestrian/index.js', import.meta.url), 'utf8');
-  assert.ok(pedSrc.includes('h._absorbedByVoid || h._inVoidPull'), 'pedestrian engine must skip absorbed/void-pulled humans cleanly');
+  assert.match(pedSrc, /if \([^)]*h\._absorbedByVoid[^)]*\) \{[^]*?continue;/);
+  assert.match(pedSrc, /const inPhys = physMode === 'void_pull'[^;]+;[^]*?if \(inPhys\) \{[^]*?population\.present\(presenter, h,/, 'pull skips steering but remains visible until absorption');
+  const population = await readFile(new URL('../src/sim/pedestrian/lifecycle/population-manager.js', import.meta.url), 'utf8');
+  assert.match(population, /function present\(presenter, h, phase\)[^]*?presenter\.pushHuman\(h, phase\);/);
   const debRes = createResourceRegistry();
   const debCtx = { resources: debRes, scene: new THREE.Scene(), CFG: { mobileLite: false }, getGroundY: () => 0, analyticalPicker: { setSupportedHeight() {} } };
   const debSim = createSimulation(debCtx);
@@ -2739,7 +2743,7 @@ test('v19 Unified crisp 3D rift smoke, multi-tripod death smoke isolation, chevr
   assert.equal(slot2.plan.C.vorticity, 0.90);
   assert.equal(slot2.rebound.kickLeft, 1);
   assert.ok(mfSrc2.includes('!((slots[s].plan?.alien && !slots[s].rebound) || slots[s].plan?.stride)'), 'rift_aftermath must receive full Jacobi iterations');
-  assert.ok(mfSrc2.includes('isRiftAft ? 2 : plan.nuclear ? 1 : 0'), 'rift_aftermath must publish info.x = 2');
+  assert.ok(mfSrc2.includes('isRiftAft ? (releasedFrida ? 3 : 2) : plan.nuclear ? 1 : 0'), 'wet rebound remains code 2; code 3 preserves the dry option A cloud optics');
   assert.ok(pmfSrc.includes('float isRiftAft = step(1.5, info.x);'), 'post meteor-field must decode info.x == 2 as isRiftAft');
   omf.reset();
   obsRes.dispose?.();
@@ -2851,11 +2855,11 @@ test('v21: full rift destruction & onRiftPinchOff leaves zero floaters across ev
   assert.equal(apillCutFn?.(90, 0), true, 'APILL cut must extend to clearR');
   assert.equal(apillCutFn?.(300, 0), false, 'APILL outside clearR must remain');
 
-  // Monas rooted pedestal stays preserved by solve() and structures.onRiftPinchOff
+  // Ground attachments and structure hooks remain live during pinch-off.
   const vegSrc = await readFile(new URL('../src/disaster/vegetation.js', import.meta.url), 'utf8');
   assert.ok(vegSrc.includes('impact, airburst, shake, onRiftPinchOff, step'), 'vegetation must export onRiftPinchOff');
   const strSrc = await readFile(new URL('../src/disaster/structures.js', import.meta.url), 'utf8');
-  assert.ok(strSrc.includes('function onRiftPinchOff(') && strSrc.includes('arch?.ground') && strSrc.includes('impact, airburst, onRiftPinchOff'), 'structures must export onRiftPinchOff and preserve arch.ground/rooted pedestals');
+  assert.ok(strSrc.includes('function onRiftPinchOff(') && strSrc.includes('arch?.ground') && strSrc.includes('impact, airburst, onRiftPinchOff'), 'structures must export onRiftPinchOff and distinguish ground decks');
   const dvSrc = await readFile(new URL('../src/disaster/damage-view.js', import.meta.url), 'utf8');
   assert.ok(dvSrc.includes('_seenRifts'), 'damage-view blasts() must deduplicate by riftId');
   const hSimSrc = await readFile(new URL('../src/sim/pedestrian/index.js', import.meta.url), 'utf8');

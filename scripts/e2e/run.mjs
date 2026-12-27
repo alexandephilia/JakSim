@@ -29,7 +29,7 @@ const hydrateTimeout = +opt('hydrate-timeout', 240) * 1000;
 
 const ENGINES = {
   chrome: () => chromium.launch({
-    channel: 'chrome', headless: !headed,
+    channel: opt('channel', 'chrome'), headless: !headed,
     args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-precise-memory-info', '--js-flags=--expose-gc', '--autoplay-policy=no-user-gesture-required'],
   }),
   // A private home keeps Firefox's profile registry inside the workspace (sandboxed shells cannot write ~/Library).
@@ -208,31 +208,59 @@ async function runOne(engineName, profileName, baseUrl, scenes) {
         const trace = [], frame = () => new Promise(resolve=>requestAnimationFrame(resolve));
         const path = [[0,0,2],[-1000,-340,1],[-2800,-680,.5],[-3900,-800,3],
           [-3900,-800,.44],[-3900,-800,4],[-985,4200,3],[0,0,1.5],[-3900,-800,3]];
-        let last = await frame(), maxGapMs = 0;
+        let last = await frame(), maxGapMs = 0, worst = null, peakBytes = 0, overBudget = 0;
         for (const [x,z,zoom] of path) {
           window.__jaksimJump(x,z,zoom,.785,0,14);
           for (let i=0;i<12;i++) {
             const now = await frame();
-            maxGapMs = Math.max(maxGapMs,now-last);
+            if (now-last > maxGapMs) {
+              maxGapMs = now-last;
+              worst = { x, z, zoom, frame: i };
+            }
             last = now;
+            const store = window.__coldStore;
+            if (store) {
+              peakBytes = Math.max(peakBytes, store.gpuBytes);
+              if (store.gpuBytes > store.gpuBudgetBytes) overBudget++;
+            }
             const a = window.__architectureAudit();
             if (!a.ready || !a.hydrated || a.lod.duplicate || a.lod.premature || a.lod.gaps ||
                 a.places?.activeCells > a.places?.maxCells) throw Error('Architecture gate '+JSON.stringify(a.lod));
           }
           trace.push(window.__architectureAudit().lod);
         }
-        return {trace,maxGapMs,cold:window.__coldStore?.getStats(),lost:window.__e2e.ctxLost};
+        return {trace,maxGapMs,worst,peakMB:peakBytes/1048576,overBudget,cold:window.__coldStore?.getStats(),lost:window.__e2e.ctxLost};
       }),120000,'architecture route');
-      const {maxGapMs,cold,lost} = res.architecture;
-      if (lost || maxGapMs > Number(opt('max-gap-ms',100)) ||
-          cold && cold.gpuMB > cold.budgetMB * 1.15) throw Error('Architecture frame or residency budget exceeded');
+      const {maxGapMs,cold,lost,peakMB,overBudget} = res.architecture;
+      if (lost || maxGapMs > Number(opt('max-gap-ms',100)) || overBudget || cold && cold.gpuMB > cold.budgetMB)
+        res.error = `Architecture budget exceeded: ${maxGapMs.toFixed(1)} ms, ${peakMB.toFixed(1)}/${cold?.budgetMB} MiB peak, ${overBudget} frames over budget`;
     }
-    if (!opt('no-interact', false)) res.interact = await withTimeout(interactions(page, engineName), 120000, 'interactions');
+    if (!opt('no-interact', false)) {
+      res.interact = await withTimeout(interactions(page, engineName), 120000, 'interactions');
+      const { touchPan, pinchZoomIn, wheelZoomOut, rotate } = res.interact;
+      if (!touchPan || !pinchZoomIn || !wheelZoomOut || !rotate.cssFollows || !rotate.bufferFollows) res.error ||= 'Interaction failed';
+    }
+    const live = await page.evaluate(() => ({ faults: window.__worldClock?.().loopFaultCount, ...window.__e2e }));
+    res.loopFaultCount = Math.max(res.loopFaultCount, live.faults || 0);
+    res.pageErrors = live.errs;
+    if (live.ctxLost) res.error ||= 'Unexpected WebGL context loss';
     if (opt('ctxloss', false)) {
-      const url0 = page.url();
-      await page.evaluate(() => window.__dio.renderer.getContext().getExtension('WEBGL_lose_context')?.loseContext());
-      await sleep(4000);
-      res.ctxLossTest = await page.evaluate(u => ({ navigatedTo: location.href !== u ? location.search : null, banner: !!document.getElementById('jaksim-gl-recover'), lost: window.__dio ? window.__dio.renderer.getContext().isContextLost() : null }), url0).catch(e => ({ error: String(e.message).slice(0, 160) }));
+      await page.evaluate(() => {
+        const ext = window.__dio.renderer.getContext().getExtension('WEBGL_lose_context');
+        if (!ext) throw Error('WEBGL_lose_context unavailable');
+        window.__testLoss = ext;
+        ext.loseContext();
+      });
+      await page.waitForFunction(() => window.__e2e.ctxLost && document.getElementById('jaksim-gl-recover'), null, { timeout: 15000 });
+      res.ctxLossTest = { banner: true, recovered: false };
+      await Promise.all([
+        page.waitForEvent('framenavigated', { predicate: f => f === page.mainFrame(), timeout: 30000 }),
+        page.evaluate(() => window.__testLoss.restoreContext()),
+      ]);
+      await page.waitForFunction(() => window.__architectureAudit?.().ready && window.__bootProfile?.hydratedMs, null, { timeout: hydrateTimeout });
+      res.ctxLossTest.recovered = await page.evaluate(() => !window.__dio.renderer.getContext().isContextLost()
+        && !window.__e2e.ctxLost && !window.__e2e.errs.length && !document.getElementById('jaksim-gl-recover'));
+      if (!res.ctxLossTest.recovered) res.error ||= 'Context recovery failed';
     }
     if (opt('warm', false)) {
       const tw0 = Date.now();
@@ -269,7 +297,8 @@ async function runOne(engineName, profileName, baseUrl, scenes) {
     }
     const hasConsoleFault = res.console.some(m => faultRe.test(m)) || (res.pageErrors || []).length > 0;
     const hasLoopFault = (res.loopFaultCount || 0) > 0;
-    res.ok = !!res.hydrated && res.firstRender.std > 6 && !hasConsoleFault && !hasLoopFault;
+    res.ok = !res.error && !!res.hydrated && res.firstRender.std > 6 && !hasConsoleFault && !hasLoopFault
+      && (!res.warm || res.warm.hydrated);
     if (!res.ok && !res.error) {
       if (hasLoopFault) res.error = `loopFaultCount=${res.loopFaultCount}: ${String(res.lastFaultMsg || '').slice(0, 180)}`;
       else if (hasConsoleFault) res.error = `runtime fault: ${String(res.console.find(m => faultRe.test(m)) || res.pageErrors[0] || '').slice(0, 200)}`;

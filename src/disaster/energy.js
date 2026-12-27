@@ -14,7 +14,10 @@ export const sizeOf = e => e.nuclear ? (e.regional ? 1 : .62) : Number.isFinite(
 // crosses is felled (GPU forest in damage-view.js, CPU records in
 // vegetation.js); inside the thermal zone near the crater foliage browns to
 // char and trees catch, standing or down.
-export const meteorFellRadius = e => e.reach * .95;
+const SWEEP_EDGE = .95;
+export const meteorFellRadius = e => e.reach * SWEEP_EDGE;
+export const primaryMeteor = e => !e.secondary && !e.nuclear && !e.implode &&
+  (e.size === 'kecil' || e.size === 'besar' || e.size === 'raksasa');
 export const meteorThermalRadius = e => Math.max((e.crater || 19) * 2.4, e.reach * (.42 + .30 * sizeOf(e)));
 
 export function impactEnergy(e) {
@@ -69,7 +72,22 @@ export function arrival(e, d) {
 // Animation clocks share the same expanding front. The wind trails the
 // pressure pulse, then ground material lifts into the passing flow.
 export function gustLag(e, d) {
-  return e.nuclear ? .12 + .24 * clamp01(d / e.reach) : 0;
+  if (e.nuclear) return .12 + .24 * clamp01(d / e.reach);
+  return primaryMeteor(e) ? .075 + .11 * clamp01(d / e.reach) + .045 * energyOf(e).s : 0;
+}
+
+// A ground pulse travels through the slab, independent of the air front.
+// The acoustic precursor uses the same clock as pedestrian balance.
+export function groundArrival(e, d) {
+  return Math.min(arrival(e,d), d / (6 * Math.max(1, e.speed || 100)));
+}
+
+export function groundPulse(e, d, age) {
+  if (!primaryMeteor(e) || d >= e.reach) return 0;
+  const elapsed = age - groundArrival(e,d);
+  if (elapsed < 0) return 0;
+  const E = energyOf(e), t = elapsed / (.38 + E.s * .82);
+  return t >= 1 ? 0 : E.seismic * .52 * (1 - d / e.reach) * (1-t)*(1-t);
 }
 
 // The dust surge is heavier and slower: it leaves behind the front, keeps
@@ -93,8 +111,9 @@ export function nuclearProfile(e, d) {
   return nearNuclear(TAIL_F) * (TAIL_F / f) ** TAIL_N * taper;
 }
 
-export function peakPressure(e, x, z) {
-  const dx = x - e.x, dz = z - e.z, d = Math.hypot(dx, dz);
+export function peakPressure(e, x, z, altitude) {
+  const dx = x - e.x, dz = z - e.z;
+  const d = altitude == null ? Math.hypot(dx,dz) : Math.hypot(dx,dz,altitude-(e.y??0));
   if (d >= (e.nuclear && e.outer ? e.outer : e.reach)) return 0;
   const E = energyOf(e);
   const vx = e.vx || 0, vz = e.vz || 0;
@@ -110,5 +129,12 @@ export function peakPressure(e, x, z) {
     // overpressure at the same relative distance, a longer heavy zone.
     return Math.min(1.4, E.peak*weight*nuclearProfile(e, d)*(e.regional ? 1.15 : 1));
   }
-  return Math.min(1.4, E.peak * (1 - f) ** E.decay * (1 + (.24 + .3 * (1 - E.steep)) * f * alignment));
+  const core = E.peak * (1 - f) ** E.decay * (1 + (.24 + .3 * (1 - E.steep)) * f * alignment);
+  if (!primaryMeteor(e)) return Math.min(1.4,core);
+  // The moving ground sweep carries momentum even after the initial peak
+  // has decayed. Keep an outer braking band beyond the tree-fall perimeter.
+  const taper = clamp01((1-f)/(1-SWEEP_EDGE));
+  const sweep = (.253 + .067*E.s + .025*(SWEEP_EDGE-f)) * (e.strength ?? 1)
+    * (1 + .045*alignment) * taper * (e.water ? .65 : 1);
+  return Math.min(1.4,Math.max(core,sweep));
 }

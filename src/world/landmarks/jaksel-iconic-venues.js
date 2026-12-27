@@ -1,9 +1,11 @@
+import { runRegionalSlices } from './regional-slices.js';
 import * as THREE from 'three';
 import { GBK_SOFTBALL_FIELDS } from './gbk-softball-field-plan.js';
 import { emitGbkSoftballField } from './gbk-softball-fields.js';
 import { DPR_SW_GROUNDS, inPoly, rectFrameOf } from './dpr-precinct-plan.js';
 import { put3DText, put3DTextOnRing, put3DCorkScrewMark } from './text-3d.js';
 import { PLINTH_EMBED_Y, tubeBetween } from '../arch/tectonic-kernel.js';
+import { TERRAIN_LAYERS } from '../terrain-layers.js';
 import { parkVehicle } from '../../sim/parked-cars.js';
 
 /* ============================================================================
@@ -19,14 +21,18 @@ import { parkVehicle } from '../../sim/parked-cars.js';
    7) DPR/MPR SW Triple-X Parterre Garden, TVRI Production Studios & Lapangan Tembak
    ============================================================================ */
 export function initJakselIconicVenues(ctx) {
+  return runRegionalSlices(ctx, emitJakselIconicVenues(ctx));
+}
+
+function* emitJakselIconicVenues(ctx) {
   if (ctx._jakselIconicVenuesDone) return;
   ctx._jakselIconicVenuesDone = true;
   const { frame, hollowParapet, polyLimasan, safeInset } = ctx.LK;
   const {
-    LMK, REC, WORLD_ANCHORS, archGlassPBR, archSolidPBR, box, cyl, edges, ext,
-    inRing, lbGlow, matAndesite, matWhiteClean, mkArchSign, obbOf, orient, patch, pts2,
-    putArchSign, rep, spbuBlu, spbuYel, stoneLM, w1Bronze, w1Champ, w1PO, w1Pool,
-    w1SkyGlass, woodLM
+    Buckets, LMK, REC, WORLD_ANCHORS, archGlassPBR, archSolidPBR, box, cyl, drapeOnLattice, edges, ext,
+    flatPoly, groundMat, inRing, lbGlow, matAndesite, matWhiteClean, mkArchSign, obbOf, orient, patch, pts2,
+    putArchSign, rep, spbuBlu, spbuYel, stoneLM, subdividedFlatPoly, w1Bronze, w1Champ, w1PO, w1Pool,
+    w1SkyGlass, waterMat, woodLM
   } = ctx;
   const TREES = ctx.state && ctx.state.TREEDATA ? ctx.state.TREEDATA : null;
   const pushTree = (x, z, sp) => { if (TREES) TREES.push(Math.round(x * 2), Math.round(z * 2), sp, 0); };
@@ -36,14 +42,14 @@ export function initJakselIconicVenues(ctx) {
 
   /* ---- Material PBR Khusus Jakarta Selatan Venues (harmonized with JakSim lighting/wet/cel!) ---- */
   const matJccMetal   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xbfc6cc, roughness: 0.34, metalness: 0.46 }), 'jccMetalRoof', { scale: 0.40, wetK: 0.20 });
-  const matGolfRough  = patch(new THREE.MeshStandardMaterial({ color: 0x255c2b, roughness: 0.91, metalness: 0.01 }), 'golfRoughBase');
-  const matGolfUnder  = patch(new THREE.MeshStandardMaterial({ color: 0x1b4621, roughness: 0.93, metalness: 0.01, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 1 }), 'golfUnderBase');
-  const matGolfFair   = patch(new THREE.MeshStandardMaterial({ color: 0x3b8a3f, roughness: 0.86, metalness: 0.01 }), 'golfFairway');
-  const matGolfFairB  = patch(new THREE.MeshStandardMaterial({ color: 0x479c47, roughness: 0.84, metalness: 0.01 }), 'golfFairwayB');
-  const matGolfGreen  = patch(new THREE.MeshStandardMaterial({ color: 0x54b550, roughness: 0.80, metalness: 0.01 }), 'golfPutting');
-  const matGolfSand   = patch(new THREE.MeshStandardMaterial({ color: 0xe8ddc2, roughness: 0.90, metalness: 0.01 }), 'golfBunker');
-  const matGolfWater  = patch(new THREE.MeshStandardMaterial({ color: 0x0b5264, roughness: 0.16, metalness: 0.08 }), 'golfPond');
-  const matCartPath   = patch(new THREE.MeshStandardMaterial({ color: 0xcbc6ba, roughness: 0.78, metalness: 0.02 }), 'golfCartPath');
+  const matGolfRough  = patch(new THREE.MeshStandardMaterial({ color: 0x214823, roughness: 0.93, metalness: 0.01, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 4 }), 'golfRoughBase');
+  const matGolfUnder  = patch(new THREE.MeshStandardMaterial({ color: 0x1a3a1d, roughness: 0.94, metalness: 0.01, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 3 }), 'golfUnderBase');
+  const matGolfFair   = patch(new THREE.MeshStandardMaterial({ color: 0x3f582e, roughness: 0.88, metalness: 0.01, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 2 }), 'golfFairway');
+  const matGolfFairB  = patch(new THREE.MeshStandardMaterial({ color: 0x4b6637, roughness: 0.86, metalness: 0.01, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 1 }), 'golfFairwayB');
+  const matGolfGreen  = patch(new THREE.MeshStandardMaterial({ color: 0x536f3b, roughness: 0.82, metalness: 0.01, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4 }), 'golfPutting');
+  const matGolfSand   = patch(new THREE.MeshStandardMaterial({ color: 0xded3b8, roughness: 0.92, metalness: 0.01, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -5 }), 'golfBunker');
+  const matGolfWater  = patch(new THREE.MeshStandardMaterial({ color: 0x0d4554, roughness: 0.14, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 }), 'golfPond');
+  const matCartPath   = patch(new THREE.MeshStandardMaterial({ color: 0x9b978d, roughness: 0.82, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -6 }), 'golfCartPath');
   const matRangeTeal  = patch(new THREE.MeshStandardMaterial({ color: 0x2b7e86, roughness: 0.80, metalness: 0.04 }), 'golfRangeTeal');
   const matRangeNet   = patch(new THREE.MeshStandardMaterial({ color: 0x1c3d44, roughness: 0.65, metalness: 0.12, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }), 'golfRangeNet');
   const matGolfPerimNet = patch(new THREE.MeshStandardMaterial({ color: 0x172924, roughness: 0.72, metalness: 0.15, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false }), 'golfPerimNet');
@@ -82,8 +88,8 @@ export function initJakselIconicVenues(ctx) {
   const matArtCharc   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x262a31, roughness: 0.40, metalness: 0.24 }), 'artCharc', { scale: 0.42, wetK: 0.18 });
   const matClayField  = patch(new THREE.MeshStandardMaterial({ color: 0xb8764a, roughness: 0.88, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 0 }), 'gbkClay');
   const matHockeyBlue = patch(new THREE.MeshStandardMaterial({ color: 0x1b5fa8, roughness: 0.72, metalness: 0.04, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 1 }), 'gbkHockeyBlu');
-  const matPitchGrnA  = patch(new THREE.MeshStandardMaterial({ color: 0x2f7e38, roughness: 0.84, metalness: 0.01, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 1 }), 'gbkPitchA');
-  const matPitchGrnB  = patch(new THREE.MeshStandardMaterial({ color: 0x3b8f42, roughness: 0.84, metalness: 0.01, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 0 }), 'gbkPitchB');
+  const matPitchGrnA  = patch(new THREE.MeshStandardMaterial({ color: 0x3b572c, roughness: 0.86, metalness: 0.01, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 1 }), 'gbkPitchA');
+  const matPitchGrnB  = patch(new THREE.MeshStandardMaterial({ color: 0x486735, roughness: 0.85, metalness: 0.01, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 0 }), 'gbkPitchB');
   const matFlagRed    = patch(new THREE.MeshStandardMaterial({ color: 0xd92b27, roughness: 0.46, metalness: 0.06 }), 'gbkFlagRed');
   const matParterreSt = patch(new THREE.MeshStandardMaterial({ color: 0xdcd6c8, roughness: 0.68, metalness: 0.04 }), 'dprPartSt');
   const matTvriSlate  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3d4854, roughness: 0.44, metalness: 0.22 }), 'tvriSlate', { scale: 0.40, wetK: 0.18 });
@@ -143,6 +149,7 @@ export function initJakselIconicVenues(ctx) {
         - 400+ collision-free wind-swaying multi-species tropical trees framing every single fairway,
           Jl. Asia Afrika (z=3890..4940), GBK park triangle, Fairmont & Plaza Senayan!
      ========================================================================== */
+  yield;
   {
     /* Stage-1 Protected Tree Pusher (ctx.state.EXTRA_TREES, protMode = 2 -> 100% rendered via flushStage1Trees!) */
     ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || [];
@@ -156,82 +163,38 @@ export function initJakselIconicVenues(ctx) {
       ? ctx.getGroundY
       : (ctx.terrain && typeof ctx.terrain.getGroundY === 'function' ? ctx.terrain.getGroundY : () => 0);
     const dryGroundY = (x, z) => Math.max(0, rawGroundY(x, z));
-    /* Terrain-hugging subdivided surface drape: eliminates muddy grey park-mound bleed across 1.3 km of
-       Senayan Golf while strictly omitting triangles over carved hydro channels (Kali Grogol & OSM lakes)! */
-    const drapePoly = (rings, yOff = 0.115, maxEdge = 13.0, skipTriFn = null) => {
-      const sh = new THREE.Shape(rings[0].map(p => new THREE.Vector2(p[0], -p[1])));
-      for (let hi = 1; hi < rings.length; hi++) {
-        sh.holes.push(new THREE.Path(rings[hi].map(p => new THREE.Vector2(p[0], -p[1]))));
-      }
-      const g = new THREE.ShapeGeometry(sh);
-      g.rotateX(-Math.PI / 2);
-      g.deleteAttribute('uv');
-      const pa0 = g.attributes.position.array;
-      const verts = [];
-      for (let i = 0; i < pa0.length; i += 3) verts.push([pa0[i], 0, pa0[i + 2]]);
-      let tris = g.index ? Array.from(g.index.array) : Array.from({ length: verts.length }, (_, i) => i);
-      g.dispose();
-      const maxE2 = maxEdge * maxEdge;
-      for (let pass = 0; pass < 6; pass++) {
-        let worst = 0;
-        for (let t = 0; t < tris.length; t += 3) {
-          const a = verts[tris[t]], b = verts[tris[t + 1]], c = verts[tris[t + 2]];
-          const d0 = (b[0] - a[0]) ** 2 + (b[2] - a[2]) ** 2;
-          const d1 = (c[0] - b[0]) ** 2 + (c[2] - b[2]) ** 2;
-          const d2 = (a[0] - c[0]) ** 2 + (a[2] - c[2]) ** 2;
-          if (d0 > worst) worst = d0;
-          if (d1 > worst) worst = d1;
-          if (d2 > worst) worst = d2;
-        }
-        if (worst <= maxE2 || (tris.length / 3) * 4 > 26000) break;
-        const mids = new Map();
-        const mid = (ia, ib) => {
-          const k = ia < ib ? `${ia}_${ib}` : `${ib}_${ia}`;
-          let m = mids.get(k);
-          if (m !== undefined) return m;
-          const va = verts[ia], vb = verts[ib];
-          m = verts.length;
-          verts.push([(va[0] + vb[0]) * 0.5, 0, (va[2] + vb[2]) * 0.5]);
-          mids.set(k, m);
-          return m;
-        };
-        const next = [];
-        for (let t = 0; t < tris.length; t += 3) {
-          const i0 = tris[t], i1 = tris[t + 1], i2 = tris[t + 2];
-          const m01 = mid(i0, i1), m12 = mid(i1, i2), m20 = mid(i2, i0);
-          next.push(i0, m01, m20, m01, i1, m12, m20, m12, i2, m01, m12, m20);
-        }
-        tris = next;
-      }
-      /* One terrain sample per vertex: shared vertices were sampled up to seven times by the water skip. */
-      const gy = new Float64Array(verts.length);
-      for (let i = 0; i < verts.length; i++) gy[i] = rawGroundY(verts[i][0], verts[i][2]);
-      if (skipTriFn) {
-        const kept = [];
-        for (let t = 0; t < tris.length; t += 3) {
-          const a = verts[tris[t]], b = verts[tris[t + 1]], c = verts[tris[t + 2]];
-          const cx = (a[0] + b[0] + c[0]) / 3, cz = (a[2] + b[2] + c[2]) / 3;
-          if (skipTriFn(cx, cz, a, b, c, gy[tris[t]], gy[tris[t + 1]], gy[tris[t + 2]])) continue;
-          kept.push(tris[t], tris[t + 1], tris[t + 2]);
-        }
-        tris = kept;
-      }
-      const posArr = new Float32Array(verts.length * 3);
-      for (let i = 0; i < verts.length; i++) {
-        const vx = verts[i][0], vz = verts[i][2];
-        const wy = gy[i];
-        const yAdj = wy < -0.15 ? -0.22 : (wy < -0.02 ? yOff * Math.max(0, 1 + (wy + 0.02) / 0.13) : yOff);
-        posArr[i * 3] = vx;
-        posArr[i * 3 + 1] = wy + yAdj;
-        posArr[i * 3 + 2] = vz;
-      }
-      const out = new THREE.BufferGeometry();
-      out.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
-      out.setIndex(tris);
-      out.computeVertexNormals();
-      return out;
+    /* Unified groundLattice terrain draping + canonical volumetric POM grass / water4 / mineral sand buckets!
+       Every golf fairway, putting green, bunker, pond, and cart path clips to the EXACT same triangle lattice as
+       gnd0/gnd1 (`ctx.drapeOnLattice`), guaranteeing 0.000 mm chord slicing on hills & 0 sawtooth canal edges! */
+    const drapeGeo = drapeOnLattice || subdividedFlatPoly || flatPoly;
+    const gCk = (ring) => {
+      const p = ring[0] || [-3400, 4400];
+      return `${Math.floor(p[0] / 840)},${Math.floor(p[1] / 840)}`;
     };
-    const drapeDisk = (cx, cz, rx, rz, ang, yOff = 0.175, segs = 20) => {
+    const golfBuckets = {
+      rough: new Buckets(),
+      under: new Buckets(),
+      fairway: new Buckets(),
+      stripe: new Buckets(),
+      green: new Buckets(),
+      pondBank: new Buckets(),
+      pondWater: new Buckets(),
+      bunker: new Buckets(),
+      cartPath: new Buckets(),
+    };
+    const matVolRough    = groundMat(1, { color: 0xf4f8ee, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: TERRAIN_LAYERS.L1_OUTER_TURF.po });
+    const matVolUnder    = groundMat(9, { color: 0xe6efe0, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: TERRAIN_LAYERS.L1B_UNDERSTORY.po });
+    const matVolFairway  = groundMat(1, { color: 0xc2e6a2, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: TERRAIN_LAYERS.L2_FAIRWAY_TURF.po });
+    const matVolStripe   = groundMat(7, { color: 0xd8f2ba, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: TERRAIN_LAYERS.L2B_FAIRWAY_STRIPE.po });
+    const matVolPutting  = groundMat(7, { color: 0xe4f7c8, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: TERRAIN_LAYERS.L3_PUTTING_GREEN.po });
+    const matVolPondBank = groundMat(1, { color: 0x625848, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: TERRAIN_LAYERS.L4_POND_BANK.po });
+    const matVolBunker   = groundMat(3, { color: 0xfef4dc, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: TERRAIN_LAYERS.L4_SAND_BUNKER.po });
+    const matVolCartPath = groundMat(3, { color: 0xcac6bc, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: TERRAIN_LAYERS.L5_CART_PATH.po });
+    const putLatticePoly = (bucket, rings, yOff, wType = 0) => {
+      if (!rings || !rings[0] || rings[0].length < 3) return;
+      bucket.add(gCk(rings[0]), drapeGeo(rings, yOff, -1, wType, 0));
+    };
+    const makeEllipseRing = (cx, cz, rx, rz, ang, segs = 20) => {
       const ca = Math.cos(ang), sa = Math.sin(ang);
       const ring = [];
       for (let k = 0; k < segs; k++) {
@@ -239,7 +202,10 @@ export function initJakselIconicVenues(ctx) {
         const lx = Math.cos(a) * rx, lz = Math.sin(a) * rz;
         ring.push([cx + lx * ca - lz * sa, cz + lx * sa + lz * ca]);
       }
-      return drapePoly(orient([ring]), yOff, Math.max(6.0, Math.min(rx, rz) * 0.9));
+      return orient([ring]);
+    };
+    const putLatticeDisk = (bucket, cx, cz, rx, rz, ang, yOff, segs = 20, wType = 0) => {
+      putLatticePoly(bucket, makeEllipseRing(cx, cz, rx, rz, ang, segs), yOff, wType);
     };
     /* Authentic 8-sector alternating Charcoal & Warm-Cream octagonal resort parasol (shared across Cork&Screw + ACTA!) */
     const putResortParasol = (ux, uz, yDeck, rCanopy = 1.48, poleH = 2.68, fidTarget = -1, darkMat = matArtCharc) => {
@@ -404,61 +370,86 @@ export function initJakselIconicVenues(ctx) {
       [-3387, 3893], [-3379.5, 3844.5], [-3367.5, 3800],
     ];
     const waterPolys = [];
+    yield;
     for (const wid of ['w403736634', 'w403736631', 'w403736630', 'w403736635']) {
       const rw = findRec(wid);
       if (rw && rw.r) waterPolys.push(orient([pts2(rw.r[0])])[0]);
     }
+    /* DANAU & KOLAM ALAMI SENAYAN GOLF / TELAGA SENAYAN — defined BEFORE fairway/rough draping so fairways & putting greens NEVER Z-clip through ponds! */
+    const pondSpots = [
+      [-3514, 3972, 18, 34,  0.22], /* Kolam Utara-Barat */
+      [-3448, 4135, 14, 44,  0.06], /* Danau Tengah memanjang utara ATM LINK */
+      [-3367, 4310,  9.5, 10.5, 0.0], /* Verified Small Circular Mid-Course Pond */
+      [-3524, 4375, 24, 42, -0.20], /* Pemancingan Telaga Senayan utama */
+      [-3504, 4298, 14, 20,  0.12], /* Teluk utara Telaga Senayan */
+      [-3542, 4688, 18, 36, -0.30], /* Kolam Fairway Barat-Daya dekat Simprug Golf 1 */
+      [-3516, 4830, 13, 22, -0.22], /* Kolam Selatan dekat Simprug */
+      [-3340, 4650, 14, 26,  0.06], /* Kolam Teratai Resor Country Club persis barat Cork&Screw & utara Midaz */
+    ];
+    const isNearPondSpot = (x, z, pad = 0.0) => {
+      for (const [px, pz, rx, rz, ang] of pondSpots) {
+        const dx = x - px, dz = z - pz;
+        const ca = Math.cos(-ang), sa = Math.sin(-ang);
+        const lx = dx * ca - dz * sa, lz = dx * sa + dz * ca;
+        const ex = Math.max(1.0, rx + pad), ez = Math.max(1.0, rz + pad);
+        if ((lx * lx) / (ex * ex) + (lz * lz) / (ez * ez) < 1.0) return true;
+      }
+      return false;
+    };
     const skipWaterTri = (cx, cz, a, b, c, ya, yb, yc) => {
       if (rawGroundY(cx, cz) < -0.05) return true;
       if (distToPolyline(cx, cz, grogolPts) < 6.8) return true;
-      for (const wp of waterPolys) {
-        if (pointInPoly(cx, cz, wp)) return true;
+      if (isNearPondSpot(cx, cz, -1.2)) return true;
+      for (const { ring, x0, x1, z0, z1 } of waterBounds) {
+        if (cx >= x0 && cx <= x1 && cz >= z0 && cz <= z1 && pointInPoly(cx, cz, ring)) return true;
       }
       if (ya < -0.25 && yb < -0.25) return true;
       if (yb < -0.25 && yc < -0.25) return true;
       if (yc < -0.25 && ya < -0.25) return true;
       return false;
     };
+    const waterBounds = waterPolys.map(ring => {
+      const xs = ring.map(p => p[0]), zs = ring.map(p => p[1]);
+      return { ring, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) };
+    });
+    yield;
     {
-      /* Split the 1 km golf base into 3 crisp latitude tiles so every tile subdivides to <= 12 m triangles
-         with ZERO coarse chord triangles stretching across Kali Grogol or carved lakes! */
+      /* True 3D Volumetric POM Grass rough & wooded understory draped strictly on `groundLattice`!
+         Automatically clips cleanly into carved Kali Grogol & OSM lakes with ZERO flat plastic green and ZERO sawtooth edges! */
       const golfBaseTiles = [
-        // North half (z = 3888..4265)
         [[-3544, 3889], [-3267, 3888], [-3269, 3997], [-3271, 4028], [-3267, 4140], [-3263, 4265], [-3608, 4265], [-3586, 4145], [-3560, 3973]],
-        // Central belt (z = 4262..4555)
         [[-3608, 4262], [-3263, 4262], [-3260, 4342], [-3255, 4408], [-3253, 4555], [-3590, 4555], [-3586, 4473], [-3587, 4400], [-3612, 4365]],
-        // South golf & Driving Range surround (z = 4552..4894)
         [[-3590, 4552], [-3253, 4552], [-3253, 4703], [-3326, 4703], [-3326, 4743], [-3454, 4743], [-3466, 4862], [-3515, 4894], [-3608, 4892], [-3610, 4840], [-3605, 4750], [-3596, 4645]],
       ];
       for (const tile of golfBaseTiles) {
-        LMK.put(matGolfRough, drapePoly([orient([tile])[0]], 0.115, 13.0, skipWaterTri), -1);
+        putLatticePoly(golfBuckets.rough, [orient([tile])[0]], TERRAIN_LAYERS.L1_OUTER_TURF.y);
       }
 
-      /* Deeper shaded emerald forest-floor strips beneath central inter-fairway wooded spines (skipping carved water!) */
+      /* Deeper shaded volumetric forest-floor strips beneath central inter-fairway wooded spines (`gnd9` POM turf!) */
       for (const spine of [
         [[-3475, 3920], [-3440, 3920], [-3468, 4330], [-3505, 4330]],
         [[-3372, 3930], [-3338, 3930], [-3360, 4465], [-3396, 4465]],
         [[-3292, 3915], [-3266, 3915], [-3258, 4510], [-3288, 4510]],
         [[-3568, 4410], [-3530, 4410], [-3555, 4865], [-3590, 4865]],
       ]) {
-        LMK.put(matGolfUnder, drapePoly([orient([spine])[0]], 0.128, 13.0, skipWaterTri), -1);
+        putLatticePoly(golfBuckets.under, [orient([spine])[0]], TERRAIN_LAYERS.L1B_UNDERSTORY.y);
       }
 
-      /* North ACTA Brasserie & Patal Senayan Creekside Parkland Base (strictly skipping w403736631 & w403736630 water!) */
+      /* North ACTA Brasserie & Patal Senayan Creekside Parkland Base (true POM grass draped on groundLattice!) */
       const actaParkEastRing = orient([[
         [-3362, 3622], [-3264, 3622], [-3264, 3850], [-3274, 3860], [-3360, 3864], [-3360, 3802], [-3364, 3748],
       ]])[0];
-      LMK.put(matGolfRough, drapePoly([actaParkEastRing], 0.125, 11.0, skipWaterTri), -1);
+      putLatticePoly(golfBuckets.rough, [actaParkEastRing], TERRAIN_LAYERS.L1_OUTER_TURF.y);
       const actaParkWestRing = orient([[
         [-3466, 3626], [-3396, 3626], [-3392, 3740], [-3402, 3800], [-3452, 3700],
       ]])[0];
-      LMK.put(matGolfRough, drapePoly([actaParkWestRing], 0.125, 11.0, skipWaterTri), -1);
+      putLatticePoly(golfBuckets.rough, [actaParkWestRing], TERRAIN_LAYERS.L1_OUTER_TURF.y);
 
       /* GBK Madya East Parkland Base (East of Jl. Asia Afrika z = 3645..3952) */
       const gbkMadyaParkRing = orient([[
         [-3224, 3645], [-3142, 3645], [-3142, 3952], [-3226, 3952],
       ]])[0];
-      LMK.put(matGolfRough, drapePoly([gbkMadyaParkRing], 0.125, 16.0), -1);
+      putLatticePoly(golfBuckets.rough, [gbkMadyaParkRing], TERRAIN_LAYERS.L1_OUTER_TURF.y);
       for (let gx = -3216, gi = 0; gx <= -3152; gx += 16, gi++) {
         for (let gz = 3662; gz <= 3938; gz += 18) {
           /* Strictly skip GBK Madya running track + west grandstand roof footprint (x > -3194, z = 3685..3935 -> ZERO roof trees!) */
@@ -480,7 +471,8 @@ export function initJakselIconicVenues(ctx) {
       const fairmontTriRing = orient([[
         [-3228, 3955], [-3150, 3955], [-3150, 4092], [-3175, 4128], [-3224, 4128],
       ]])[0];
-      LMK.put(matGolfRough, drapePoly([fairmontTriRing], 0.125, 16.0), -1);
+      yield;
+      putLatticePoly(golfBuckets.rough, [fairmontTriRing], TERRAIN_LAYERS.L1_OUTER_TURF.y);
     }
     const fairwayPolys = [];
 
@@ -504,17 +496,18 @@ export function initJakselIconicVenues(ctx) {
     }
 
     for (const gid of golfIds) {
+      yield;
       const gr = findRec(gid);
       if (!gr || !gr.r) continue;
       const rg = orient([pts2(gr.r[0])])[0];
       fairwayPolys.push(rg);
-      LMK.put(matGolfFair, drapePoly([rg], 0.145, 13.0, skipWaterTri), -1);
+      putLatticePoly(golfBuckets.fairway, [rg], TERRAIN_LAYERS.L2_FAIRWAY_TURF.y);
       /* Jalur rumput dalam sedikit lebih cerah (two-tone fairway striping) aman untuk poligon cekung */
       const innerR = safeInset(rg, 4.2);
       if (innerR && innerR.length >= 4 && gid !== 'w475898696') {
-        LMK.put(matGolfFairB, drapePoly([innerR], 0.160, 13.0, skipWaterTri), -1);
+        putLatticePoly(golfBuckets.stripe, [innerR], TERRAIN_LAYERS.L2B_FAIRWAY_STRIPE.y);
       }
-      /* Putting green, bunker pasir putih, & bendera merah otomatis di 1-2 titik dalam fairway (draped to terrain!) */
+      /* Putting green, bunker pasir putih, & bendera merah otomatis di 1-2 titik dalam fairway (draped on groundLattice!) */
       if (gid === 'w475898696') continue;
       const obG = obbOf(rg);
       const fG = frame(obG.cx, obG.cz, obG.a);
@@ -525,15 +518,16 @@ export function initJakselIconicVenues(ctx) {
         if (distToPolyline(gx, gz, grogolPts) < 12.0) continue;
         const rx = Math.min(13.0, Math.max(7.5, obG.W * 0.24));
         const rz = Math.min(10.0, Math.max(6.5, obG.W * 0.20));
-        LMK.put(matGolfGreen, drapeDisk(gx, gz, rx, rz, fG.a, 0.178, 20), -1);
-        const yPin = dryGroundY(gx, gz) + 0.18;
+        if (isNearPondSpot(gx, gz, Math.max(rx, rz) + 2.5)) continue;
+        putLatticeDisk(golfBuckets.green, gx, gz, rx, rz, fG.a, TERRAIN_LAYERS.L3_PUTTING_GREEN.y, 20);
+        const yPin = dryGroundY(gx, gz) + TERRAIN_LAYERS.L3_PUTTING_GREEN.y + 0.01;
         LMK.put(matWhiteClean, cyl(gx, gz, yPin, 3.5, 0.05, 0.04, 6), -1);
         LMK.put(matFlagRed,    box(frame(gx + 0.45, gz, 0.2), 0, 0, yPin + 2.94, 0.98, 0.54, 0.05), -1);
         /* 1-2 Bunker pasir krem-putih mengapit putting green & fairway dogleg */
         for (const [bu, bv, sc] of [[rx * 0.95, rz * 0.45, 1.0], [-rx * 0.85, -rz * 0.55, 0.78]]) {
           const [bx, bz] = fG.P(du + bu, bv);
-          if (!pointInPoly(bx, bz, rg) || distToPolyline(bx, bz, grogolPts) < 9.5) continue;
-          LMK.put(matGolfSand, drapeDisk(bx, bz, rx * 0.48 * sc, rz * 0.34 * sc, fG.a + 0.45, 0.186, 16), -1);
+          if (!pointInPoly(bx, bz, rg) || distToPolyline(bx, bz, grogolPts) < 9.5 || isNearPondSpot(bx, bz, 6.5)) continue;
+          putLatticeDisk(golfBuckets.bunker, bx, bz, rx * 0.48 * sc, rz * 0.34 * sc, fG.a + 0.45, TERRAIN_LAYERS.L4_SAND_BUNKER.y, 16);
         }
       }
       /* Elevated Tee Box with championship blue/white/red tee markers & wooden yardage post at one end of long fairways */
@@ -562,32 +556,23 @@ export function initJakselIconicVenues(ctx) {
       [-3314, 3634, 4.6, 2.6, 0.15], [-3318, 3649, 4.4, 2.5, 0.40],
       [-3304, 3645, 3.2, 2.4, 0.0],
     ];
+    yield;
     for (const [bx, bz, rx, rz, ang] of extraBunkers) {
-      LMK.put(matGolfSand, drapeDisk(bx, bz, rx, rz, ang, 0.186, 16), -1);
+      if (isNearPondSpot(bx, bz, Math.max(rx, rz) + 1.5)) continue;
+      putLatticeDisk(golfBuckets.bunker, bx, bz, rx, rz, ang, TERRAIN_LAYERS.L4_SAND_BUNKER.y, 16);
     }
     /* North Pond #1 Putting Green guarded by those 5 bunkers (`-3318, 3639`) */
-    LMK.put(matGolfGreen, drapeDisk(-3318.0, 3639.0, 9.5, 7.2, 0.15, 0.178, 20), -1);
+    putLatticeDisk(golfBuckets.green, -3318.0, 3639.0, 9.5, 7.2, 0.15, TERRAIN_LAYERS.L3_PUTTING_GREEN.y, 20);
     {
-      const yNp = dryGroundY(-3318.0, 3639.0) + 0.18;
+      const yNp = dryGroundY(-3318.0, 3639.0) + TERRAIN_LAYERS.L3_PUTTING_GREEN.y + 0.01;
       LMK.put(matWhiteClean, cyl(-3318.0, 3639.0, yNp, 3.4, 0.05, 0.04, 6), -1);
       LMK.put(matFlagRed,    box(frame(-3317.55, 3639.0, 0.2), 0, 0, yNp + 2.85, 0.94, 0.52, 0.05), -1);
     }
 
-    /* DANAU & KOLAM ALAMI SENAYAN GOLF / TELAGA SENAYAN (draped cleanly to terrain + verified circular mid-course pond `-3367, 4310`!) */
-    const pondSpots = [
-      [-3514, 3972, 18, 34,  0.22], /* Kolam Utara-Barat */
-      [-3448, 4135, 14, 44,  0.06], /* Danau Tengah memanjang utara ATM LINK */
-      [-3367, 4310,  9.5, 10.5, 0.0], /* Verified Small Circular Mid-Course Pond (`final_step_191.png` top-right!) */
-      [-3524, 4375, 24, 42, -0.20], /* Pemancingan Telaga Senayan utama */
-      [-3504, 4298, 14, 20,  0.12], /* Teluk utara Telaga Senayan */
-      [-3542, 4688, 18, 36, -0.30], /* Kolam Fairway Barat-Daya dekat Simprug Golf 1 */
-      [-3516, 4830, 13, 22, -0.22], /* Kolam Selatan dekat Simprug */
-      [-3340, 4650, 14, 26,  0.06], /* Kolam Teratai Resor Country Club persis barat Cork&Screw & utara Midaz */
-    ];
+    /* Emit pond banks + true animated Fresnel water surfaces cleanly draped on groundLattice (ZERO Z-clipping!) */
     for (const [px, pz, rx, rz, ang] of pondSpots) {
-      /* Natural stone/earth bank rim + deeper reflective tropical golf lake draped cleanly to terrain + riparian shrubs */
-      LMK.put(matGolfUnder, drapeDisk(px, pz, rx + 1.5, rz + 1.5, ang, 0.145, 24), -1);
-      LMK.put(matGolfWater, drapeDisk(px, pz, rx, rz, ang, 0.165, 24), -1);
+      putLatticeDisk(golfBuckets.pondBank,  px, pz, rx + 2.2, rz + 2.2, ang, TERRAIN_LAYERS.L4_POND_BANK.y, 24);
+      putLatticeDisk(golfBuckets.pondWater, px, pz, rx, rz, ang, TERRAIN_LAYERS.L4_POND_WATER.y, 24, 2);
       const nSh = 16;
       for (let k = 0; k < nSh; k++) {
         const a = (k / nSh) * Math.PI * 2 + ang * 0.5;
@@ -645,6 +630,7 @@ export function initJakselIconicVenues(ctx) {
             Elevated cleanly onto a level engineered terrace above max terrain relief (`drBaseY`)
             so ZERO grey terrain triangles ever slice through the teal turf!
        ======================================================================== */
+    yield;
     {
       const drX = -3398.0, drZ = 4651.0, drAng = 0.075;
       const drW = 44.0, drL = 178.0;
@@ -708,6 +694,7 @@ export function initJakselIconicVenues(ctx) {
          Dark-slate & rustic brick plinth + recessed warm-lit glass dining lounge + vertical teak brise-soleil
          + double-tier dark-charcoal roof + lakeside timber deck overlooking water-lily pond! */
       const fMidaz = frame(-3356.0, 4695.0, 0.18);
+      yield;
       LMK.put(matRusticBrick, box(fMidaz, 0, 0, PLINTH_EMBED_Y, 17.6, 0.98, 30.8), -1);
       LMK.put(woodLM,         box(fMidaz, 0, 0, 0.80, 17.0, 0.14, 30.0), -1);
       LMK.put(matClubGlow,    box(fMidaz, 0, 0.8, 0.92, 13.4, 4.35, 25.4), -1);
@@ -760,29 +747,50 @@ export function initJakselIconicVenues(ctx) {
             + SW GOLF MAINTENANCE BUILDING + NIGHT-GOLF FLOODLIGHT MASTS (`final_step_191.png`!)
        ======================================================================== */
     const cartPolylines = [];
-    const buildCartRibbon = (pts, width = 2.6, yOff = 0.195) => {
+    const isCartInWater = (x, z) => {
+      if (isNearPondSpot(x, z, 2.4)) return true;
+      if (distToPolyline(x, z, grogolPts) < 7.2) return true;
+      for (const { ring, x0, x1, z0, z1 } of waterBounds) {
+        if (x >= x0 - 1.2 && x <= x1 + 1.2 && z >= z0 - 1.2 && z <= z1 + 1.2 && pointInPoly(x, z, ring)) return true;
+      }
+      return rawGroundY(x, z) < -0.08;
+    };
+    const buildCartRibbon = (pts, width = 2.6, yOff = TERRAIN_LAYERS.L5_CART_PATH.y) => {
       if (!pts || pts.length < 2) return;
       cartPolylines.push(pts);
+      const hw = width * 0.5;
       for (let i = 0; i < pts.length - 1; i++) {
-        const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
-        const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
-        if (len < 0.8 || len > 180) continue;
-        const nSub = Math.max(1, Math.ceil(len / 12.0));
-        const ang = Math.atan2(dz, dx);
-        for (let s = 0; s < nSub; s++) {
-          const t0 = s / nSub, t1 = (s + 1) / nSub, tm = (t0 + t1) * 0.5;
-          const mx = ax + dx * tm, mz = az + dz * tm;
+        const [ax0, az0] = pts[i], [bx0, bz0] = pts[i + 1];
+        const dx0 = bx0 - ax0, dz0 = bz0 - az0, len0 = Math.hypot(dx0, dz0);
+        if (len0 < 0.8 || len0 > 180) continue;
+        const steps = Math.max(1, Math.ceil(len0 / 4.5));
+        for (let st = 0; st < steps; st++) {
+          const t0 = st / steps, t1 = (st + 1) / steps;
+          const ax = ax0 + dx0 * t0, az = az0 + dz0 * t0;
+          const bx = ax0 + dx0 * t1, bz = az0 + dz0 * t1;
+          const mx = (ax + bx) * 0.5, mz = (az + bz) * 0.5;
           if (isInsideDrvRange(mx, mz)) continue;
-          const wy = dryGroundY(mx, mz);
-          const segL = (len / nSub) + 0.85;
-          LMK.put(matCartPath, box(frame(mx, mz, ang), 0, 0, wy + yOff, segL, 0.07, width), -1);
+          if (isCartInWater(mx, mz) || isCartInWater(ax, az) || isCartInWater(bx, bz)) continue;
+          const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+          if (len < 0.6) continue;
+          const tx = dx / len, tz = dz / len;
+          const nx = -tz * hw, nz = tx * hw;
+          const pad = 0.25;
+          const ring = [
+            [ax - tx * pad + nx, az - tz * pad + nz],
+            [bx + tx * pad + nx, bz + tz * pad + nz],
+            [bx + tx * pad - nx, bz + tz * pad - nz],
+            [ax - tx * pad - nx, az - tz * pad - nz],
+          ];
+          putLatticePoly(golfBuckets.cartPath, orient([ring]), yOff);
         }
       }
     };
     const roadRecs = REC.r || [];
+    yield;
     for (const cid of ['w403736638', 'w403736639', 'w403736637', 'w403736644', 'w1078087925', 'w403736633']) {
       const rr = roadRecs.find(x => x.id === cid);
-      if (rr && rr.p) buildCartRibbon(pts2(rr.p), cid.startsWith('w403736638') || cid.startsWith('w403736639') ? 2.7 : 2.3, 0.195);
+      if (rr && rr.p) buildCartRibbon(pts2(rr.p), cid.startsWith('w403736638') || cid.startsWith('w403736639') ? 2.7 : 2.3, TERRAIN_LAYERS.L5_CART_PATH.y);
     }
     /* Jalur cart path selatan dari Clubhouse menyeberang Kali Grogol menuju fairway Simprug (persis Image #2 bawah-kiri!) */
     buildCartRibbon([
@@ -790,7 +798,7 @@ export function initJakselIconicVenues(ctx) {
       [-3492, 4668], [-3518, 4712], [-3545, 4760], [-3565, 4815],
       [-3578, 4865], [-3555, 4885], [-3515, 4865], [-3480, 4820],
       [-3465, 4755], [-3458, 4680], [-3456, 4620],
-    ], 2.5, 0.195);
+    ], 2.5, TERRAIN_LAYERS.L5_CART_PATH.y);
 
     /* 2 Verified Mid-Course Golf Cart Bridges spanning carved Kali Grogol (`final_step_191.png`!) */
     const putKaliGolfBridge = (ax, az, bx, bz, brW = 3.6) => {
@@ -838,6 +846,7 @@ export function initJakselIconicVenues(ctx) {
     putGolfRainShelter(-3433.0, 4432.0, -0.18); /* South-Central Halfway House near Kali Grogol curved bridge */
 
     /* Verified SW White-Roofed Golf Maintenance & Turf Equipment Shed (`-3511, 4443`, `final_step_191.png` bottom-left!) */
+    yield;
     {
       const mx = -3511.0, mz = 4443.0, yM = dryGroundY(mx, mz);
       const fMnt = frame(mx, mz, -0.14);
@@ -875,6 +884,7 @@ export function initJakselIconicVenues(ctx) {
              bay markings, wheel stops, parked luxury cars, valet podium, & shaded palm islands!
        ======================================================================== */
     const rCork = findRec('w493602953');
+    yield;
     if (rCork && rCork.r) {
       const rgC = orient([pts2(rCork.r[0])])[0];
       const fidCork = ctx.B_FID?.get('w493602953') ?? -1;
@@ -942,6 +952,7 @@ export function initJakselIconicVenues(ctx) {
         }
       }
       /* Deep cantilevered ultra-thin modernist roof: warm hardwood plank soffit + cove glow + crisp black fascia + low shallow pitch */
+      yield;
       LMK.put(matTeakClub,  ext([scaleRing(rgC, 1.095)], 4.54, 4.74), fidCork);
       LMK.put(lbGlow,       ext([scaleRing(rgC, 1.055)], 4.44, 4.55), fidCork);
       LMK.put(matArtCharc,  ext([scaleRing(rgC, 1.108)], 4.72, 4.96), fidCork);
@@ -990,6 +1001,7 @@ export function initJakselIconicVenues(ctx) {
       for (let gz = -5.1; gz <= 5.11; gz += 1.70) {
         LMK.put(matTeakClub, box(fVest, 0, gz, 4.02, 5.7, 0.54, 0.18), fidCork);
       }
+      yield;
       LMK.put(matAmberSky, box(fVest, 0, 0, 4.54, 5.7, 0.06, 10.7), fidCork);
       LMK.put(lbGlow,      box(fVest, -2.55, 0, 3.92, 0.18, 0.14, 9.8), fidCork);
       LMK.put(lbGlow,      box(fVest,  2.55, 0, 3.92, 0.18, 0.14, 9.8), fidCork);
@@ -1036,6 +1048,7 @@ export function initJakselIconicVenues(ctx) {
       /* 4) ROAD-FREE NW ISLAND EMERALD SUKABUMI LAP POOL, TEAK SUN DECK, 6 DOUBLE DAYBEDS & 6 STRIPED PARASOLS!
             Located strictly inside the verified 22 x 18 m road-free pocket (`x:-3310..-3289, z:4653..4671`, clr=3.1..11.4 m!) */
       const fPool = frame(-3299.5, 4662.5, 0);
+      yield;
       LMK.put(matAndesite,    box(fPool, 0, 0, PLINTH_EMBED_Y, 20.8, 0.44, 17.4), fidCork);
       LMK.put(woodLM,         box(fPool, 0, 0, 0.28, 20.0, 0.28, 16.6), fidCork);
       LMK.put(lbGlow,         box(fPool, 0, 0, 0.20, 20.2, 0.08, 16.8), fidCork); /* warm edge glow beneath teak deck */
@@ -1092,6 +1105,7 @@ export function initJakselIconicVenues(ctx) {
           LMK.put(matCreamCush, box(frame(cxL, czL, aCh + yawL), 0, 0, yL + 0.50, 0.42, 0.08, 0.42), fidCork);
         }
       }
+      yield;
       for (const [sx, sz] of [[-3293.0, 4652.0], [-3292.0, 4650.5], [-3290.6, 4646.2], [-3289.8, 4644.4]]) {
         if (roadClr(sx, sz) >= 0.65) LMK.put(stoneLM, box(frame(sx, sz, 0.25), 0, 0, dryGroundY(sx, sz) + 0.16, 1.15, 0.08, 0.72), fidCork);
       }
@@ -1103,16 +1117,15 @@ export function initJakselIconicVenues(ctx) {
       }
       /* Verified Practice Putting Green + Scalloped Sand Bunker North of Cork & Screw (`-3306, 4620`, `step_191_shot_1`!) */
       if (roadClr(-3306.0, 4620.0) >= 3.5) {
-        LMK.put(matGolfFairB, drapeDisk(-3306.0, 4620.0, 10.5, 8.2, 0.10, 0.155, 20), fidCork);
-        LMK.put(matGolfGreen, drapeDisk(-3306.0, 4620.0,  8.8, 6.8, 0.10, 0.172, 20), fidCork);
-        LMK.put(matGolfSand,  drapeDisk(-3315.5, 4622.5,  3.8, 2.6, 0.35, 0.180, 14), fidCork);
-        const yPg = dryGroundY(-3306.0, 4620.0) + 0.18;
+        putLatticeDisk(golfBuckets.stripe, -3306.0, 4620.0, 10.5, 8.2, 0.10, TERRAIN_LAYERS.L2B_FAIRWAY_STRIPE.y, 20);
+        putLatticeDisk(golfBuckets.green,  -3306.0, 4620.0,  8.8, 6.8, 0.10, TERRAIN_LAYERS.L3_PUTTING_GREEN.y, 20);
+        putLatticeDisk(golfBuckets.bunker, -3315.5, 4622.5,  3.8, 2.6, 0.35, TERRAIN_LAYERS.L4_SAND_BUNKER.y, 14);
+        const yPg = dryGroundY(-3306.0, 4620.0) + TERRAIN_LAYERS.L3_PUTTING_GREEN.y + 0.01;
         for (const [fx, fz] of [[-3309.0, 4618.5], [-3303.0, 4621.5]]) {
           LMK.put(matWhiteClean, cyl(fx, fz, yPg, 2.4, 0.035, 0.03, 6), fidCork);
           LMK.put(matFlagRed,    box(frame(fx + 0.34, fz, 0.15), 0, 0, yPg + 2.02, 0.66, 0.36, 0.04), fidCork);
         }
       }
-
       /* 5) CORK & SCREW EAST VALET & GUEST PARKING COURT (`x:-3280.5..-3265.0, z:4625.0..4654.0`, clr=6.5..8.75 m!) */
       const fValet = frame(-3272.8, 4639.5, 0);
       LMK.put(matHerringPave, box(fValet, 0, 0, 0.125, 16.0, 0.06, 29.0), fidCork);
@@ -1147,6 +1160,7 @@ export function initJakselIconicVenues(ctx) {
         LMK.put(lbGlow,      cyl(-3265.2, bz, 0.96, 0.12, 0.08, 0.08, 6), fidCork);
       }
       /* Curated resort palms & frangipani clusters strictly outside roads & pool deck */
+      yield;
       for (const [tx, tz, sp] of [
         [-3260.0, 4663.5, 3], [-3260.0, 4697.0, 3], [-3286.5, 4651.5, 11],
         [-3312.5, 4651.0, 3], [-3315.5, 4696.0, 11], [-3284.0, 4699.0, 3],
@@ -1155,6 +1169,22 @@ export function initJakselIconicVenues(ctx) {
         [-3260.5, 4678.0], [-3260.5, 4695.5], [-3289.0, 4653.5], [-3309.5, 4653.5], [-3312.0, 4688.0],
       ]) putBush(sx, sz, 1.95, 1.25, 1.85, Math.round(sz), 0.22, Math.round(sz) % 3 === 0);
     }
+
+    /* Flush all groundLattice-draped Senayan Golf true volumetric POM turf, animated ponds, sand bunkers & cart paths unconditionally! */
+    golfBuckets.rough.flush(matVolRough);
+    golfBuckets.under.flush(matVolUnder);
+    golfBuckets.fairway.flush(matVolFairway);
+    golfBuckets.stripe.flush(matVolStripe);
+    golfBuckets.green.flush(matVolPutting);
+    golfBuckets.pondBank.flush(matVolPondBank);
+    golfBuckets.pondWater.flush(waterMat);
+    golfBuckets.bunker.flush(matVolBunker);
+    golfBuckets.cartPath.flush(matVolCartPath);
+    /* Punch all Senayan Golf ponds, sand bunkers & Driving Range out of uGreenTex so 0% 3D grass blades appear in water/sand! */
+    ctx.punchGreenMask?.({
+      circles: [...pondSpots, ...extraBunkers, [-3315.5, 4622.5, 3.8, 2.6, 0.35]],
+      rects: [[-3434, 4544, -3358, 4752]],
+    });
 
     /* 2A-EXT) "The Space (Mall Senayan City)" North Event Plaza (`x:-3326..-3260, z:4706..4756`) is now owned
        and reconstructed accurately from `SAT-SC-03` by `senayan-city-zone.js` (purged fabricated valet parking lot!). */
@@ -1167,6 +1197,7 @@ export function initJakselIconicVenues(ctx) {
            1:1 verified from `step_90_shot_1/2/3` & May 2025 SV `step_129_shot_1`!
        ======================================================================== */
     const rMaj = findRec('w228318358');
+    yield;
     if (rMaj && rMaj.r) {
       const rgM = orient([pts2(rMaj.r[0])])[0];
       const fidMaj = ctx.B_FID?.get('w228318358') ?? -1;
@@ -1224,6 +1255,7 @@ export function initJakselIconicVenues(ctx) {
         LMK.put(matAndesite,   cyl(-3359.5, 4538.5 + pz, PLINTH_EMBED_Y, 0.65, 0.52, 0.44, 10), fidMaj);
       }
       /* Overhead radial steel-truss skylight canopy cantilevering cleanly over arrival drop-off lane */
+      yield;
       LMK.put(matArtCharc, box(fPC, 0.4, 0, 5.05, 7.6, 0.28, 12.6), fidMaj);
       LMK.put(matBusGlass, box(fPC, 0.4, 0, 5.32, 7.2, 0.08, 12.0), fidMaj);
       LMK.put(lbGlow,      box(fPC, 0.2, 0, 4.94, 6.2, 0.12, 10.6), fidMaj);
@@ -1272,6 +1304,7 @@ export function initJakselIconicVenues(ctx) {
       LMK.put(matGolfGreen, cyl(rbx, rbz, 0.40, 0.14, 4.95, 4.95, 24), fidMaj);
       LMK.put(matArtCharc,  cyl(rbx, rbz, 0.50, 0.62, 3.25, 3.15, 24), fidMaj);
       LMK.put(w1Pool,       cyl(rbx, rbz, 1.04, 0.12, 2.88, 2.88, 24), fidMaj);
+      yield;
       LMK.put(matArtCharc,  cyl(rbx, rbz, 1.08, 0.72, 1.75, 1.55, 20), fidMaj);
       LMK.put(w1Pool,       cyl(rbx, rbz, 1.72, 0.10, 1.48, 1.48, 20), fidMaj);
       LMK.put(matArtCharc,  cyl(rbx, rbz, 1.78, 0.78, 0.68, 0.48, 16), fidMaj);
@@ -1328,6 +1361,7 @@ export function initJakselIconicVenues(ctx) {
       const gx = -3261.5, gz = 4555.2;
       LMK.put(matHerringPave, box(frame(gx, gz, 0), 0, 0, 0.115, 11.5, 0.04, 24.0), fidMaj);
       /* Centered Matte-Black Granite Monument Wall + Gold 3D `SENAYAN AVENUE` + `BY OTTOLIMA` (`clr=+4.01 m`) */
+      yield;
       LMK.put(matAndesite,  box(frame(gx, gz, 0), 0, 0, PLINTH_EMBED_Y, 2.8, 0.56, 5.4), fidMaj);
       LMK.put(matArtCharc,  box(frame(gx, gz, 0), 0, 0, 0.40, 1.95, 3.45, 4.65), fidMaj);
       LMK.put(matBrassGold, box(frame(gx + 0.96, gz, 0), 0, 0, 0.55, 0.08, 3.15, 0.10), fidMaj);
@@ -1387,6 +1421,7 @@ export function initJakselIconicVenues(ctx) {
       }
 
       /* 6 Staged Golf Carts cleanly beside Clubhouse South staging apron (clear of w675242234!) + curated palms */
+      yield;
       for (let g = 0; g < 6; g++) {
         putGolfCart(-3366.0 - (g % 3) * 3.1, 4552.5 + Math.floor(g / 3) * 3.4, 0.08, 0.22);
       }
@@ -1407,6 +1442,7 @@ export function initJakselIconicVenues(ctx) {
                Contemporary tropical teak-charcoal-glass dining pavilion + outdoor
                parasol garden terrace + lakeside wooden deck + lush riparian forest!
        ======================================================================== */
+    yield;
     {
       const rActa = findRec('w1516167271');
       if (rActa && rActa.r) {
@@ -1464,6 +1500,7 @@ export function initJakselIconicVenues(ctx) {
         [-3358, 3826, 6], [-3342, 3846, 3], [-3312, 3844, 11], [-3280, 3822, 6],
         [-3276, 3798, 3], [-3274, 3754, 11], [-3276, 3712, 3],
       ];
+      yield;
       for (let i = 0; i < actaTrees.length; i++) {
         const [tx, tz, sp] = actaTrees[i];
         if (waterPolys.some(wp => pointInPoly(tx, tz, wp))) continue;
@@ -1477,6 +1514,7 @@ export function initJakselIconicVenues(ctx) {
            ROADSIDE BUSH WALL (SENAYAN CITY -> CORK&SCREW -> SENAYAN GOLF ->
            JL. PATAL SENAYAN) + PUBLIC STREETSCAPE & BUS STOP SHELTERS!
        ======================================================================== */
+    yield;
     {
 
       /* A) Plaza Senayan east buffer & Senayan City sidewalks (`z >= 4506`) are owned exclusively by `senayan-asia-afrika-corridor.js` (zero duplicate medians/sidewalks!). */
@@ -1496,6 +1534,7 @@ export function initJakselIconicVenues(ctx) {
              CORK&SCREW (z=4658..4742) -> FULL SENAYAN GOLF PERIMETER (z=3888..4658) -> ACTA NORTH (z=3640..3852)!
              Skips ONLY verified vehicle driveway mouths! */
       let bwIdx = 0;
+      yield;
       for (let z = 3642; z <= 4932; z += 4.6) {
         /* Skip exact road crossings & vehicle entrances:
            - Jl. Patal Senayan intersection (3852..3887)
@@ -1515,6 +1554,7 @@ export function initJakselIconicVenues(ctx) {
         const isSenayanCity = z >= 4756;
         const isGolfPerim   = z >= 3888 && z < 4614;
 
+        yield;
         if (isSenayanCity) {
           /* BESIDE SENAYAN CITY: Lush raised granite planter curb + MASSIVE 2-tier dense roadside bush wall
              sitting 100% clear of service lanes w1232203871 (-3255), w1503119101 (-3270.5) & w1043601093 (-3265.5)
@@ -1612,6 +1652,7 @@ export function initJakselIconicVenues(ctx) {
           putBush(wxAct - 2.1, z,       2.8 + hVar * 0.7, 1.85 + hVar * 0.60, 3.4 + hVar * 0.8, bwIdx,     0.22, bwIdx % 8 === 0);
           putBush(wxAct - 4.5, z + 2.0, 3.4 + hVar * 0.9, 2.45 + hVar * 0.75, 3.8 + hVar * 0.9, bwIdx + 4, 0.22);
         }
+        yield;
         bwIdx++;
       }
 
@@ -1670,6 +1711,7 @@ export function initJakselIconicVenues(ctx) {
         [-3546.0, 3887.8], [-3397.5, 3879.5], [-3375.5, 3879.2], [-3274.0, 3874.2],
       ], { wallH: 3.55, withNet: false, bambooSide: 1, bushSide: 1, skipPred: (x) => x > -3400 && x < -3372 });
       /* North side of Jl. Patal Senayan bordering ACTA park (east of Kali Grogol) */
+      yield;
       buildGolfPerimWall([
         [-3372.0, 3865.2], [-3272.0, 3856.0],
       ], { wallH: 2.35, withNet: false, bambooSide: -1, bushSide: -1 });
@@ -1727,6 +1769,7 @@ export function initJakselIconicVenues(ctx) {
       putBusShelter(-3219.8, 4688.0, -Math.PI * 0.5, 'busPlazaS',  'PLAZA SENAYAN · SENTRAL SENAYAN');
       putBusShelter(-3260.2, 4385.0,  Math.PI * 0.5, 'busSenGolf', 'SENAYAN GOLF · FAIRMONT');
       /* Illuminated Jakarta City Wayfinding Totems + Dual Sorting Bins at Key Pedestrian Crossings */
+      yield;
       for (const [tx, tz, yaw] of [
         [-3256.8, 4663.0, Math.PI * 0.5],
         [-3256.5, 4526.0, Math.PI * 0.5], [-3264.5, 4240.0, Math.PI * 0.5],
@@ -1823,6 +1866,7 @@ export function initJakselIconicVenues(ctx) {
         }
       }
       /* 2) Jalur kanopi Jl. Asia Afrika Utara (z=3895..4615, mengikuti kurva ruas jalan OSM asli — protMode=2 + lampu bulevar!) */
+      yield;
       for (let z = 3900; z <= 4612; z += 15) {
         const westX = asiaAfrikaWestX(z);
         const eastX = asiaAfrikaEastX(z);
@@ -1906,6 +1950,7 @@ export function initJakselIconicVenues(ctx) {
         [-3214.3, 5337.8], [-3216.3, 5379.5], [-3216.5, 5463.0],
       ];
       /* Sterilisasi trotoar protokol Bundaran Senayan, Panin Bank Center, ATR/BPN & KemenPANRB dari motor/gerobak parkir acak! */
+      yield;
       (ctx.CUSTOM_STERILE_RECTS ||= []).push([-3190, -2940, 4885, 5140]);
 
       /* Penghijauan kurasi rapi mengelilingi trotoar luar Bundaran Senayan, Panin Bank, ATR/BPN, KemenPANRB & Jl. Sisingamangaraja! */
@@ -1973,6 +2018,7 @@ export function initJakselIconicVenues(ctx) {
         return false;
       };
     }
+    yield;
     venuesBuilt++;
   }
 
@@ -2040,6 +2086,7 @@ export function initJakselIconicVenues(ctx) {
         (Note: ARTOTEL `w119772921`, PPK GBK `w119772934`, GBK Arena `w155110240` are now
          cleanly `own: true` in `senayan-precinct-detail.js` & `dpr-senayan-palmerah-blocks.js`!)
      ========================================================================== */
+  yield;
   {
     const extraTreesJ = (ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || []);
     /* Quartet Menara Apartemen Plaza Senayan (Towers A-D — Kajima white/cream cruciform precast, recessed loggias, white stepped parapets!) */
@@ -2099,6 +2146,7 @@ export function initJakselIconicVenues(ctx) {
         LMK.put(w1Bronze,      cyl(ux, uz, 0.44, 2.3, 0.05, 0.04, 6), -1);
         LMK.put(matWhiteClean, cyl(ux, uz, 2.50, 0.40, 1.55, 0.14, 8), -1);
       }
+      yield;
       for (const [pu, pv] of [[-17.5, -10.5], [-17.5, 10.5], [17.5, -10.5], [17.5, 10.5], [0, 11.2]]) {
         const [px, pz] = fApPool.P(pu, pv);
         extraTreesJ.push([px, pz, 3, 0.92, 0.45, 2, 0.14]);
@@ -2163,6 +2211,7 @@ export function initJakselIconicVenues(ctx) {
 
     /* Paviliun Klub Apartemen Plaza Senayan / Bali Terrace (`w1066747087`, `SAT-SEN-01`: warm terracotta-brown pyramidal hip pavilion!) */
     const rClubAp = findRec('w1066747087');
+    yield;
     if (rClubAp && rClubAp.r) {
       const rgA = orient([pts2(rClubAp.r[0])])[0];
       const H = 9.5;
@@ -2180,6 +2229,7 @@ export function initJakselIconicVenues(ctx) {
     }
 
     /* GEDUNG PARKIR BERTINGKAT SENAYAN (`w228318463` Dual Sports Courts, `w1066747084` Fairmont East Parking + Musholla Skylight, `w436509168`) */
+    yield;
     for (const [pid, defH] of [['w228318463', 16.0], ['w1066747084', 16.0], ['w436509168', 11.5]]) {
       const rP = findRec(pid); if (!rP || !rP.r) continue;
       const rgP = orient([pts2(rP.r[0])])[0], obP = obbOf(rgP), fP = frame(obP.cx, obP.cz, obP.a);
@@ -2192,6 +2242,7 @@ export function initJakselIconicVenues(ctx) {
         const nP = Math.max(3, Math.floor(e.l / 7.5));
         for (let k = 0; k <= nP; k++) LMK.put(matDjpStone, box(e.fr, (k / nP) * e.l, -0.20, -0.15, 0.58, H + 0.4, 0.62), -1);
       }
+      yield;
       if (pid === 'w228318463') {
         /* 2 LAPANGAN OLAHRAGA (BASKET + TENIS MERAH-HIJAU ATAP, `SAT-SEN-03` step_272_shot_2!) */
         LMK.put(matParterreSt, ext([safeInset(rgP, 0.60)], H - 0.5, H + 0.14), -1);
@@ -2266,6 +2317,7 @@ export function initJakselIconicVenues(ctx) {
     }
 
     /* GEDUNG PERKANTORAN KORIDOR JL. PINTU SATU SENAYAN (`w119772913` PPK GBK White/Blue Office Wing + 3D RED `GBK` crown, `w228318511`!) */
+    yield;
     for (const [oid, defH, isGbkOffice] of [['w119772913', 42.0, true], ['w228318511', 38.5, false]]) {
       const rO = findRec(oid); if (!rO || !rO.r) continue;
       const rgO = orient([pts2(rO.r[0])])[0], obO = obbOf(rgO), fO = frame(obO.cx, obO.cz, obO.a);
@@ -2304,6 +2356,7 @@ export function initJakselIconicVenues(ctx) {
      6) GBK SPECIALIZED SPORTS FIELDS (BASEBALL/SOFTBALL DIAMONDS, OLYMPIC BLUE HOCKEY,
         FIFA PRACTICE PITCHES) + TOKO KOPI TUKU GBK SENAYAN!
      ========================================================================== */
+  yield;
   {
     /* A) 2 Lapangan Hoki Sintetis Biru Olimpiade (Lapangan Hoki A w403720905 & Hoki B w554816257) — sangat ikonik di Image 3! */
     for (const hid of ['w403720905', 'w554816257']) {
@@ -2363,6 +2416,7 @@ export function initJakselIconicVenues(ctx) {
         const fBs = frame(hx, hz, bAng);
         const [ix, iz] = fBs.P(28.0, 0);
         const gInfFan = new THREE.CylinderGeometry(34.0, 34.0, 0.08, 28, 1, false, -Math.PI * 0.30, Math.PI * 0.60);
+        yield;
         gInfFan.rotateY(-bAng + Math.PI * 0.5);
         gInfFan.translate(hx, 0.26, hz);
         LMK.put(matClayField, gInfFan, -1);
@@ -2404,6 +2458,7 @@ export function initJakselIconicVenues(ctx) {
      7) DPR/MPR SW TRIPLE-X GEOMETRIC PARTERRE GARDEN (X | X | X),
         TVRI BROADCAST PRODUCTION COMPLEX (w228377017), & LAPANGAN TEMBAK SENAYAN (w155110246)
      ========================================================================== */
+  yield;
   {
     /* A) DPR SW grounds, traced from Esri z19 and Google satellite (2026-12-08) on the OSM areas in DPR_SW_GROUNDS.
           Lapangan DPR is a plain mown lawn (no markings, goals or masts visible in either imagery) ringed by a brick
@@ -2440,6 +2495,7 @@ export function initJakselIconicVenues(ctx) {
             - TWO 3D WHITE SOCCER GOALS (`gawang`) placed strictly INSIDE the green pitch on the NW/SE goal lines (never outside!) */
       const fR = ringOf(DPR_SW_GROUNDS.field);
       let fieldF = null;
+      yield;
       if (fR) {
         fieldF = rectFrameOf(fR);
         const fFld = frame(fieldF.cx, fieldF.cz, fieldF.a);
@@ -2498,6 +2554,7 @@ export function initJakselIconicVenues(ctx) {
           }
         }
         /* Two covered player dugout shelters cleanly on north grass run-off strip inside track */
+        yield;
         for (const su of [-12.5, 12.5]) {
           LMK.put(matArtCharc, box(fFld, su, -(pW * 0.5 + 2.4), 0.22, 6.2, 0.14, 1.8), -1);
           LMK.put(matWhiteClean, box(fFld, su, -(pW * 0.5 + 2.5), 2.15, 6.4, 0.14, 2.0), -1);
@@ -2561,6 +2618,7 @@ export function initJakselIconicVenues(ctx) {
           putSquarePlanterShrub(lx, lz, 0.20, 1.45, 0.52, 1.35, P.a);
         }
       }
+      yield;
       if (beds.length === 2) {
         const [A, B] = beds, mx = (A.cx + B.cx) / 2, mz = (A.cz + B.cz) / 2;
         const gap = Math.hypot(B.cx - A.cx, B.cz - A.cz) - (A.L + B.L) / 2;
@@ -2628,6 +2686,7 @@ export function initJakselIconicVenues(ctx) {
           putSeatBench(frame(plaza[0] + Math.cos(a) * 4.6, plaza[1] + Math.sin(a) * 4.6, a + Math.PI / 2), 0, 0, 0.2, 2.2, 1);
         }
       }
+      yield;
       LMK.put(matWhiteClean, cyl(rbx, rbz, 0.08, 0.24, island, island, 40), -1);
       LMK.put(matParterreSt, cyl(rbx, rbz, 0.32, 0.04, island - 0.35, island - 0.35, 40), -1);
       LMK.put(matGolfFair,   cyl(rbx, rbz, 0.36, 0.04, island - 2.4, island - 2.4, 40), -1);
@@ -2700,6 +2759,7 @@ export function initJakselIconicVenues(ctx) {
       }
       /* Perimeter dark steel chain-link fence frame & posts tracing exact OSM ring */
       const fIn = safeInset(rgT, 0.55);
+      yield;
       for (let i = 0; i < fIn.length; i++) {
         const [ax, az] = fIn[i], [bx, bz] = fIn[(i + 1) % fIn.length];
         const segL = Math.hypot(bx - ax, bz - az);

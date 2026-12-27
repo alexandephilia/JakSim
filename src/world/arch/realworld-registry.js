@@ -156,6 +156,8 @@ export const EXTRA_BRAND_DEFS = Object.freeze([
   { id: 121, re: /komdigi|komunikasi\s*dan\s*digital|kominfo|komunikasi\s*dan\s*informatika/i, kit: 'civic_crest', c1: [0.0, 0.43, 0.69], c2: [0.0, 0.68, 0.90], c3: [0.96, 0.96, 0.95] },
   /* 122: Circle K. Asset is the 2015 global logo (Wikimedia Commons, public domain). INFERRED for Indonesia: the 2017 rollout covered all licensed stores in Asia (insideretail.asia, 2017-06-23); no Indonesian store photo checked. */
   { id: 122, re: /circle\s*k\b/i, kit: 'modern_mini', mini: 'konbini', c1: [0.93, 0.15, 0.13], c2: [0.96, 0.96, 0.95], c3: [0.96, 0.58, 0.12] },
+  // A.S. Watson Group, https://commons.wikimedia.org/wiki/File:Watsons_logotype.svg
+  { id: 123, re: /\bwatsons\b/i, kit: 'apotek_k24', c1: [0, 0.62, 0.62], c2: [1, 1, 1], c3: [0.88, 0.15, 0.08] },
 ]);
 
 /**
@@ -165,6 +167,7 @@ export const EXTRA_BRAND_DEFS = Object.freeze([
  * REAL official logos into the 1-draw-call atlas instead of synthetic Canvas2D approximations!
  */
 export const BRAND_ATLAS_LOGO_MAP = Object.freeze({
+  123: { logoId: 'watsons', displayName: 'Watsons', category: 'pharmacy', bg: '#ffffff', padX: 0.04, padY: 0.08 },
   // Core Minimarkets, Cafes & QSR (0..39)
   0:  { logoId: 'indomaret',       displayName: 'Indomaret',            category: 'minimarket', signRenderMode: 'official_lightbox', bg: '#ffffff', stripes: ['#d92323', '#0f56b8', '#f5c71a'], padX: 0.10, padY: 0.18 },
   1:  { logoId: 'indomaret',       displayName: 'Indomaret Point',      category: 'minimarket', signRenderMode: 'official_lightbox', bg: '#ffffff', stripes: ['#d92323', '#0f56b8', '#f5c71a'], padX: 0.12, padY: 0.22, badge: 'POINT · 24 JAM', badgeBg: '#0f56b8', badgeFg: '#ffffff' },

@@ -1,5 +1,5 @@
 import { enqueueSweeps, radiusAt } from './sweep.js';
-import { contact, solve } from './fracture-support.js';
+import { contact, solve, heatSupports, structureMass } from './fracture-support.js';
 import { createLastWave, isMeteorRoll, lastWaveGain, lastWaveTime } from './meteor-dust.js';
 import { createFractures } from './fracture-view.js';
 import { createCollapses } from './collapse-view.js';
@@ -8,34 +8,13 @@ import { isBespokeEntity } from './archetype.js';
 import { hash } from './random.js';
 import { reconcileStructure } from './world-damage.js';
 import { ALIEN_TUNING } from './alien-tuning.js';
+import {pieceProperties} from './physical-piece.js';
 
 const colors = { glass: 0x8db2bd, timber: 0x785542, masonry: 0xa76b55, steel: 0x515458, concrete: 0xb1a99d };
 const TICK_WORK = 48;
 const METEOR_SHEETS = { kecil: 1, besar: 2, raksasa: 3 };
 
-// Gameplay silhouette beats for standard buildings that have ALREADY lost
-// floors. Never create damage ahead of the wave, through a shelter or on a
-// ground detail. Preserve the special collapse rules for landmarks.
-function stageMeteor(result, hit, wave) {
-  if (!wave.roll || result.state < 2 || result.state >= 4 || result.arch?.ground ||
-      result.arch?.snap || result.arch?.soft || result.arch?.persist || result.arch?.mode) return;
-  const size = wave.event.size;
-  const band = size === 'raksasa' ? .56 : size === 'besar' ? .38 : 0;
-  if (!band || hit.distance >= wave.event.reach * band || result.shield < .65) return;
-  const { entity, pitch, seed } = result;
-  const floors = Math.floor((entity.y1 - entity.y0) / pitch);
-  if (floors < 3 || result.cutY >= entity.y1) return;
-  // Stagger the skyline. Use the existing two-stage release and shared cut
-  // plane so collision, shadows and parent-linked details follow the fall.
-  const keep = (size === 'raksasa' ? .16 : .48) + (seed & 255) / 1536;
-  const cut = entity.y0 + Math.max(1, Math.floor(floors * keep)) * pitch;
-  if (cut < result.cutY) {
-    result.cutY = cut;
-    result.state = 3;
-  }
-}
-
-function eject(sim, record, hit, top, wave) {
+function eject(sim, record, hit, top, wave, bodies) {
   const { entity, cutY, state, seed, dx, dz, pressure, pitch } = record;
   const random = rng(seed ^ state);
   // Curtain walls let their panes go over the whole exposed height first.
@@ -43,6 +22,18 @@ function eject(sim, record, hit, top, wave) {
   const count = Math.min(wave.pieces, (state === 1 ? 1 : 2 + state + Math.min(6, Math.floor((top - cutY) / pitch))) + glassFirst);
   const { x, z, tx, tz, along, length } = hit;
   const angle = -Math.atan2(tz, tx);
+  function detach(piece){
+    const parent=bodies?.find(b=>b.id===record.id && b.cut<=piece.y && piece.y<=b.top+(piece.sheet?.1:0));
+    if(!parent)return sim.debris.spawn(piece);
+    // Reserve up to a tenth of this band for cladding and roof sheets.
+    const remaining=.1*parent.initialMassKg-(parent.facingReleased||0);
+    piece.massKg=Math.min(remaining,pieceProperties(piece).massKg);
+    if(piece.massKg>0 && sim.debris.spawn(piece)){
+      parent.facingReleased=(parent.facingReleased||0)+piece.massKg;
+      parent.inertia*=1-piece.massKg/parent.massKg;
+      parent.massKg-=piece.massKg;
+    }
+  }
   // Reuse the existing debris budget, once at the original roofline. Keep at
   // least one piece of facing material for glazing / wall break-up.
   const sheets = wave.roll && state >= 2 && top === entity.y1 && cutY < top &&
@@ -56,17 +47,23 @@ function eject(sim, record, hit, top, wave) {
     const depth = pane || state >= 3 ? top - entity.y0 : Math.min(top - entity.y0, Math.max(pitch, top - cutY));
     const y = top - depth * ((i + random()) / count);
     const s = Math.max(-along, Math.min(length - along, (random() - 0.5) * Math.min(22, length)));
-    const impulse = pressure * (4 + random() * 13), side = (random() - 0.5) * 9;
+    // A heated connection lets go under gravity. Seismic fragments inherit
+    // lateral motion at release height, including reversal during a cycle.
+    const hot = wave.event?.thermalFailure, quake = wave.event?.quake;
+    const height = (y - entity.y0) / Math.max(1, entity.y1 - entity.y0);
+    const shear = quake ? Math.cos(sim.time * 5.6 + height * 1.4) * (0.35 + height) : 0;
+    const impulse = hot ? 0 : quake ? shear * pressure * 3 : pressure * (4 + random() * 13);
+    const side = (random() - 0.5) * (hot ? .42 : quake ? 1.6 : 9);
     const isImplode = !!wave.event?.implode;
     const swirl = isImplode ? (wave.event.spinSign ?? 1) * impulse * (ALIEN_TUNING.activeSwirl || 0) : 0;
     const ivx = dx * impulse - dz * swirl + tx * side;
     const ivz = dz * impulse + dx * swirl + tz * side;
-    const ivy = isImplode ? 3.5 + random() * (6 + 11 * pressure) : 1 + random() * (2 + 7 * pressure);
+    const ivy = hot ? -random() * .65 : quake ? shear * .4 : isImplode ? 3.5 + random() * (6 + 11 * pressure) : 1 + random() * (2 + 7 * pressure);
     if (i < sheets) {
       const width = Math.min(length * .7, 2.2 + span * (1 + sheets * .48));
       const offset = Math.max(-along + width/2, Math.min(length-along-width/2, s));
       const clay = record.material === 'timber' || record.material === 'masonry';
-      sim.debris.spawn({
+      detach({
         x: x + tx * offset, y: top + .08, z: z + tz * offset,
         vx: ivx, vy: 4 + random() * 5, vz: ivz,
         sx: width, sy: .075, sz: width * (.35 + .24 * random()), angle,
@@ -75,11 +72,11 @@ function eject(sim, record, hit, top, wave) {
       });
       continue;
     }
-    sim.debris.spawn({
+    detach({
       x: x + tx * s, y, z: z + tz * s, vx: ivx, vy: ivy,
       vz: ivz, sx: span, sy: pane ? span * 1.34 : 0.14 + random() * 0.25,
       sz: pane ? 0.06 : material === 'steel' ? 0.14 : span * 0.56,
-      material, color: colors[material], entityId: entity.id, chainDepth: wave.event.chainDepth ?? 0, angle, seed: (random() * 4294967296) >>> 0,
+      material, color: colors[material], entityId: entity.id, capturedBy:record.capturedBy, chainDepth: wave.event.chainDepth ?? 0, angle, seed: (random() * 4294967296) >>> 0,
     });
   }
   wave.pieces -= count;
@@ -139,6 +136,9 @@ export function createStructures(ctx, sim) {
     const base = { id: entity.id, fid: entity.fid, entity, seed: hash(`${entity.id}:${plan.seed}`), arch, pressure, exposure: 1, shield: 1,
       demand: plan.demand, graph: { masks: [], failedAt, undermined: 0, baseLoad: 0 }, ...plan.profile, dx: plan.dx, dz: plan.dz,
       distance: hit.distance, quake: plan.tag };
+    base.pitch=arch.pitch||base.pitch||3.4;
+    base.floors=Math.max(1,Math.round((entity.y1-entity.y0)/base.pitch));
+    base.massKg=structureMass(entity,base.material,base.floors);
     const pieces = [0, 0, 3, 5, 7][plan.state];
     if (plan.state >= 3) qpush({ due: plan.crack, record: { ...base, state: 2, cutY: entity.y1, lean: null }, hit, wave: { event, pieces: 3 } });
     if (plan.lean) leansQueued++;
@@ -180,7 +180,7 @@ export function createStructures(ctx, sim) {
       if (entity.id === event.sourceId || (event.targetId != null && entity.id !== event.targetId)) continue;
       const hit = contact(entity, event);
       if (!hit) continue;
-      if (hit.distance <= event.crater * 1.37 + 1 || sim.ledger.entities.get(entity.id)?.state !== 4) hits.push(hit);
+      if (event.captureR > 0 || hit.distance <= event.crater * 1.37 + 1 || sim.ledger.entities.get(entity.id)?.state !== 4) hits.push(hit);
     }
     if (hits.length && !event.chainDepth) {
       const sameRift = !!(event.implode && event.riftId != null && scannedRifts.has(event.riftId));
@@ -241,46 +241,82 @@ export function createStructures(ctx, sim) {
     }
   }
 
-  function commit(record, hit, wave, top, isChild = false) {
+  function commit(record, hit, wave, top) {
+    const prior = sim.ledger.entities.get(record.id);
+    if (prior?.capturedBy != null) return;
+    const captured = record.capturedBy != null;
+    if (captured) {
+      pending.delete(record.id);
+      record.sink = null;
+      record.heatDose = 0;
+      view.erase(record.id);
+      falls.capture(record, wave.event);
+    }
+    if (!captured && prior?.heatDose && !record.heatDose) record.heatDose = prior.heatDose;
     // Normalize before choosing either static cuts or moving floor ranges.
     reconcileStructure(record);
     record.time = sim.time;
+    record.contactX = hit.x; record.contactZ = hit.z;
     // Running out of decorative rubble cannot restore a failed support.
     // Intact roofs already have geometry. Never draw a second roof or
     // section cap during the pre-collapse crack phase.
-    const ensemble = !!record.arch?.ensemble;
+    // Authored levels identify an actual assembly inside an ensemble.
+    // Unrelated street furniture continues to fail patch by patch.
+    const ensemble = !!record.arch?.ensemble && !record.entity.rec?.sliceY?.some?.(
+      y=>Number.isFinite(y) && y>record.entity.y0+1.2 && y<top-1.2);
     const isRift = !!(wave.event?.implode && !wave.event.emergenceOnly);
+    if (!isRift && prior?.sink) {
+      const {from, t0, dur} = prior.sink;
+      const u = Math.min(1, Math.max(0, (sim.time - t0) / dur));
+      top = Math.max(top, from - (from - prior.cutY) * u * u);
+    }
     const opened = !ensemble && (record.cutY < record.entity.y1-.01 || record.state === 4);
-    if (opened && !isRift && !view.replace(record)) skipped++;
+    if(!record.frame && !isRift && opened && (wave.event.quake || wave.event.thermalFailure) && wave.pieces>0){
+      // These local events budget cosmetic chips separately from the load-bearing frame.
+      sim.debris?.releaseFrame?.(record,hit,wave.event,top,42);
+    }
+    if(record.frame){
+      // The physical pieces carry this mass. Never add an overlapping
+      // synthetic heap, a second falling shell or another set of shards.
+      view.erase(record.id);
+      pending.delete(record.id);
+      sim.damage(record,wave.event);
+      releaseChildren(record,wave);
+      transitions++;
+      return;
+    }
+    if (opened && !isRift && !view.replace(record,true)) skipped++;
     // Release first: a collapse the body pool cannot take still comes down,
     // as a sinking cut (damage-view.js), never as an instant disappearance.
     // An ensemble breaks patch by patch in the atlas; no body, no prism.
-    const body = ensemble ? null : falls.release(record, top, wave.event);
+    const body = ensemble || wave.event?.forceClear ? null : falls.release(record, top, wave.event, wave);
     const lost = top - record.cutY;
-    // Never delete a far outer building invisibly during a live rift when the FFD pool is full,
-    // EXCEPT inside the core/crater zone (or pinch-off forceClear) where skipping would leave it floating.
-    const coreR = Math.max((wave.event?.crater || 0) * 1.4, (wave.event?.domeRx || 0) * 1.8);
-    const inCore = record.distance <= coreR || !!wave.event?.forceClear;
-    if (isRift && wave.event.riftId != null && !isChild && !body && !ensemble &&
-        !inCore && !record.excavated && record.entity?.rings?.length && lost > 1.2) {
-      return;
-    }
-    if (!body && !ensemble && record.state >= 3 && lost > 1.2 && !record.excavated) {
-      const dur = isRift ? Math.min(0.42, Math.sqrt(2 * lost / 18) + 0.14) : (Math.sqrt(2 * lost / (9.81 * .55)) + .4);
+    if (!body && !ensemble && !captured && !wave.event?.forceClear && record.state >= 2 && lost > .5) {
+      if (isRift && opened && !view.replace(record)) skipped++;
+      const dur = Math.sqrt(2 * lost / (9.81 * .55)) + .4;
       record.sink = { from: top, t0: sim.time, dur };
       sinked++;
     }
     sim.damage(record, wave.event);
+    if(body && !body.lean && !isRift && opened && sim.multiphysics?.ENTITY_STAGE){
+      sim.multiphysics.transition(record.id,sim.multiphysics.ENTITY_STAGE.DETACHED);
+    }
     if (opened && (!isRift || (record.state === 3 && record.arch?.root > 0))) falls.section(record);
-    if (record.state >= 2 && record.cutY < top) releaseChildren(record, wave);
-    eject(sim, record, hit, top, wave);
+    if (!isRift && record.state >= 2 && record.cutY < top) releaseChildren(record, wave);
+    eject(sim, record, hit, top, wave,body?falls.bodies:null);
     transitions++;
   }
 
   function arrive(hit, wave) {
     const old = sim.ledger.entities.get(hit.entity.id);
+    if (old?.capturedBy != null) return 1;
     if (old?.state === 4) {
-      if (wave.gain) return 1;
+      if (wave.event.implode) {
+        const resolved = solve(sim,wave.event,hit,old);
+        if (resolved?.capturedBy != null) commit(resolved,hit,wave,old.cutY);
+        return 1;
+      }
+      if (wave.gain || old.frame) return 1;
       // Follow later excavations without a second failure or another debris burst.
       if (hit.distance > wave.event.crater * 1.37 + 1) return 1;
       if (!view.replace(old)) skipped++;
@@ -295,9 +331,8 @@ export function createStructures(ctx, sim) {
       result.state = wave.maxState;
       result.cutY = hit.entity.y1;
     }
-    stageMeteor(result, hit, wave);
     const top = old?.cutY ?? hit.entity.y1;
-    if (queued && result.state <= queued.result.state && result.cutY >= queued.result.cutY) {
+    if (result.capturedBy == null && queued && result.state <= queued.result.state && result.cutY >= queued.result.cutY) {
       queued.result.graph = result.graph;
       queued.result.demand = result.demand;
       return 1;
@@ -314,8 +349,17 @@ export function createStructures(ctx, sim) {
     // a height-dependent lag; the ledger identity invalidates superseded falls.
     const isRift = !!(wave.event?.implode && !wave.event.emergenceOnly);
     const loss = top - Math.max(result.cutY, hit.entity.y0);
+    if(!isRift && !queued && result.state===4 && sim.debris?.releaseFrame?.(result,hit,wave.event,top,wave.pieces)){
+      wave.pieces-=result.frame.parts;
+      commit(result,hit,wave,top);
+      return 6;
+    }
     if (!isRift && result.state >= 3 && loss > result.pitch * 1.2 && !result.arch?.snap) {
-      const fraction = (result.graph.failedAt === 0 ? .33 : .58) + rng(result.seed ^ 0x31a7)() * .19;
+      // Split the unsupported span at a storey. A broad connected core
+      // carries a larger lower section than a slender unbraced wall.
+      const span = result.footprint ?? hit.length;
+      const bracing = Math.min(1, (span || result.pitch) / loss);
+      const fraction = (result.graph.failedAt === 0 ? .33 : .5) + .18 * bracing;
       const drop = Math.min(Math.floor(loss / result.pitch), Math.max(1, Math.round(loss * (1 - fraction) / result.pitch)));
       const first = { ...result, state: Math.max(old?.state || 0, 2), cutY: top - drop * result.pitch };
       if (result.graph.failedAt === 0) {
@@ -352,18 +396,20 @@ export function createStructures(ctx, sim) {
       x: info.x, y: info.y ?? 0, z: info.z, vx: 0, vy: 0, vz: 0, fid: -1,
       alien: true, implode: true, forceClear: true, mode: 'gravity_inward',
       crater: info.crater || 0, domeRx: info.Rx || 44, reach: info.clearR,
-      outer: info.clearR, speed: 9999, strength: 1.8 * (info.strength || 1),
+      captureR: info.clearR, outer: info.clearR, speed: 9999, strength: 1.8 * (info.strength || 1),
     };
     const wave = { event: evt, pieces: 0 };
     for (const entity of sim.query(info.x, info.z, info.clearR)) {
       const old = sim.ledger.entities.get(entity.id);
-      if (old?.state === 4) continue;
+      if (old?.capturedBy != null) continue;
       const hit = contact(entity, evt);
       if (!hit || hit.distance > info.clearR) continue;
       const result = solve(sim, evt, hit, old, 1);
-      if (!result || result.arch?.ground) continue;
+      // Closing the rift completes capture, never start a fresh collapse
+      // for a remote owner that merely touches the cleanup disc.
+      if (result?.capturedBy == null) continue;
       const top = old?.cutY ?? entity.y1;
-      if (old && result.cutY >= top - 0.05 && result.state <= old.state) continue;
+
       result.cutY = Math.min(result.cutY, top);
       if (result.state === 4) result.cutY = Math.min(result.cutY, ctx.getGroundY?.(hit.x, hit.z) ?? 0);
       result.state = Math.max(old?.state || 0, result.state);
@@ -371,8 +417,38 @@ export function createStructures(ctx, sim) {
     }
   }
 
+  // Only active, entity-bound fires participate. Geometry is touched
+  // at a path failure, never during ordinary heat integration.
+  function stepFires(dt) {
+    const fires = sim.ledger.fires;
+    if (!fires?.length) return;
+    for (let i = fires.length - 1; i >= 0; i--) {
+      const f = fires[i];
+      if (f.entityId == null || pending.has(f.entityId)) continue;
+      const old = sim.ledger.entities.get(f.entityId);
+      if (!old) continue;
+      const next = heatSupports(old, f, dt);
+      if (!next) continue;
+      const event = { thermalFailure: true, x: f.x, y: f.y, z: f.z, time: sim.time,
+        seed: old.seed, fid: -1, crater: 0, reach: Infinity, secondary: true, vx: 0, vy: 0, vz: 0 };
+      const hit = contact(old.entity, event);
+      if (!hit) continue;
+      next.dx = hit.dx; next.dz = hit.dz;
+      if (next.cutY === old.cutY && next.state === old.state) {
+        // Preserve ledger identity while upper floors are still moving.
+        old.graph = next.graph;
+        old.thermalBand = next.thermalBand; old.thermalPath = next.thermalPath;
+        eject(sim, next, hit, old.cutY, { event, pieces: 1 });
+      } else {
+        commit(next, hit, { event, pieces: 4 }, old.cutY);
+      }
+    }
+  }
+
   function step(dt) {
     falls.step(dt);
+    view.step(dt);
+    stepFires(dt);
     if (seismicQ.length) stepSeismic();
     let work = TICK_WORK;
     for (let i = 0; i < failures.length && work > 0;) {
@@ -386,7 +462,7 @@ export function createStructures(ctx, sim) {
       failures.splice(i, 1);
       if (f.parent) {
         const old = sim.ledger.entities.get(f.result.id);
-        if (old?.state !== 4) commit(f.result, f.hit, f.wave, old?.cutY ?? f.result.entity.y1, true);
+        if (old?.state !== 4) commit(f.result, f.hit, f.wave, old?.cutY ?? f.result.entity.y1);
         work -= 6;
         continue;
       }
@@ -430,6 +506,7 @@ export function createStructures(ctx, sim) {
 
   return {
     impact, airburst, onRiftPinchOff, step, reset, dispose: reset, render: falls.render, bodies: falls.bodies,
+    rubbleHeight:view.heightAt,rubbleRevision:view.revision,
     seismic, prepareSeismic: falls.rescan, canLean: () => falls.canLean(leansQueued),
     stats: () => ({ waves: waves.length, pendingFailures: failures.length, seismicQueued: seismicQ.length, seismicLate: +seismicLate.toFixed(2), transitions, skipped, sinked, ...view.stats(), ...falls.stats() }),
   };

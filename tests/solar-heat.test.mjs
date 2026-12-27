@@ -58,7 +58,10 @@ test('Solar heat: both sun orbs, GRADE and frame loop are wired to the single so
     assert.match(src, /\$\{SOLAR_CORE_HEAT_GLSL\}/);
   }
   assert.match(grade, /vec2 sunW = sunHeatOffset\(vUv, uSunHeat, uAsp, uTime\);/);
-  assert.match(grade, /texture2D\(tFuseCloud, _fUv\)/);
+  assert.match(grade, /vec2 _fUv = clamp\(vUv \+ sunW \+ airOffset,/);
+  for (const source of ['tFuseCloud', 'tFuseCloudPrev']) {
+    assert.ok(grade.includes(`sampleCloudSmooth(${source}, _fUv, uFuseCloudTexel)`));
+  }
   assert.match(grade, /sunHeatGlow\(vUv, uSunHeat, uAsp, uSunHeatG \* rW, uWarm\)/);
   /* Reduced motion keeps the static glow but kills the animated shimmer */
   assert.match(fl, /REDUCED \? 0 : U\.uSunHeatWarp\.value \* vis/);

@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { emitFlatCapTriangles } from './flat-cap-triangles.js';
 import { safeInset } from '../arch/tectonic-kernel.js';
 import { BLD_ALBEDO_GLSL } from './building-albedo.js';
+import { MINIATURE_BUILDING_GLSL } from '../arch/miniature-material-pilot.js';
+import { FACADE_GRAMMAR_GLSL } from '../arch/facade-grammar-pilot.js';
 
 // Overview LOD2 skyline (zoom < 0.60 enter, > 0.66 exit): reduced geometry carrying the near
 // shell's material identity, shaded by the near shell's own albedo functions (BLD_ALBEDO_GLSL).
@@ -66,6 +68,8 @@ export class SkyGB {
   addWalls(ring, y0, y1, wR, wG, wB, m0, m1, m2, m3) {
     const len = ring.length;
     if (len < 3 || y1 <= y0 + 0.05) return;
+    // Spare bit records a positively grounded wall, not inferred contact on raised tiers.
+    if (Math.abs(y0) < 0.001) m0 |= 64;
     if (this._cnt + len * 6 > this._cap) this._grow(this._cnt + len * 6);
     for (let k = 0; k < len; k++) {
       const a = ring[k], b = ring[(k + 1) % len];
@@ -217,18 +221,26 @@ export function createOverviewSkylineMaterial({ patch, rep }) {
   skyMatRaw.userData.hasArchPBR = true;
   return patch(skyMatRaw, 'bldLod2', sh => {
     sh.vertexShader = rep(sh.vertexShader, '#include <common>', `#include <common>
+      uniform sampler2D uBldgOccTex; uniform float uBldgOccOn;
+      flat varying vec4 vBldgOcc;
       attribute vec4 aSkyMeta; attribute vec3 aSkyHex; attribute float aSkySeed; attribute float aSkySty;
       varying vec4 vSkyMeta;
       varying vec3 vSkyWN;
       flat varying vec2 vSkyId; flat varying float vSkyPacked;`);
     sh.vertexShader = rep(sh.vertexShader, '#include <beginnormal_vertex>', `#include <beginnormal_vertex>
       vSkyMeta = aSkyMeta;
+      // SkyGB stores fid + 1 in the existing damage attribute, zero means no owner.
+      int fid = int(aDamageId.x) - 1;
+      vBldgOcc = uBldgOccOn > 0.5 && fid >= 0 && fid < 262144
+        ? texelFetch(uBldgOccTex, ivec2(fid & 511, fid >> 9), 0) : vec4(0.0);
       vSkyId = vec2(aSkySeed, aSkySty * 0.001);
       /* Same R*65536+G*256+B packing as the near shell's aMeta.z; -1 = no OSM colour. */
       vSkyPacked = mod(floor(aSkyMeta.x * 255.0 + 0.5), 2.0) > 0.5 ? dot(floor(aSkyHex * 255.0 + 0.5), vec3(65536.0, 256.0, 1.0)) : -1.0;
       vec3 _skN0 = mat3(modelMatrix) * objectNormal;
       vSkyWN = dot(_skN0, _skN0) > 1e-8 ? normalize(_skN0) : vec3(0.0, 1.0, 0.0);`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', `#include <common>
+      ${MINIATURE_BUILDING_GLSL}${FACADE_GRAMMAR_GLSL}
+      uniform float uBldgOccOn; flat varying vec4 vBldgOcc;
       varying vec4 vSkyMeta;
       varying vec3 vSkyWN;
       flat varying vec2 vSkyId; flat varying float vSkyPacked;`);
@@ -236,14 +248,18 @@ export function createOverviewSkylineMaterial({ patch, rep }) {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
       float _m0 = floor(vSkyMeta.x * 255.0 + 0.5);
       float _surf = mod(floor(_m0 / 2.0), 4.0);
-      float _sty = floor(_m0 / 8.0);
+      float _sty = mod(floor(_m0 / 8.0), 8.0);
       float _flH = 2.2 + vSkyMeta.y * 3.4;
       float _sd  = vSkyMeta.z;
       float _ext = vSkyMeta.w;
       float _winM = 0.0;
       float _glassK = 0.0;
+      vec2 _fgRoofL2 = vec2(0.0); float _fgRoofAoL2 = 1.0;
+      float wallAoL2 = 1.0;
       float _zincR = 0.0, _pbrR = 0.5, _mRough = -1.0, _mMetal = 0.0;
-      float _hC = abs(vSkyWN.x) > abs(vSkyWN.z) ? vWPos.z : vWPos.x;
+      vec2 _uvN = bldMacroUV(vWPos, vSkyWN);
+      vec2 _fwN = max(fwidth(_uvN), vec2(1e-4));
+      float _hC = _uvN.x;
       float _fy = vWPos.y / _flH;
       float _fwY = max(fwidth(_fy), 1e-4);
       float _bayW = _sty > 1.5 && _sty < 2.5 ? 2.4 : (_sty > 2.5 && _sty < 4.5 ? 3.4 : 2.8);
@@ -256,8 +272,9 @@ export function createOverviewSkylineMaterial({ patch, rep }) {
       if (_surf > 0.5) {
         float _bumpH = 0.0, _pbrAO = 1.0;
         bldRoofSurf(vSkyId.x, vSkyId.y, _surf, _bWin.w, vSkyId.y > 3.5 && vSkyId.y < 4.5, vWPos, _fwR,
-          1.0 - smoothstep(0.030, 0.100, _fwR), 1.0 - smoothstep(0.045, 0.140, _fwR), 1.0 - smoothstep(0.22, 0.65, _fwR),
-          smoothstep(1.8, 7.5, uZoom), diffuseColor.rgb, _bumpH, _pbrAO, _pbrR, _zincR, vSkyWN);
+          1.0 - smoothstep(0.08, 0.30, _fwR), 1.0 - smoothstep(0.10, 0.34, _fwR), 1.0 - smoothstep(0.28, 0.78, _fwR),
+          smoothstep(1.8, 7.5, uZoom), diffuseColor.rgb, _bumpH, _pbrAO, _pbrR, _zincR, vSkyWN, _fgRoofL2);
+        _fgRoofAoL2 = _pbrAO;
       } else {
         /* Walls at the near shell's far limit (building-mat.js): its window grid averages to bWin.y * bWin.z
            inside the window band, the typology layer and curtain-wall tint apply unchanged, then the same
@@ -280,6 +297,9 @@ export function createOverviewSkylineMaterial({ patch, rep }) {
         _winM = clamp(_wMean + _bWin.y * _ribDev * _inBand * (1.0 - smoothstep(0.18, 0.44, _fwY)), 0.0, 1.0);
         vec3 _bc = diffuseColor.rgb;
         float _bumpW = 0.0;
+        #ifdef JAKSIM_SURFACE_REALISM
+        vec4 _srSkyPack = vec4(.5,.5,.9,.65);
+        #endif
         vec2 _fwUvS = vec2(max(fwidth(_hC), 1e-4), _fwYm);
         vec3 _nW = normalize(vSkyWN);
         vec3 _tW = normalize(vec3(-_nW.z, 0.0, _nW.x) + vec3(1e-6, 0.0, 0.0));
@@ -290,30 +310,64 @@ export function createOverviewSkylineMaterial({ patch, rep }) {
         if (!_marble && _glass < 0.5) bldWallTypology(_seed, vSkyId.y, _H, 0.0, vec2(_hC, _y), _fwU, _ruko, _bc, _winM, _bumpW, _mRough, _mMetal);
         if (!_marble) {
           float _wCellL2 = bldWallCell(_seed, vSkyId.y, _H, _ruko);
-          vec4 _wpL2 = sampleWallPBRFilt(vec2(_hC, _y) * 0.16 + vec2(_seed * 0.11, 0.0), _wCellL2);
+          vec4 _wpL2 = sampleWallPBRFilt(vec2(_hC, _y) * 0.72 + vec2(_seed * 0.11, 0.0), _wCellL2);
+          #ifdef JAKSIM_SURFACE_REALISM
+          _srSkyPack = _wpL2;
+          #endif
           float _wallM2 = 1.0 - _winM;
-          _bc *= mix(1.0, bldWallAO(_wpL2), _wallM2 * 0.94 * (1.0 - uCel * 0.90)) * mix(1.0, bldWallBlotch(vec2(_hC, _y), _seed, _fwU), _wallM2 * (1.0 - uCel * 0.88));
+          wallAoL2 = mix(1.0, bldWallAO(_wpL2), _wallM2 * 0.96 * (1.0 - uCel * 0.90));
+          _bc *= mix(1.0, bldWallBlotch(vec2(_hC, _y), _seed, _fwU), _wallM2 * (1.0 - uCel * 0.88));
           _pbrR = bldWallRough(_wpL2);
-          float _tsHS = mix(1.55, 0.65, uCel);
-          float _tsAAS = smoothstep(1.4, 3.2, _tsHS / _fwYm);
-          float _topShS = 1.0 - mix(0.42, 0.48, uCel) * (1.0 - smoothstep(0.0, _tsHS + _fwYm * 1.8, _H - _y)) * _tsAAS;
+          float _tsHS = mix(1.45, 0.65, uCel);
+          float _tsAAS = smoothstep(1.2, 2.8, _tsHS / _fwYm);
+          float _topShS = 1.0 - mix(0.22, 0.30, uCel) * (1.0 - smoothstep(0.0, _tsHS + _fwYm * 1.8, _H - _y)) * _tsAAS;
+          #ifdef JAKSIM_FACADE_GRAMMAR
+          _bc *= mix(1.0, _topShS, 0.32 * _wallM2);
+          #else
           _bc *= mix(1.0, _topShS, _wallM2);
-          float _zDet2 = smoothstep(0.32, 0.95, uPpm);
+          #endif
+          float _zDet2 = smoothstep(0.14, 0.58, uPpm);
           if (_zDet2 > 0.005) {
-            float _age2 = hash11(_seed * 73.1 + 0.41) * mix(1.0, 0.42, smoothstep(26.0, 58.0, _H));
-            float _str2 = smoothstep(0.42, 0.84, vnoise(vec2(_hC * 0.62, _seed * 3.7))) * (1.0 - smoothstep(0.0, 6.2 + 3.8 * hash11(_seed), _H - _y));
-            float _grm2 = smoothstep(0.50, 0.86, (1.0 - _wpL2.r) * 0.58 + _wpL2.a * 0.42) * (0.34 + 0.26 * _age2);
-            float _spl2 = (1.0 - smoothstep(0.16, 1.95 + 0.65 * _age2, max(_y, 0.0))) * (0.68 + 0.32 * (1.0 - _wpL2.g));
-            float _alg2 = _spl2 * smoothstep(0.30, 0.82, _age2) * 0.22;
-            _bc = mix(_bc, _bc * vec3(0.80, 0.88, 0.76), _alg2 * _wallM2 * _zDet2 * (1.0 - uCel));
-            _bc *= 1.0 - (0.28 * max(_str2, _grm2) * _wallM2 + 0.26 * _spl2) * (1.0 - uCel * 0.88) * _zDet2;
-            _pbrR = clamp(_pbrR + 0.14 * _grm2 * _zDet2, 0.12, 0.98);
+            float _age2 = hash11(_seed * 73.1 + 0.41) * mix(1.0, 0.54, smoothstep(26.0, 58.0, _H));
+            float _str2 = smoothstep(0.32, 0.76, vnoise(vec2(_hC * 0.62, _seed * 3.7))) * (1.0 - smoothstep(0.0, 6.8 + 3.8 * hash11(_seed), _H - _y));
+            float _grm2 = smoothstep(0.38, 0.80, (1.0 - _wpL2.r) * 0.58 + _wpL2.a * 0.42) * (0.46 + 0.34 * _age2);
+            float _spl2 = (1.0 - smoothstep(0.14, 2.05 + 0.85 * _age2, max(_y, 0.0))) * (0.64 + 0.28 * (1.0 - _wpL2.g)) * step(64.0, _m0);
+            float _alg2 = _spl2 * smoothstep(0.20, 0.74, _age2) * 0.30;
+            _bc = mix(_bc, _bc * vec3(0.76, 0.81, 0.70), _alg2 * _wallM2 * _zDet2 * (1.0 - uCel));
+            #ifdef JAKSIM_FACADE_GRAMMAR
+            _bc *= fgMineralWear(_str2, _grm2, 0.0, _wallM2, (1.0 - uCel * 0.88) * _zDet2);
+            #else
+            float _weath2 = (0.20 * max(_str2, _grm2 * 0.74) * _wallM2 + 0.22 * _spl2) * (1.0 - uCel * 0.88) * _zDet2;
+            _bc = mix(_bc, _bc * vec3(0.72, 0.69, 0.64), clamp(_weath2, 0.0, 0.26));
+            #endif
+            _pbrR = clamp(_pbrR + 0.12 * _grm2 * _zDet2, 0.16, 0.96);
           }
-          if (_bWin.y > 0.0) _bc *= (1.0 - 0.20 * 0.22 * _inBand) * (1.0 - 0.12 * 0.16 * _inBand) * mix(0.88, 1.03, clamp(_y / max(_H, 4.0), 0.0, 1.0));
+          if (_bWin.y > 0.0) _bc *= (1.0 - 0.20 * 0.22 * _inBand) * (1.0 - 0.12 * 0.16 * _inBand) * mix(0.92, 1.03, clamp(_y / max(_H, 4.0), 0.0, 1.0));
         }
-        float _gAo = mix(0.54, 1.0, 1.0 - exp(-max(_y, 0.0) / 5.4)); /* building-mat.js aoW */
+        if (!_marble && _glass < 0.5 && uSrcMode < 0.01)
+          bldElevationFinish(_seed, vWPos, _H, step(64.0, _m0), _fwYm, vSkyPacked, _mRough, _winM, _bc);
+        #ifdef JAKSIM_SURFACE_REALISM
+        if (!_marble && _glass < .5 && uSrcMode < .01) jsSurfaceWall(jsSurfaceWallUv(vWPos,_nW), _seed,
+            bldWallCell(_seed,vSkyId.y,_H,_ruko), _fwU, 0., _srSkyPack,
+            (1.-_winM)*(1.-uCel),_bc,_bumpW,_pbrR);
+        if (!_marble && _glass < .5 && uSrcMode < .01) jsRenderedSkirt(jsSurfaceWallUv(vWPos,_nW), _y, _H-_y,
+          step(64.,_m0),bldWallCell(_seed,vSkyId.y,_H,_ruko),_seed,_fwU,(1.-_winM)*(1.-uCel),_bc);
+        #endif
+        /* Exact 1:1 ground contact & basal AO parity with building-mat.js (eliminates dark pop on zoom-out!) */
+        float _isGndL2 = step(64.0, _m0);
+        float _yPosL2 = max(_y, 0.0);
+        float _baseSkirtL2 = (1.0 - smoothstep(0.08, 0.42, _yPosL2)) * (1.0 - _winM) * _isGndL2 * (1.0 - uCel);
+        _bc = mix(_bc, _bc * vec3(0.75, 0.73, 0.69), _baseSkirtL2 * 0.36);
+        float _gPlinthL2 = mix(0.56, 1.0, smoothstep(0.0, 1.75, _yPosL2)) * mix(1.0, mix(0.72, 1.0, smoothstep(0.0, 0.36, _yPosL2)), _isGndL2);
+        float _gAo = mix(0.84, 1.0, 1.0 - exp(-_yPosL2 / 6.2)) * _gPlinthL2;
+        #ifdef JAKSIM_FACADE_GRAMMAR
+        _gAo = 1.0;
+        #endif
         _glassK = _glass > 0.5 ? 1.0 : 0.45;
-        diffuseColor.rgb = mix(_bc, bldGlassTint(_seed, _glass), _winM) * _gAo;
+        wallAoL2 *= _gAo;
+        /* Energy-conserving frame contribution keeps bright/glass towers from flipping dark navy at bld -> bldLod2 swap! */
+        vec3 _winColL2 = mix(bldGlassTint(_seed, _glass), srgb(_glass > 0.5 ? vec3(0.38, 0.42, 0.48) : vec3(0.84, 0.81, 0.75)), _glass > 0.5 ? 0.12 : 0.15);
+        diffuseColor.rgb = mix(_bc, _winColL2, _winM);
       }
       /* building-mat.js wetness: the same LUT and the same darkening, so a shower does not pop at the swap. */
       vec4 _wLutL2 = (uRainOn >= 0.005 || uWet >= 0.005 || uOvercast >= 0.02) ? sampleWeatherLUT(vWPos.xz) : vec4(0.0);
@@ -321,35 +375,40 @@ export function createOverviewSkylineMaterial({ patch, rep }) {
       diffuseColor.rgb *= (1.0 - mix(0.22, 0.28, step(0.5, _surf)) * _wL2 * (1.0 - _winM)) * (1.0 - 0.08 * _wL2 * _winM);`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       /* Exact 1:1 PBR roughness & dielectric glass match with building-mat.js (zero dark/bright swap jump at zoom 0.60!) */
-      float _tokRL2 = (1.0 - smoothstep(0.32, 1.25, uPpm)) * 0.14;
-      float _farBL2 = 1.0 - smoothstep(0.35, 1.15, uZoom);
-      if (_surf > 0.5) {
-        /* building-mat.js roof roughness from the shared surface's pbrR */
-        float _baseR = _surf > 1.5 ? mix(0.36, 0.60, _pbrR) : mix(0.72, 0.92, _pbrR);
-        if (_zincR > 0.5) _baseR = mix(0.28, 0.60, _pbrR);
-        roughnessFactor = mix(_baseR, max(_baseR, _zincR > 0.5 ? 0.38 : 0.56), _farBL2 * 0.55);
-      } else {
-        float _wallBaseR = mix(0.62, 0.96, _pbrR);
-        roughnessFactor = mix(_wallBaseR, mix(0.08, 0.04, _bWin.w) + _tokRL2, _winM);
-        roughnessFactor = mix(roughnessFactor, max(roughnessFactor, mix(0.16, 0.30, 1.0 - _bWin.w)), _farBL2 * _winM * 0.55);
-        if (vSkyId.y > 3.5 && vSkyId.y < 4.5) roughnessFactor = mix(0.20 + 0.16 * _pbrR, 0.36, _farBL2 * 0.50);
-        if (_mRough >= 0.0) roughnessFactor = mix(roughnessFactor, _mRough, 1.0 - _winM);
-        roughnessFactor = mix(roughnessFactor, max(roughnessFactor, mix(0.36, 0.74, 1.0 - _mMetal)), _farBL2 * (1.0 - _winM) * 0.48);
-      }
-      roughnessFactor = mix(roughnessFactor, min(roughnessFactor, _surf > 0.5 ? (_zincR > 0.5 ? 0.25 : 0.31) : 0.38), _wL2 * (1.0 - _winM) * (_surf > 0.5 ? 0.78 : 0.58));`);
+      #ifdef JAKSIM_MINIATURE_MATERIAL_PILOT
+      bool _miniMarbleL2 = vSkyId.y > 3.5 && vSkyId.y < 4.5;
+      roughnessFactor = mix(miniPilotShellRoughness(_surf, _zincR, _miniMarbleL2, _mRough, _pbrR, _wL2, uPpm),
+        miniPilotPaneRoughness(_wL2, uPpm), _winM);
+      #ifdef JAKSIM_FACADE_GRAMMAR
+      vec2 _fgFinishL2 = fgRoofFinish(_fgRoofL2, _pbrR, _wL2);
+      if (_surf > 0.5) roughnessFactor = _fgFinishL2.x;
+      #endif
+      #else
+      vec2 _surfaceFinish = bldDryFinish(_surf, _fgRoofL2, vSkyId.y, vSkyId.y > 3.5 && vSkyId.y < 4.5, _mRough, _pbrR,
+          mix(0.72, 0.96, _pbrR), _bWin.w, _winM, 0.0, uPpm);
+      roughnessFactor = _surfaceFinish.x;
+      roughnessFactor = mix(roughnessFactor, min(roughnessFactor, _surf > 0.5 ? (_zincR > 0.5 ? 0.25 : 0.31) : 0.38), _wL2 * (1.0 - _winM) * (_surf > 0.5 ? 0.78 : 0.58));
+      #endif`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-      /* Exact dielectric glass F0 match with building-mat.js (<0.25 keeps renderer.js maquette calibration aligned across swap!) */
-      metalnessFactor = _surf > 0.5 ? _zincR * 0.54 : max(_winM * (0.04 + _bWin.w * 0.06), _mMetal * (1.0 - _winM));`);
+      #ifdef JAKSIM_MINIATURE_MATERIAL_PILOT
+      metalnessFactor = _zincR * miniBareConductor;
+      #ifdef JAKSIM_FACADE_GRAMMAR
+      metalnessFactor = _fgFinishL2.y;
+      #endif
+      #else
+      metalnessFactor = _surfaceFinish.y;
+      #endif`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <lights_fragment_maps>', `#include <lights_fragment_maps>
       #if defined( RE_IndirectSpecular )
       {
+        #ifndef JAKSIM_MINIATURE_MATERIAL_PILOT
         /* building-mat.js sky specular for glass, tile/zinc roofs, marble/ACP and wet sheen — exact parity across swap! */
         float _bOvL2 = (uRainOn < 0.005 && uWet < 0.005 && uOvercast < 0.02) ? 0.0 : (uWeatherLUTOn > 0.5 ? max(uOvercast * 0.90, _wLutL2.a) : overcastAt(vWPos.xz));
         float _skyOccL2 = mix(1.0, 0.44, clamp(_bOvL2, 0.0, 1.0));
         if (_winM > 0.005 || _surf > 1.5 || _zincR > 0.5 || (vSkyId.y > 3.5 && vSkyId.y < 4.5) || _mMetal > 0.25) {
           float _fresL2 = 0.10 + 0.90 * pow(1.0 - clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0), 3.2);
           float _szL2 = (1.0 - smoothstep(0.10, 0.32, _fwR * 0.42)) * smoothstep(0.32, 1.05, uZoom);
-          float _roofSpL2 = bldRoofSkySpec(_surf, _zincR) * 1.45 * _fresL2 * (0.45 + 0.55 * _szL2) * (1.0 - uCel * 0.75);
+          float _roofSpL2 = bldRoofSkySpec(_surf, _zincR, _fgRoofL2.y) * 1.45 * _fresL2 * (0.45 + 0.55 * _szL2) * (1.0 - uCel * 0.75);
           float _matSpL2 = ((vSkyId.y > 3.5 && vSkyId.y < 4.5) ? 0.36 : _mMetal * 0.52) * (1.0 - _winM) * _fresL2 * (0.50 + 0.50 * _szL2) * (1.0 - uCel * 0.75);
           float _winSpL2 = 0.0;
           if (_winM > 0.005) {
@@ -359,9 +418,11 @@ export function createOverviewSkylineMaterial({ patch, rep }) {
           radiance *= clamp(1.0 + (_winSpL2 + _roofSpL2 + _matSpL2) * _skyOccL2, 1.0, 2.65);
         }
         if (_wL2 > 0.005) radiance *= mix(1.0, 1.24, _wL2 * (1.0 - _winM) * _skyOccL2);
+        #endif
       }
       #endif`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
+      reflectedLight.indirectDiffuse *= _surf > 0.5 ? mix(0.62, 1.0, _fgRoofAoL2) : wallAoL2;
       if (uCel < 0.99) {
         /* building-mat.js opaque sun response (roof glint, rim, wall sheen, raking light), shadow-gated the same way */
         vec3 _Vr = (isOrthographic ? vec3(0., 0., 1.) : normalize(vViewPosition)), _Nr = normalize(normal), _Lr = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
@@ -373,15 +434,27 @@ export function createOverviewSkylineMaterial({ patch, rep }) {
         float _svR = clamp(dot(_dNxR, _dNxR) + dot(_dNyR, _dNyR), 0.0, 0.5);
         float _spZR = smoothstep(0.35, 1.15, uZoom);
         float _ssR = smoothstep(0.04, 0.50, dot(_Nr, _Lr));
-        float _spRR = bldRoofGlint(_surf, _zincR, _ndHr, _svR, 1.0 - smoothstep(0.030, 0.100, _fwR), _spZR);
+        float _spRR = bldRoofGlint(_surf, _zincR, _ndHr, _svR, 1.0 - smoothstep(0.030, 0.100, _fwR), _spZR, _fgRoofL2.y, roughnessFactor);
         float _opR = bldOpaqueSpec(_surf, vSkyId.y > 3.5 && vSkyId.y < 4.5, _mMetal, _winM, _spRR, pow(1.0 - clamp(dot(_Nr, _Vr), 0.0, 1.0), 2.4),
           smoothstep(0.28, 1.0, clamp(vWPos.y / max(_ext * 255.0, 3.0), 0.0, 1.0)), _ndHr, _ssR, clamp(1.0 - roughnessFactor, 0.05, 0.95), _lowR, _spZR, 1.0 / (1.0 + _svR * 6.0));
         vec3 _glR = mix(uSunCol * (1.72 + _lowR * 0.44), uSunCol * 1.24 + uSkyHorCol * 0.16, uMoonK);
         vec3 _addR = _glR * _opR * _litR * (1.0 - uCel * 0.65);
+        #ifndef JAKSIM_MINIATURE_MATERIAL_PILOT
         reflectedLight.directSpecular += _addR / (vec3(1.0) + _addR * 0.10);
+        #endif
         reflectedLight.directDiffuse += diffuseColor.rgb * uSunCol * _litR * bldRakingK(_surf, _winM, _ssR, _lowR);
       }
       reflectedLight.directSpecular *= mix(1.0, 1.24, _wL2 * (1.0 - _winM) * _sunTrans) * mix(1.0, 0.78, uNight * (1.0 - _winM));
+      #ifdef JAKSIM_MINIATURE_MATERIAL_PILOT
+      reflectedLight.indirectSpecular += miniPilotPaneSky(_winM, normalize(normal),
+        isOrthographic ? vec3(0., 0., 1.) : normalize(vViewPosition),
+        mix(uSkyHorCol, uSkyZenCol, 0.44), mix(1.0, 0.60, uOvercast) * (1.0 - uCel * 0.8), uNight);
+      #ifdef JAKSIM_FACADE_GRAMMAR
+      float _fgContactL2 = fgShellContact(0.0, 0.0, 0.0, 0.0, _fgRoofAoL2, uPpm);
+      reflectedLight.indirectDiffuse *= _fgContactL2;
+      reflectedLight.indirectSpecular *= mix(1.0, _fgContactL2, 0.45);
+      #endif
+      #else
       if (_winM > 0.05 && uCel < 0.99) {
         vec3 _vL2 = (isOrthographic ? vec3(0., 0., 1.) : normalize(vViewPosition));
         vec3 _nL2 = normalize(normal);
@@ -408,7 +481,8 @@ export function createOverviewSkylineMaterial({ patch, rep }) {
           float _glint = _n8 * _n8 * _n4 * _sfL2 * _winM * _glassK * 0.26 * _vdL2 * _zSpecL2 * (1.0 - uNight);
           reflectedLight.directSpecular += uSunCol * _glint;
         }
-      }`);
+      }
+      #endif`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       if (_surf < 0.5) {
         /* Window light and architectural night lights from building-mat.js's own functions at its far limit
@@ -422,13 +496,14 @@ export function createOverviewSkylineMaterial({ patch, rep }) {
         float _duskN = max(max(uNight, _stN * 0.92), smoothstep(17.10, 17.90, _hhN) * (1.0 - smoothstep(29.70, 30.15, _hhN)));
         float _cdN = max(uNight, uStormDark * 0.90);
         float _trN = mix((0.45 + 0.55 * clamp(dot(normalize(normal), (isOrthographic ? vec3(0., 0., 1.) : normalize(vViewPosition))), 0.0, 1.0)) * mix(0.42, 1.0, clamp(_stylSh * _sunTrans, 0.0, 1.0)), 1.0, _cdN);
-        vec2 _uvN = vec2(_hC, _yn);
-        vec2 _fwN = max(abs(dFdx(_uvN)) + abs(dFdy(_uvN)), vec2(1e-4));
         if (_winM > 0.0) {
           vec3 _mNightN = _duskN > 0.005 ? bldMacroNight(_sdN, _bKindN, _hhN, _stN, _uvN, _fwN, _storeN ? (_Hn > 28.0 ? 5.0 : 4.4) : _bWin.x, _flH) : vec3(0.0);
-          totalEmissiveRadiance += mix(bldWindowDayAmb(_gN, _Hn, 1.0) * 0.36, _mNightN, _duskN) * _winM * (1.0 - 0.18 * _gN * (1.0 - _cdN)) * _trN;
+          vec3 interior = mix(bldWindowDayAmb(_gN, _Hn, 1.0) * 0.24, _mNightN, _duskN);
+          interior /= vec3(1.0) + interior * mix(0.25, 0.65, _cdN);
+          totalEmissiveRadiance += interior * _winM * (1.0 - 0.18 * _gN * (1.0 - _cdN)) * _trN;
         }
-        if (_cdN > 0.005 || uHour > 17.0 || uHour < 6.2) totalEmissiveRadiance += bldDecorNight(_sdN, _Hn, _yn, _uvN, _fwN, _fwN.y, _rukoN, _winM, diffuseColor.rgb);
+        float _decLiveK = uBldgOccOn > 0.5 ? bldDecorGain(vBldgOcc) : 1.0;
+        if (_decLiveK > 0.005 && (_cdN > 0.005 || uHour > 17.0 || uHour < 6.2)) totalEmissiveRadiance += bldDecorNight(_sdN, _Hn, _yn, _uvN, _fwN, _fwN.y, _rukoN, _winM, diffuseColor.rgb) * _decLiveK;
       }
       if (max(uNight, uStormDark * 0.90) > 0.005 && ((vSkyId.y > 3.5 && vSkyId.y < 4.5) || (vSkyId.y > 3.15 && vSkyId.y < 3.35 && _surf < 0.5)))
         totalEmissiveRadiance += max(uNight, uStormDark * 0.90) * (1.0 - _winM) * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);

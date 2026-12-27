@@ -2,6 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
+import { applyGambirStationSource } from './world-compiler/gambir-source.mjs';
+import { bindRoadSourceEvidence, bindRoadTurnEvidence } from './world-compiler/road-source-evidence.mjs';
+import {curate,isStreetLevel,revision,streetIncidence} from './world-compiler/curation.mjs';
+import {groundMotorWay} from '../src/world/junction-pins.js';
+import {fitThamrinWidth} from '../src/world/streetscape/thamrin-frontage.js';
+import {fitPlazaSalehRoad} from '../src/world/streetscape/plaza-saleh-road.js';
+import {normalizeSarinahBusway} from '../src/world/streetscape/sarinah-jpo.js';
+import {fitPemudaBusway} from '../src/world/pemuda-island-plan.js';
 import { fuseRecords } from '../src/data/osm-loader.js';
 import {
   CIVIC_KIND,
@@ -23,6 +31,7 @@ import {
   FRONT_CONFIDENCE_MIN_STREET,
   isInstitutionalCivic,
   classifyCivicKind,
+  explicitNonResidentialType, isResidentialShellTag,
   classifyOvertureCategory,
   classifyRoadAccess,
   classifyStreetNameCue,
@@ -30,7 +39,7 @@ import {
   isModernClusterName,
 } from '../src/world/buildings/civic-taxonomy.js';
 import { buildOwnershipIndex } from './lib/ownership-index.mjs';
-import { applySiteRoles, buildSiteIndex, resolveSiteOwnership, roadBetween } from './world-compiler/site-ownership.mjs';
+import { bindPlacementEvidence, applySiteRoles, buildSiteIndex, resolveSiteOwnership, roadBetween } from './world-compiler/site-ownership.mjs';
 import { compileRetail, retailInputs } from './world-compiler/site-retail.mjs';
 import { PLACE_PINS } from '../src/data/place-pins.js';
 import {
@@ -38,7 +47,8 @@ import {
   resolveResidentialTier,
   isEliteResidentialDistrict,
 } from '../src/world/buildings/regional-grammars/jakarta-districts.js';
-import { RDTR_CODE_PJ, rdtrCodeIndex, resolveRdtrResidentialTier } from '../src/world/buildings/rdtr-zoning.js';
+import { resolveRdtrResidentialTier } from '../src/world/buildings/rdtr-zoning.js';
+import { createRdtrFootprintIndex } from './world-compiler/rdtr-footprints.mjs';
 import {
   RES_REASON, FIDELITY_TIER_NAME, NAMED_PLACE_MIN_CONF, EVIDENCE_MAGIC, EVIDENCE_VERSION,
   EVIDENCE_HEADER_BYTES, EVIDENCE_STRIDE, fidelityTier, packEvidence,
@@ -60,12 +70,16 @@ import {
 const EXPANDED = process.argv.includes('--expanded');
 const CANONICAL = process.argv.includes('--canonical');
 const DATA_PATH = CANONICAL ? 'public/data/jakpus-canonical.json.gz' : EXPANDED ? 'public/data/jakpus-expanded.json.gz' : 'public/data/jakpus.json.gz';
+const GAMBIR_PATH = !EXPANDED && 'public/data/gambir-north-'+(CANONICAL?'canonical':'core')+'.json.gz';
 const ENRICH_PATH = 'public/data/overture-enrichment.json.gz';
+const PLACEMENT_SOURCE_PATH = 'public/data/osm-fusion.json.gz';
+const ROAD_TURN_SOURCE_PATH = 'public/data/osm-road-turn-evidence.json';
 const GAPFILL_PATH = 'public/data/overture-gapfill.json.gz';
 const RDTR_PATH = 'data/rdtr/rdtr-zoning.json.gz';
 const OWNERSHIP_LIB_PATH = 'scripts/lib/ownership-index.mjs';
 const SCRIPT_PATH = 'scripts/compile-parcels.mjs';
-const OUT_DIR = 'public/compiled';
+const candidate=process.argv.includes('--candidate');
+const OUT_DIR = candidate?'.cache/world-review':'public/compiled';
 const VARIANT = CANONICAL ? 'canonical' : EXPANDED ? 'expanded' : 'core';
 const variantFile = (base, ext) => VARIANT === 'core' ? `${base}.${ext}` : `${base}-${VARIANT}.${ext}`;
 const META_PATH = path.join(OUT_DIR, variantFile('parcels-meta', 'json'));
@@ -112,9 +126,19 @@ for (const depFile of [
   'src/data/place-pins.js',
   'src/world/buildings/civic-taxonomy.js',
   'src/world/buildings/rdtr-zoning.js',
+  'scripts/world-compiler/rdtr-footprints.mjs',
   'src/world/buildings/evidence-codes.js',
   'src/world/buildings/regional-grammars/jakarta-districts.js',
   'src/world/arch/zone-policy.js',
+  ...(GAMBIR_PATH ? [GAMBIR_PATH,'scripts/world-compiler/gambir-source.mjs'] : []),
+  PLACEMENT_SOURCE_PATH,
+  ROAD_TURN_SOURCE_PATH,
+  'scripts/world-compiler/road-source-evidence.mjs',
+  'src/world/streetscape/thamrin-frontage.js',
+  'src/world/streetscape/plaza-saleh-road.js',
+  'src/world/streetscape/sarinah-jpo.js',
+  'src/world/pemuda-island-plan.js',
+  ...(candidate?['scripts/world-compiler/curation.mjs','world-curation/decisions.json']:[]),
   OWNERSHIP_LIB_PATH,
   'scripts/world-compiler/site-ownership.mjs',
   'scripts/world-compiler/site-retail.mjs',
@@ -222,34 +246,12 @@ function compileParcels(RAW) {
   const META = RAW[0];
   const Qd = META.q;
 
-  // RDTR zoning prior (planning intent). Rings are projected once into world XZ and bucketed on a 64 m grid.
-  const RDTR_CS = 64;
-  const RDTR_G = new Map();
-  let rdtrMeta = null;
-  if (hasRdtrFile) {
-    const snap = JSON.parse(zlib.gunzipSync(fs.readFileSync(RDTR_PATH)).toString('utf8'));
-    rdtrMeta = snap.meta;
-    const [LON0, LAT0, KX, KZ] = META.o;
-    for (const f of snap.features) {
-      const code = rdtrCodeIndex(f.z);
-      if (!code) continue;
-      const rings = f.r.map(ring => ring.map(([lon, lat]) => [(lon - LON0) * KX, -(lat - LAT0) * KZ]));
-      let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
-      for (const [x, z] of rings[0]) {
-        if (x < x0) x0 = x; if (x > x1) x1 = x;
-        if (z < z0) z0 = z; if (z > z1) z1 = z;
-      }
-      const poly = { id: f.id, code, kb: f.kb, kdb: f.kdb, rings, x0, x1, z0, z1 };
-      for (let gx = Math.floor(x0 / RDTR_CS); gx <= Math.floor(x1 / RDTR_CS); gx++) {
-        for (let gz = Math.floor(z0 / RDTR_CS); gz <= Math.floor(z1 / RDTR_CS); gz++) {
-          const k = gx + ',' + gz;
-          let arr = RDTR_G.get(k);
-          if (!arr) { arr = []; RDTR_G.set(k, arr); }
-          arr.push(poly);
-        }
-      }
-    }
-  }
+  // Keep the existing RDTR snapshot. The archived northern supplement is
+  // outside the active atlas, so it cannot join across the old scene edge.
+  const snap = JSON.parse(zlib.gunzipSync(fs.readFileSync(RDTR_PATH)));
+  const rdtrMeta = snap.meta;
+  const features = snap.features;
+  const rdtrIndex = createRdtrFootprintIndex(features,META.o);
 
   // Load optional Overture Maps 2026 enrichment sidecar + live ownership-index bespoke/curated registries
   let overtureById = {};
@@ -413,11 +415,13 @@ function compileParcels(RAW) {
   };
   const fineKey = (px, pz) => `${Math.round(px * 2)},${Math.round(pz * 2)}`;
   const LOCAL_DEADEND_RE = /^(residential|living_street|unclassified|service)$/;
-  for (let ri = 0; ri < roads.length; ri++) {
+  // Motorized incidence only: a footway touching a residential way must never
+  // manufacture a junction or hide a vehicle dead end. The grid below still
+  // indexes pedestrian ways for frontage distance and access kind.
+  const streets=candidate?streetIncidence(roads,Qd,groundMotorWay):null;
+  if (!candidate) for (let ri = 0; ri < roads.length; ri++) {
     const rd = roads[ri];
-    if (rd.y || rd.underpass) continue;
-    const rc = roadClassCode(rd.c);
-    if (rc < 1) continue;
+    if (!groundMotorWay(rd)) continue;
     const pts = rd.p;
     const nV = pts.length >> 1;
     if (nV >= 2) {
@@ -428,12 +432,27 @@ function compileParcels(RAW) {
     }
   }
   for (let ri = 0; ri < roads.length; ri++) {
-    const rd = roads[ri];
-    if (rd.y || rd.underpass) continue; // elevated tollways/flyovers/underpasses do not act as street-level parcel frontage!
+    const rd = { ...roads[ri] };
+    if (candidate ? !isStreetLevel(rd) : rd.y || rd.underpass) continue;
+    // Apply the renderer's reviewed cross-sections on a copy; the world pack
+    // retains the original evidence. These adapters do not move centre lines.
+    if (rd.c === 'busway') {
+      normalizeSarinahBusway(rd);
+      fitPemudaBusway(rd);
+    }
+    fitThamrinWidth(rd);
+    fitPlazaSalehRoad(rd);
     const rc = roadClassCode(rd.c);
     const hw = (rd.w || 4) * 0.5;
     const rnIdx = internRoadName(rd.n);
-    const access = classifyRoadAccess(rd.c, rd.w || 4);
+    // Resident/visitor legal access ('destination', 'customers') admits parcel frontage on komplek/service streets while keeping 'no'/'private' restricted.
+    const restricted = value => value && !['yes','permissive','designated','destination','customers'].includes(value);
+    const carRestricted = restricted(rd.motorcar ?? rd.motor_vehicle ?? rd.vehicle ?? rd.access) ||
+      ['motorcar','motor_vehicle','vehicle','access'].some(key => rd.accessConditional?.[key]);
+    const footRestricted = restricted(rd.foot ?? rd.access) || rd.accessConditional?.foot || rd.accessConditional?.access;
+    let access = classifyRoadAccess(rd.c, rd.w || 4);
+    if (carRestricted && access === FRONT_ACCESS.VEHICLE) access = FRONT_ACCESS.PED_ONLY;
+    if (footRestricted && access === FRONT_ACCESS.PED_ONLY) access = FRONT_ACCESS.NONE;
     const swDm = SIDEWALK_SET.has(rd.c) ? Math.round(SIDEWALK_STRIP_M * 10) : 0;
     const pts = rd.p;
     const nV = pts.length >> 1;
@@ -441,14 +460,17 @@ function compileParcels(RAW) {
     if (nV >= 2) {
       const xA = pts[0] * Qd, zA = pts[1] * Qd;
       const xB = pts[(nV - 1) * 2] * Qd, zB = pts[(nV - 1) * 2 + 1] * Qd;
-      addEnd(xA, zA, rc);
-      addEnd(xB, zB, rc);
+      if(!streets) {
+        addEnd(xA, zA, rc);
+        addEnd(xB, zB, rc);
+      }
       if (LOCAL_DEADEND_RE.test(rd.c || '')) {
-        const dA = fineEndDeg.get(fineKey(xA, zA)) || 0;
-        const dB = fineEndDeg.get(fineKey(xB, zB)) || 0;
+        const dA = streets ? streets.degrees.get(`${xA},${zA}`) : fineEndDeg.get(fineKey(xA, zA));
+        const dB = streets ? streets.degrees.get(`${xB},${zB}`) : fineEndDeg.get(fineKey(xB, zB));
         if (dA === 1 || dB === 1) isDeadEnd = 1;
       }
     }
+    const isBarrierRoad = /^(motorway|motorway_link)$/.test(rd.c || '') && !rd.b && !(rd.layer > 0) ? 1 : 0;
     for (let i = 0; i + 3 < pts.length; i += 2) {
       const ax = pts[i] * Qd, az = pts[i + 1] * Qd;
       const bx = pts[i + 2] * Qd, bz = pts[i + 3] * Qd;
@@ -456,7 +478,7 @@ function compileParcels(RAW) {
       const l2 = dx * dx + dz * dz;
       if (l2 < 0.04) continue;
       const l = Math.sqrt(l2);
-      const seg = [ax, az, bx, bz, hw, rc, dx, dz, 1 / l2, dx / l, dz / l, rnIdx, access, swDm, isDeadEnd];
+      const seg = [ax, az, bx, bz, hw, rc, dx, dz, 1 / l2, dx / l, dz / l, rnIdx, access, swDm, isDeadEnd, isBarrierRoad];
       const gx0 = Math.floor((Math.min(ax, bx) - hw) / RCS);
       const gx1 = Math.floor((Math.max(ax, bx) + hw) / RCS);
       const gz0 = Math.floor((Math.min(az, bz) - hw) / RCS);
@@ -476,9 +498,9 @@ function compileParcels(RAW) {
   const JCS = 32;
   const JG = new Map();
   let nJunctions = 0;
-  for (const [k, deg] of nodeDeg) {
+  for (const [k, deg] of streets?.degrees ?? nodeDeg) {
     if (deg < 3) continue;
-    const [jx, jz] = nodePos.get(k);
+    const [jx, jz] = (streets?.positions ?? nodePos).get(k);
     nJunctions++;
     const gk = `${Math.floor(jx / JCS)},${Math.floor(jz / JCS)}`;
     let arr = JG.get(gk);
@@ -506,6 +528,7 @@ function compileParcels(RAW) {
     const gx0 = Math.floor((px - maxDist) / RCS), gx1 = Math.floor((px + maxDist) / RCS);
     const gz0 = Math.floor((pz - maxDist) / RCS), gz1 = Math.floor((pz + maxDist) / RCS);
     let bestD = 999, bestCls = 0, bestTx = 1, bestTz = 0, bestRn = 0, bestAcc = FRONT_ACCESS.NONE, bestSw = 0, bestDeadEnd = 0;
+    let roadX = px, roadZ = pz;
     for (let gx = gx0; gx <= gx1; gx++) {
       for (let gz = gz0; gz <= gz1; gz++) {
         const arr = RG.get(gx + ',' + gz);
@@ -515,11 +538,11 @@ function compileParcels(RAW) {
           let u = ((px - s[0]) * s[6] + (pz - s[1]) * s[7]) * s[8];
           if (u < 0) u = 0; else if (u > 1) u = 1;
           const d = Math.hypot(s[0] + s[6] * u - px, s[1] + s[7] * u - pz) - s[4];
-          if (d < bestD) { bestD = d; bestCls = s[5]; bestTx = s[9]; bestTz = s[10]; bestRn = s[11]; bestAcc = s[12]; bestSw = s[13]; bestDeadEnd = s[14]; }
+          if (d < bestD) { bestD = d; bestCls = s[5]; bestTx = s[9]; bestTz = s[10]; bestRn = s[11]; bestAcc = s[12]; bestSw = s[13]; bestDeadEnd = s[14]; roadX = s[0]+s[6]*u; roadZ = s[1]+s[7]*u; }
         }
       }
     }
-    return [bestD, bestCls, bestTx, bestTz, bestRn, bestAcc, bestSw, bestDeadEnd];
+    return [bestD, bestCls, bestTx, bestTz, bestRn, bestAcc, bestSw, bestDeadEnd, roadX, roadZ];
   }
 
   function pip(x, z, poly) {
@@ -529,35 +552,6 @@ function compileParcels(RAW) {
       if (((zi > z) !== (zj > z)) && (x < ((xj - xi) * (z - zi)) / (zj - zi + 1e-12) + xi)) inside = !inside;
     }
     return inside;
-  }
-
-  // Even-odd over every ring, so RDTR courtyard holes stay outside.
-  function rdtrAt(x, z) {
-    const arr = RDTR_G.get(`${Math.floor(x / RDTR_CS)},${Math.floor(z / RDTR_CS)}`);
-    if (!arr) return null;
-    let road = null;
-    for (let i = 0; i < arr.length; i++) {
-      const p = arr[i];
-      if (x < p.x0 || x > p.x1 || z < p.z0 || z > p.z1) continue;
-      let inside = false;
-      for (let ri = 0; ri < p.rings.length; ri++) if (pip(x, z, p.rings[ri])) inside = !inside;
-      if (!inside) continue;
-      if (p.code !== RDTR_CODE_PJ) return p;
-      road = road || p;
-    }
-    return road;
-  }
-
-  // Centroid first; a centroid on a road polygon or a plan gap retries interior points toward each vertex.
-  function rdtrForBuilding(cx, cz, ring) {
-    const c = rdtrAt(cx, cz);
-    if (c && c.code !== RDTR_CODE_PJ) return [c, 1];
-    const step = Math.max(1, Math.floor(ring.length / 8));
-    for (let k = 0; k < ring.length; k += step) {
-      const p = rdtrAt(cx + (ring[k][0] - cx) * 0.6, cz + (ring[k][1] - cz) * 0.6);
-      if (p && p.code !== RDTR_CODE_PJ) return [p, 2];
-    }
-    return c ? [c, 1] : [null, 0];
   }
 
   // 2) Spatial building grid (24m cells) for fast neighbor clearance & compound/strip adjacency
@@ -635,13 +629,30 @@ function compileParcels(RAW) {
       effH = ovHeight.height;
       enrichedHeightDm = Math.max(1, Math.min(255, Math.round(ovHeight.height * 2)));
       hasOvertureHeight = true;
+      if (candidate && r.hs === 2) {
+        if (ovHeight.exact > 0) {
+          r.h = +ovHeight.exact.toFixed(1);
+          r.hs = 0;
+          r.heightSource = 'verified_overture_height';
+        } else if (ovHeight.floors > 0 && !r.heightSource) {
+          r.h = +ovHeight.floors.toFixed(1);
+          r.hs = 1;
+          r.heightSource = 'inferred_overture_floors';
+        }
+      }
     }
 
     const placeNameRaw = (curId && curId.n) ? curId.n : PLACE_PINS[r.id] ? PLACE_PINS[r.id][0] : (ovEnr ? (ovEnr.n || ovEnr.br || '') : '');
     const placeConf = curId ? 1.5 : (ovEnr ? (ovEnr.cf || 0.5) : 0);
     const hasOverturePlace = !!(ovEnr && (ovEnr.n || ovEnr.br || ovEnr.cat));
     const placeDensityTier = ovEnr ? Math.min(7, (ovEnr.pc | 0)) : 0;
-    const [rdtrPoly, rdtrJoin] = RDTR_G.size ? rdtrForBuilding(cx, cz, ring) : [null, 0];
+    const footprint = [ring];
+    for (let ri=1; ri<r.r.length; ri++) {
+      const hole = [];
+      for (let vi=0; vi+1<r.r[ri].length; vi+=2) hole.push([r.r[ri][vi]*Qd,r.r[ri][vi+1]*Qd]);
+      if (hole.length >= 3) footprint.push(hole);
+    }
+    const [rdtrPoly, rdtrJoin] = rdtrIndex.lookup(footprint);
 
     const entry = {
       idx: i, r, ring, zoneHoles: r.r.length > 1 ? r.r.slice(1).map(h => Array.from({length:h.length/2}, (_,j)=>[h[2*j]*Qd,h[2*j+1]*Qd])) : null, A, x0, x1, z0, z1, cx, cz, civicKind, osmLuType, osmLuName, ovLuCode,
@@ -754,28 +765,28 @@ function compileParcels(RAW) {
         for (let i = 0; i < arr.length; i++) {
           const o = arr[i];
           if (o.idx === selfIdx) continue;
+          // Elevated canopies, roof overhangs, and superseded/held site shells do not block ground-level frontage access.
+          if (o.r.siteRole === 'held' || o.r.siteRole === 'roof-child' || (o.r.mh || 0) >= 2.2 || o.r.t === 'roof' || o.r.t === 'canopy' || o.r.rf === 2) continue;
           if (o.x1 < sx0 || o.x0 > sx1 || o.z1 < sz0 || o.z0 > sz1) continue;
-          // Sample 4 stepped distances along ray to bound neighbor clearance cheaply
-          const d0 = distPointToRing(ox + dx * 0.5, oz + dz * 0.5, o.ring);
-          if (d0 < 1.0) return Math.min(best, 0.5);
+          if (pip(ox + dx * 0.05, oz + dz * 0.05, o.ring) && !o.zoneHoles?.some(hole => pip(ox + dx * 0.05, oz + dz * 0.05, hole))) return 0;
           // Project neighbor bbox center onto ray
           const cx = (o.x0 + o.x1) * 0.5 - ox, cz = (o.z0 + o.z1) * 0.5 - oz;
           const proj = cx * dx + cz * dz;
           const perp = Math.abs(cx * (-dz) + cz * dx);
           const oRad = Math.hypot(o.x1 - o.x0, o.z1 - o.z0) * 0.55;
           if (proj < -oRad || proj > best + oRad || perp > oRad + 2.4) continue;
-          // Exact ray-edge intersection against neighbor polygon edges
-          const rg = o.ring;
-          for (let k = 0, n = rg.length; k < n; k++) {
-            const a = rg[k], b = rg[(k + 1) % n];
-            const ex = b[0] - a[0], ez = b[1] - a[1];
-            const denom = dx * ez - dz * ex;
-            if (Math.abs(denom) < 1e-6) continue;
-            const qx = a[0] - ox, qz = a[1] - oz;
-            const tRay = (qx * ez - qz * ex) / denom;
-            const uSeg = (qx * dz - qz * dx) / denom;
-            if (tRay >= 0 && tRay < best && uSeg >= -0.05 && uSeg <= 1.05) {
-              best = tRay;
+          // Exact ray-edge intersection against neighbor polygon edges (skip <= 0.05m shared party-wall corner grazes)
+          for (let ri = -1; ri < (o.zoneHoles?.length || 0); ri++) {
+            const rg = ri < 0 ? o.ring : o.zoneHoles[ri];
+            for (let k = 0, n = rg.length; k < n; k++) {
+              const a = rg[k], b = rg[(k + 1) % n];
+              const ex = b[0] - a[0], ez = b[1] - a[1];
+              const denom = dx * ez - dz * ex;
+              if (Math.abs(denom) < 1e-6) continue;
+              const qx = a[0] - ox, qz = a[1] - oz;
+              const tRay = (qx * ez - qz * ex) / denom;
+              const uSeg = (qx * dz - qz * dx) / denom;
+              if (tRay > 0.05 && tRay < best && uSeg >= 0 && uSeg <= 1) best = tRay;
             }
           }
         }
@@ -785,6 +796,8 @@ function compileParcels(RAW) {
   }
 
   // 3) Per-building frontage, side/rear clearances, street address & intersection distance
+  const rejectionReasons = ['shortEdge','outOfRange','restricted','overlap','orientation','obstructed'];
+  const frontageHeld = Object.fromEntries(rejectionReasons.map(reason => [reason, 0]));
   for (let i = 0; i < parsed.length; i++) {
     const b = parsed[i];
     const rg = b.ring;
@@ -795,25 +808,77 @@ function compileParcels(RAW) {
     let bestK = 255, bestClr = 999, bestCls = 0, bestLen = 0, bestRn = 0, bestAcc = FRONT_ACCESS.NONE, bestSwDm = 0, bestConf = 0;
     let bestN = [0, 0], bestT = [1, 0], bestA = null, bestRT = [1, 0];
     const cands = [];
+    let furthestStage = 0;
     for (let k = 0; k < n && k < 254; k++) {
       const a = rg[k], p2 = rg[(k + 1) % n];
       const dx = p2[0] - a[0], dz = p2[1] - a[1], l = Math.hypot(dx, dz);
-      if (l < 2.1) continue;
+      if (l < 1.5) continue;
+      furthestStage = Math.max(1, furthestStage);
       const tx = dx / l, tz = dz / l, nx = tz, nz = -tx;
-      const mx = (a[0] + p2[0]) * 0.5, mz = (a[1] + p2[1]) * 0.5;
-      const [dMid, clsMid, _rtxM, _rtzM, rnM] = queryRoad(mx, mz, 24);
-      const stepOut = Math.min(3.2, Math.max(1.0, dMid * 0.65));
-      const [dOut, clsOut, rtxO, rtzO, rnO, accO, swO] = queryRoad(mx + nx * stepOut, mz + nz * stepOut, 24);
-      const [dIn] = queryRoad(mx - nx * 1.8, mz - nz * 1.8, 24);
-      const align = Math.abs(tx * rtxO + tz * rtzO);
-      const approachesRoad = (dMid < 1.8 && dOut < dIn) || (dOut < dMid - stepOut * 0.42);
-      const roadFacing = dMid < 22 && approachesRoad && align > 0.58 && accO !== FRONT_ACCESS.NONE;
-      if (!roadFacing) continue;
-      const edgeCls = clsMid || clsOut;
-      const obstructed = dMid > 0.9 && neighborClearAlong(i, mx + nx * 0.15, mz + nz * 0.15, nx, nz, Math.min(22, dMid + 0.5)) < dMid - 0.3;
-      const sc = dMid - edgeCls * 1.15 - align * 1.2 - Math.min(5.0, l * 0.16)
-        + (obstructed ? 14 : 0) + (accO === FRONT_ACCESS.PED_ONLY ? 2.5 : 0);
-      cands.push({ k, sc, dMid, cls: edgeCls, l, nx, nz, tx, tz, a, rtx: rtxO, rtz: rtzO, rn: rnO || rnM, acc: accO, sw: swO, align, obstructed });
+      const deepLot = b.A >= 150 || b.effH >= 12 || b.civicKind > 0;
+      let edge = null;
+      for (const t of [0.5, 0.22, 0.78, 0.05, 0.95]) {
+        const x = a[0] + dx*t, z = a[1] + dz*t;
+        const maxR = deepLot ? 44 : 24;
+        const gx0 = Math.floor((x - maxR) / RCS), gx1 = Math.floor((x + maxR) / RCS);
+        const gz0 = Math.floor((z - maxR) / RCS), gz1 = Math.floor((z + maxR) / RCS);
+        // Find closest ground-level motorway barrier along this probe's forward half-space so frontage never jumps across a toll highway.
+        let barrierDist = 1e9;
+        for (let gx = gx0; gx <= gx1; gx++) {
+          for (let gz = gz0; gz <= gz1; gz++) {
+            const arr = RG.get(gx + ',' + gz);
+            if (!arr) continue;
+            for (let si = 0; si < arr.length; si++) {
+              const s = arr[si];
+              if (!s[15]) continue;
+              let u = ((x - s[0]) * s[6] + (z - s[1]) * s[7]) * s[8];
+              if (u < 0) u = 0; else if (u > 1) u = 1;
+              const rx = s[0] + s[6] * u, rz = s[1] + s[7] * u;
+              const appr = Math.hypot(rx - x, rz - z);
+              if (appr > 0 && ((rx - x) * nx + (rz - z) * nz) / appr > 0.25) {
+                const gd = appr - s[4];
+                if (gd < barrierDist) barrierDist = gd;
+              }
+            }
+          }
+        }
+        // Multi-segment evaluation: a closer restricted busway/private lane or obstructed rear lane never hides a valid public street on the same wall.
+        for (let gx = gx0; gx <= gx1; gx++) {
+          for (let gz = gz0; gz <= gz1; gz++) {
+            const arr = RG.get(gx + ',' + gz);
+            if (!arr) continue;
+            for (let si = 0; si < arr.length; si++) {
+              const s = arr[si];
+              let u = ((x - s[0]) * s[6] + (z - s[1]) * s[7]) * s[8];
+              if (u < 0) u = 0; else if (u > 1) u = 1;
+              const rx = s[0] + s[6] * u, rz = s[1] + s[7] * u;
+              const approach = Math.hypot(rx - x, rz - z);
+              const gap = approach - s[4];
+              const cls = s[5];
+              if (gap >= (deepLot && cls >= 2 && l >= 3.5 ? 42 : 22)) continue;
+              furthestStage = Math.max(2, furthestStage);
+              const access = s[12];
+              if (!access) continue;
+              if (gap > barrierDist + 0.5) continue;
+              furthestStage = Math.max(3, furthestStage);
+              if (gap < -0.25) continue;
+              furthestStage = Math.max(4, furthestStage);
+              const rtx = s[9], rtz = s[10];
+              const align = Math.abs(tx * rtx + tz * rtz);
+              const minAlign = cls <= 2 ? 0.38 : 0.5;
+              if (!approach || align < minAlign || ((rx - x) * nx + (rz - z) * nz) / approach < minAlign) continue;
+              furthestStage = 5;
+              const acc = l < 2.6 ? FRONT_ACCESS.PED_ONLY : access;
+              const sc = gap - cls * 1.15 - align * 1.2 - Math.min(5, l * 0.16)
+                + (acc === FRONT_ACCESS.PED_ONLY ? 2.5 : 0) + Math.abs(t - 0.5);
+              if (edge && sc >= edge.sc) continue;
+              if (gap > 0 && neighborClearAlong(i, x, z, (rx - x) / approach, (rz - z) / approach, gap) < gap) continue;
+              edge = { k, sc, dMid: gap, cls, l, nx, nz, tx, tz, a, rtx, rtz, rn: s[11], acc, sw: s[13], align };
+            }
+          }
+        }
+      }
+      if (edge) cands.push(edge);
     }
     if (cands.length) {
       let c0 = cands[0], sc1 = 1e9;
@@ -822,7 +887,7 @@ function compileParcels(RAW) {
       // entrance are on Melintang (https://realta.co.id/site/contact-us.html).
       // Choose an existing unobstructed frontage, never a fixed winding/index.
       if (b.r.id === 'w501940769') {
-        const front = cands.find(e => roadNames[e.rn] === 'Jalan Petojo Melintang' && e.nx < -0.9 && !e.obstructed);
+        const front = cands.find(e => roadNames[e.rn] === 'Jalan Petojo Melintang' && e.nx < -0.9);
         if (front) c0 = front;
       }
       for (let ci = 0; ci < cands.length; ci++) {
@@ -833,46 +898,13 @@ function compileParcels(RAW) {
       bestK = c0.k; bestClr = c0.dMid; bestCls = c0.cls; bestLen = c0.l; bestRn = c0.rn; bestAcc = c0.acc; bestSwDm = c0.sw;
       bestN = [c0.nx, c0.nz]; bestT = [c0.tx, c0.tz]; bestA = c0.a; bestRT = [c0.rtx, c0.rtz];
       const margin = Math.max(0, Math.min(1, (sc1 - c0.sc) / 4));
-      bestConf = (c0.obstructed ? 0 : 0.5) + 0.3 * Math.max(0, Math.min(1, (c0.align - 0.58) / 0.42)) + 0.2 * margin;
-    }
-
-    // Extended setback pass (22m..44m) for large plaza towers, hospitals, schools & deep-setback villas
-    if (!cands.length && (b.A >= 150 || (+b.r.h || 4) >= 12 || b.civicKind > 0)) {
-      for (let k = 0; k < n && k < 254; k++) {
-        const a = rg[k], p2 = rg[(k + 1) % n];
-        const dx = p2[0] - a[0], dz = p2[1] - a[1], l = Math.hypot(dx, dz);
-        if (l < 3.5) continue;
-        const tx = dx / l, tz = dz / l, nx = tz, nz = -tx;
-        const mx = (a[0] + p2[0]) * 0.5, mz = (a[1] + p2[1]) * 0.5;
-        const [dMid, clsMid, _rtxM, _rtzM, rnM] = queryRoad(mx, mz, 44);
-        if (dMid >= 42 || clsMid < 2) continue;
-        const stepOut = Math.min(5.0, Math.max(2.0, dMid * 0.35));
-        const [dOut, clsOut, rtxO, rtzO, rnO, accO, swO] = queryRoad(mx + nx * stepOut, mz + nz * stepOut, 44);
-        const align = Math.abs(tx * rtxO + tz * rtzO);
-        if (dOut >= dMid - stepOut * 0.40 || align <= 0.50 || accO === FRONT_ACCESS.NONE) continue;
-        const obstructed = neighborClearAlong(i, mx + nx * 0.15, mz + nz * 0.15, nx, nz, Math.min(36, dMid + 0.5)) < dMid - 0.5;
-        if (obstructed) continue;
-        const edgeCls = clsMid || clsOut;
-        const sc = dMid - edgeCls * 1.4 - align * 1.4 - Math.min(5.0, l * 0.14) + (accO === FRONT_ACCESS.PED_ONLY ? 4.0 : 0);
-        cands.push({ k, sc, dMid, cls: edgeCls, l, nx, nz, tx, tz, a, rtx: rtxO, rtz: rtzO, rn: rnO || rnM, acc: accO, sw: swO, align, obstructed: false });
-      }
-      if (cands.length) {
-        let c0 = cands[0], sc1 = 1e9;
-        for (let ci = 1; ci < cands.length; ci++) if (cands[ci].sc < c0.sc) c0 = cands[ci];
-        for (let ci = 0; ci < cands.length; ci++) {
-          const cd = cands[ci];
-          if (cd !== c0 && cd.sc < sc1 && cd.nx * c0.nx + cd.nz * c0.nz < 0.9) sc1 = cd.sc;
-        }
-        bestK = c0.k; bestClr = c0.dMid; bestCls = c0.cls; bestLen = c0.l; bestRn = c0.rn; bestAcc = c0.acc; bestSwDm = c0.sw;
-        bestN = [c0.nx, c0.nz]; bestT = [c0.tx, c0.tz]; bestA = c0.a; bestRT = [c0.rtx, c0.rtz];
-        const margin = Math.max(0, Math.min(1, (sc1 - c0.sc) / 4));
-        const distDecay = Math.max(0.55, 1 - Math.max(0, c0.dMid - 22) / 40);
-        bestConf = (0.48 + 0.28 * Math.max(0, Math.min(1, (c0.align - 0.50) / 0.50)) + 0.16 * margin) * distDecay;
-      }
+      bestConf = (0.5 + 0.3 * Math.max(0, (c0.align - 0.5) / 0.5) + 0.2 * margin)
+        * Math.max(0.55, 1 - Math.max(0, c0.dMid - 22) / 40);
     }
 
     // Fallback: longest edge if interior building has no road within frontage range
     if (bestK === 255) {
+      frontageHeld[rejectionReasons[furthestStage]]++;
       let maxL = 0;
       for (let k = 0; k < n && k < 254; k++) {
         const a = rg[k], p2 = rg[(k + 1) % n];
@@ -944,7 +976,7 @@ function compileParcels(RAW) {
         neighborClearAlong(i, pL[0] + bestN[0] * 0.15, pL[1] + bestN[1] * 0.15, bestN[0], bestN[1], maxCheck),
         neighborClearAlong(i, pR[0] + bestN[0] * 0.15, pR[1] + bestN[1] * 0.15, bestN[0], bestN[1], maxCheck),
       );
-      finalFrontClr = Math.min(rMin, Math.max(0, nFront - 0.35));
+      finalFrontClr = Math.max(0, Math.min(bestClr, rMin, nFront - 0.35));
     }
 
     // Detect TRUE corner road edge
@@ -1120,7 +1152,7 @@ function compileParcels(RAW) {
     if (h < 4.5 || h > 22 || b.A < 24 || b.A > 420 || isInstitutionalCivic(b.civicKind)) return false;
     if (b.frontAccess === FRONT_ACCESS.PED_ONLY || b.frontConf < 105) return false;
     const t = String(b.r.t || '').toLowerCase();
-    if (/house|residential|detached|semidetached/.test(t)) return false;
+    if (isResidentialShellTag(t) || explicitNonResidentialType(t)) return false;
     if (/commercial|retail/.test(t) || b.r.st === 7 || b.osmLuType === 2 || b.osmLuType === 5) return b.roadClass >= 2;
     if (b.roadClass >= 3) {
       // Collector/arterial street: exclude pitched residential villas inside explicit residential OSM landuse
@@ -1253,6 +1285,7 @@ function compileParcels(RAW) {
     const b = parsed[i];
     const r = b.r;
     const t = String((b.curId && b.curId.t) || r.t || '').toLowerCase();
+    const explicitUse = explicitNonResidentialType(t);
     const n = String((b.curId && b.curId.n) || r.n || '');
     const h = b.effH || (+r.h || 4);
     const distName = DISTRICT_ID_LIST[b.districtId] || 'general_urban';
@@ -1267,6 +1300,8 @@ function compileParcels(RAW) {
 
     if (r.rf === 2 || t === 'roof') {
       typ = INFERRED_TYP.KANOPI; tSrc = INFER_SOURCE.OSM_EXPLICIT;
+    } else if (explicitUse) {
+      typ = INFERRED_TYP[explicitUse.toUpperCase()]; tSrc = INFER_SOURCE.OSM_EXPLICIT;
     } else if (r.retail?.name || b.mall) {
       typ = INFERRED_TYP.KOMERSIAL;
       tSrc = r.retail?.source === 'footprint' || t === 'mall' ? INFER_SOURCE.OSM_EXPLICIT : INFER_SOURCE.OSM_CONTEXT;
@@ -1288,7 +1323,7 @@ function compileParcels(RAW) {
     } else if (/retail|commercial|supermarket|marketplace|parking/.test(t)) {
       typ = (b.groupKind === GROUP_KIND.RUKO_STRIP || r.st === 7) ? INFERRED_TYP.RUKO : (h >= 40 ? INFERRED_TYP.KANTOR : INFERRED_TYP.KOMERSIAL);
       tSrc = INFER_SOURCE.OSM_EXPLICIT;
-    } else if (/house|residential|detached|semidetached/.test(t)) {
+    } else if (isResidentialShellTag(t)) {
       if (h >= 14 && b.A >= 220) typ = INFERRED_TYP.APARTEMEN;
       else if (isElite && b.A >= 135) typ = INFERRED_TYP.VILLA;
       else if (!isElite && b.A < 68 && h < 9.2 && (streetCue === 'gang' || b.frontAccess === FRONT_ACCESS.PED_ONLY || distName === 'tanah_abang_kampung')) typ = INFERRED_TYP.KAMPUNG;
@@ -1389,7 +1424,7 @@ function compileParcels(RAW) {
       lSrc = INFER_SOURCE.OSM_CONTEXT;
     } else {
       // Seed from strong street/building anchors outside OSM landuse polygons
-      if (typ === INFERRED_TYP.STASIUN) { lu = INFERRED_LU.TRANSIT_IND; lSrc = INFER_SOURCE.OSM_CONTEXT; }
+      if (typ === INFERRED_TYP.STASIUN || typ === INFERRED_TYP.INDUSTRI) { lu = INFERRED_LU.TRANSIT_IND; lSrc = INFER_SOURCE.OSM_CONTEXT; }
       else if (typ === INFERRED_TYP.INSTITUSI || b.groupKind === GROUP_KIND.CIVIC_COMPOUND) { lu = INFERRED_LU.CIVIC_INST; lSrc = tSrc <= INFER_SOURCE.OSM_CONTEXT ? INFER_SOURCE.OSM_CONTEXT : INFER_SOURCE.GRAPH_PROPAGATED; }
       else if (distName === 'cbd_core' && (h >= 18 || b.roadClass >= 4)) { lu = INFERRED_LU.COM_CBD; lSrc = INFER_SOURCE.GRAPH_PROPAGATED; }
       else if (typ === INFERRED_TYP.RUKO || (typ === INFERRED_TYP.KOMERSIAL && b.roadClass >= 3 && b.frontConf >= 120) || (streetCue === 'commercial_corridor' && b.roadClass >= 3 && b.frontConf >= 120)) {
@@ -1420,8 +1455,10 @@ function compileParcels(RAW) {
   const nextTyp = new Uint8Array(N);
   const nextTypSrc = new Uint8Array(N);
   const nextLuSrc = new Uint8Array(N);
+  const visited = new Int32Array(N);
 
   for (let pass = 0; pass < 2; pass++) {
+    visited.fill(-1);
     for (let i = 0; i < N; i++) {
       const b = parsed[i];
       nextLu[i] = b.inferredLu;
@@ -1430,6 +1467,7 @@ function compileParcels(RAW) {
       nextLuSrc[i] = b.luSource;
 
       // Keep explicit OSM landuse & explicit OSM building tags immutable
+      if (b.isCuratedIdentity || b.isBespokeOwned) continue;
       const lockLu = b.mall || b.luSource === INFER_SOURCE.OSM_EXPLICIT;
       const lockTyp = b.typSource <= INFER_SOURCE.OSM_CONTEXT || b.groupKind === GROUP_KIND.CIVIC_COMPOUND || b.groupKind === GROUP_KIND.RUKO_STRIP;
       if (lockLu && lockTyp) continue;
@@ -1447,9 +1485,11 @@ function compileParcels(RAW) {
           if (!arr) continue;
           for (let j = 0; j < arr.length; j++) {
             const o = arr[j];
-            if (o.idx === i) continue;
+            if (o.idx === i || visited[o.idx] === i) continue;
+            visited[o.idx] = i;
             const d2 = (o.cx - b.cx) * (o.cx - b.cx) + (o.cz - b.cz) * (o.cz - b.cz);
             if (d2 > 28 * 28) continue;
+            if (roadBetween(siteIndex.roads,b,o)) continue;
             // Don't cross major arterial roads into a different neighborhood side
             if (b.roadClass >= 4 && o.roadClass >= 4 && (b.bestN[0] * o.bestN[0] + b.bestN[1] * o.bestN[1] < -0.35)) continue;
             let w = 1.0 / (1.0 + Math.sqrt(d2) * 0.08);
@@ -1870,7 +1910,7 @@ function compileParcels(RAW) {
   evDv.setUint16(6, EVIDENCE_STRIDE, true);
   evDv.setUint32(8, N, true);
   const tierCounts = { A: 0, B: 0, C: 0, D: 0 };
-  const rdtrJoinCounts = [0, 0, 0];
+  const rdtrJoinCounts = [0, 0, 0, 0];
   const resReasonCounts = {};
   for (let i = 0; i < N; i++) {
     const b = parsed[i];
@@ -1891,7 +1931,7 @@ function compileParcels(RAW) {
   fs.writeFileSync(EVIDENCE_PATH, evGz);
   console.log(
     `[compile-parcels] ${path.basename(EVIDENCE_PATH)} (JKE1): tiers=${JSON.stringify(tierCounts)} ` +
-    `rdtrJoin(none/centroid/interior)=${rdtrJoinCounts.join('/')} rdtrTier=${nRdtrTier} reasons=${JSON.stringify(resReasonCounts)} ` +
+    `rdtrJoin(none/legacy-centroid/legacy-interior/footprint)=${rdtrJoinCounts.join('/')} rdtrTier=${nRdtrTier} reasons=${JSON.stringify(resReasonCounts)} ` +
     `${(evGz.length / 1024).toFixed(1)} KB`
   );
   console.log(
@@ -1904,9 +1944,11 @@ function compileParcels(RAW) {
   );
   return {
     count: N, stride, hashBits: 64, dupOsmParts: dupIds, collisions, bytesGz: gz.length,
+    frontageHeld,
     evidence: {
       stride: EVIDENCE_STRIDE, version: EVIDENCE_VERSION, bytesGz: evGz.length, tiers: tierCounts,
-      rdtrJoin: { none: rdtrJoinCounts[0], centroid: rdtrJoinCounts[1], interior: rdtrJoinCounts[2] },
+      rdtrJoin: { none: rdtrJoinCounts[0], centroid: rdtrJoinCounts[1], interior: rdtrJoinCounts[2], footprint: rdtrJoinCounts[3] },
+      rdtrGeometry: rdtrIndex.stats,
       rdtrResidentialTier: nRdtrTier, resReasons: resReasonCounts,
       rdtrSource: rdtrMeta ? { service: rdtrMeta.service, fetchedAt: rdtrMeta.fetchedAt, count: rdtrMeta.count, sha256: rdtrMeta.sha256 } : null,
     },
@@ -2163,10 +2205,27 @@ function compileSiteTrimSheet() {
 }
 
 const input = JSON.parse(zlib.gunzipSync(jakpusGz));
+const gambirPack=GAMBIR_PATH && JSON.parse(zlib.gunzipSync(fs.readFileSync(GAMBIR_PATH)));
+if (gambirPack) applyGambirStationSource(input,gambirPack,digestData(DATA_PATH));
 const gf = hasGapfillFile ? JSON.parse(zlib.gunzipSync(fs.readFileSync(GAPFILL_PATH))) : { buildings: [] };
 if (!Array.isArray(gf.buildings)) throw new Error('Invalid gapfill sidecar');
 const rejected = [];
-const RAW = fuseRecords(input, gf, (r, reason, evidence) => rejected.push({ id: r?.id, k: r?.k, reason, evidence }));
+const reject=(r, reason, evidence) => rejected.push({ id: r?.id, k: r?.k, reason, evidence });
+let RAW = fuseRecords(input, gf, reject);
+const placementRecords=JSON.parse(zlib.gunzipSync(fs.readFileSync(PLACEMENT_SOURCE_PATH))).records;
+bindRoadSourceEvidence(RAW,placementRecords);
+bindRoadTurnEvidence(RAW,placementRecords,JSON.parse(fs.readFileSync(ROAD_TURN_SOURCE_PATH,'utf8')));
+if(gambirPack) placementRecords.push(...gambirPack.placementSources);
+bindPlacementEvidence(RAW,placementRecords);
+if(gambirPack) for(const r of RAW) if(r.k==='a' && r.placementContext?.kind==='pitch') {
+  const sport=gambirPack.sports[r.mp||r.id];
+  if(sport) r.placementContext={...r.placementContext,sport};
+}
+const sourceRevisions=new Map();
+if(candidate) {
+  const protectedIds=new Set([..._ownershipForHash.byId.keys(),..._ownershipForHash.own.keys()]);
+  RAW=curate(RAW,JSON.parse(fs.readFileSync('world-curation/decisions.json')),VARIANT,reject,protectedIds,sourceRevisions);
+}
 const sourceCount = input.filter(r => r.k === 'b').length + gf.buildings.length;
 const accepted = RAW.filter(r => r.k === 'b').length;
 if (accepted + rejected.filter(r => r.k === 'b').length !== sourceCount) throw new Error('Unaccounted buildings');
@@ -2186,7 +2245,8 @@ for (const k of ACCOUNTED_KINDS) {
   if (retained + rej !== sourceRows.length) throw new Error(`Unaccounted ${k}: source=${sourceRows.length} retained=${retained} rejected=${rej} generated=${generatedRows.length}`);
 }
 const writePack = (file, data) => fs.writeFileSync(file, zlib.gzipSync(JSON.stringify(data)));
-writePack(COVERAGE_PATH, { sourceCount, accepted, rejected, entityAccounting });
+const revisions=candidate?RAW.map(r=>r.id!=null?sourceRevisions.get(r)??revision(r,RAW[0].q):null):undefined;
+writePack(COVERAGE_PATH, { sourceCount, accepted, rejected, entityAccounting, revisions });
 console.log('[fusion]', { sourceCount, accepted, dropped: RAW[0].gapfill?.dropped });
 const parcelMeta = compileParcels(RAW);
 // Keep a single footprint for all world consumers. The source snapshot

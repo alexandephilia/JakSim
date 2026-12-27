@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { syncCaster, releaseCaster, shadowReceiver } from './destruction-shadow.js';
 import { craterUniforms, VOID_SINK_VERT_GLSL, VOID_SINK_FRAG_GLSL } from './crater-shader.js';
 import { evalAnomalySDF } from './alien-vortex.js';
 import { ALIEN_TUNING, evalGravityKinematics } from './alien-tuning.js';
 import { sweptHitAnomaly } from './ffd-mesh.js';
 import { rng } from './random.js';
+import { bindCapture, capturedAtClosure } from './rift-capture.js';
 
 export const ENTITY_STAGE = Object.freeze({
   INTACT: 0,
@@ -89,6 +91,7 @@ export function createMultiphysics(ctx, sim) {
           gl_Position = projectionMatrix * mvPosition;
         }`
       );
+      sh.vertexShader = shadowReceiver(sh.vertexShader,'vSlabW');
       sh.fragmentShader = VOID_SINK_FRAG_GLSL + 'varying vec3 vSlabW;\n' + sh.fragmentShader.replace(
         /void\s+main\s*\(\s*\)\s*\{/, '$&\nif (inVoidDome(vSlabW) || outOfSlab(vSlabW)) discard;'
       );
@@ -489,6 +492,7 @@ export function createMultiphysics(ctx, sim) {
             crater: 0, depth: 0, reach: segRad * 1.85, speed: 160, strength: 0.92, radius: segRad,
           };
           sim.vegetation?.impact?.(ge);
+          sim.debris?.impact?.(ge);
           sim.props?.impact?.(ge);
           sim.mobility?.impact?.(ge);
         }
@@ -537,6 +541,7 @@ export function createMultiphysics(ctx, sim) {
     for (let i = 0; i < count; i++) {
       if (heroSlabs.length >= MAX_HERO_SLABS) {
         const old = heroSlabs.shift();
+        releaseCaster(ctx,old.mesh);
         old.mesh.removeFromParent();
         old.geo.dispose();
         if (old.softBody && world?.removeSoftBody) {
@@ -560,6 +565,7 @@ export function createMultiphysics(ctx, sim) {
       mesh.position.set(px, py, pz);
       mesh.rotation.set((rand() - 0.5) * 0.45, ang, (rand() - 0.5) * 0.45);
       ctx.scene.add(mesh);
+      syncCaster(ctx,mesh,true);
 
       const launchY = Math.sqrt(2 * 9.81 * (0.45 + rand() * 0.75));
       const launchR = 4 + 0.025 * R;
@@ -620,6 +626,13 @@ export function createMultiphysics(ctx, sim) {
       const s = heroSlabs[i];
       if (s.softBody && s.softBody.particlePositions) {
         const pts = s.softBody.particlePositions();
+        if(pts.length>=3){
+          let x=0,y=0,z=0;
+          for(let k=0;k<pts.length;k+=3){x+=pts[k];y+=pts[k+1];z+=pts[k+2];}
+          const scale=3/pts.length;
+          s.px=x*scale; s.py=y*scale; s.pz=z*scale;
+        }
+        if(clipOn) bindCapture(s,wells,s.px,s.pz);
         // Pull XPBD soft-body asphalt particles inward toward any active singularity!
         if (wells.length && s.softBody.addParticleForce) {
           let swallowed = 0;
@@ -628,7 +641,7 @@ export function createMultiphysics(ctx, sim) {
             const px = pts[p * 3], py = pts[p * 3 + 1], pz = pts[p * 3 + 2];
             for (let wi = 0; wi < wells.length; wi++) {
               const w = wells[wi];
-              if (!w.active) continue;
+              if (!w.active || (s.capturedBy!=null && s.capturedBy!==w.riftId)) continue;
               if (evalAnomalySDF(px, py, pz, w) <= 0.02) { swallowed++; break; }
               const rx = w.x - px, ry = (w.baseY + w.Ry * 0.4) - py, rz = w.z - pz;
               const d = Math.hypot(rx, ry, rz);
@@ -639,6 +652,7 @@ export function createMultiphysics(ctx, sim) {
             }
           }
           if (swallowed > nP * 0.6) {
+            releaseCaster(ctx,s.mesh);
             s.mesh.removeFromParent(); s.geo.dispose();
             try { world?.removeSoftBody?.(s.softBody); } catch {}
             heroSlabs.splice(i, 1);
@@ -656,9 +670,10 @@ export function createMultiphysics(ctx, sim) {
         s.vy -= 9.81 * dt;
         let absorbedSlab = false;
         if (attrOn) {
+          if(clipOn) bindCapture(s,wells,s.px,s.pz);
           for (let wi = 0; wi < wells.length; wi++) {
             const w = wells[wi];
-            if (!w.active) continue;
+            if (!w.active || (s.capturedBy!=null && s.capturedBy!==w.riftId)) continue;
             const dH = Math.hypot(w.x - s.px, w.z - s.pz);
             if (dH >= w.pullRadius) continue;
             const kin = evalGravityKinematics(s.px, s.py, s.pz, s.vx, s.vy, s.vz, w, 1.08, dt);
@@ -672,6 +687,7 @@ export function createMultiphysics(ctx, sim) {
           }
         }
         if (absorbedSlab || sim.time - s.born > 28) {
+          releaseCaster(ctx,s.mesh);
           s.mesh.removeFromParent(); s.geo.dispose();
           heroSlabs.splice(i, 1);
           continue;
@@ -679,6 +695,7 @@ export function createMultiphysics(ctx, sim) {
         s.px += s.vx * dt; s.py += s.vy * dt; s.pz += s.vz * dt;
         const onSlabS = !sim.inside || sim.inside(s.px, s.pz);
         if (!onSlabS) {
+          releaseCaster(ctx,s.mesh);
           s.mesh.removeFromParent(); s.geo.dispose();
           heroSlabs.splice(i, 1);
           continue;
@@ -718,6 +735,7 @@ export function createMultiphysics(ctx, sim) {
     hfPatches.length = 0;
     hfCursor = 0;
     for (const s of heroSlabs) {
+      releaseCaster(ctx,s.mesh);
       s.mesh.removeFromParent();
       s.geo.dispose();
       if (s.softBody && world?.removeSoftBody) {
@@ -741,7 +759,8 @@ export function createMultiphysics(ctx, sim) {
       const s = heroSlabs[i];
       const d2 = (s.px - cx) ** 2 + (s.pz - cz) ** 2;
       const air = s.py > (ctx.getGroundY?.(s.px, s.pz) ?? 0) + 1.5;
-      if (d2 > r2 && !(air && d2 <= airR2)) continue;
+      if (!capturedAtClosure(s,info,d2<=r2 || (air && d2<=airR2))) continue;
+      releaseCaster(ctx,s.mesh);
       s.mesh.removeFromParent();
       s.geo.dispose();
       if (s.softBody && world?.removeSoftBody) { try { world.removeSoftBody(s.softBody); } catch {} }

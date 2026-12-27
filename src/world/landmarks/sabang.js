@@ -10,7 +10,7 @@ import { streetKit } from './grogol-campus.js';
 import { midriseKit } from './midrise-kit.js';
 import { mkOfficialLogoMat } from './official-logos.js';
 import { shopRow } from './shop-row.js';
-import { flowerKit } from './street-lots.js';
+import { flowerKit, isCleanSlateRoadside } from './street-lots.js';
 import * as SB from './sabang-plan.js';
 
 export function initSabang(ctx) {
@@ -59,24 +59,32 @@ export function initSabang(ctx) {
   for (const [id, d] of Object.entries(SB.SHOPS)) addDet(id, b => { const k = d.face + ''; if (!rows.has(k)) rows.set(k, shopRow(ctx, C, d.face)); rows.get(k).shops(b, d.units); });
   for (const [brand, gs] of KIT.logos) { const m = new THREE.Mesh(mergeGeometries(gs), mkOfficialLogoMat(ctx, brand, { mode: 'fascia', bg: '#ffffff', wPx: 384, hPx: 160 })); m.matrixAutoUpdate = false; m.updateMatrix(); m.userData.staticFreeze = true; m.receiveShadow = true; scene.add(m); }
 
-  for (const [x, z, a] of P.streets.hedges) { const f = frame(x, z, a); site(stoneLM, box(f, 0, 0, -0.15, 4.8, 0.42, 1.2)); site(hedge, box(f, 0, 0, 0.25, 4.5, 0.6, 0.95)); }
-  for (const [x, z, a, i] of P.streets.beds) bed(frame(x, z, a), 0, 0, 0.2, 4.2, 1.1, i);
-  for (const [x, z, a, i] of P.streets.parterres) { const f = frame(x, z, a); bed(f, 0, 0, 0.15, 3.4, 1.4, i); if (i % 4 === 1) KIT.props.putBenchAndBins(...f.P(0, -2), a, 0.1); }
+  const cleanRoadside = isCleanSlateRoadside(ctx);
+  if (!cleanRoadside) {
+    for (const [x, z, a] of P.streets.hedges) { const f = frame(x, z, a); site(stoneLM, box(f, 0, 0, -0.15, 4.8, 0.42, 1.2)); site(hedge, box(f, 0, 0, 0.25, 4.5, 0.6, 0.95)); }
+    for (const [x, z, a, i] of P.streets.beds) bed(frame(x, z, a), 0, 0, 0.2, 4.2, 1.1, i);
+    for (const [x, z, a, i] of P.streets.parterres) { const f = frame(x, z, a); bed(f, 0, 0, 0.15, 3.4, 1.4, i); if (i % 4 === 1) KIT.props.putBenchAndBins(...f.P(0, -2), a, 0.1); }
+  }
   // The live corridor already fitted these beds against rendered BRT,
   // station ramps and pedestrian crossings. Keep the isolated-area fallback.
   if (!ctx.thamrinMedianOwned) P.median.forEach(([x, z, d], i) => {
-    const f = frame(x, z, Math.PI / 2), w = Math.min(2.2, d * 1.5); bed(f, 0, 0, 0.15, 4.4, w, i);
-    if (d > 2.6) for (const v of [1.1 - d, d - 1.1]) site(hedge, box(f, 0, v, 0.05, 4.6, 0.65, 0.55));
+    const f = frame(x, z, Math.PI / 2), w = Math.min(2.2, d * 1.5);
+    if (!cleanRoadside) {
+      bed(f, 0, 0, 0.15, 4.4, w, i);
+      if (d > 2.6) for (const v of [1.1 - d, d - 1.1]) site(hedge, box(f, 0, v, 0.05, 4.6, 0.65, 0.55));
+    }
     if (z < 330 && z > 60 && d > 2.2 && i % 2 === 0) (ctx.state.EXTRA_TREES ||= []).push([x, z + 2.7, i % 4 ? 'palem' : 'tabebuya', 0.85, 0.9, 2]);
   });
-  for (const [x, z, a, i] of P.alley) {
-    const f = frame(x, z, a);
-    switch (i % 5) {
-      case 0: pot(x, z, 0.15, i); pot(...f.P(0.8, 0), 0.15, i + 2); break;
-      case 1: moto(x, z, a, 1); break;
-      case 2: site(tarp, cyl(x, z, 0.1, 0.85, 0.28, 0.3, 10)); break;
-      case 3: site(wood, box(f, 0, 0, 0.1, 1.5, 0.42, 0.4)); pot(...f.P(1.2, 0), 0.15, i); break;
-      default: site(wood, box(f, 0, 0, 0.5, 1.3, 0.7, 0.6)); for (const u of [-0.55, 0.55]) site(iron, box(f, u, 0, 0.1, 0.06, 2, 0.06)); site(i % 2 ? tarp : red, box(f, 0, 0, 2.05, 1.7, 0.07, 1));
+  if (!cleanRoadside) {
+    for (const [x, z, a, i] of P.alley) {
+      const f = frame(x, z, a);
+      switch (i % 5) {
+        case 0: pot(x, z, 0.15, i); pot(...f.P(0.8, 0), 0.15, i + 2); break;
+        case 1: moto(x, z, a, 1); break;
+        case 2: site(tarp, cyl(x, z, 0.1, 0.85, 0.28, 0.3, 10)); break;
+        case 3: site(wood, box(f, 0, 0, 0.1, 1.5, 0.42, 0.4)); pot(...f.P(1.2, 0), 0.15, i); break;
+        default: site(wood, box(f, 0, 0, 0.5, 1.3, 0.7, 0.6)); for (const u of [-0.55, 0.55]) site(iron, box(f, u, 0, 0.1, 0.06, 2, 0.06)); site(i % 2 ? tarp : red, box(f, 0, 0, 2.05, 1.7, 0.07, 1));
+      }
     }
   }
   (ctx.state.EXTRA_TREES ||= []).push(...P.streets.trees.map(([x, z, sp, sc]) => [x, z, sp, sc, 0.9, 2]));

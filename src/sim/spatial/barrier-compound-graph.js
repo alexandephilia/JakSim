@@ -14,6 +14,7 @@
  */
 
 import gambirComplexPilot from '../../../sites/gambir-complex-pilot.json' with { type: 'json' };
+import { isGambirEastGateBarrier } from '../../world/streetscape/gambir-gate-barrier.js';
 
 const BAR_CELL = 32;
 
@@ -22,11 +23,20 @@ export const VERIFIED_COMPOUND_GATES = Object.freeze(
   gambirComplexPilot.physical.vehicleGates.map(g => Object.freeze({ ...g }))
 );
 
-/* Suppressed OSM barrier IDs already opened in landmark geometry (e.g. Pintu Timur Gambir apron) */
-const SUPPRESSED_BARRIER_IDS = new Set(gambirComplexPilot.physical.suppressedBarrierIds || []);
+/* Verified fenced compounds where vehicles may ONLY enter/exit via verified compound gates or internal service aisles */
+export const VERIFIED_FENCED_COMPOUNDS = Object.freeze([
+  Object.freeze({
+    id: gambirComplexPilot.id || 'stasiun_gambir_complex',
+    compound: 'stasiun_gambir',
+    x0: gambirComplexPilot.fencedBoundsXZ?.[0] ?? 264,
+    z0: gambirComplexPilot.fencedBoundsXZ?.[1] ?? -978,
+    x1: gambirComplexPilot.fencedBoundsXZ?.[2] ?? 448,
+    z1: gambirComplexPilot.fencedBoundsXZ?.[3] ?? -546,
+  }),
+]);
 
-/* Verified Gambir east waterfall wall + wing wall strictly south of open Pintu Timur crossing */
-const VERIFIED_STATIC_BARRIERS = Object.freeze(
+/* Verified Gambir east waterfall wall + frontage perimeter barriers */
+export const VERIFIED_STATIC_BARRIERS = Object.freeze(
   (gambirComplexPilot.physical.barriers || [])
     .filter(b => Number.isFinite(b.ax) && Number.isFinite(b.az) && Number.isFinite(b.bx) && Number.isFinite(b.bz))
     .map(b => Object.freeze({ id: b.id, kind: b.kind || 'wall', ax: b.ax, az: b.az, bx: b.bx, bz: b.bz }))
@@ -143,8 +153,10 @@ export function createBarrierCompoundGraph(ctx) {
     for (let i = 0; i < rawBars.length; i++) {
       const b = rawBars[i];
       if (!b || !b.p || b.p.length < 4) continue;
-      if (b.id && SUPPRESSED_BARRIER_IDS.has(b.id)) continue;
       const pts = typeof pts2 === 'function' ? pts2(b.p) : null;
+      const signature = pts || (b.k === 'wall' && b.p.length === 4
+        ? [[b.p[0] * q, b.p[1] * q], [b.p[2] * q, b.p[3] * q]] : null);
+      if (isGambirEastGateBarrier(b, signature)) continue;
       if (pts && pts.length >= 2) {
         for (let k = 0; k < pts.length - 1; k++) {
           _insertSegment(pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1], b.k || 'fence', b.id || `bar_${i}`);
@@ -313,6 +325,34 @@ export function createBarrierCompoundGraph(ctx) {
     return compoundServiceEdgeIds.has(edgeId);
   }
 
+  function isInsideFencedCompound(x, z) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+    for (let i = 0; i < VERIFIED_FENCED_COMPOUNDS.length; i++) {
+      const c = VERIFIED_FENCED_COMPOUNDS[i];
+      if (x >= c.x0 && x <= c.x1 && z >= c.z0 && z <= c.z1) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Authoritative vehicle portal barrier check (runs at build time AND live after Stage-1 fences load):
+   * Blocks any vehicle portal whose curb->throat chord crosses a fence/wall/bollard_row, OR whose throat
+   * sits inside a verified fenced compound (e.g. Stasiun Gambir) from a non-compound arterial road.
+   */
+  function isPortalBlocked(p) {
+    if (!p || !Number.isFinite(p.curbX) || !Number.isFinite(p.throatX)) return false;
+    if (isInsideFencedCompound(p.throatX, p.throatZ)) {
+      const eid = p.edge?.i;
+      const onCompoundAccess = Number.isFinite(eid) && (compoundServiceEdgeIds.has(eid) || gateEdgeIds.has(eid));
+      if (!onCompoundAccess && p.edge?.r?.c !== 'service') {
+        stats.crossingsBlocked++;
+        return true;
+      }
+    }
+    if (segmentCrossesBarrier(p.curbX, p.curbZ, p.throatX, p.throatZ, 0.25)) return true;
+    return false;
+  }
+
   function findNearestCompoundGate(x, z, maxDistM = 360, wantEntry = true) {
     let best = null;
     let bestD2 = maxDistM * maxDistM;
@@ -338,6 +378,8 @@ export function createBarrierCompoundGraph(ctx) {
     curveCrossesBarrier,
     isCompoundGateEdge,
     isCompoundServiceEdge,
+    isInsideFencedCompound,
+    isPortalBlocked,
     findNearestCompoundGate,
     getStats: () => ({ ...stats }),
   };

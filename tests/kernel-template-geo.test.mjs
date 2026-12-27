@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createLandmarkBatches, mergeLandmarkParts } from '../src/world/landmarks/landmark-batches.js';
 import { localBox, localCyl, mergeParts, cachedBoxGeometry, cachedCylinderGeometry } from '../src/world/arch/tectonic-kernel.js';
+import { landmarkBox } from '../src/world/landmarks/landmark-box.js';
+import { attributePages } from '../src/world/attribute-pages.js';
+import { createLandmarkInputs } from '../src/world/landmarks/landmark-inputs.js';
+import { quantizeMobileGeometry } from '../src/world/tile-stream-manager.js';
 
 // localBox/localCyl copy cached templates instead of building Box/CylinderGeometry each call (mobile GC churn).
 // They must stay bit-identical to the direct construction, including index, groups and vertex colors.
@@ -19,13 +25,80 @@ function same(a, b, label) {
     assert.equal(a.attributes[k].array.constructor, b.attributes[k].array.constructor, `${label} ${k} type`);
     assert.deepEqual(Array.from(a.attributes[k].array), Array.from(b.attributes[k].array), `${label} ${k}`);
   }
-  assert.deepEqual(Array.from(a.index.array), Array.from(b.index.array), `${label} index`);
-  assert.equal(a.index.array.constructor, b.index.array.constructor, `${label} index type`);
+  if (b.index) {
+    assert.deepEqual(Array.from(a.index.array), Array.from(b.index.array), `${label} index`);
+    assert.equal(a.index.array.constructor, b.index.array.constructor, `${label} index type`);
+  } else assert.equal(a.index, null);
   assert.deepEqual(a.groups, b.groups, `${label} groups`);
 }
 
 let seed = 7;
 const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+
+test('LMK expansion matches Three across page rollover, UV channels and packed normals', () => {
+  const inputs = createLandmarkInputs(), parts = [], refs = [];
+  for (let i = 0; i < 800; i++) {
+    const g = (i % 3 ? new THREE.BoxGeometry() : new THREE.CylinderGeometry(1, 2, 3, 12))
+      .rotateY(i * 0.31).translate(i, -i, -1000);
+    if (i === 1) g.setAttribute('uv1', g.attributes.uv.clone());
+    const mask = i === 1 ? 3 : i % 2;
+    const ref = quantizeMobileGeometry(g.toNonIndexed());
+    if (!mask) ref.deleteAttribute('uv');
+    refs.push(ref);
+    parts.push(quantizeMobileGeometry(inputs.expand(g, mask), inputs.quantize));
+  }
+  for (let i = 0; i < refs.length; i++) {
+    same(parts[i], refs[i], `packed part ${i}`);
+    assert.equal(parts[i].attributes.normal.normalized, true);
+  }
+});
+
+test('large interactive batches yield and preserve every typed attribute and damage owner', () => {
+  const fr = { ry: -0.5, P: (x, z) => [x, z] };
+  const colors = attributePages(Uint8Array);
+  const parts = Array.from({ length: 1031 }, (_, i) => {
+    const g = landmarkBox(fr, i / 10, 0, 2, 1, 2, 3);
+    g.setAttribute('color', new THREE.BufferAttribute(colors(108).fill(i), 3, true));
+    g.userData.fid = i;
+    return g;
+  });
+  const stream = mergeLandmarkParts(parts, true);
+  let item = stream.next(), yields = 0;
+  while (!item.done) { yields++; item = stream.next(); }
+  assert.ok(yields >= 2);
+  same(item.value, mergeGeometries(parts), 'streamed attributes');
+  assert.ok(item.value.attributes.color.normalized);
+  assert.notEqual(item.value.attributes.color.array.buffer, parts[0].attributes.color.array.buffer);
+  for (let i = 0; i < parts.length; i++) assert.equal(item.value.attributes.color.array[i * 108], i & 255);
+  const ctx = { scene: new THREE.Scene(), PICK: [], sanitizeGeometry() {} };
+  const details = [], cells = new Map([['-1,2', parts]]);
+  const batches = createLandmarkBatches(ctx, details, null, null, true);
+  const flush = batches.signs(cells, new THREE.MeshBasicMaterial());
+  while (!flush.next().done) assert.equal(ctx.scene.children.length, 0);
+  const [{ m, cx, cz, cellR }] = details;
+  assert.deepEqual([cx, cz, cellR, m.visible, ctx.PICK.length], [-210, 1050, 340, false, 0]);
+  const owners = m.geometry.attributes.aDamageId.array;
+  for (let i = 0; i < 1031; i++) assert.equal(owners[72 * i] + 256 * owners[72 * i + 1], i + 1);
+});
+
+test('LMK boxes match expanded indexed triangles, groups, UVs and normals', () => {
+  for (let i = 0; i < 128; i++) {
+    const fr = { ry: i * 0.13, P: (u, v) => [u - 3840, v + 4650] };
+    const [w, h, d] = [i / 17, 0.05 + i / 3, 0.2 + i / 11];
+    const ref = cachedBoxGeometry(w, h, d).rotateY(fr.ry).translate(i - 3840, -0.15 + h / 2, 4650 - i).toNonIndexed();
+    same(landmarkBox(fr, i, -i, -0.15, w, h, d), ref, `LMK ${i}`);
+  }
+});
+
+test('LMK boxes never share feature ownership, semantic role or LOD flags', () => {
+  const fr = { ry: 0, P: (x, z) => [x, z] };
+  const a = landmarkBox(fr, 0, 0, 0, 1, 1, 1);
+  Object.assign(a.userData, { fid: 12, _semRole: 5, keepMacro: true });
+  const b = landmarkBox(fr, 2, 3, 4, 5, 6, 7);
+  assert.deepEqual(b.userData, {});
+  Object.assign(b.userData, { fid: 14, _semRole: 2 });
+  assert.deepEqual(a.userData, { fid: 12, _semRole: 5, keepMacro: true });
+});
 
 test('localBox is bit-identical to BoxGeometry construction', () => {
   for (let i = 0; i < 300; i++) {

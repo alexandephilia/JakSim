@@ -87,7 +87,8 @@ test('consistent locked DPR sweet spot, Hardware MSAA 2x on sceneRT + Fused FXAA
   const fl = read('src/loop/frame-loop.js');
   assert.match(cap, /const useTaa = !fastMobile && !_qs\.has\('notaa'\)/, 'Desktop temporal stabilizer (zero-jitter TAAPass) must stay ON by default (?notaa opt-out)');
   assert.match(cap, /const msaaWant = mobileUltra \? 0 : 2/, 'sceneRT must use balanced hardware 2x MSAA (0 on mobileUltra)');
-  assert.match(cap, /const deskDprCap = T4\(0\.85, 0\.88, 0\.90, 0\.90\)/, 'Desktop baseline DPR cap must lock to 0.85..0.90 (never 2x Retina bloat)');
+  assert.match(cap, /const deskDprCap = T4\(0\.90, 0\.95, 1\.00, 1\.00\)/, 'Desktop baseline DPR cap must lock to integer-aligned 1.00 (never 2x Retina bloat)');
+  assert.match(cap, /const pxBudgetTier = mobileUltra \? 0\.38e6 : \(mobileLite \|\| MOBILE\) \? 0\.46e6 : IS_TABLET \? 1\.15e6 : Infinity;/, 'Desktop DPR must remain consistent regardless of screen size (no pxBudget downscaling)');
   assert.match(cap, /const anisotropy = mobileLite \? 4 : 8/, 'Anisotropic filtering must be 8x desktop / 4x mobile to stop oblique texture shimmer');
   assert.match(cap, /projectionJitter: false/, 'Projection jitter must default to OFF');
   assert.match(cap, /casSharpen: false/, 'CAS sharpening must default to OFF');
@@ -141,7 +142,7 @@ test('unified celestial, nighttime PJU optics, wet-road AA, and contextual vehic
   assert.match(veg, /_lensMask = step\(1\.08, vLampX\) \* \(1\.0 - smoothstep\(-0\.75, -0\.35, vLampNy\)\)/, 'PJU emissive must be restricted to downward diffuser lens with valid lo<hi smoothstep');
   assert.doesNotMatch(veg, /CylinderGeometry\(0\.20, 3\.35, 7\.72, 12/, '12-sided fake solid PJU cones must be replaced with optical luminaire halos');
   assert.match(veg, /makeR8Tex\(lampBytes, W, H, true\)/, 'uLampTex must enable mipmaps on mobileLite too');
-  assert.match(veg, /ma\._uploaded = false;\s*\n\s*ma\.needsUpdate = true;/, 'cullMesh must reset _uploaded=false whenever mutating instanceMatrix so isFinal never drops pending GPU uploads');
+  assert.match(veg, /if \(attr\._uploaded\) attr\.array = null;/, 'never drop a pending instance buffer at final activation');
   assert.match(gnd, /abs\(fract\(al \/ 9\.0\) - 0\.5\)/, 'road markings must use symmetric fract() AA');
   assert.match(gnd, /_openAirG = smoothstep\(-1\.4, -0\.4, vWPos\.y\)/, 'underpasses must mask rain wetness and puddles');
   assert.doesNotMatch(gnd, /_nCell = floor\(vWPos\.xz \/ 14\.0\)/, 'fake 14m cyberpunk neon road grid must stay removed');
@@ -243,7 +244,8 @@ test('Unified Celestial, Architectural Lighting, PCSS, Volumetric Shadow Alignme
   assert.doesNotMatch(pip, /float tsTilt = smoothstep\(uBand, uBand \+ 0\.34, abs\(vUv\.y - uFocus\)\)/, 'GRADE must not use screen-space Y-only blur');
   assert.match(loop, /GRADE\.uniforms\.uFocusPos\.value\.copy\(focus\.worldCur\)/, 'frame-loop must drive world-space 3D focus position');
   assert.match(pip, /uniform vec4 uAirKeep\[4\];/, 'BokehPass & GRADE must declare uAirKeep 3D aircraft sharp-mask spheres');
-  assert.match(pip, /float airKeepAt\(vec3 wp\)/, 'BokehPass signedCocAt must exempt airborne aircraft from foreground DoF blur');
+  assert.match(read('src/post/focus-plane.js'), /float airKeepAt\(vec3 wp\)/);
+  assert.match(pip, /focusCoc\(wp, uStr \* \(1.0 - airKeepAt\(wp\)\)/, 'exempt airborne aircraft from foreground DoF blur');
   assert.match(loop, /const airKeepArr = GRADE\.uniforms\.uAirKeep\?\.value;/, 'frame-loop must track live AIR_JETS/AIR_HELIS into uAirKeep');
 
   /* 7) Directional-light & shadow visibility debug views */

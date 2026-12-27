@@ -13,6 +13,8 @@
  *
  * Pure ES Module — Zero Three.js, deterministic, zero hot-loop heap allocations.
  */
+import { HEALTH_CASUALTY, HEALTH_INCAPACITATED } from '../../citizen-ledger.js';
+import { blastReflex, injuredExit } from './blast-reflex.js';
 import { clamp } from '../../unified-agent-kernel.js';
 
 function _detectSkyThreat(ctx, hx, hz) {
@@ -121,7 +123,21 @@ export function evaluateCitizenDisasterReaction(h, haz, ctx, dt, out) {
   out.facingYaw = NaN;
   out.isImmobilized = false;
 
-  const overP   = haz?.overpressure || 0;
+  if (h.healthState === HEALTH_CASUALTY || h._disState === 'casualty') {
+    h._disState = 'casualty';
+    out.active = out.isImmobilized = true;
+    out.pose = h.disasterPose === 'fall_prone' || h.disasterPose === 'casualty_supine' ? h.disasterPose : 'casualty_crumpled';
+    h.disasterPose = out.pose;
+    return out;
+  }
+
+  if(h.healthState===HEALTH_INCAPACITATED){
+    out.active=out.isImmobilized=true;
+    out.pose=h.disasterPose='fall_prone';
+    h.currentActivity='Menunggu bantuan medis';
+    return out;
+  }
+  const overP = typeof haz?.blastId === 'string' && haz.blastId.startsWith('rift:') ? 0 : haz?.overpressure || 0;
   const thermal = haz?.thermalFlux || 0;
   const fire    = haz?.fireHeat || 0;
   const mmi     = haz?.mmi || 0;
@@ -135,8 +151,8 @@ export function evaluateCitizenDisasterReaction(h, haz, ctx, dt, out) {
   const hasPhysicalHazard = overP >= 0.04 || thermal >= 0.22 || fire >= 0.22
     || mmi >= 3.4 || pga >= 0.05 || water >= 0.22 || toxic >= 0.26 || coll >= 0.30 || sev >= 0.25;
 
-  // Recover persistent disaster injury/casualty cleanly when city disasters are completely cleared
-  if (!hasPhysicalHazard && !sky) {
+  // Only transient reactions ease after the surroundings become safe.
+  if (!hasPhysicalHazard && !sky && !(h._reflexT>0)) {
     if (h._disState && h._disState !== 'none') {
       h._disClearT = (h._disClearT || 0) + dt;
       if (h._disClearT > 4.0) {
@@ -174,12 +190,13 @@ export function evaluateCitizenDisasterReaction(h, haz, ctx, dt, out) {
   }
 
   // 1) Persistent knocked-down / severe blast or collapse casualty
-  if (h._disState === 'casualty' || overP >= 0.42 || mmi >= 8.6 || coll >= 0.85) {
+  if (overP >= 0.42 || mmi >= 8.6 || coll >= 0.85) {
     h._disState = 'casualty';
     const vIdx = (h.id || 0) % 4;
     const pose = vIdx === 0 ? 'fall_prone' : vIdx === 1 ? 'casualty_supine' : vIdx === 2 ? 'casualty_crumpled' : 'crawl_drag';
     out.active = true;
     out.pose = pose;
+    if (pose === 'crawl_drag') h._disState = 'injured';
     out.speedCap = pose === 'crawl_drag' ? 0.32 : 0;
     out.fleeDirX = awayX;
     out.fleeDirZ = awayZ;
@@ -189,6 +206,8 @@ export function evaluateCitizenDisasterReaction(h, haz, ctx, dt, out) {
     return out;
   }
 
+  if (blastReflex(h,haz,overP,awayX,awayZ,courage01,dt,out)) return out;
+  if(h._disState==='injured' && overP<.16 && mmi<5 && fire<.22) return injuredExit(h,out,awayX,awayZ);
   // 2) Extreme blast impulse -> airborne flail / knockdown -> injured limp survival!
   if (overP >= 0.16) {
     h._disState = 'injured';
@@ -289,15 +308,7 @@ export function evaluateCitizenDisasterReaction(h, haz, ctx, dt, out) {
     h.currentActivity = 'Menerjang genangan banjir menuju tempat tinggi';
     return out;
   }
-  if (h._disState === 'injured' || overP >= 0.05) {
-    h._disState = 'injured';
-    out.pose = 'injured_limp';
-    out.speedCap = 0.92;
-    out.shelterPref = 'away_radial';
-    h.disasterPose = 'injured_limp';
-    h.currentActivity = 'Berjalan pincang mengevakuasi diri';
-    return out;
-  }
+  if (h._disState === 'injured' || overP >= 0.05) return injuredExit(h,out,awayX,awayZ);
   out.pose = 'sprint';
   out.speedCap = 3.05;
   out.shelterPref = fire >= 0.22 || toxic >= 0.26 ? 'away_radial' : 'indoor_bunker';

@@ -10,6 +10,10 @@ export const HOTEL_APPROACHES = [[-463.5,177], [-463.5,132.5], [-464.5,276.5]];
 export const HOTEL_LOBBY_WALK = [[-450.8,213],[-438.7,212.9],[-438.15,215.6]];
 export const EXTERIOR_WORKS = [[-458.80,137.68],[-449.1,120.65],[-430.4,117.5],[-429,169.8],
   [-457.24,171.4],[-458.1,165.0]];
+export const SARI_RETAINED_PLAZA = [[-428.75,121.24],[-412.42,111.53],[-396.41,116.6],[-373,128],
+  [-356.43,167.13],[-410.1,171.59],[-427.42,169.51]];
+const SARI_APRON_FALLBACK = [[-458.5,285],[-428,284.5],[-428.5,246],[-436,246],[-436.5,213],[-429,212.5],[-429.5,183.5],[-460.5,184]];
+export const SARI_HARDSCAPE_RINGS = [SARI_RETAINED_PLAZA, EXTERIOR_WORKS, SARI_APRON_FALLBACK];
 const IN_WORKS_STALE = new Set(['ov_a5c25ed49e','ov_81c4b15fe5','ov_e28aa6cc89','ov_3b1714f2d8']);
 export function sariPacificStaleFootprint(b) { return IN_WORKS_STALE.has(b.id); }
 
@@ -40,7 +44,7 @@ function kit(ctx,m,fid=-1) {
     const dx=c[0]-a[0],dz=c[1]-a[1],L=Math.hypot(dx,dz);
     if(L>.02)put(mat,box(frame((a[0]+c[0])/2,(a[1]+c[1])/2,Math.atan2(dz,dx)),0,0,y,L,h,w),role);
   }
-  return {frame,box,ext,cyl,put,b,d,area,verge,tree,flush,line};
+  return {frame,box,ext,cyl,put,b,d,area,verge,tree,flush,line,rows};
 }
 
 // Canonical splits the western pier line into shorter collinear edges. Use the
@@ -225,7 +229,7 @@ export function buildSariCanopy(ctx,{ring,fid},m){
 }
 
 export function buildSariGround(ctx,m) {
-  const {b,d,area,verge,tree,flush,line,put}=kit(ctx,m);
+  const {b,d,area,verge,tree,flush,line,put,rows}=kit(ctx,m);
   // Published footprint of the front paved lot, with south exit open and a
   // curved green buffer against the arterial. It is NOT a roundabout island.
   const fore=ctx.REC.a?.find(r=>r.id==='w458635057');
@@ -294,41 +298,69 @@ export function buildSariGround(ctx,m) {
   put3DText(ctx.LMK,m.cream,'MRT JAKARTA',-459.115,1.54,128.3,-1,0,.29,.062,-1,.13,.048);
   put3DText(ctx.LMK,m.cream,'THAMRIN',-459.116,1.1,128.3,-1,0,.26,.062,-1,.11,.048);
 
-  const retained=[[-428.75,121.24],[-412.42,111.53],[-396.41,116.6],[-373,128],
-    [-356.43,167.13],[-410.1,171.59],[-427.42,169.51]];
-  area(m.paver,retained,-.125,.181);
-  line(m.granite,[-428.7,121.7],[-401.2,120.3],.19,2.15,.061,'walk');
-  line(m.granite,[-422,162],[-397,143.4],.19,2.52,.061,'walk');
-  line(m.granite,[-397,143.4],[-374,158],.19,2.52,.061,'walk');
+  const retained = SARI_RETAINED_PLAZA;
+  area(m.paver,retained,-.125,.065);
+  /* Physical 3D stepped granite coping curb + recessed drainage gutter border along every edge of the retained plaza (kills knife-sharp flat polygon seam against grass!) */
+  for (let ei = 0; ei < retained.length; ei++) {
+    const a = retained[ei], c = retained[(ei + 1) % retained.length];
+    const dx = c[0] - a[0], dz = c[1] - a[1], L = Math.hypot(dx, dz);
+    if (L < 0.5) continue;
+    const nx = dz / L, nz = -dx / L; // outward normal for CW/CCW checked via centroid (-398, 145)
+    const mx = (a[0] + c[0]) * 0.5, mz = (a[1] + c[1]) * 0.5;
+    const sgn = ((mx - (-398)) * nx + (mz - 145) * nz) >= 0 ? 1 : -1;
+    const ox = nx * sgn, oz = nz * sgn;
+    line(m.granite, [a[0] - ox * 0.08, a[1] - oz * 0.08], [c[0] - ox * 0.08, c[1] - oz * 0.08], .04, .36, .105, 'ground');
+    line(m.dark, [a[0] + ox * 0.20, a[1] + oz * 0.20], [c[0] + ox * 0.20, c[1] + oz * 0.20], .005, .22, .052, 'ground');
+    if (ox > 0.15 || oz < -0.25) {
+      const nShrub = Math.max(2, Math.floor(L / 4.2));
+      for (let si = 0; si < nShrub; si++) {
+        const f = (si + 0.5) / nShrub;
+        const sx = a[0] + dx * f + ox * 0.52, sz = a[1] + dz * f + oz * 0.52;
+        rows.push([sx, .03, sz, (ei * 1.7 + si * 0.9), .72 + (si % 3) * .12, .34 + (si % 2) * .10, .68, .14, .34, .13, 'shrubGrass']);
+      }
+    }
+  }
+  line(m.granite,[-428.7,121.7],[-401.2,120.3],.075,2.15,.045,'walk');
+  line(m.granite,[-422,162],[-397,143.4],.075,2.52,.045,'walk');
+  line(m.granite,[-397,143.4],[-374,158],.075,2.52,.045,'walk');
   for(const [x,z,w,l] of [[-423.8,126.25,4.4,5.2],[-417,139.2,7,6.4],[-402,153.8,7.3,6.86],
     [-389.4,133,7.2,6.7],[-390.9,150,4.1,5.2],[-377,146.3,3.6,7.9],
     [-411.2,161.49,4.0,5.7],[-374.31,161.47,3.48,5.3]]){
-    verge(x,z,.184,w,l,.27);
-    tree(x,z,.524,'ketapang_tier',w>6?1.03:.75);
+    // Subtle circular granite-rimmed soil tree pit (blends naturally into paving; zero giant green Lego squares!)
+    const rPit = w > 6 ? 1.28 : 1.02;
+    d(m.granite, x, z, .055, .075, rPit + 0.14, rPit + 0.16, 12, 'ground');
+    d(m.dark, x, z, .062, .072, rPit, rPit, 12, 'soil');
+    tree(x, z, .134, 'ketapang_tier', w > 6 ? 1.03 : .75);
+    for (let si = 0; si < 2; si++) {
+      const sa = (x * 0.7 + z * 0.3) + si * 2.6;
+      rows.push([x + Math.cos(sa) * (rPit * 0.65), .12, z + Math.sin(sa) * (rPit * 0.65), sa, .62, .42, .62, .16, .42, .16, 'shrubGrass']);
+    }
   }
   for(const [x,z] of [[-413.76,131.3],[-407.4,155.8],[-391.3,142.5],[-383.8,159.72]]){
-    b(m.wood,x,z,.253,2.23,.53,.109,'bench');
-    for(const dx of [-.89,.89])b(m.stone,x+dx,z,.182,.24,.5,.086,'bench');
+    b(m.wood,x,z,.14,2.23,.53,.109,'bench');
+    for(const dx of [-.89,.89])b(m.stone,x+dx,z,.065,.24,.5,.086,'bench');
   }
   for(const [x,z] of [[-423.65,146.5],[-399,134.55],[-380,151.3]]){
-    d(m.dark,x,z,.246,3.79,.072,.052);
-    b(m.light,x,z,4.036,.44,.42,.12,'light');
+    d(m.dark,x,z,.075,3.79,.072,.052);
+    b(m.light,x,z,3.865,.44,.42,.12,'light');
   }
 
   // Beyond the CP201 plot: a shaded belt toward Jl. H. Agus Salim.
-  // The eastern wedge outside the park is also tree-covered in imagery.
-  // Keep the existing Sabang shops, low shelters and service lane clear.
-  for(const [x,z,w,l] of [
-    [-444.6,110.3,3.75,3.4],[-428,107.1,4.2,4.2],[-392.1,99.1,4.4,4.05],
-    [-380.6,97.8,5.11,5.7],[-366.73,89.85,5.52,6.23],[-352.4,91.4,6.25,6.4],
-    [-343,100.44,6.4,7.1],[-326.2,107.84,5.96,5.2],[-341,115.21,6.45,7.35],
-    [-349.2,126.1,5.88,6.65],[-328.63,128.25,6.71,6.91],[-309,131,6.2,5.86],
-    [-296.3,126.6,6.1,6.6],[-301.1,145.1,5.78,5.5],[-322.61,142.08,5.67,5.92],
-    [-342.87,139.2,5.63,5.78],[-337.2,154.7,6.9,7.65],[-314.25,154.31,6.21,5.97],
-    [-292.1,156.3,6.25,6.44],[-354.2,106.95,5.68,6.4]
+  // Trees emerge directly from organic terrain + subtle natural root shrubs (zero flat green square boxes!).
+  for(const [x,z,w] of [
+    [-444.6,110.3,3.75],[-428,107.1,4.2],[-392.1,99.1,4.4],
+    [-380.6,97.8,5.11],[-366.73,89.85,5.52],[-352.4,91.4,6.25],
+    [-343,100.44,6.4],[-326.2,107.84,5.96],[-341,115.21,6.45],
+    [-349.2,126.1,5.88],[-328.63,128.25,6.71],[-309,131,6.2],
+    [-296.3,126.6,6.1],[-301.1,145.1,5.78],[-322.61,142.08,5.67],
+    [-342.87,139.2,5.63],[-337.2,154.7,6.9],[-314.25,154.31,6.21],
+    [-292.1,156.3,6.25],[-354.2,106.95,5.68]
   ]){
-    b(m.leaf,x,z,-.15,w,l,.39,'soil');
-    tree(x,z,.24,w>6?'trembesi':'ketapang_tier',w>6?1.05:.94);
+    d(m.dark, x, z, -.06, .08, 0.68, 0.85, 10, 'soil');
+    tree(x, z, .02, w > 6 ? 'trembesi' : 'ketapang_tier', w > 6 ? 1.05 : .94);
+    const sa = x * 0.41 + z * 0.29;
+    rows.push([x + Math.cos(sa) * 0.85, .04, z + Math.sin(sa) * 0.85, sa, .78, .48, .74, .17, .43, .16, 'shrubGrass']);
+    rows.push([x - Math.cos(sa) * 0.75, .04, z - Math.sin(sa) * 0.75, sa + 2.1, .68, .42, .65, .15, .38, .15, 'shrubGrass']);
   }
   // Two short paths from the Thamrin–Sabang footway. Deliberately no
   // vehicle link from the bank through the former food court.

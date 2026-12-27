@@ -17,8 +17,6 @@ import {
   HEALTH_ALIVE,
   LOC_INDOOR,
   LOC_WALK,
-  LOC_TRANSIT_TJ,
-  LOC_TRANSIT_RAIL,
   WAIT_NONE,
   WAIT_TRANSIT_ARRIVAL,
 } from '../../citizen-ledger.js';
@@ -46,7 +44,7 @@ import {
 
 export { resolveJakartaRoleAndGear };
 
-const GAMBIR_HOTSPOTS = Object.freeze([
+const CITY_SANDBOX_HOTSPOTS = Object.freeze([
   { x: 318,  z: -770,  r: 34 }, // Stasiun Gambir West Forecourt & Drop-Off
   { x: 312,  z: -726,  r: 32 }, // KFC & Halte Stasiun Gambir
   { x: 392,  z: -740,  r: 32 }, // Stasiun Gambir East Canopy & Parkir
@@ -58,6 +56,15 @@ const GAMBIR_HOTSPOTS = Object.freeze([
   { x: -42,  z: -775,  r: 44 }, // Pelataran Monas Selatan
   { x: 92,   z: -910,  r: 44 }, // Pelataran Monas Timur
   { x: 425,  z: -1410, r: 40 }, // Pelataran Masjid Istiqlal
+  // Multi-district central Jakarta corridors (auto-filtered by navWorld.isInCertifiedRegion)
+  { x: -756, z: 186,   r: 44 }, // Kebon Kacang / Tanah Abang Walkable Alleys
+  { x: -505, z: 425,   r: 44 }, // Jl. M.H. Thamrin · Sarinah · BAWASLU
+  { x: -492, z: 1090,  r: 46 }, // Bundaran HI · Plaza Indonesia · Grand Indonesia
+  { x: -195, z: 375,   r: 40 }, // Jl. H. Agus Salim (Sabang) & Wahid Hasyim
+  { x: -1430, z: 495,  r: 48 }, // Pasar Tanah Abang Blok A/B & Stasiun Tanah Abang
+  { x: 760,  z: 185,   r: 44 }, // Menteng · Stasiun Gondangdia · Cikini
+  { x: -1580, z: 3250, r: 50 }, // Sudirman · Karet · Semanggi
+  { x: -2160, z: 4860, r: 50 }, // SCBD · Pacific Place · Senopati
 ]);
 
 export function createPopulationManager({
@@ -99,18 +106,49 @@ export function createPopulationManager({
     return !hit;
   }
 
+  const exitSample={};
+  function hasExit(x,z,y){
+    navWorld.sample(x,z,y,exitSample);
+    // Reject tiny isolated park patches (SURF_PARK = 6) with no adjacent sidewalk/gang corridor within 7 m
+    if (exitSample.surf === 6) {
+      let nearRoad = false;
+      for (let i = 0; i < 8 && !nearRoad; i++) {
+        const dx = Math.cos(i * Math.PI / 4), dz = Math.sin(i * Math.PI / 4);
+        for (let r = 1.5; r <= 7.5; r += 1.5) {
+          navWorld.sample(x + dx * r, z + dz * r, y, exitSample);
+          if (!exitSample.walkable) break;
+          if (exitSample.surf === 4 || exitSample.surf === 5 || exitSample.surf === 7) { nearRoad = true; break; }
+        }
+      }
+      if (!nearRoad) return false;
+    }
+    for(let i=0;i<8;i++){
+      const dx=.4*Math.cos(i*Math.PI/4),dz=.4*Math.sin(i*Math.PI/4);
+      for(let j=1;j<=8;j++){
+        const px=x+j*dx,pz=z+j*dz;
+        if(!navWorld.isInCertifiedRegion(px,pz))break;
+        navWorld.sample(px,pz,y,exitSample);
+        if(!exitSample.walkable || exitSample.isRoad || exitSample.isBusway || Math.abs(exitSample.y-y)>.65)break;
+        if(j===8)return true;
+      }
+    }
+    return false;
+  }
   function _findSpacedSpawn(baseX, baseZ, radiusM) {
     for (let attempt = 0; attempt < 16; attempt++) {
       const r = attempt === 0 ? 0 : (1.2 + attempt * 1.9);
       const a = rng() * Math.PI * 2;
       const ok = navWorld.findNearestWalkable(baseX + Math.cos(a) * r, baseZ + Math.sin(a) * r, radiusM, 0.50, _snapTmp);
       if (!ok.found || !navWorld.isInCertifiedRegion(_snapTmp.x, _snapTmp.z)) continue;
-      if (_isClearOfPeers(_snapTmp.x, _snapTmp.z)) {
+      if (_isClearOfPeers(_snapTmp.x, _snapTmp.z) && hasExit(_snapTmp.x,_snapTmp.z,_snapTmp.y)) {
         return { x: _snapTmp.x, z: _snapTmp.z, y: _snapTmp.y };
       }
     }
     return null;
   }
+
+  const activeHotspots = CITY_SANDBOX_HOTSPOTS.filter(hs => navWorld.isInCertifiedRegion(hs.x, hs.z));
+  const spawnHotspots = activeHotspots.length ? activeHotspots : CITY_SANDBOX_HOTSPOTS;
 
   let created = 0;
   for (let i = 0; i < targetPopulation; i++) {
@@ -159,7 +197,7 @@ export function createPopulationManager({
       }
     }
     if (!spawn && (i % 10) < 6) {
-      const hs = GAMBIR_HOTSPOTS[(i * 3) % GAMBIR_HOTSPOTS.length];
+      const hs = spawnHotspots[(i * 3) % spawnHotspots.length];
       const ang = rng() * Math.PI * 2, rad = Math.sqrt(rng()) * hs.r;
       spawn = _findSpacedSpawn(hs.x + Math.cos(ang) * rad, hs.z + Math.sin(ang) * rad, 22);
     }
@@ -175,7 +213,16 @@ export function createPopulationManager({
       const st = navWorld.verifiedSeats[i % navWorld.verifiedSeats.length];
       spawn = _findSpacedSpawn(st.appX + (rng() - 0.5) * 18, st.appZ + (rng() - 0.5) * 18, 18);
     }
-    if (!spawn) continue;
+    // A full plaza is not a failed admission. Try the remaining certified
+    // entrances for this same citizen, without relaxing collision checks.
+    for (let k = 1; !spawn && k < catalog.landmarks.length; k++) {
+      const lm = catalog.landmarks[(i + k) % catalog.landmarks.length];
+      spawn = _findSpacedSpawn(lm.x, lm.z, 12);
+    }
+    if (!spawn) {
+      stats.spawnShortfall++;
+      continue;
+    }
 
     const seedU32 = ((created + 1) * 2654435761) >>> 0;
     const role = pickRoleForSlot(created, crossRegionOrigin);
@@ -238,11 +285,11 @@ export function createPopulationManager({
     };
     assignCitizenPaceAndNeeds(h, role, seedU32);
     // Persistent 24h Jakarta anchors (home region, office/school, favorite dining, commute mode)
-    const officePool = catalog.venuesByKind?.get('office') || catalog.venues;
-    const diningPool = catalog.venuesByKind?.get('dining') || catalog.venues;
+    const officePool = catalog.venuesByKind?.get(role==='student'?'school':'office');
+    const diningPool = catalog.venuesByKind?.get('dining');
     h.homeRegion = crossRegionOrigin ? regionOrigin : 'gambir_core';
-    h.workVenueId = officePool.length ? officePool[seedU32 % officePool.length].id : -1;
-    h.favDiningId = diningPool.length ? diningPool[(seedU32 >>> 4) % diningPool.length].id : -1;
+    h.workVenueId = officePool?.length ? officePool[seedU32 % officePool.length].id : -1;
+    h.favDiningId = diningPool?.length ? diningPool[(seedU32 >>> 4) % diningPool.length].id : -1;
     const cmRoll = (seedU32 >>> 8) % 10;
     h.commuteMode = role === 'traveler' ? 'rail'
       : cmRoll < 3 ? 'transjakarta'
@@ -267,14 +314,15 @@ export function createPopulationManager({
     }
 
     if (initialIndoorVenue?.aff) {
+      const stay = 12 + rng() * 16;
       const entered = citizenLedger && cid >= 0
-        ? citizenLedger.enterBuilding(cid, initialIndoorVenue.aff.id, 0, { wCtx: ctx?.worldContext })
+        ? citizenLedger.enterBuilding(cid, initialIndoorVenue.aff.id, 0, stay, -1, { wCtx: ctx?.worldContext })
         : true;
       if (entered) {
         h.st = ST_INDOOR;
         h.insideAff = initialIndoorVenue.aff;
         h.locMode = LOC_INDOOR;
-        h.stT = 2.0 + rng() * 16.0;
+        h.stT = stay;
         h.intentKind = INTENT_WORK_COMMUTE;
         h.intentReason = `Beraktivitas di dalam ${initialIndoorVenue.name}`;
         h.goalType = 'building';
@@ -316,14 +364,12 @@ export function createPopulationManager({
       h.waitReasonLabel = `Menunggu bus TransJakarta · ${initialHalte.name}`;
       h.intentKind = INTENT_TRANSIT_TJ; h.intentReason = `Menunggu bus di ${initialHalte.name}`;
       h.goalType = 'halte_tj'; h.goalObj = initialHalte; h.currentActivity = `Menunggu TransJakarta · ${initialHalte.name}`;
-      if (citizenLedger && cid >= 0) citizenLedger.locMode[cid] = LOC_TRANSIT_TJ;
     } else if (initialRail) {
       h.st = ST_WAIT_GATE; h.stT = 0; h.waitMaxT = 14 + rng() * 12;
       h.waitReasonCode = WAIT_TRANSIT_ARRIVAL;
       h.waitReasonLabel = `Menunggu kereta · ${initialRail.name}`;
       h.intentKind = INTENT_TRANSIT_RAIL; h.intentReason = `Menunggu kereta di ${initialRail.name}`;
       h.goalType = 'rail_station'; h.goalObj = initialRail; h.currentActivity = `Menunggu kereta · ${initialRail.name}`;
-      if (citizenLedger && cid >= 0) citizenLedger.locMode[cid] = LOC_TRANSIT_RAIL;
     } else if (crossRegionOrigin && i % 8 === 0 && navWorld.borderPortals.length) {
       const nearBp = catalog.pickBorderPortal(h.x, h.z, rng, true);
       if (nearBp && Math.hypot(nearBp.x - h.x, nearBp.z - h.z) < 95 && pathPlanner.planPath(h, nearBp.x, nearBp.z, 0)) {
@@ -378,5 +424,19 @@ export function createPopulationManager({
     return null;
   }
 
-  return { PEDS, getPedById, slotByCitizen: _slotByCitizen, targetPopulation };
+  function publishPose(h) {
+    const id = h.citizenId;
+    if (!citizenLedger || !(id >= 0)) return;
+    citizenLedger.posX[id] = h.x;
+    citizenLedger.posZ[id] = h.z;
+    citizenLedger.locMode[id] = h.locMode;
+  }
+
+  function present(presenter, h, phase) {
+    const { x, y, z, st, citizenId } = h;
+    presenter.pushHuman(h, phase);
+    if (x !== h.x || y !== h.y || z !== h.z || st !== h.st || citizenId !== h.citizenId) stats.presentationMutations++;
+  }
+
+  return { PEDS, getPedById, publishPose, present, slotByCitizen: _slotByCitizen, targetPopulation };
 }

@@ -647,7 +647,7 @@ export function createSurfaceParkingManager(deps) {
         x: pkIn.x, y: pkIn.y ?? 0.24, z: pkIn.z, yaw: pkIn.yaw || 0,
         doorX: door.x, doorZ: door.z,
         kind: pkIn.kind,
-        driver: v._privateDriver || null,
+        vehicleId: v.uid, driver: v._privateDriver || null,
         dest: v.dest || null,
         emergency: false,
         insidePortal: false,
@@ -666,13 +666,21 @@ export function createSurfaceParkingManager(deps) {
     _bayArrivals.push(rec);
   }
 
-  function recordAbortedExit(bayIdx) {
+  function recordAbortedExit(bayIdx,v) {
     const pk = ctx.WORLD_ANCHORS?.parkedVehicles?.[bayIdx];
     if (pk && pk._vacated) {
       pk._vacated = false;
       _bayVacatedCount = Math.max(0, _bayVacatedCount - 1);
       _bayVersion++;
       _bayStats.abortedExits++;
+      // Return the driver at the restored bay, not at a stale render pose
+      // or the midpoint of a potentially long road edge.
+      if(v?._privateDriver){
+        const door=bayDoorPos(pk,_bayDoorTmp,syncParkedGrid(ctx.WORLD_ANCHORS.parkedVehicles));
+        pushArrival({bayIdx,x:pk.x,y:pk.y??.24,z:pk.z,doorX:door.x,doorZ:door.z,
+          vehicleId:v.uid,driver:v._privateDriver,kind:pk.kind,abortedExit:true});
+        v._privateDriver=null;
+      }
       _bayStats.vacatedBays = _bayVacatedCount;
       _syncLayer0Bay(bayIdx, pk, Boolean(_bayPortalCache[bayIdx]));
       markParkMeshDirty();

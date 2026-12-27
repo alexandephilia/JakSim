@@ -287,7 +287,10 @@ test('Render-cycle pruning invariants: 1x tree windAt, <=900m tree tiles, dynami
   assert.ok((tvFar.match(/\bwindAt\(/g) || []).length <= 1, 'far TREE_V must execute <= 1 windAt() lookup per vertex');
   assert.ok(tvFar.includes('uWind.xy') && tvNear.includes('uWind.xy'), 'TREE_V must use lightweight analytic uWind macro sway');
   assert.ok(tvFar.includes('aLeaf.w < -1.5') && tvNear.includes('aLeaf.w < -1.5'), 'both near and far TREE_V must bend palm fronds');
-  assert.ok(tw.includes('uWindMeta.w') && tw.includes('S.column ? 4 : (S.shrub ? 3 : 4)') && tw.includes('const nearPpm = CFG.mobileLite ? 2.45 : 1.65;'), 'Opsi 1 volumetric LOD2 multi-lobe dome-cross, nearPpm 1.65, and weather rain-load droop must stay wired');
+  const lobe = tw.slice(tw.indexOf('function addVolLobe('), tw.indexOf('\n  }', tw.indexOf('function addVolLobe(')));
+  assert.equal((lobe.match(/\baddCard\(/g) || []).length, 3, 'each foliage lobe must use three intersecting cards');
+  assert.match(tw, /if \(far\) \{\s*addVolLobe\(V\(leanX, apexY, leanZ\)[^\n]+\s*for \(let i = 0; i < 3; i\+\+\) \{[^}]*addVolLobe\(ctr,/, 'far broadleaf canopy must retain its apex and three perimeter lobes');
+  assert.ok(tw.includes('uWindMeta.w') && tw.includes('const nearPpm = CFG.mobileLite ? 2.45 : 1.65;'), 'preserve LOD thresholds and weather rain-load droop');
   assert.ok(tw.includes('chunkInstanced(lampMesh, 650)'), 'lampPole must chunk into <=650m spatial cells');
   const sw = fs.readFileSync(new URL('../src/atmosphere/sky-weather.js', import.meta.url), 'utf8');
   assert.ok(sw.includes('targetRainLoad') && sw.includes('_windState.rainLoad'), 'stepWindClock must drive diurnal wind speed and pack rain/storm load into uWindMeta.w');
@@ -295,7 +298,8 @@ test('Render-cycle pruning invariants: 1x tree windAt, <=900m tree tiles, dynami
   const tk = fs.readFileSync(new URL('../src/world/landmarks/toolkit.js', import.meta.url), 'utf8');
   assert.ok(tk.includes('tryEnqueueLMK'), 'LMK.put must intercept signMeta materials into SignAtlasBatcher');
   assert.ok(tk.includes("cacheKey === 'uni_t_1'") && tk.includes("'uniEmiMerged'"), 'LMK must merge canonical uni_t_1 plain and uni_emi/chan3d emissive meshes');
-  assert.ok(tk.includes('s2 < 2.25 && dy < 2.05 && s0 < 1.25') && tk.includes('castZ: mLite ? 99 : 1.55'), 'LMK must route small props/furniture into overview-culled LMK_DETAIL and disable detail shadows on mobileLite');
+  const batches = fs.readFileSync(new URL('../src/world/landmarks/landmark-batches.js', import.meta.url), 'utf8');
+  assert.ok(tk.includes('s2 < 2.25 && dy < 2.05 && s0 < 1.25') && batches.includes('castZ: mobileLite ? 99 : 1.55'), 'LMK must route small props/furniture into overview-culled LMK_DETAIL and disable detail shadows on mobileLite');
 
   const vc = fs.readFileSync(new URL('../vite.config.js', import.meta.url), 'utf8');
   assert.ok(vc.includes('manualChunks(id, { getModuleInfo })') && vc.includes("return 'landmarks-south'"), 'vite.config.js must use automatic graph-driven Stage-1 regional splitting');

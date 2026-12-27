@@ -9,6 +9,7 @@ import { createRoadCorridorIndex } from '../src/world/road-corridor-intel.js';
 import { filletGroundRoad } from '../src/world/roads.js';
 import { BI_THAMRIN_SIGN, mountBiCanopyName, mountBiStoneWordmark, mountBudiHospitalName } from '../src/world/landmarks/bi-physical-signs.js';
 
+const canopyTop = 6.86 + 0.22;
 for(const atlas of ['world','world-canonical'])test(`${atlas}: fitted solid BI signs and raised LKBK script`,async(t)=>{
   const raw=JSON.parse(gunzipSync(readFileSync(`public/compiled/${atlas}.json.gz`))),q=raw[0].q;
   const pts2=a=>Array.from({length:a.length/2},(_,i)=>[q*a[2*i],q*a[2*i+1]]);
@@ -36,9 +37,9 @@ for(const atlas of ['world','world-canonical'])test(`${atlas}: fitted solid BI s
     for(let i=0;i<p.count;i++)margin=Math.min(margin,intel.minGroundEdgeClearance(p.getX(i),p.getZ(i),{driveOnly:true,maxDist:45}));
   }
   assert.ok(margin>2.38,'logo or stone wall intrudes on the walking clearance');
-  mountBiCanopyName(ctx,27,ctx.LK.frame(-552,-224,-Math.PI/2),1,0,6.98,30,'brass');
+  mountBiCanopyName(ctx,27,ctx.LK.frame(-552,-224,-Math.PI/2),1,0,canopyTop,30,'brass');
   const letters=marks.at(-1).b;
-  assert.ok(letters.min.y<6.98&&letters.max.y>8.1);
+  assert.ok(letters.min.y<canopyTop&&letters.min.y>canopyTop-.03&&letters.max.y>8.1);
   assert.ok(letters.min.x>-548.73&&letters.max.x<-548.4,'letters actually land on the canopy, not its edge');
   mountBudiHospitalName(ctx.LMK,27,'lkbk',-1041,-339,0,-1);
   const lkbk=marks.at(-1).b;
@@ -52,7 +53,8 @@ for(const atlas of ['world','world-canonical'])test(`${atlas}: fitted solid BI s
 test('physical BI exterior preserves other campus builders and removes the unsupported upper panel',()=>{
   const src=readFileSync('src/world/landmarks/monas-park-bi.js','utf8');
   assert.doesNotMatch(src,/BI_Utama_Logo|biUtamaGold3D/);
-  assert.match(src,/mountBiCanopyName\(ctx,fid,cFr,eEast.ox,eEast.oz,6.98,canW/);
+  assert.match(src,/box\(cFr, 0, 0\.1, 6\.86, canW \+ 0\.55, 0\.22, 8\.05\)/);
+  assert.ok(src.includes(`mountBiCanopyName(ctx,fid,cFr,eEast.ox,eEast.oz,${canopyTop.toFixed(2)},canW`));
   assert.match(src,/buildBiThreshold\(ctx,eEast/);
   assert.match(src,/addDet\('w497570484'/);
   assert.match(src,/addDet\('w120555910'/);

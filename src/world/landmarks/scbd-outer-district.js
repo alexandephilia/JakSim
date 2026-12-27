@@ -1,4 +1,5 @@
 import { buildSenopatiKano } from './senopati-kano.js';
+import { runRegionalSlices } from './regional-slices.js';
 import { buildSenopatiBendCourt, trimBumbuSatuRing } from './senopati-bend-courts.js';
 import { submitScbdPlanting } from './scbd-planting-batch.js';
 import { buildCivicCourts } from './scbd-civic-courts.js';
@@ -51,6 +52,10 @@ export const SENOPATI_NORTH_SHOPS = Object.freeze([
 ]);
 
 export function initScbdOuterDistrict(ctx) {
+  return runRegionalSlices(ctx, emitOuterDistrict(ctx));
+}
+
+function* emitOuterDistrict(ctx) {
   const { LMK, LK, REC, ROADS, OCC, ROADCLS, BID, FT, addDet, archSolidPBR, archGlassPBR, inRing } = ctx;
   const { frame, box, cyl, ext, edges, hollowParapet, hip, safeInset, safeRoofBox, dominantWallAngle } = LK;
   const gg = createGroundGrammar(ctx);
@@ -141,6 +146,7 @@ export function initScbdOuterDistrict(ctx) {
   const localOcc = [];
   if (Array.isArray(OCC)) {
     for (let i = 0; i < OCC.length; i++) {
+      if ((i & 1023) === 1023) yield;
       const rg = OCC[i];
       if (!rg || rg.length < 3) continue;
       let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
@@ -155,6 +161,7 @@ export function initScbdOuterDistrict(ctx) {
   const localRoads = [];
   if (Array.isArray(ROADS)) {
     for (let i = 0; i < ROADS.length; i++) {
+      if ((i & 1023) === 1023) yield;
       const rd = ROADS[i];
       if (rd.c === 'footway' || rd.c === 'steps') continue;
       const pts = rd?.pl?.p || rd?.pts;
@@ -317,6 +324,7 @@ export function initScbdOuterDistrict(ctx) {
         All 4 verified B: [] R: [] clear of existing OSM buildings, roads & sibling ASHTA/roundabout!
      ========================================================================== */
   {
+    yield;
     const d8Fid = BID.get('w513330871') ?? -1;
 
     /* 1A) The Langham Split-Face Stone Arrival Monument Wall ("THE LANGHAM" 3D Gold) + 3 Ceremonial Flagpoles!
@@ -463,6 +471,7 @@ export function initScbdOuterDistrict(ctx) {
      2) 16 CURATED SCBD SOUTH / JL. SENOPATI & TULODONG ATAS BUILDINGS (own: true)
      ========================================================================== */
   /* 2A) KFC Senopati (Naughty by Nature — w498714771): Brutalist raw-concrete + warm teak soffit cantilever + glass balcony + stepped amphitheater! */
+  yield;
   addDet('w498714771', ({ fid, ring, cx, cz, scaleR }) => {
     const ob = fitObb(ring, cx, cz), fr = ob.fr, L = ob.L, W = ob.W, H = 8.4;
     LMK.put(matAndesite,  ext([scaleR(ring, 1.02)], -0.15, 0.65), fid);
@@ -489,22 +498,26 @@ export function initScbdOuterDistrict(ctx) {
     new THREE.MeshStandardMaterial({color:0x28414a,roughness:.18,metalness:.21}),
     'soShopGlass',{scale:.36,wetK:.12},
   );
+  yield;
   buildGunawarmanNorth(ctx,{
     trim:matTrav,concrete:matRawConc,cream:matCream,stone:matAndesite,dark:matCharcoal,
     glass:matGunawarmanShopGlass,wood:matDarkWood,brick:matBrickGw,teak:matTeak,tile:matTerra,
     bronze:matBronze,silver:matRibMetal,slate:matSlate,soil:matSoilMulch,glow:matLampGlow,
   });
 
+  yield;
   buildGunawarmanSouth(ctx,{
     cream:matCream,sand:matTrav,stone:matAndesite,wood:matTeak,dark:matCharcoal,
     navy:matNavyFacade,clay:matTerra,brick:matBrickGw,steel:matRibMetal,bronze:matBronze,
     slate:matSlate,glass:matGunawarmanShopGlass,soil:matSoilMulch,paver:gg.matPavingBlock,gold:matGold,
   });
+  yield;
   buildGunawarmanSide(ctx,{
     stone:matAndesite,cream:matCream,sand:matTrav,concrete:matRawConc,tile:matTerra,
     dark:matDarkRoofMtl,steel:matCharcoal,wood:matTeak,glass:matGunawarmanShopGlass,
     slate:matSlate,soil:matSoilMulch,clay:matBrickGw,navy:matNavyFacade,
   });
+  yield;
   buildGunawarmanCorners(ctx,{
     paver:gg.matPavingBlock,steel:matCharcoal,slate:matSlate,cream:matCream,
     wood:matTeak,glass:matGunawarmanShopGlass,sand:matTrav,soil:matSoilMulch,stone:matAndesite,
@@ -513,6 +526,7 @@ export function initScbdOuterDistrict(ctx) {
 
   // Same kerb contacts in both passes. Reuse the South palette and batch
   // all five parcels/park builders into the streamer's bounded plant intake.
+  yield;
   const balitung = scbdPlantingScope(ctx, 'balitung');
   const finishes = {
     stone:matAndesite, cream:matCream, concrete:matRawConc, dark:matCharcoal,
@@ -524,12 +538,18 @@ export function initScbdOuterDistrict(ctx) {
     glow:matLampGlow, navy:matNavyFacade,
   };
   buildBalitungGround(balitung.ctx, LMK, LK, addDet, finishes);
+  yield;
   buildBalitungPark(balitung.ctx, LMK, LK, addDet, finishes, { id:'w498495093' });
+  yield;
   buildBalitungGreen(balitung.ctx, LMK, LK, addDet, finishes);
+  yield;
   buildBalitungIdentity(balitung.ctx, LMK, LK, addDet, finishes);
+  yield;
   buildBalitungReturn(balitung.ctx, LMK, LK, addDet, finishes);
+  yield;
   buildSenopatiKano(balitung.ctx, finishes);
   balitung.flush();
+  yield;
 
   // 2B) North Senopati frontages and the return onto Tulodong Atas.
   buildSenopatiNorthShops(ctx, SENOPATI_NORTH_SHOPS.map(([id,shop,reach])=>[id,shop,outerSites[id].h,reach]), {
@@ -541,6 +561,7 @@ export function initScbdOuterDistrict(ctx) {
   });
 
   /* 2C) Side-by-side Senopati frontages and the Gunawarman corner. */
+  yield;
   buildBraudFronts(ctx, [
     ['w498714777','kopitiam'], ['w318794662','bakery'], ['w318794661','bend'],
   ], {
@@ -575,6 +596,7 @@ export function initScbdOuterDistrict(ctx) {
   });
 
   /* 2E) Tulodong at street level, both sides of Northway. */
+  yield;
   buildTulodongEdge(ctx, [
     ['w529329335','vendor'], ['w124080231','atas-west'], ['w124080214','atas-east'],
     ['w529329329','tenun'], ['w529329325','d1-entry'], ['w529329332','d1'],
@@ -586,6 +608,7 @@ export function initScbdOuterDistrict(ctx) {
     tan:matTanCanopy, slate:matSlate, soil:matSoilMulch,
   });
 
+  yield;
   buildTulodongCourts(ctx, [
     ['w124080202','screen'], ['w124080205','return'], ['w124080290','narrow'],
   ].map(([id,kind])=>[id,kind,outerSites[id].h]), {
@@ -607,6 +630,7 @@ export function initScbdOuterDistrict(ctx) {
     ['w529358484', 9.6,  'colonial_hip'],
   ];
   for (const [id, H, style] of senopatiBoutiques) {
+    yield;
     addDet(id, ({ fid, ring, cx, cz, scaleR }) => {
       const ob = fitObb(ring, cx, cz), fr = ob.fr, L = ob.L, W = ob.W;
       const wallMat = style === 'trav_terrace' ? matTrav : style === 'wood_bistro' ? matCream : style === 'white_modern' ? matCream : matTrav;
@@ -643,6 +667,7 @@ export function initScbdOuterDistrict(ctx) {
      3) 19 CURATED SCBD EAST / SENAYAN CIVIC, WIDYA CHANDRA & CAPITAL-EAST BUILDINGS (own: true)
      ========================================================================== */
   // 3A-C: the courts, roofs and kerb-to-door approaches share the host fid.
+  yield;
   const civicSites = [];
   for (const [id, role] of [
     ['w157344786','campus'], ['w157344787','office'], ['w157344791','clinic']
@@ -656,6 +681,7 @@ export function initScbdOuterDistrict(ctx) {
   });
 
   /* 3D) Masjid Daarussalaam Tulodong Bawah (w157344789, VERIFIED Apr 2022 SV: Mint-green over black ceramic base + emerald dome + olive canopy!) */
+  yield;
   addDet('w157344789', ({ fid, ring, cx, cz, scaleR }) => {
     const ob = fitObb(ring, cx, cz), fr = ob.fr, L = ob.L, W = ob.W, H = 6.2;
     LMK.put(matCharcoal,   ext([scaleR(ring, 1.015)], -0.15, 1.45), fid);
@@ -692,6 +718,7 @@ export function initScbdOuterDistrict(ctx) {
   });
 
   /* 3F) Inspectorate General Ministry of Industry (w498514650, 17-vertex concave L/H complex: 100% polygon-interior safe!) */
+  yield;
   addDet('w498514650', ({ fid, ring, scaleR }) => {
     const H = 14.2;
     LMK.put(matAndesite,  ext([scaleR(ring, 1.005)], -0.15, 1.25), fid);
@@ -737,6 +764,7 @@ export function initScbdOuterDistrict(ctx) {
   });
 
   /* 3I) 8 Large Widya Chandra Ministerial Villas & Civic Annexes (terracotta hip roofs, cream limestone stucco, verandas, gates!) */
+  yield;
   for (const [id, H, isModern] of [
     ['w498514639', 11.4, false],
     ['w498514707', 11.8, true],
@@ -795,6 +823,7 @@ export function initScbdOuterDistrict(ctx) {
   }
 
   /* 3K) 12 Curated Inner Blocks in SCBD East / Tulodong Bawah VIII & Widya Chandra (100% concave-safe, sunlit roofs!) */
+  yield;
   for (const [id, H, isHip] of [
     ['w498514658', 9.2, true],
     ['w498514661', 9.6, false],
@@ -899,6 +928,7 @@ export function initScbdOuterDistrict(ctx) {
     stone:matStoneGwD,cream:matCream,soil:matSoilMulch,plants:bendPlants,
   },(x,z)=>isSpotClear(x,z,.04,.01,sourceRing));
   // Resto Bumbu Satu (w124080224; Google pin 2026-12-11). Massing kept from the earlier pass, facade unverified.
+  yield;
   addDet('w124080224', ({ fid, ring }) => {
     const trim=trimBumbuSatuRing(ctx,ring);
     const H=7.60, body=safeInset(trim,.42);
@@ -953,11 +983,13 @@ export function initScbdOuterDistrict(ctx) {
   });
 
   // The Gunawarman (w124080185 hosts the whole hotel; the other four are pre-hotel OSM houses on the same lot).
+  yield;
   addDet('w124080185', ({ fid }) => buildTheGunawarman(ctx, LMK, LK, {
     stone: matStoneGw, stoneDark: matStoneGwD, brick: matBrickGw, cream: matCream, glass: matGlassWarm, glassRoof: matGunawarmanShopGlass, paver: gg.matPavingBlock,
     steel: matCharcoal, metal: matRibMetal, wood: matDarkWood, gold: matGold, lamp: matLampGlow, leaf: matLeafMid,
     roof: matSlate, paving: matTrav, soil: matSoilMulch,
   }, fid));
+  yield;
   for (const id of ['w124080177', 'w124080180', 'w124080289', 'w124080294']) addDet(id, () => {});
   // Gunawarman 35 / Monolog (w123696162): WOFF 2023 glass-block corner block with tile-clad stair drum.
   const matGlassBlock = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0xc4d6da, roughness: 0.24, metalness: 0.06, ...w1PO }), 'soGlBlk', { floorH: 0.2, bayW: 0.2, envBoost: 0.9, nightLit: 1.1, warmTint: true });
@@ -1019,6 +1051,7 @@ export function initScbdOuterDistrict(ctx) {
   submitScbdPlanting(ctx,'senopati-bend-courts',bendPlants);
 
   // The second, larger L-shaped lot now owns the Balitung pool court above.
+  yield;
   buildSenopatiSouth(ctx, [
     ['w498495094', outerSites.w498495094.h],
   ], {
@@ -1028,6 +1061,7 @@ export function initScbdOuterDistrict(ctx) {
   });
 
   /* 3M) Remaining Senopati and Selong blocks without the new parcel-specific builders. */
+  yield;
   for (const [id, H, wallMat, finMat, style] of [
     ['w528336409', 11.8, matTrav,  matCharcoal, 'terrace'],
     ['r5517210',   12.2, matTrav,  matBronze,   'office'],
@@ -1122,6 +1156,7 @@ export function initScbdOuterDistrict(ctx) {
     teak: matTeak, soil: matSoilMulch, gold: matGold, glow: matLampGlow,
   }, pushNightPool, localOcc);
   for (const seg of SENOPATI_CORRIDOR_SEGS) {
+    yield;
     const len = Math.hypot(seg.b[0] - seg.a[0], seg.b[1] - seg.a[1]);
     const ang = Math.atan2(seg.b[1] - seg.a[1], seg.b[0] - seg.a[0]);
     const fS = frame(seg.a[0], seg.a[1], ang);
@@ -1174,6 +1209,7 @@ export function initScbdOuterDistrict(ctx) {
 
   /* 4F) Jl. Senopati Dalam II & Kampung Tulodong Bawah Side-Street Detailing (intersection-safe drain slabs + lamps!) */
   for (const seg of TULODONG_BAWAH_WEST_SEGS) {
+    yield;
     const len = Math.hypot(seg.b[0] - seg.a[0], seg.b[1] - seg.a[1]);
     const ang = Math.atan2(seg.b[1] - seg.a[1], seg.b[0] - seg.a[0]);
     const fW = frame(seg.a[0], seg.a[1], ang);
@@ -1198,6 +1234,7 @@ export function initScbdOuterDistrict(ctx) {
 
   /* 4G) Jl. Widya Chandra V & VIII + Jl. Tulodong Bawah Civic Streetscape (intersection-safe, sculpted 3D curb planter beds, ZERO black bushes!) */
   for (const seg of WIDYA_CHANDRA_CIVIC_SEGS) {
+    yield;
     const len = Math.hypot(seg.b[0] - seg.a[0], seg.b[1] - seg.a[1]);
     const ang = Math.atan2(seg.b[1] - seg.a[1], seg.b[0] - seg.a[0]);
     const fE = frame(seg.a[0], seg.a[1], ang);
@@ -1236,6 +1273,7 @@ export function initScbdOuterDistrict(ctx) {
 
   /* 4H) Widya Chandra Ministerial Compound Gardens (replaces 2 empty flat dark-green lawn voids with pathways, lotus basin, pendopo & warm garden bollards!) */
   for (const g of WIDYA_CHANDRA_GARDENS) {
+    yield;
     const fG = frame(g.cx, g.cz, g.ang);
     const hl = g.L * 0.5, hw = g.W * 0.5;
     // Granite perimeter promenade walk + cruciform intersecting stone walkways + central circular court
@@ -1289,6 +1327,7 @@ export function initScbdOuterDistrict(ctx) {
 
   /* 4I) Lot 17 / Jl. Tulodong Atas Night-Lit Streetscape Corridor (OBLITERATES pitch-black night dead zone!) */
   for (const seg of TULODONG_ATAS_NIGHT_SEGS) {
+    yield;
     const len = Math.hypot(seg.b[0] - seg.a[0], seg.b[1] - seg.a[1]);
     const ang = Math.atan2(seg.b[1] - seg.a[1], seg.b[0] - seg.a[0]);
     const fN = frame(seg.a[0], seg.a[1], ang);

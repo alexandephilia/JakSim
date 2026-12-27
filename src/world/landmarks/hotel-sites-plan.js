@@ -156,6 +156,11 @@ function projectedRing(ringOf, raw) {
 export function neighbourBlocker(buildings, ringOf, centre, ownIds, radius = 120) {
   const rings = [];
   for (const b of buildings || []) {
+    // Runtime bounds cover the same outer ring. Avoid projecting the whole
+    // atlas a second time just to reject distant neighbours.
+    const bb = b._bb;
+    if (bb && (bb[2] <= centre[0] - radius || bb[0] >= centre[0] + radius ||
+        bb[3] <= centre[1] - radius || bb[1] >= centre[1] + radius)) continue;
     if (ownIds.has(b.id) || !(b.r?.[0]?.length >= 6)) continue;
     const e = projectedRing(ringOf, b.r[0]);
     if (e.x1 <= centre[0] - radius || e.x0 >= centre[0] + radius || e.z1 <= centre[1] - radius || e.z0 >= centre[1] + radius) continue;

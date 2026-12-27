@@ -1,4 +1,6 @@
 import { parkVehicle } from '../../sim/parked-cars.js';
+import { roadEdgeDistance } from './regional-inputs.js';
+import { runRegionalSlices } from './regional-slices.js';
 import * as THREE from 'three';
 import { mk3DChannelMat, put3DText } from './text-3d.js';
 import { mkOfficialLogoMat, mountLogoFlushOnRing, mountLogoOnFrame } from './official-logos.js';
@@ -50,6 +52,10 @@ import {
  *      terraces, warm-lit recessed lobby, steel-glass canopy, & giant freestanding 3D "JAGAT" ground letters.
  */
 export function initTomangRayaCorridor(ctx) {
+  return runRegionalSlices(ctx, emitTomangRaya(ctx));
+}
+
+function* emitTomangRaya(ctx) {
   const {
     LMK, REC, ROADS, TEC, archGlassPBR, archSolidPBR, box, centroid, cyl, edges, ext,
     getB, lbGlow, matAndesite, matSolar, matTerra, matWhiteClean,
@@ -121,20 +127,8 @@ export function initTomangRayaCorridor(ctx) {
   });
   const zBldgs = (REC?.b || []).filter(b => b._bb && b._bb[2] > -3540 && b._bb[0] < -2910 && b._bb[3] > -860 && b._bb[1] < -400);
 
-  const distToAnyRoad = (x, z) => {
-    let md = 1e9;
-    for (const rd of zRoads) {
-      const pts = rd.pl.p, hw = (rd.r.w || 6) * 0.5;
-      for (let i = 0; i < pts.length - 1; i++) {
-        const ax = pts[i][0], az = pts[i][1], bx = pts[i + 1][0], bz = pts[i + 1][1];
-        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
-        const u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
-        const d = Math.hypot(ax + dx * u - x, az + dz * u - z) - hw;
-        if (d < md) md = d;
-      }
-    }
-    return md;
-  };
+  const distToAnyRoad = roadEdgeDistance(zRoads);
+  yield;
 
   const isInsideAnyBuilding = (x, z, pad = 1.6) => {
     for (const b of zBldgs) {
@@ -402,7 +396,7 @@ export function initTomangRayaCorridor(ctx) {
     const faceDz = cfg.frontDz ?? N_FACE_DZ;
 
     LMK.put(matAndesite, ext([scaleR(ring, 1.012)], -0.15, 0.82), fid);
-    LMK.put(wallM,       ext([safeInset(ring, 0.10)], 0.82, H - 0.45), fid);
+    LMK.put(wallM,       ext([safeInset(ring, 0.72) || scaleR(ring, 0.90)], 0.82, H - 0.45), fid);
 
     for (const e of edges(ring, 4.5)) {
       const [nx, nz] = outNormal(e, cx, cz);
@@ -626,6 +620,7 @@ export function initTomangRayaCorridor(ctx) {
   });
 
   /* 3A2) w518301900: SEKRETARIAT RW 01 TOMANG (`step_48.png`: cream-yellow 1F community hall + terracotta hip roof + vendor lane!) */
+  yield;
   addDet('w518301900', ({ fid, ring, cx, cz }) => {
     const H = 3.8;
     LMK.put(gg.matPavingBlock, ext([offsetRing(ring, 3.2)], -0.10, 0.04), fid);
@@ -702,6 +697,7 @@ export function initTomangRayaCorridor(ctx) {
 
   /* 3C) HERO: w121716559 — KREDIVO OPERATIONS OFFICE / GEDUNG FINACCEL (Jl. Tomang Raya No. 1)
          1:1 `kredivo_gsv.png` + `media_1796549001750_73e3de23.jpg`! */
+  yield;
   addDet('w121716559', ({ fid, ring, scaleR, cx, cz }) => {
     const H = 12.2;
     /* 1) Grounded base plinth + recessed ground floor (Kredivo orange wall + teal rolling shutter bays!) */
@@ -798,6 +794,7 @@ export function initTomangRayaCorridor(ctx) {
   });
 
   /* 3D) w521178707 & w521178708 — PERMATABANK KCP TOMANG RAYA (Jl. Tomang Raya No. 3-5) */
+  yield;
   addDet('w521178707', (b) => {
     const { H, front, fcD } = buildCorridorCommercial(b, {
       H: 14.0, wallM: matWhiteClean, glassM: matTomSkyGls, trimM: matSilverAcp,
@@ -855,6 +852,7 @@ export function initTomangRayaCorridor(ctx) {
 
   /* 3F) HERO CAMPUS: JNE EXPRESS HEAD OFFICE & LOGISTICS HUB (Jl. Tomang Raya No. 9 - 11)
          1) w521178705: JNE Express Sorting & Operational Hub (No. 9A — `JNE EXPRESS` satellite pin!) */
+  yield;
   addDet('w521178705', ({ fid, ring, scaleR, cx, cz }) => {
     const H = 11.5;
     LMK.put(matAndesite,   ext([scaleR(ring, 1.014)], -0.15, 0.72), fid);
@@ -961,6 +959,7 @@ export function initTomangRayaCorridor(ctx) {
 
   /* 3) w156926485: KANTOR PUSAT JNE EXPRESS — JL. TOMANG RAYA NO. 11 (7F Sculpted HQ Tower!)
         1:1 `jne_hq_2024.jpg`, `jne_hq_wayang.jpg`, `jne_hq_x.jpg`, & `jne_logo_1024.png`! */
+  yield;
   addDet('w156926485', ({ fid, ring, scaleR, cx, cz }) => {
     const H = 26.5;
     /* 1) Grounded polished dark granite plinth + sky-blue reflective curtain-wall core + crisp silver-white ACP shell */
@@ -1087,10 +1086,11 @@ export function initTomangRayaCorridor(ctx) {
 
   /* 3G) w521162584: OPTIK MELAWAI — KACAMATA & SOFTLENS TOMANG RAYA (Jl. Tomang Raya No. 15)
          `media_1796549001750_73e3de23.jpg` + `jne_hq_wayang.jpg` classical ivory building + Optik Melawai red showroom! */
+  yield;
   addDet('w521162584', ({ fid, ring, scaleR, cx, cz }) => {
     const H = 15.5;
     LMK.put(matAndesite,   ext([scaleR(ring, 1.014)], -0.15, 0.80), fid);
-    LMK.put(matIvoryClass, ext([safeInset(ring, 0.10)], 0.80, H - 0.45), fid);
+    LMK.put(matIvoryClass, ext([safeInset(ring, 0.72) || scaleR(ring, 0.90)], 0.80, H - 0.45), fid);
     /* Classical warm ivory cornice ledges + recessed dark bronze/sky windows (`jne_hq_wayang.jpg` right!) */
     for (const yC of [4.8, 8.3, 11.8, H - 0.85]) {
       LMK.put(matCreamStone, ext([offsetRing(ring, 0.18)], yC, yC + 0.36), fid);
@@ -1156,6 +1156,7 @@ export function initTomangRayaCorridor(ctx) {
 
   /* 3I) HERO: w121716539 — GEDUNG MAYORA / PT MAYORA INDAH TBK HEAD OFFICE (Jl. Tomang Raya No. 21-23)
          1:1 `gedung_mayora_1.jpg`, `gedung_mayora_2.jpg`, & `media_1796549001752_246868c8.jpg`! */
+  yield;
   addDet('w121716539', ({ fid, ring, scaleR, cx, cz }) => {
     const H = 32.0; // 9 floors matching `gedung_mayora_1.jpg`!
     /* 1) Grounded polished dark charcoal/black granite ground-floor podium (`y = -0.15 .. 5.2 m`) */
@@ -1283,6 +1284,7 @@ export function initTomangRayaCorridor(ctx) {
   });
 
   /* 3J) w521162571 (Roemah Kopi / Garden Coffee Courtyard No. 25), w521162567 & w156926467 (PT Mobilindo No. 27) */
+  yield;
   addDet('w521162571', (b) => {
     const { front, fcD } = buildCorridorCommercial(b, {
       H: 12.2, wallM: matCreamStone, glassM: matTomBronzeG, trimM: woodLM,
@@ -1330,7 +1332,7 @@ export function initTomangRayaCorridor(ctx) {
   addDet('w121716571', ({ fid, ring, scaleR, cx, cz }) => {
     const H = 14.5;
     LMK.put(matAndesite,   ext([scaleR(ring, 1.014)], -0.15, 0.75), fid);
-    LMK.put(matWhiteClean, ext([safeInset(ring, 0.10)], 0.75, H - 0.45), fid);
+    LMK.put(matWhiteClean, ext([safeInset(ring, 0.72) || scaleR(ring, 0.90)], 0.75, H - 0.45), fid);
     for (const e of edges(ring, 4.0)) {
       const [nx, nz] = outNormal(e, cx, cz);
       const fE = frame(e.a[0], e.a[1], Math.atan2(e.t[1], e.t[0]));
@@ -1402,6 +1404,7 @@ export function initTomangRayaCorridor(ctx) {
   }
 
   /* 4B) HERO: w500586567 — PT HALIM SAKTI PRATAMA (Jl. Tomang Raya No. 4, 1:1 `halim_sakti.jpg`!) */
+  yield;
   addDet('w500586567', ({ fid, ring, scaleR, cx, cz }) => {
     const H = 15.6;
     LMK.put(matAndesite,   ext([scaleR(ring, 1.014)], -0.15, 0.68), fid);
@@ -1479,7 +1482,7 @@ export function initTomangRayaCorridor(ctx) {
   addDet('w497108668', ({ fid, ring, scaleR, cx, cz }) => {
     const H = 10.8;
     LMK.put(matAndesite,   ext([scaleR(ring, 1.015)], -0.15, 0.65), fid);
-    LMK.put(matWhiteClean, ext([safeInset(ring, 0.10)], 0.65, H - 0.35), fid);
+    LMK.put(matWhiteClean, ext([safeInset(ring, 0.72) || scaleR(ring, 0.90)], 0.65, H - 0.35), fid);
     /* Pitched light-grey metal commercial roof (`media_1796549001750_73e3de23.jpg` & `halim_sakti.jpg` left!) */
     roofAssembly(ring, H - 0.35, fid, {
       kind: 'hip_eaves',
@@ -1546,6 +1549,7 @@ export function initTomangRayaCorridor(ctx) {
 
   /* 4D) SOUTH BANKING & COMMERCIAL SHOPHOUSE ROW (No. 8 - 14: Mandiri, Bank DKI, BTN, Ruko 10B/12, Maybank)
          Varied heights, mix of terracotta hipped roofs & neutral wall-aligned parapets — ZERO yellow/orange roof boxes! */
+  yield;
   addDet('w497108763', (b) => {
     const { front } = buildCorridorCommercial(b, {
       H: 12.2, wallM: matWhiteClean, glassM: matTomSkyGls, trimM: matSilverAcp,
@@ -1598,6 +1602,7 @@ export function initTomangRayaCorridor(ctx) {
 
   /* 4E) HERO: w122160004 & w122159896 — KANWIL DJP JAKARTA BARAT (Jl. Tomang Raya No. 16-18)
          1:1 `kanwil_djp_1.jpg` + `media_1796549001750_73e3de23.jpg`! */
+  yield;
   addDet('w122160004', ({ fid, ring, scaleR, cx, cz }) => {
     const H = 24.5;
     /* 1) Grounded stone podium + recessed luminous aqua-teal ribbon-glazing core */
@@ -1766,6 +1771,7 @@ export function initTomangRayaCorridor(ctx) {
          1:1 `jagat_1.jpg` & `jagat_archdaily.jpg`!
          5 Interlocking Asymmetrical Vertical Volumes (Blue Curtain-Wall + Vertical Concrete Brise-Soleil Fins
          + Rooftop Setback Greenery + Warm-Lit Recessed Lobby + Giant Freestanding 3D "JAGAT" Ground Wordmark)! */
+  yield;
   addDet('w156915063', ({ fid, ring, cx, cz }) => {
     const front = pickBestEdge(ring, cx, cz, S_FACE_DX, S_FACE_DZ, 12.0);
     if (!front) return;
@@ -1902,6 +1908,7 @@ export function initTomangRayaCorridor(ctx) {
   });
 
   /* 4H) w497108730 (Bank Mandiri East Branch No. 30) & w156915040 (Masjid Jami' Nurul Huda on Jl. Kemuning!) */
+  yield;
   addDet('w497108730', (b) => {
     const { front } = buildCorridorCommercial(b, {
       H: 13.5, wallM: matWhiteClean, glassM: matTomSkyGls, trimM: matSilverAcp,
@@ -2007,8 +2014,6 @@ export function initTomangRayaCorridor(ctx) {
         LMK.put(matDarkMull, box(front.fMidOut, -4.2, fcD - 0.4, 1.55, front.l * 0.52, 0.08, 0.08), fid);
         putFlagpoles(...front.fMidOut.P(4.2, gO - 2.2), front.fMidOut.a, 2);
         putGuardPost(...front.fMidOut.P(10.8, Math.min(fcD - 1.6, 7.2)), front.fMidOut.a, matMandiriNavy);
-        /* Green-painted DKI bike lane strip along S. Parman curb */
-        LMK.put(matBikeGreen, box(front.fMidOut, 0, fcD + 1.25, 0.025, front.l + 8.0, 0.014, 1.35), fid);
       }
     }
   });
@@ -2039,6 +2044,7 @@ export function initTomangRayaCorridor(ctx) {
     const southVergePts = [];
 
     for (let s = 52; s <= 544; s += 16) {
+      yield;
       let minP = 1e9, maxP = -1e9;
       for (const rd of zRoads) {
         const rn = rd.r?.n || '';

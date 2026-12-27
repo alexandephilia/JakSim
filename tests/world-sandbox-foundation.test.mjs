@@ -150,7 +150,7 @@ test('4. SimCity Closed-Loop Parking <-> Pedestrian <-> Layer 0: parkVehicle emi
       ctx.worldSimRegistry.emitParkingBay({ id: `park_bay_${bayIdx}`, bayIdx, x: 40, y: 0.24, z: -840, occupied: false, accessible: true });
       arrivalsQueue.push({
         bayIdx, x: 64, y: 0.24, z: -840, doorX: 65.5, doorZ: -840,
-        kind: 'car', driver: driverInfo, dest: null,
+        kind: 'car', vehicleId: 777, driver: driverInfo, dest: null,
       });
       return 777;
     },

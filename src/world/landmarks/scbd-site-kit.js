@@ -34,7 +34,7 @@ import { createJakartaUrbanProps } from './jakarta-urban-props.js';
  *   Electronic City, East SCBD / Elysee / Kusuma Candra / H Club, Lot 17 Forest Belt, PCP, Equity, Discovery,
  *   Sequis, The Energy, Fairgrounds / ZORA, Bundaran SCBD, GrandLucky, District 8, ASHTA & Office 8!
  */
-export function initScbdSiteKit(ctx, H) {
+export function* initScbdSiteKit(ctx, H) {
   const { frame, hollowParapet, edges } = ctx.LK;
   const {
     LMK, OCC = [], ROADS = [], REC = {}, addFeat, archSolidPBR,
@@ -103,6 +103,7 @@ export function initScbdSiteKit(ctx, H) {
   /* All OSM building footprints in SCBD (with edge-distance padding so canopies NEVER clip walls!) */
   const scbdOcc = [];
   for (let i = 0; i < OCC.length; i++) {
+    if ((i & 1023) === 0) yield;
     const rg = OCC[i];
     let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
     for (let k = 0; k < rg.length; k++) {
@@ -370,6 +371,7 @@ export function initScbdSiteKit(ctx, H) {
       [-1946.0, 4446.0, 0.0],           // Pacific Place North arrival
     ];
     for (const [sx, sz, sang] of securityPosts) {
+      yield;
       if (hitsDrive(sx, sz, 0.45) || inBld(sx, sz, 0.5)) continue;
       synBoxes.push([sx - 4.4, sx + 4.4, sz - 4.0, sz + 4.0]);
       const fS = frame(sx, sz, sang);
@@ -426,6 +428,7 @@ export function initScbdSiteKit(ctx, H) {
       [-1948, 4634, 0.0],   // Pacific Place south promenade
     ];
     for (const [wx, wz, wang] of wayTotems) {
+      yield;
       if (hitsDrive(wx, wz, 0.65) || inBld(wx, wz, 0.55)) continue;
       synBoxes.push([wx - 1.0, wx + 1.0, wz - 1.0, wz + 1.0]);
       const fW = frame(wx, wz, wang);
@@ -723,6 +726,7 @@ export function initScbdSiteKit(ctx, H) {
     /* Photo-verified Street View Precast Concrete Street-Edge Canna Planter Boxes along Jl. Tulodong Atas 2 (step_550_shot_1!)
        + White Diagonal On-Street Curb Parking Bays along Widya Chandra V (step_653_shot_1 & step_628_shot_2!) */
     for (let z = 4778; z <= 4844; z += 4.2) {
+      yield;
       if (!hitsDrive(-2062.5, z, 0.7) && !inBld(-2062.5, z, 0.7)) {
         const fPb = frame(-2062.5, z, Math.PI * 0.5);
         LMK.put(matTravPlanter, box(fPb, 0, 0, 0.14, 3.6, 0.56, 0.95), fidKit);
@@ -866,6 +870,7 @@ export function initScbdSiteKit(ctx, H) {
       [-2458.0, 4594.0, -0.67],                           // Jl. Jend. Sudirman SCBD Entry
     ];
     for (const [ax, az, aang] of apillSpots) {
+      yield;
       if (hitsDrive(ax, az, 0.8) || inBld(ax, az, 0.8)) continue;
       scbdSiteProps.putJakartaApillSignal(ax, az, aang, { armLen: 5.0, poleH: 6.2, fid: fidKit });
     }
@@ -1074,6 +1079,7 @@ export function initScbdSiteKit(ctx, H) {
   // Lot 24: the former 7.5 m deep bed swallowed the w760239630 drive.
   // The bed and its planting now share the measured strip between the two roads.
   for (let x = -1836; x <= -1764; x += 6) {
+    yield;
     pushRoyal(x, 1.12, 4648.1, .94, { skipGuard: true });
     for (const s of [-1,1]) pushBush(x + s*1.68, 1.12, 4648.1 + s*.3,
       .85, { skipGuard: true, accent: s>0 });
@@ -1184,6 +1190,7 @@ export function initScbdSiteKit(ctx, H) {
     (x > -2158 && x < -2016 && z > 5040 && z < 5094) || // Lot 17 South open parking bays
     (x > -2504 && x < -2416 && z > 4806 && z < 4870);   // GrandLucky open parking bays
   for (let ri = 0; ri < scbdDrives.length; ri++) {
+    yield;
     const rd = scbdDrives[ri], r = rd.r;
     if (r.underpass || r.y) continue;
     const pts = rd.pl.p, hw = (r.w || 6) * 0.5;
@@ -1390,6 +1397,7 @@ export function initScbdSiteKit(ctx, H) {
   }
   /* Habitat Park industrial communal picnic tables aligned strictly on stone terrace (ZERO pavilion/road overlap!) */
   for (let colI = 0; colI < 4; colI++) {
+    yield;
     picnicTables.push([-2015 + colI * 4.2, .30, 4704.2, 0.0, 1, 1, 1]);
     picnicTables.push([-1979 + colI * 4.6, .30, 4709.2, 0.0, 1, 1, 1]);
   }

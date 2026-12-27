@@ -1,4 +1,6 @@
 import { parkVehicle } from '../../sim/parked-cars.js';
+import { roadEdgeDistance } from './regional-inputs.js';
+import { runRegionalSlices } from './regional-slices.js';
 import * as THREE from 'three';
 import { mk3DChannelMat, put3DText } from './text-3d.js';
 import { mkOfficialLogoMat, mountLogoFlushOnRing } from './official-logos.js';
@@ -62,6 +64,10 @@ import {
  *     Trinity International School (w497108813), SPX Express Tanah Abang 7 Hub (w498182054).
  */
 export function initTomangBridgeCorridor(ctx) {
+  return runRegionalSlices(ctx, emitTomangBridge(ctx));
+}
+
+function* emitTomangBridge(ctx) {
   const {
     LMK, PL, REC, ROADS, TEC, archGlassPBR, archSolidPBR, box, centroid, cyl, edges, ext,
     getB, lbGlow, matAndesite, matSolar, matTerra, matWhiteClean, mkCanvasPBR,
@@ -129,21 +135,7 @@ export function initTomangBridgeCorridor(ctx) {
     const pts = rd.pl?.p;
     return pts && pts.some(p => p[0] > -2820 && p[0] < -2220 && p[1] > -1350 && p[1] < -840);
   });
-  const distToAnyRoad = (x, z, ignoreElevated = false) => {
-    let md = 1e9;
-    for (const rd of zRoads) {
-      if (ignoreElevated && (rd.r.bk === 'arch' || rd.r.bk === 'fly' || (rd.r.y || 0) >= 2.0)) continue;
-      const pts = rd.pl.p, hw = (rd.r.w || 6) * 0.5;
-      for (let i = 0; i < pts.length - 1; i++) {
-        const ax = pts[i][0], az = pts[i][1], bx = pts[i + 1][0], bz = pts[i + 1][1];
-        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
-        const u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
-        const d = Math.hypot(ax + dx * u - x, az + dz * u - z) - hw;
-        if (d < md) md = d;
-      }
-    }
-    return md;
-  };
+  const distToAnyRoad = roadEdgeDistance(zRoads, r => r.bk === 'arch' || r.bk === 'fly' || r.y >= 2);
 
   const safeForecourtDepth = (pick, maxD = 12.0, margin = 2.0) => {
     if (!pick) return 0;
@@ -379,6 +371,7 @@ export function initTomangBridgeCorridor(ctx) {
 
   /* 2A) HERO: w521437828 — CTP LINE BUILDING (Jl. Tomang Raya No. 57)
          VERIFIED 1:1 via Alex Image 5 + Street View Apr 2025 (`step_71`, `step_82`, `step_86`)! */
+  yield;
   addDet('w521437828', ({ fid, ring, cx, cz }) => {
     const H = 16.2;
     /* 1) Grounded dark-granite & silver base plinth (-0.15 .. 3.9 m) */
@@ -505,6 +498,7 @@ export function initTomangBridgeCorridor(ctx) {
          Brutalist-modernist weathered light-grey precast concrete 5F HQ + 2F deeply recessed
          smoked-glass atrium podium behind 4 vertical concrete blade piers + dark curved barrel-vault
          entrance canopy + iconic open concrete rooftop portal frame + 3D orange "PANORAMA" + ivy wall! */
+  yield;
   addDet('w506372662', ({ fid, ring, cx, cz }) => {
     const H = 20.6;
     /* 1) Grounded plinth (-0.15 .. 0.65 m) */
@@ -631,6 +625,7 @@ export function initTomangBridgeCorridor(ctx) {
 
   /* 2D) w506372627 — EAST PANORAMA COMMERCIAL OFFICE / RUKO ANNEX (Jl. Tomang Raya No. 65)
          INFERRED from Satellite Image 9 + `step_88_shot_3`: 4F articulated limestone & bronze-glass ruko-office */
+  yield;
   addDet('w506372627', ({ fid, ring, cx, cz }) => {
     const H = 14.5;
     putMiteredBasePlinth(LMK, ctx.LK, { plinth: matAndesite, coping: matWarmStone }, ring, 0, 0.75, fid);
@@ -723,6 +718,7 @@ export function initTomangBridgeCorridor(ctx) {
          - Bright sky-blue "J TRUST BANK" signboard over entrance
          - 5 upper stories of alternating cream-white spandrel bands & aqua-teal reflective glass curtain wall
          - Iconic stepped postmodern corner crown pavilion topped by a pointed AQUA-TEAL PYRAMIDAL HIPPED SPIRE! */
+  yield;
   addDet('w506372644', ({ fid, ring, cx, cz }) => {
     const H = 21.8;
     /* 1) Grounded dark-brown granite banking podium (y = -0.15 .. 4.75 m, recessed glazing 0.56 m!) */
@@ -789,6 +785,7 @@ export function initTomangBridgeCorridor(ctx) {
          commercial yard with maroon-red brick & cream-pillar wire-mesh fence, multi-colored herringbone
          sidewalk, J Trust security guardhouse, rear cream-maroon pavilion, blue tarpaulin cargo bay,
          parked vehicles, bollards & mature Trembesi shade tree! */
+  yield;
   addDet('w506372641', ({ fid, ring, cx, cz }) => {
     const H = 3.45;
     putMiteredBasePlinth(LMK, ctx.LK, { plinth: matMaroonWall, coping: matCreamWall }, ring, 0, 0.55, fid, { outBot: 0.12, outTop: 0.06 });
@@ -911,6 +908,7 @@ export function initTomangBridgeCorridor(ctx) {
   /* 3A) w156915162 — POLSUBSEKTOR JATI PULO / ORANGE PARK BUILDING (74 Jl. Tomang Raya)
          VERIFIED 1:1 via Alex's Street View Images 7 & 8!
          Horizontally >= 6.8 m clear of elevated bridge deck! */
+  yield;
   addDet('w156915162', ({ fid, ring, cx, cz }) => {
     const H = 3.35;
     putMiteredBasePlinth(LMK, ctx.LK, { plinth: matAndesite, coping: matWeathConc }, ring, 0, 0.42, fid, { outBot: 0.16, outTop: 0.08 });
@@ -955,6 +953,7 @@ export function initTomangBridgeCorridor(ctx) {
          Directly underneath Jembatan Jl. Tomang Raya (`w28225267/w28225269/w1239781890/w493606858`)
          where verified min ySoffit = 4.55..4.85 m across all 4 corners!
          Entire structure strictly capped at yMax = 3.65 m (>= 0.90 m air gap under bridge soffit, ZERO overlap!). */
+  yield;
   addDet('w518301889', ({ fid, ring, cx, cz }) => {
     const H_WALL = 3.22; // Wall top = 3.22 m, roof peak cap = 3.62 m -> >= 0.93 m clean air gap below 4.55 m bridge soffit!
     putMiteredBasePlinth(LMK, ctx.LK, { plinth: matAndesite, coping: matWeathConc }, ring, 0, 0.36, fid, { outBot: 0.18, outTop: 0.10 });
@@ -1124,6 +1123,7 @@ export function initTomangBridgeCorridor(ctx) {
 
   /* 4B) w497108756 — BCA KCP TOMANG RAYA (Jl. Tomang Raya, south side)
          VERIFIED Satellite Solar PV Arrays + Corporate BCA Blue-White Portico & Official BCA Logo! */
+  yield;
   addDet('w497108756', ({ fid, ring, cx, cz }) => {
     const H = 14.0;
     putMiteredBasePlinth(LMK, ctx.LK, { plinth: matBlackGran, coping: matSilverAcp }, ring, 0, 0.85, fid);
@@ -1225,6 +1225,7 @@ export function initTomangBridgeCorridor(ctx) {
   /* 4E) HERO: w121716547 — KDK INDONESIA / PT TARAKUSUMA INDAH (COSA BUILDING, No. 70, 4F, 16.0 m)
          Articulated 4-story showroom & corporate HQ with recessed ground showroom, vertical concrete
          sun-fins, cantilevered entrance portico, rooftop MEP yard & skylights, and 3D "KDK" signage! */
+  yield;
   addDet('w121716547', ({ fid, ring, cx, cz }) => {
     const H = 16.0;
     putMiteredBasePlinth(LMK, ctx.LK, { plinth: matAndesite, coping: matSilverAcp }, ring, 0, 0.85, fid);
@@ -1334,6 +1335,7 @@ export function initTomangBridgeCorridor(ctx) {
          ZERO scattered tiny dark dots in the middle of the lawn!)
      ========================================================================= */
   {
+    yield;
     const rkAr = REC.a.find(a => a.id === 'w28931539');
     if (rkAr && rkAr.r && rkAr.r[0]) {
       const rg = pts2(rkAr.r[0]);
@@ -1368,6 +1370,7 @@ export function initTomangBridgeCorridor(ctx) {
         const realStep = len / nSeg;
 
         for (let k = 0; k < nSeg; k++) {
+          if ((k & 15) === 0) yield;
           const sMid = (k + 0.5) * realStep;
           const mx = a[0] + tx * sMid, mz = a[1] + tz * sMid;
           if (isEdgeBlocked(mx, mz)) continue;
@@ -1438,7 +1441,8 @@ export function initTomangBridgeCorridor(ctx) {
       const pl = new PL(pts2(wr.p));
       const hw = (wr.w || 18) * 0.5 + 0.85;
       for (const sd of [-1, 1]) {
-        for (let s = 8; s < pl.L - 8; s += 4.6) {
+        for (let s = 8, i = 0; s < pl.L - 8; s += 4.6, i++) {
+          if ((i & 31) === 0) yield;
           const [wx, wz, tx, tz] = pl.at(s);
           if (wz < -1750 || wz > -560) continue;
           const rx = wx + tz * sd * hw, rz = wz - tx * sd * hw;

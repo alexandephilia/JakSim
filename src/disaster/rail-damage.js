@@ -1,6 +1,7 @@
 // Persistent damage to fictional JakSim track owners. The only spatial inputs
 // are the rendered track segments and losses already published by the game.
 import { hash } from './random.js';
+import { crossesDisc } from './rift-capture.js';
 
 export const RAIL_SPAN = 4;
 export const RAIL_VIADUCT_BAY = 24;
@@ -21,6 +22,17 @@ function hasNearbyPier(piers, x, z, maxDist = 16) {
     if (dx * dx + dz * dz <= r2) return true;
   }
   return false;
+}
+
+export function railImpulse(piece,event,pressure) {
+  const dx=piece.bx-piece.ax,dz=piece.bz-piece.az;
+  const rx=piece.x-event.x,rz=piece.z-event.z;
+  const distance=Math.hypot(rx,rz);
+  const broadside=distance>.01 ? Math.abs(dx*rz-dz*rx)/(distance*Math.max(.01,Math.hypot(dx,dz))) : 1;
+  const spacing=piece.pierSpacing || RAIL_VIADUCT_BAY;
+  const massPerM=piece.massPerM || 9600;
+  // Beam moment scales with span squared; evaluate against the standard 24 m bay.
+  return pressure*(.64+.36*broadside)*(spacing/RAIL_VIADUCT_BAY)**2*(9600/massPerM);
 }
 
 export function createRailDamage(ctx, sim) {
@@ -46,7 +58,7 @@ export function createRailDamage(ctx, sim) {
     ctx.railCutView?.cut(slot);
     return true;
   }
-  function dropViaductBay(piece, cause) {
+  function dropViaductBay(piece, cause, event, pressure=0) {
     if (piece.grade !== 1) return false;
     const bayLen = piece.pierSpacing || RAIL_VIADUCT_BAY;
     const bayIdx = Math.floor(piece.a / bayLen);
@@ -63,11 +75,14 @@ export function createRailDamage(ctx, sim) {
         if (dropped % 2 === 1 && sim.debris?.spawn) {
           const dx = it.bx - it.ax, dz = it.bz - it.az;
           const len = Math.max(1, Math.hypot(dx, dz));
+          const rx=it.x-(event?.x??it.x), rz=it.z-(event?.z??it.z);
+          const kick=pressure*7*(9600/it.massPerM)*(event?.implode?-1:1)/Math.max(1,Math.hypot(rx,rz));
           sim.debris.spawn({
             x: it.x, y: it.y - 0.65, z: it.z,
             angle: -Math.atan2(dz, dx),
             sx: Math.min(len * 0.95, RAIL_SPAN * 1.4), sy: 0.95, sz: 4.4,
-            vx: (dx / len) * 0.4, vy: -1.6, vz: (dz / len) * 0.4,
+            vx: (dx / len) * 0.4+rx*kick, vy: -1.6, vz: (dz / len) * 0.4+rz*kick,
+            entityId:bayKey,
             seed: hash(`${piece.owner}:viaduct:${it.span}`),
             material: 'concrete', color: 0x86847f,
           });
@@ -106,7 +121,7 @@ export function createRailDamage(ctx, sim) {
         const ground = groundAt(x, z), grade = gradeAt(t, y, ground);
         const viaduct = grade === 1 && (explicitViaduct || hasNearbyPier(ctx.PIERS, x, z));
         const item = { a, b, owner: trackKey, span, ax, az, bx, bz, x, z, y,
-          grade, viaduct, pierSpacing, clearance: Math.max(0, y - ground),
+          grade, viaduct, pierSpacing, massPerM:t.isLrt?6800:t.isMrt?10600:9600, clearance: Math.max(0, y - ground),
           slot: t.damageSlot == null ? null : t.damageSlot + span };
         trackItems.push(item);
         if (stateAt(trackKey, span)) view?.cut(item.slot);
@@ -161,10 +176,11 @@ export function createRailDamage(ctx, sim) {
           if (touchesAny(item, hitGround)) save(item, 'ground');
         } else if (item.grade === 1) {
           const overCrater = touchesAny(item, hitGround);
-          const blastLift = !!(sim.pressure && sim.pressure(event, item.x, item.z) >= 0.85);
+          const pressure = sim.pressure?.(event,item.x,item.z,item.y) || 0;
+          const blastLift = railImpulse(item,event,pressure) >= .85;
           const largeExcavation = overCrater && crater >= RAIL_VIADUCT_BAY && crater >= 1.5 * item.clearance;
           if ((item.viaduct && (overCrater || blastLift)) || largeExcavation) {
-            dropViaductBay(item, overCrater ? 'viaduct-crater' : 'viaduct-blast');
+            dropViaductBay(item, overCrater ? 'viaduct-crater' : 'viaduct-blast',event,pressure);
           }
         }
       }
@@ -191,8 +207,19 @@ export function createRailDamage(ctx, sim) {
       }
     }
   }
+  function capture(disc){
+    bind();
+    const {x,z,r}=disc;
+    let changed=false;
+    for(const piece of inBox(x-r,z-r,x+r,z+r)){
+      if(piece.grade<0 || !crossesDisc(piece,disc)) continue;
+      if(save(piece,'void-absorbed')) changed=true;
+    }
+    if(changed && ctx.SH) ctx.SH.localCutDirty=ctx.SH.damageDirty=true;
+  }
   function replay() {
     bind();
+    for(const disc of sim.clearedRifts||[]) capture(disc);
     for (const e of sim.ledger?.impacts || []) {
       if (!e.secondary && e.crater > 0) pending.add(e);
     }
@@ -259,6 +286,10 @@ export function createRailDamage(ctx, sim) {
     minX = minZ = Infinity; maxX = maxZ = -Infinity;
     ctx.railCutView?.reset();
   }
-  return { impact, step, stepQuake, replay, gap, reset };
+  function missing(x,y,z){
+    const piece=atTrack(x,y,z);
+    return !!piece && !!stateAt(piece.owner,piece.span);
+  }
+  return { impact, step, stepQuake, capture, replay, gap, missing, reset };
 }
 

@@ -1,4 +1,6 @@
 import { ppkAuditoriumRoof } from './ppk-auditorium-roof.js';
+import { runRegionalSlices } from './regional-slices.js';
+import { collectLocalFootprints } from './regional-inputs.js';
 import { parkVehicle } from '../../sim/parked-cars.js';
 import * as THREE from 'three';
 import {
@@ -60,6 +62,10 @@ export const SENAYAN_PRECINCT_CURATION = {
 };
 
 export function initSenayanPrecinctDetail(ctx) {
+  return runRegionalSlices(ctx, emitSenayanPrecinct(ctx));
+}
+
+function* emitSenayanPrecinct(ctx) {
   const { frame, hip, safeInset, hollowParapet, polyLimasan } = ctx.LK;
   const {
     LMK, addDet, addFeat, archGlassPBR, archSolidPBR, box, cyl, edges, ext,
@@ -407,6 +413,7 @@ export function initSenayanPrecinctDetail(ctx) {
         - Iconic octagonal BLUE-AND-WHITE DIAMOND-PATTERNED DOME on white clerestory drum
         - Formal grey stone entrance plaza, white perimeter balustrade & TRUE 3D `MASJID AL-BINA`!
      ========================================================================= */
+  yield;
   addDet('w755282394', ({ fid, cx, cz, ring }) => {
     const H = 10.8;
     const ang = dominantWallAngle(ring);
@@ -518,6 +525,7 @@ export function initSenayanPrecinctDetail(ctx) {
         - Iconic dark-brown 2-tier pyramidal Joglo front pavilion (`BUNKR`)
         - Angled grey stone retaining wall, dark plaque, ceremonial white flagpoles, 3D RED `GBK`!
      ========================================================================= */
+  yield;
   addDet('w119772934', ({ fid, cx, cz, ring }) => {
     const ang = dominantWallAngle(ring);
     const fP = frame(cx, cz, ang);
@@ -586,6 +594,7 @@ export function initSenayanPrecinctDetail(ctx) {
     ['w755282393',  6.2, 'flatMep',  matWhite,  matGlassWrm],
   ];
   for (const [id, H, roofMode, wallMat, glassMat] of auxPavilions) {
+    yield;
     addDet(id, ({ fid, ring }) => {
       buildSenayanBlock(ring, H, fid, {
         wallMat, pilMat: matWhite, glassMat, roofMode,
@@ -656,18 +665,9 @@ export function initSenayanPrecinctDetail(ctx) {
           STRICTLY FILTERED AGAINST ALL LOCAL OSM BUILDINGS + CARRIAGEWAYS SO ZERO PARTS PENETRATE ANY BUILDING!) */
   const localBlds = [];
   if (ctx.REC?.b && ctx.pts2) {
-    for (const b of ctx.REC.b) {
-      if (!b.r?.[0]) continue;
-      const ring = ctx.pts2(b.r[0]);
-      let mnX = 1e9, mxX = -1e9, mnZ = 1e9, mxZ = -1e9;
-      for (const [x, z] of ring) {
-        if (x < mnX) mnX = x; if (x > mxX) mxX = x;
-        if (z < mnZ) mnZ = z; if (z > mxZ) mxZ = z;
-      }
-      if (mxX >= -3450 && mnX <= -2330 && mxZ >= 3020 && mnZ <= 4955) {
-        localBlds.push({ ring, mnX: mnX - 2.6, mxX: mxX + 2.6, mnZ: mnZ - 2.6, mxZ: mxZ + 2.6 });
-      }
-    }
+    yield* collectLocalFootprints(ctx, -3450, 3020, -2330, 4955, (b, ring, mnX, mxX, mnZ, mxZ) => {
+      localBlds.push({ ring, mnX: mnX - 2.6, mxX: mxX + 2.6, mnZ: mnZ - 2.6, mxZ: mxZ + 2.6 });
+    });
   }
   const hitsLocalBld = (px, pz, edgePad = 2.5) => {
     for (let i = 0; i < localBlds.length; i++) {
@@ -790,7 +790,9 @@ export function initSenayanPrecinctDetail(ctx) {
       }
     };
     if (ctx.REC?.r && ctx.pts2) {
+      let scanned = 0;
       for (const r of ctx.REC.r) {
+        if ((++scanned & 511) === 0) yield;
         if (r.y && r.y > 2.2) continue;
         if (r.p) collectPubRoad(ctx.pts2(r.p), r.c, r.w);
       }
@@ -860,7 +862,9 @@ export function initSenayanPrecinctDetail(ctx) {
     // Decode real OSM `service` / `parking_aisle` roads directly from `ctx.REC.r` (live browser) or `ctx.ROADS` fallback!
     const aisleSource = [];
     if (ctx.REC?.r && ctx.pts2) {
+      let scanned = 0;
       for (const r of ctx.REC.r) {
+        if ((++scanned & 511) === 0) yield;
         if ((r.c !== 'service' && r.c !== 'parking_aisle') || r.n || !r.p) continue;
         const pts = ctx.pts2(r.p);
         if (pts && pts.length >= 2) aisleSource.push(pts);
@@ -876,6 +880,7 @@ export function initSenayanPrecinctDetail(ctx) {
     }
     let lotIdx = 0;
     for (const zone of SENAYAN_PARKING_LOT_ZONES) {
+      yield;
       lotIdx++;
       if (zone.structuredOnly) continue; // SPARK East Lot uses its own single-pass polygon-clipped layout (ZERO double-stripe flicker!)
       let aisleIdx = 0;

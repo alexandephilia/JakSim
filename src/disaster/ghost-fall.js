@@ -1,3 +1,4 @@
+import { syncCaster, releaseCaster, shadowReceiver } from './destruction-shadow.js';
 import { BackSide, BufferGeometry, Color, DataTexture, DoubleSide, FloatType, InstancedMesh, Matrix4, Mesh, MeshDepthMaterial, RGBADepthPacking, RGBAFormat, MeshStandardMaterial, OrthographicCamera, Points, Scene, ShaderMaterial, Sphere, WebGLRenderTarget } from 'three';
 import { CRATER_HOLE_GLSL, craterUniforms, QUAKE_GLSL, VOID_SINK_VERT_GLSL, VOID_SINK_FRAG_GLSL } from './crater-shader.js';
 import { FRACTURE_EDGE_GLSL } from './damage-gpu.js';
@@ -81,7 +82,13 @@ const VERT_BODY = `#include <project_vertex>
     // so rift-pulled buildings stay cohesive and flow smoothly like stretched cloth into the horizon.
     float band = floor(max(0.0, w.y - info.x) / max(1.0, info.w));
     float hb = fallHash(band + owner * 0.013), c2 = info.z * info.z * (1.0 - _ffdB);
-    vec4 f = mat4(fallTexel(row, 0), fallTexel(row, 1), fallTexel(row, 2), fallTexel(row, 3)) * w;
+    mat4 fallPose = mat4(fallTexel(row, 0), fallTexel(row, 1), fallTexel(row, 2), fallTexel(row, 3));
+    vec4 f = fallPose * w;
+    #if defined(STANDARD) && !defined(FLAT_SHADED)
+      vec3 restNormal = transformedNormal * mat3(viewMatrix);
+      transformedNormal = mat3(viewMatrix) * mat3(fallPose) * restNormal;
+      vNormal = normalize(transformedNormal);
+    #endif
     f.xz += (span.yz * (0.6 + hb * 2.2) + vec2(hb - 0.5, 0.5 - fract(hb * 7.0)) * 3.0) * c2 * (1.0 + band * 0.25);
     f.y -= c2 * band * 0.7 * hb;
     if (_ffdB > 0.001) {
@@ -89,9 +96,8 @@ const VERT_BODY = `#include <project_vertex>
       vec3 _ffdP = evalBezierFFD(w.xyz, _ffdO, _ffdA, fallTexel(row, 8), fallTexel(row, 9), fallTexel(row, 10), fallTexel(row, 11), _ffdQ);
       f.xyz = mix(f.xyz, _ffdP, _ffdB);
       #if defined(STANDARD) && !defined(FLAT_SHADED)
-        vec3 _nW = normalize(mat3(modelMatrix) * objectNormal);
-        vec3 _nF = normalize(mix(_nW, ffdApplyQ(_ffdQ, _nW), _ffdB));
-        vNormal = normalize((viewMatrix * vec4(_nF, 0.0)).xyz);
+        transformedNormal = mix(transformedNormal, mat3(viewMatrix) * ffdApplyQ(_ffdQ, restNormal), _ffdB);
+        vNormal = normalize(transformedNormal);
       #endif
     } else {
       #ifdef HAS_VOID_SINK
@@ -149,8 +155,8 @@ const FALL_SHADE = `
   // Inside faces read as broken section; the fresh face near the cut is dark.
   if (!gl_FrontFacing) outgoingLight = uFracture * (0.55 + 0.45 * fallFacingUp());
   outgoingLight *= 1.0 - 0.55 * (1.0 - smoothstep(0.0, 1.4, vFallOrigY - vFallCut)) * (1.0 - vFallFfd * 0.85);
-  // Preserve authentic facade colors/textures during FFD singularity absorption (skip grey meteor-dust wash!)
-  outgoingLight = mix(outgoingLight, vec3(dot(outgoingLight, vec3(0.33))) * vec3(1.05, 0.98, 0.9), 0.55 * vFallCrumble * (1.0 - vFallFfd));
+  float exposedEdge = 1.0 - smoothstep(0.0, 1.6, min(abs(vFallOrigY - vFallCut), abs(vFallOrigY - vFallTop)));
+  outgoingLight = mix(outgoingLight, uFracture * dot(outgoingLight, vec3(0.33)), exposedEdge * 0.38 * vFallCrumble * (1.0 - vFallFfd));
   #include <opaque_fragment>`;
 const CAP_SHADE = `
   outgoingLight = uFracture * (0.62 + 0.38 * fallFacingUp());
@@ -191,7 +197,7 @@ export function ghostMaterial(source, mode = 'fall', crater = null, table = null
     m.lightMap = null;
   }
   m.side = mode === 'cap' ? BackSide : DoubleSide;
-  m.flatShading = true;
+  m.flatShading = mode === 'cap' || source.flatShading === true;
   m.transparent = false;
   m.depthWrite = true;
   if (mode === 'cap') {
@@ -223,6 +229,7 @@ export function ghostMaterial(source, mode = 'fall', crater = null, table = null
     sh.vertexShader = (crater ? '#define HAS_VOID_SINK\n' : '') + attrs + VERT_HEAD + (needsMotion ? QUAKE_GLSL : '') + (addVoidV ? VOID_SINK_VERT_GLSL : '') +
       sh.vertexShader.replace('#include <project_vertex>', needsMotion ? quakeBody : VERT_BODY);
     const lit = sh.fragmentShader.includes('vViewPosition');
+    sh.vertexShader = shadowReceiver(sh.vertexShader, 'vFallWorld');
     const edge = addEdgeFragment(sh.fragmentShader);
     sh.fragmentShader = (crater ? '#define HAS_VOID_SINK\n' : '') + FRAG_HEAD + (addVoidF ? VOID_SINK_FRAG_GLSL : '') + sh.fragmentShader
       .replace(/void\s+main\s*\(\s*\)\s*\{/, `${edge}\n${lit ? FACING_LIT : FACING_FLAT}\n$&${mode === 'cap' ? CAP_FRAG : FALL_FRAG}`)
@@ -358,6 +365,7 @@ export function createGhostFalls(ctx) {
     const srcMats = Array.isArray(source.material) ? source.material : [source.material];
     if (!table) { table = fallTable(); scope.trackTexture(table.texture); }
     const made = srcMats.map(m => ghostMaterial(m, key, craterUniforms(ctx), table));
+    if (!source.geometry.attributes.normal) for (const part of made) part.material.flatShading = true;
     for (const { material } of made) scope.trackMaterial(material);
     const geometry = wrap(source, key === 'cap' ? 2 : 680);
     const material = Array.isArray(source.material) ? made.map(x => x.material) : made[0].material;
@@ -384,10 +392,11 @@ export function createGhostFalls(ctx) {
     }
     mesh.layers.mask = source.layers.mask;
     mesh.renderOrder = source.renderOrder;
-    mesh.userData.dyn = mesh.userData.noCold = mesh.userData.noSplit = mesh.userData.disasterGhost = true;
+    mesh.userData.noShadowCaster = key === 'cap';
+    mesh.userData.dyn = key === 'fall';
+    mesh.userData.noCold = mesh.userData.noSplit = mesh.userData.disasterGhost = true;
     ctx.scene.add(mesh);
     g = { source, sourceGeometry: source.geometry, mesh, made, geometry, bodies: [], mode: key };
-    if (mesh.castShadow) ctx.shadowRegistry?.trackDynamic?.(mesh, { trackCleanup(fn) { g.untrack = fn; } });
     list.push(g);
     write(g);
     return g;
@@ -501,7 +510,12 @@ export function createGhostFalls(ctx) {
     const changed = g.mesh.visible !== visible;
     g.mesh.visible = visible;
     if (!visible) return changed;
-    g.mesh.layers.mask = s.layers.mask;
+    if (g.mode === 'fall') syncCaster(ctx,g.mesh,g.bodies.some(b=>!b.rest),s);
+    else {
+      g.mesh.layers.mask = s.layers.mask;
+      g.mesh.layers.disable(6);
+      g.mesh.layers.disable(7);
+    }
     g.mesh.matrix.copy(s.matrixWorld);
     g.mesh.matrixWorld.copy(s.matrixWorld);
     if (s.isInstancedMesh) g.mesh.count = s.count;
@@ -520,6 +534,7 @@ export function createGhostFalls(ctx) {
     if (!table) { table = fallTable(); scope.trackTexture(table.texture); }
     const srcMats = Array.isArray(source.material) ? source.material : [source.material];
     const made = srcMats.map(m => ghostMaterial(m, 'fall', craterUniforms(ctx), table));
+    if (!subGeo.attributes.normal) for (const part of made) part.material.flatShading = true;
     for (const { uniforms: u } of made) {
       u.uFallCount.value = 1;
       u.uFallKeys.value.fill(1e9);
@@ -548,15 +563,15 @@ export function createGhostFalls(ctx) {
     };
     mesh.userData.dyn = mesh.userData.noCold = mesh.userData.noSplit = mesh.userData.disasterGhost = true;
     ctx.scene.add(mesh);
-    const entry = { source, sourceGeometry: source.geometry, mesh, geo: subGeo, made, verts: subGeo.attributes.position?.count || 0 };
-    ctx.shadowRegistry?.trackDynamic?.(mesh, { trackCleanup(fn) { entry.untrack = fn; } });
+    const entry = { source, body, sourceGeometry: source.geometry, mesh, geo: subGeo, made, verts: subGeo.attributes.position?.count || 0 };
+    syncCaster(ctx,mesh,!body.rest,source);
     subdivActive++;
     subdivVerts += entry.verts;
     return entry;
   }
 
   function freeSubEntry(s) {
-    s.untrack?.();
+    releaseCaster(ctx,s.mesh);
     s.mesh.customDepthMaterial?.dispose();
     s.mesh.removeFromParent();
     for (const { material } of s.made) material.dispose();
@@ -577,7 +592,7 @@ export function createGhostFalls(ctx) {
     const changed = s.mesh.visible !== visible;
     s.mesh.visible = visible;
     if (!visible) return changed;
-    s.mesh.layers.mask = src.layers.mask;
+    syncCaster(ctx,s.mesh,!s.body.rest,src);
     s.mesh.matrix.copy(src.matrixWorld);
     s.mesh.matrixWorld.copy(src.matrixWorld);
     return changed;
@@ -730,6 +745,10 @@ export function createGhostFalls(ctx) {
   function update() {
     for (const b of live) {
       pack(b);
+      if (b.lastRest !== !!b.rest) {
+        b.lastRest = !!b.rest;
+        for (const g of b.ghosts ?? []) refresh(g);
+      }
       if (b.subMeshes?.length) {
         for (const s of b.subMeshes) refreshSubEntry(s);
       }
@@ -741,7 +760,7 @@ export function createGhostFalls(ctx) {
   }
 
   function release(g) {
-    g.untrack?.();
+    releaseCaster(ctx,g.mesh);
     g.mesh.customDepthMaterial?.dispose();
     g.mesh.removeFromParent();
     for (const { material } of g.made) material.dispose();

@@ -69,10 +69,15 @@ export function classify(rec = {}, height = 10, area = 100, facing = 'concrete',
   if (rec.mon || (MONUMENT.test(name) && slender > 1.8) || /^(monument|obelisk|minaret)$/.test(type)) return 'monument';
   if (rec.isq || rec.dome || rec.lm?.kind === 'rotunda' || (bespoke && DOME.test(name) && !rec.lm?.nodome)) return 'dome';
   if ((CANOPY.test(name) || /roof|canopy|kanopi/.test(type)) && height < 14) return 'canopy';
-  if (bespoke && TOWER_USE.test(type) && (height >= 100 || (height >= 60 && slender >= 2.2))) return 'tower';
+  if (height < 24 && /^(ruko|shophouse|shop_house)$/i.test(type)) return 'frame';
+  if (!bespoke && height >= 20 && /^(apartments|apartment|apartemen|condominium)$/i.test(type))
+    return height>=60 && slender>=2.2?'tower':'slab';
+  if ((bespoke || (facing!=='glass' && /^(office|kantor|hotel|mixed_use)$/i.test(type))) && TOWER_USE.test(type) && (height >= 100 || (height >= 60 && slender >= 2.2))) return 'tower';
   if (facing === 'glass' && height > 30) return 'curtain';
   const hall = HALL_USE.test(type) || /\bmall\b|stasiun|stadion|stadium|gelanggang|parkir|pasar|bioskop/i.test(name);
-  if (bespoke && hall) return 'longspan';
+  if ((bespoke && hall) || (area >= 160 && height < 60 &&
+      (/^(bus_station|terminal|station|train_station|transportation|bus_terminal|railway_station)$/i.test(type) ||
+       /^(terminal|stasiun)\s/i.test(name)))) return 'longspan';
   // Unreinforced masonry: historic by name, or a bespoke low building whose
   // use nobody recorded (old villas, kampung houses). A typed present-day
   // use is an RC frame with infill instead.
@@ -113,5 +118,8 @@ export function archetype(entity, height, area, profile) {
   }
   const tagged = entity?.kind === 'hi' ? { ...rec, plaza: true } : bespoke && !isBespoke(rec) ? { ...rec, bespoke: true } : rec;
   const kind = classify(tagged, height, area, profile?.facing, profile?.material);
-  return { kind, bespoke, ...ARCHETYPES[kind] };
+  const arch={kind,bespoke,...ARCHETYPES[kind]};
+  const pitch=Number(rec.fl)||height/Number(rec.lv);
+  if(!bespoke && (kind==='frame'||kind==='slab'||kind==='tower') && pitch>=2.2 && pitch<=6)arch.pitch=pitch;
+  return arch;
 }

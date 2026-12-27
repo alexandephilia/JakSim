@@ -81,6 +81,7 @@ export function alienRingsAt() {
  */
 export function alienReboundFront(rb, rbAge) {
   if (!rb || !(rbAge >= 0)) return { active: false, rFront: 0, frontW: 1, headH: 1, vFront: 0, rMax: 0, thinK: 0, tailEnv: 0 };
+  if (rb.settleOnly) return alienReboundFront(null, 0);
   const refRx = Math.max(12, rb.refRx || 36);
   const str = clamp(rb.strength ?? ALIEN_TUNING.reboundStrength ?? 4.4, 0, 6.0);
   const radMul = clamp(rb.radiusMul ?? ALIEN_TUNING.reboundRadiusMul ?? 3.2, 2.0, 14.0);
@@ -120,7 +121,8 @@ export function alienSourcesAt(plan, age, out, riftState) {
   const rand = rng(plan.seed ^ 0x71a3);
   let n = 0;
 
-  // 5 outer street-level & sheared-facade billowing concrete/ash clouds pouring straight inward.
+  // Three dominant street-level tongues with two thinner connecting wisps.
+  // The underlying Frida voxels curl inward, not a second drawn smoke layer.
   // Opening burst (age < 1.8 s) injects lush death-smoke-grade pulverized dust right around the tearing crater rim.
   const openEnv = smooth(0, 0.08, age) * (1 - smooth(0.95, 1.85, age));
   const nOuter = Math.min(5, MAX_SOURCES);
@@ -147,11 +149,12 @@ export function alienSourcesAt(plan, age, out, riftState) {
     s.z = sz;
     s.r = clamp(Rx * (0.52 + 0.14 * openEnv), 13, 52);
     const densBoost = 1.0 + 0.95 * openEnv;
-    s.fine = (2.15 + 0.85 * (i & 1)) * outerGain * densBoost;
-    s.coarse = (1.22 + 0.45 * (i & 1)) * outerGain * densBoost;
+    const tongue = i % 2 === 0 ? 1.10 : .43 + .57 * openEnv;
+    s.fine = (2.15 + 0.85 * (i & 1)) * outerGain * densBoost * tongue;
+    s.coarse = (1.22 + 0.45 * (i & 1)) * outerGain * densBoost * tongue;
     s.heat = 0.0;
-    s.char = (0.36 + 0.18 * ((i + 1) & 1)) * outerGain * densBoost;
-    // Direct straight-inward velocity by default (activeSwirl = 0); tiny optional swirl only if raised in /dev
+    s.char = (0.36 + 0.18 * ((i + 1) & 1)) * outerGain * densBoost * tongue;
+    // Vector points inward plus a tangential component, so the denser tongues curve toward the horizon.
     const swirlK = ALIEN_TUNING.activeSwirl;
     const radK = Math.sqrt(Math.max(0.1, 1 - swirlK * swirlK));
     s.vx = (rx * radK + tx * swirlK) * spd;
@@ -234,7 +237,7 @@ export function riftAftermathCharacter(refRx = 44, seed = 1) {
  * an expanding hollow eye (innerCut) where surface scouring stays zero.
  */
 export function riftAftermathRingsAt(plan, rb, rbAge) {
-  if (!rb || !(rbAge >= 0)) return NO_RINGS;
+  if (!rb || !(rbAge >= 0) || rb.settleOnly) return NO_RINGS;
   const refRx = Math.max(12, rb.refRx || 36);
   const str = clamp(rb.strength ?? ALIEN_TUNING.reboundStrength ?? 4.4, 0, 6.0);
   const radMul = clamp(rb.radiusMul ?? ALIEN_TUNING.reboundRadiusMul ?? 3.2, 2.0, 14.0);
@@ -269,10 +272,12 @@ export function riftAftermathRingsAt(plan, rb, rbAge) {
  */
 export function alienReboundSourcesAt(plan, rb, rbAge, out) {
   if (!rb || !(rbAge >= 0)) return 0;
+  if (rb.pressureRelease) return 0; // Option A advects the already-owned voxels only.
   const scourMul = clamp(ALIEN_TUNING.reboundScour ?? 0.18, 0, 2.0);
   const str = clamp(rb.strength ?? ALIEN_TUNING.reboundStrength ?? 4.4, 0, 6.0);
   if (scourMul <= 0.01 || str <= 0.01) return 0;
-  const plumeDur = 1.55;
+  const local = !!rb.settleOnly;
+  const plumeDur = local ? .90 : 1.55;
   if (rbAge >= plumeDur) return 0;
   const refRx = Math.max(12, rb.refRx || 36);
   const strK = Math.min(1.6, Math.max(0.25, str / 3.4));
@@ -284,23 +289,24 @@ export function alienReboundSourcesAt(plan, rb, rbAge, out) {
   for (let i = 0; i < lobes.length && n < MAX_SOURCES; i++) {
     const lobe = lobes[i];
     const dx = Math.cos(lobe.angle), dz = Math.sin(lobe.angle);
-    const r = Math.min((plan.L || 456) * 0.34, refRx * (0.86 + 0.28 * lobe.jit));
-    const outV = (48 + 34 * lobe.scale) * strK * vK;
-    const upV = (26 + 22 * lobe.scale) * strK * vK;
+    if (local && i % 2 !== 0) continue;
+    const r = Math.min((plan.L || 456) * 0.34, refRx * (local ? .75 + .20 * lobe.jit : .86 + .28 * lobe.jit));
+    const radialV = local ? -(1.8 + 2.2 * lobe.scale) : (48 + 34 * lobe.scale) * strK * vK;
+    const upV = local ? 1.1 + 1.4 * lobe.scale : (26 + 22 * lobe.scale) * strK * vK;
     const s = out[n++];
     s.kind = 0;
     s.priority = true;
     s.x = dx * r;
-    s.y = (3.5 + 4.5 * lobe.jit) * Math.min(1.8, vK);
+    s.y = local ? 1.5 + 1.7 * lobe.jit : (3.5 + 4.5 * lobe.jit) * Math.min(1.8, vK);
     s.z = dz * r;
-    s.r = clamp(refRx * (0.36 + 0.16 * lobe.scale), 16, 56);
-    s.fine = 2.6 * env * lobe.scale * scourMul;
-    s.coarse = 2.2 * env * lobe.scale * scourMul;
+    s.r = local ? clamp(refRx * .12, 4, 12) : clamp(refRx * (0.36 + 0.16 * lobe.scale), 16, 56);
+    s.fine = (local ? 1.3 : 2.6) * env * lobe.scale * scourMul;
+    s.coarse = (local ? .55 : 2.2) * env * lobe.scale * scourMul;
     s.heat = 0.0;
     s.char = 0.85 * env * lobe.scale * scourMul;
-    s.vx = dx * outV;
+    s.vx = dx * radialV;
     s.vy = upV;
-    s.vz = dz * outV;
+    s.vz = dz * radialV;
   }
   return n;
 }

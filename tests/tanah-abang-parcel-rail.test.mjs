@@ -79,8 +79,9 @@ test('kolong-tol-gates and street-furniture enforce KRL rail clearance and ban p
   assert.match(roadsSrc, /rd\.yfn\(\(c\[i\] \+ c\[i \+ 1\]\) \* 0\.5\) >= 2\.4/, 'river turap RDG must skip overhead elevated highway bridges so embankments remain continuous');
   assert.match(roadsSrc, /const aOut0 = \[p0\[0\] \+ N\[i\]\[0\] \* sd \* \(hw0 \+ th\)/, 'river turap outer edge must use clamped vertex miter normals');
 
-  const trainsSrc = fs.readFileSync(new URL('../src/sim/trains-peds-life.js', import.meta.url), 'utf8');
-  assert.match(trainsSrc, /const _edCat = window\.__elevDeckAt\?\./, 'trains-peds-life.js must skip 6.8m KRL catenary portals inside low highway bridges');
+  const trainsSrc = fs.readFileSync(new URL('../src/sim/rail/rail-engine.js', import.meta.url), 'utf8');
+  assert.match(trainsSrc, /const _edCat = window\.__elevDeckAt\?\.\(x, z, 3\.8\)/);
+  assert.equal(trainsSrc.match(/!\(_edCat && _edCat\.deckY < y \+ 8\.5\)/g)?.length, 2, 'both catenary branches must clear low highway bridges');
 
   const treesSrc = fs.readFileSync(new URL('../src/world/vegetation/trees-wind-bakes.js', import.meta.url), 'utf8');
   assert.match(treesSrc, /const isNearBusStop =/, 'trees-wind-bakes.js must enforce bus-shelter clearance on Stage-0 and Stage-1 trees');

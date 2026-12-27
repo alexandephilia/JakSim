@@ -80,6 +80,49 @@ function separated(a,b) {
   return false;
 }
 
+// Join *only* the placement semantics omitted by the compact maps. The source
+// polygons stay immutable. A covered or rooftop court is not an open-ground
+// blocker; a matching OSM id is not by itself evidence of an occupied home.
+export function bindPlacementEvidence(raw, records) {
+  const context=new Map();
+  for (const {id,kind,tags:t={}} of records) {
+    if (kind==='building' && t.building==='ruins') {
+      context.set('b:'+id, {kind:'ruins', ...(t.floating==='yes'?{floating:true}:{}),
+        ...(t.layer!=null && Number.isFinite(Number(t.layer))?{layer:Number(t.layer)}:{})});
+      continue;
+    }
+    if (kind!=='area' && kind!=='fountainArea') continue;
+    const role=t.leisure==='pitch' || t.leisure==='track'?'pitch':
+      t.amenity==='parking' && t.parking==='surface'?'surface_parking':
+      t.leisure==='playground'?'playground':
+      t.area==='yes' && t.highway==='pedestrian'?'pedestrian_plaza':
+      t.natural==='water' || t.amenity==='fountain'?'water':null;
+    if (!role) continue;
+    const level=t.level!=null && t.level!==''?Number(t.level):0;
+    const layer=t.layer!=null && t.layer!==''?Number(t.layer):0;
+    const elevated=layer!==0 || level!==0 || ['roof','rooftop','underground','overground','indoor'].includes(t.location);
+    const covered=(t.covered!=null && t.covered!=='no') || (t.indoor!=null && t.indoor!=='no') ||
+      (t.building!=null && t.building!=='no') || (t.floating!=null && t.floating!=='no');
+    const sport=t.sport?.trim().toLowerCase();
+    context.set('a:'+id,{kind:role,...(elevated?{offGround:true}:{}),...(covered?{covered:true}:{}),
+      ...(role==='pitch' && sport ? {sport} : {}),...(role==='pitch' && t.lit==='yes' ? {lit:true} : {})});
+  }
+  for (const r of raw) {
+    if (r.k!=='a' && r.k!=='b') continue;
+    const ctx=context.get(r.k+':'+(r.mp||r.id));
+    if (ctx) r.placementContext=ctx;
+  }
+}
+
+function unconfirmedGroundDetection(b) {
+  const r=b.r;
+  // Height/POI priors or land use alone cannot turn an ML detection into
+  // an observed roof. Verified, named or explicitly mapped bodies are exempt.
+  return !!r.ovId && ['ms','gob'].includes(r.ovSrc) && !r.prov?.osmSourceId &&
+    !b.envelope && !r.n && !r.mh && !r.ly && !r.floating && !r.siteRole &&
+    (!r.t || r.t==='yes') && r.rf!==2 && !b.placeNameRaw;
+}
+
 export function isMall(r) {
   return /^(mall|shopping_centre)$/.test(r.t) ||
     /\b(mall|mal|shopping (town|center|centre)|plaza indonesia|plaza senayan|sarinah)\b/i.test(r.n || '');
@@ -136,7 +179,11 @@ export function buildSiteIndex(raw, parsed) {
       parents.add(r.pid);
       claim('building_plinth',r.id,r.r.map(decode),{r});
     }
-    if (r.k==='a' && (park.has(r.t) || (r.t==='pa' && monasCourts.has(r.id)))) claim('ground_area',r.id,r.r.map(decode),{r});
+    if (r.k==='a') {
+      const c=r.placementContext, protectedOpen=!!c && !c.covered && !c.offGround;
+      const legacy=park.has(r.t) || (r.t==='pa' && monasCourts.has(r.id));
+      if (legacy || protectedOpen) claim('ground_area',r.id,r.r.map(decode),{r,protectedOpen,onlyOpen:!legacy});
+    }
   }
   for (const b of parsed) {
     const r=b.r;
@@ -150,7 +197,7 @@ export function buildSiteIndex(raw, parsed) {
 }
 
 export function resolveSiteOwnership(parsed,index) {
-  const counts={}, decisions=[];
+  const counts={}, decisions=[], deferredHolds=[];
   const count=k=>{counts[k]=(counts[k]||0)+1;};
   const order=(a,b)=>Number(b.envelope)-Number(a.envelope) || Number(!!b.r.n)-Number(!!a.r.n) ||
     Number(!!a.r.ovId)-Number(!!b.r.ovId) || b.A-a.A || a.r.id.localeCompare(b.r.id,'en');
@@ -161,13 +208,15 @@ export function resolveSiteOwnership(parsed,index) {
       !r.t?.match(/^(roof|bridge|train_station|transportation|canopy|mosque|church|cathedral)$/);
     const adjustable=generic && b.effH<=16 && !b.civicKind && !b.hasOverturePlace;
     const cuts=[], conflicts=[], roadCuts=[];
-    let parent=null, site=null;
+    let parent=null, site=null, openConflict=null;
+    const weakGround=unconfirmedGroundDetection(b), footprintArea=weakGround?area([poly]):0;
     for (const o of index.query(b)) {
       if (o.id===r.id || o.r?.pid===r.id) continue;
       const ground=o.domain==='ground_area', road=!!o.cls;
       // A low-confidence roof detection over a bus bay may be a vehicle.
       // Never use parking to displace OSM facilities, named hosts or canopies.
-      if (ground && o.r.t==='pa' && !(adjustable && r.ovId && r.cf==='low' && !r.t && b.effH<=7)) continue;
+      const oldParkingRule=adjustable && r.ovId && r.cf==='low' && !r.t && b.effH<=7;
+      if (ground && (o.onlyOpen || (o.r.t==='pa' && !oldParkingRule)) && !(o.protectedOpen && weakGround)) continue;
       if (!o.deck && (road || ground) && r.mh>=(o.domain==='sidewalk'?2.5:4.5)) continue;
       if (o.deck && (b.effH+1.5<=o.deck || r.mh>=o.deck+4.5)) continue;
       if (o.b && (!done.has(o.b) || ['held','roof-child'].includes(o.r.siteRole))) continue;
@@ -177,7 +226,13 @@ export function resolveSiteOwnership(parsed,index) {
       const overlap=area(clip(intersection,poly,other,counts));
       if (overlap<1e-5) continue;
       const fraction=overlap/b.A;
-      if (ground && o.r.t==='pa' && fraction<.95) continue;
+      // Hold rather than erase: an older pitch may have acquired a roof since
+      // mapping. Test true polygon area, not its centre/bbox or the entire park.
+      if (ground && o.protectedOpen && weakGround && overlap>=12 && overlap>=.5*footprintArea &&
+          (!openConflict || overlap>openConflict.overlap || (overlap===openConflict.overlap && o.id<openConflict.id))) {
+        openConflict={id:o.id,role:o.r.placementContext.kind,overlap};
+      }
+      if (ground && (o.onlyOpen || (o.r.t==='pa' && (!oldParkingRule || fraction<.95)))) continue;
       if (ground && !['wa','pv','pl'].includes(o.r.t)) {
         if (!site || (site.id!=='w628537709' && fraction>site.fraction) || o.id==='w628537709') site={...o,fraction};
         continue;
@@ -201,6 +256,13 @@ export function resolveSiteOwnership(parsed,index) {
     const roadCheck=roadCuts.length && !b.envelope && !r.mh && b.effH<=16 && r.rf!==2 &&
       !/^(roof|transportation|bridge|train_station|canopy)$/.test(r.t);
     if (roadCheck && !adjustable) cuts.push(...roadCuts);
+    // Apply new admissions only after the existing ownership pass. Otherwise
+    // withholding one provisional detection could release its neighbour or
+    // rewrite somebody else's compiled footprint.
+    const hold=!b.locked && r.t==='ruins' && r.placementContext?.kind==='ruins'
+      ? {reason:'mapped_ruins_no_generic_shell'}
+      : openConflict ? {reason:'unconfirmed_detection_on_'+openConflict.role, owner:openConflict} : null;
+    if (hold) deferredHolds.push({r,hold,prior});
     if (parent?.id==='w538319726' && /^w150703(3899|390[012])$/.test(r.id)) {
       // Already built at y=27.5 by plaza-ne-roof-plan, not at ground level.
       r.siteParent=parent.id;
@@ -246,9 +308,44 @@ export function resolveSiteOwnership(parsed,index) {
     }
     if (r.siteRole || conflicts.length) decisions.push({id:r.id,role:r.siteRole || (r.siteClip?'clipped':'review'),
       clipped:!!r.siteClip,review:!!conflicts.length && (!r.siteClip || cuts.length!==conflicts.length) && !['held','roof-child'].includes(r.siteRole),
-      parent:r.siteParent,rdtr:prior,conflicts});
+      parent:r.siteParent,...(r.siteSuppressReason?{reason:r.siteSuppressReason}:{}),rdtr:prior,conflicts});
+  }
+  const receipts=new Map(decisions.map(d=>[d.id,d]));
+  for (const {r,hold,prior} of deferredHolds) {
+    if (r.siteRole==='roof-child') continue;
+    let receipt=receipts.get(r.id);
+    if (!receipt) {
+      receipt={id:r.id,rdtr:prior,conflicts:[],clipped:!!r.siteClip,review:false};
+      decisions.push(receipt);
+    }
+    if (r.siteRole!=='held') {
+      if (r.siteRole) counts[r.siteRole]--;
+      count('held');
+    }
+    r.siteRole=receipt.role='held';
+    r.siteSuppressReason=receipt.reason=hold.reason;
+    if (receipt.review) { counts.review--; receipt.review=false; }
+    if (hold.owner) {
+      const {id,role,overlap}=hold.owner;
+      r.siteParent=receipt.parent=id;
+      if (!receipt.conflicts.length) count('intersecting');
+      if (!receipt.conflicts.some(([otherId])=>otherId===id))
+        receipt.conflicts.push([id,role,+overlap.toFixed(3)]);
+    }
   }
   return {counts,decisions};
+}
+
+export function siteSuppression(b, zp, hasVerifiedRetail) {
+  const r = b.r;
+  return evaluateRegionalSuppression(r, b.cx, b.cz, b.A, {
+    verified: Boolean(b.envelope || b.locked || b.isBespokeOwned),
+    corroborated: Boolean(r.n || b.hasOverturePlace || b.civicKind),
+    hasVerifiedRetail,
+    rings: b.ring ? [b.ring, ...(b.zoneHoles || [])] : null,
+    compoundPolicy: zp,
+    devIds: null,
+  });
 }
 
 export function applySiteRoles(parsed,spatial) {
@@ -269,14 +366,7 @@ export function applySiteRoles(parsed,spatial) {
     }
     // Authoritative restricted compound policy vetoes residential/strip fallbacks inside state/civic/park/transit compounds.
     const zp = queryRestrictedCompound(b.cx, b.cz, b.ring ? [b.ring, ...(b.zoneHoles || [])] : null);
-    const regSup = evaluateRegionalSuppression(r, b.cx, b.cz, b.A, {
-      verified: Boolean(b.envelope || b.locked || b.isBespokeOwned),
-      corroborated: Boolean(r.n || b.hasOverturePlace || b.civicKind),
-      hasVerifiedRetail: Boolean(r.retail?.verified && r.retail?.name),
-      rings: b.ring ? [b.ring, ...(b.zoneHoles || [])] : null,
-      compoundPolicy: zp,
-      devIds: null,
-    });
+    const regSup = siteSuppression(b, zp, Boolean(r.retail?.verified && r.retail?.name));
     if (regSup.suppressed && r.siteRole !== 'held' && r.siteRole !== 'roof-child') {
       r.siteRole = 'held';
       r.siteSuppressReason = regSup.reason;

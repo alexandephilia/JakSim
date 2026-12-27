@@ -91,6 +91,107 @@ for (const pauseAt of ['before emission', 'after emission']) {
   });
 }
 
+test('reversing the camera during a disk spill cannot detach the pending file or leak it on removal', async t => {
+  const prevWorker = globalThis.Worker;
+  const storage = Object.getOwnPropertyDescriptor(navigator, 'storage');
+  const pending = Promise.withResolvers();
+  const files = new Map();
+  const dir = {
+    getFileHandle: async key => ({
+      createWritable: async () => ({
+        write: async data => files.set(key, await new Blob([data]).arrayBuffer()),
+        close: async () => {},
+      }),
+    }),
+    removeEntry: async key => files.delete(key),
+  };
+  Object.defineProperty(navigator, 'storage', { configurable: true, value: { getDirectory: () => pending.promise } });
+  globalThis.Worker = class { postMessage() {} terminate() {} };
+  t.after(() => {
+    if (prevWorker) globalThis.Worker = prevWorker; else delete globalThis.Worker;
+    if (storage) Object.defineProperty(navigator, 'storage', storage); else delete navigator.storage;
+  });
+  const scene = new T.Scene();
+  const store = createGeometryColdStore({ scene, state: {} });
+  t.after(() => store.dispose());
+  const meshes = [0, 1].map(() => new T.Mesh(attachCpuDropOnUpload(new T.BoxGeometry())));
+  for (const mesh of meshes) { mesh.position.x = 10000; scene.add(mesh); }
+  store.scan();
+  for (const mesh of meshes) {
+    const e = store.residency(mesh);
+    e.arrays = false;
+    e.blob = [Uint8Array.of(7, 8).buffer, Uint8Array.of(9).buffer];
+    e.blobBytes = 3;
+  }
+  assert.equal(store.spillColdBlobsToOpfs(), 6);
+  const e = store.residency(meshes[0]);
+  structuredClone(e.blob, { transfer: e.blob });
+  e.blob = null;
+  meshes[1].geometry.dispose();
+  pending.resolve({ getDirectoryHandle: async () => dir });
+  await drain();
+  assert.equal(files.size, 1);
+  assert.deepEqual([...new Uint8Array(files.get(e.opfsKey))], [2,0,0,0,2,0,0,0,1,0,0,0,7,8,9]);
+});
+
+test('camera reversal drops outstanding disk reads before dispatch and keeps a single disk backup', async t => {
+  const prevWorker = globalThis.Worker;
+  const storage = Object.getOwnPropertyDescriptor(navigator, 'storage');
+  const pending = Promise.withResolvers();
+  let reads = 0, unpacks = 0, epoch = 1;
+  const dir = {
+    getFileHandle: async () => ({
+      getFile: async () => ({ arrayBuffer: () => {
+        reads++;
+        return reads === 1 ? pending.promise : new Uint32Array([1,4,42]).buffer;
+      } }),
+    }),
+    removeEntry: async () => {},
+  };
+  Object.defineProperty(navigator, 'storage', { configurable: true, value: { getDirectory: async () => ({ getDirectoryHandle: async () => dir }) } });
+  globalThis.Worker = class {
+    postMessage(msg) {
+      unpacks++;
+      queueMicrotask(() => this.onmessage({ data: { id: msg.id, ok: true, bufs: [new ArrayBuffer(36)], srcBufs: msg.bufs } }));
+    }
+    terminate() {}
+  };
+  t.after(() => {
+    if (prevWorker) globalThis.Worker = prevWorker; else delete globalThis.Worker;
+    if (storage) Object.defineProperty(navigator, 'storage', storage); else delete navigator.storage;
+  });
+  const scene = new T.Scene(), cam = new T.OrthographicCamera(-50,50,50,-50,0.1,500);
+  const store = createGeometryColdStore({ scene, state: { cam },
+    worldStreamer: { getKinematics: () => ({ epoch, leadR: 0, hysteresisR: 50 }) } },
+    { ramBlobBudgetBytes: 8 * 1048576 });
+  t.after(() => store.dispose());
+  const geo = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute([0,0,0, 0,1,0, 1,0,0],3));
+  const mesh = new T.Mesh(attachCpuDropOnUpload(geo, false));
+  scene.add(mesh);
+  store.scan();
+  const e = store.residency(mesh);
+  Object.assign(e, { arrays: false, opfsKey: 'disk', blobBytes: 9 * 1048576 });
+  const visit = x => {
+    cam.position.set(x,0,100); cam.updateMatrixWorld(true);
+    store.update(++epoch);
+  };
+  visit(0);
+  await drain();
+  assert.equal(reads, 1);
+  visit(4000);
+  pending.resolve(new Uint32Array([1,4,42]).buffer);
+  await drain();
+  assert.equal(unpacks, 0);
+  assert.equal(store.getStats().codecBytes, 0);
+  assert.equal(store.getStats().staleDropped, 1);
+  visit(0);
+  await drain();
+  assert.equal(unpacks, 1);
+  assert.equal(e.blob, null);
+  assert.equal(e.opfsKey, 'disk');
+  assert.ok(e.staged);
+});
+
 test('offscreen codec jobs plateau; revisit warms from the same immutable blob', async t => {
   const original = globalThis.Worker;
   t.after(() => { if (original) globalThis.Worker = original; else delete globalThis.Worker; });

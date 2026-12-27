@@ -43,6 +43,16 @@ test('solveParcelFrame measures forecourt depth to the back of the public sidewa
   assert.equal(solveParcelFrame(B, storeOf({ frontClearM: 1.5, publicStripM: 2.1 }), null).frontClearM, 0);
 });
 
+test('an unresolved parcel cannot acquire a driveway from distance alone', () => {
+  const building = { r: { id:'unresolved' }, ring:RING, mh:0, seed:1 };
+  for (const roadDistance of [null, () => 90, (x,z) => Math.abs(z+3)]) {
+    const frame = solveParcelFrame(building, null, roadDistance);
+    assert.equal(frame.vehicleAccess, false);
+    assert.equal(frame.trustedStreetFront, false);
+    assert.equal(frame.ledger.tryReserve(1,3,1,3,'car_bay'), false);
+  }
+});
+
 test('pedestrian-only frontage vetoes every vehicle reservation through the ledger', () => {
   const B = { r: { id: 'gang' }, ring: RING, mh: 0, seed: 1 };
   const gang = solveParcelFrame(B, storeOf({ frontAccess: FRONT_ACCESS.PED_ONLY }), null);

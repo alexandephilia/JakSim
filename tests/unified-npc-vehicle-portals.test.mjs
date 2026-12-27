@@ -124,17 +124,21 @@ test('3. Citywide VehiclePortalRegistry builds house/building/parking/terminal/d
 
   const reg = createVehiclePortalRegistry().build({
     edges: [eMain, eDead],
-    roads: [],
+    roads: [[22,-8],[56,-10],[111,-10]].map(([x,z],i)=>({
+      r:{id:'w'+(910+i),c:'service',service:'driveway'},pl:mkPl(x,0,x,z)})),
     areas: [{ t: 'pa', p: [[85, -14], [105, -14], [105, -24], [85, -24]] }],
     buildings: [
-      { id: 'h1', t: 'house', h: 6, p: [[18, -8], [26, -8], [26, -16], [18, -16]] },
+      { r:{id:'h1',t:'house',h:6}, ring:[[18,-8],[26,-8],[26,-16],[18,-16]] },
       { id: 'o1', t: 'office', h: 42, p: [[48, -10], [64, -10], [64, -22], [48, -22]] },
       { id: 'hosp1', t: 'hospital', n: 'RSUD Tarakan', h: 24, p: [[106, -10], [116, -10], [116, -20], [106, -20]] },
     ],
     railStations: [{ x: 36, z: -12, name: 'Stasiun Tanah Abang' }],
   });
 
-  assert.ok(reg.stats.house >= 1, 'must index residential house carport portal');
+  assert.equal(reg.stats.house,1,'typed mapped driveway meets the actual MODB house facade and road');
+  const totalBefore=reg.stats.total;
+  const fakeCount=reg.ingestCityIntel({items:[{id:99,osmId:'near-only',kind:'home',x:72,z:-10,verifiedStreetApproach:{x:72,z:-6,roadId:'wR'}},{kind:'office',x:70,z:-12,streetAccessUnresolved:true}]});
+  assert.equal(fakeCount,0);assert.equal(reg.stats.total,totalBefore,'neither walking nor unresolved evidence grants motor access');
   assert.ok(reg.stats.building >= 1, 'must index commercial/office/hospital building portal');
   assert.ok(reg.stats.parking >= 1, 'must index OSM surface parking lot portal');
   assert.ok(reg.stats.terminal >= 1, 'must index terminal/station portal');
@@ -213,4 +217,33 @@ test('VehiclePortalRegistry decodes raw OSM REC.a parking polygons via pts2', ()
   const pts2 = (flat) => { const o = []; for (let i = 0; i < flat.length; i += 2) o.push([flat[i] * 0.1, flat[i + 1] * 0.1]); return o; };
   const reg = createVehiclePortalRegistry().build({ edges: [edge], areas: rawAreas, pts2 });
   assert.equal(reg.stats.parking, 1, 'REC.a parking lot decoded via pts2 must register as a VPORTAL_PARKING');
+});
+
+test('negative ownership: no generic house, wrong-road, virtual frontage, restricted drive or ambiguous shared facade portal',()=>{
+  const pl=(x,z,X,Z)=>{const L=Math.hypot(X-x,Z-z);return {p:[[x,z],[X,Z]],L,c:[0,L],at:(s)=>[x+(X-x)*s/L,z+(Z-z)*s/L,(X-x)/L,(Z-z)/L]};};
+  const seg=pl(0,0,80,0), edge={i:0,r:{id:'w1',c:'secondary'},yA:0,yB:0,pl:seg,lanes:[seg],out:[1]};
+  const host={r:{id:'w2',t:'house'},ring:[[32,-12],[42,-12],[42,-24],[32,-24]]};
+  const src=a=>({r:{id:'w3',c:'service',service:'driveway',...a},pl:pl(35,0,35,-12)});
+  const build=(roads,buildings=[host])=>createVehiclePortalRegistry().build({roads,buildings,edges:[edge]});
+  assert.equal(build([]).stats.house,0);
+  assert.equal(build([src({service:undefined})]).stats.house,0);
+  assert.equal(build([src({access:'private'})]).stats.house,0);
+  assert.equal(build([{...src({}),pl:pl(35,-4,35,-12)}]).stats.house,0,'drive ends before through road');
+  assert.equal(build([{...src({}),pl:pl(35,0,35,-8)}]).stats.house,0,'drive does not meet this footprint');
+  assert.equal(build([src({})],[host,{r:{id:'w4'},ring:host.ring}]).stats.house,0);
+  const reg=build([src({})]);
+  assert.equal(reg.stats.house,1);assert.equal(reg.portals[0].drivewayOsmId,'w3');assert.equal(reg.portals[0].throatZ,-12);
+});
+
+test('an exact graph split is not a reason to invent an entry: one-way mapped drives have only their legal direction',()=>{
+  const pl=(x,z,X,Z)=>{const L=Math.hypot(X-x,Z-z);return {p:[[x,z],[X,Z]],L,c:[0,L],at:(s)=>[x+(X-x)*s/L,z+(Z-z)*s/L,(X-x)/L,(Z-z)/L]};};
+  const seg=pl(20,0,65,0), a={i:1,r:{id:'w1',c:'secondary'},pl:seg,lanes:[seg],out:[],atSlab:true};
+  const host={r:{id:'w2',t:'house'},ring:[[15,-12],[25,-12],[25,-20],[15,-20]]},d={id:'w3',c:'service',service:'driveway',o:1};
+  for(const exit of [false,true]){
+    const geom=exit?pl(20,-12,20,0):pl(20,0,20,-12),e={i:0,r:d,pl:geom,lanes:[geom],atSlab:true,out:exit?[a]:[]};
+    a.out=exit?[]:[e];const reg=createVehiclePortalRegistry().build({roads:[{r:d,pl:geom}],edges:[e,a],buildings:[host]});
+    assert.equal(reg.stats.house,1);const p=reg.portals[0];assert.equal(p.edge,e);
+    assert.equal(p.exitOnly,exit);assert.equal(p.enterOnly,!exit);
+    assert.equal(!!reg.findEnterPortalAhead(e.i,0,'car',10),!exit);
+  }
 });

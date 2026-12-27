@@ -1,11 +1,17 @@
 import * as THREE from 'three';
 import { put3DText } from './text-3d.js';
 import { ZONES as SATRIO_ZONES } from './satrio-malls-plan.js';
-import { MK, facadeStations, outwardEdges, planRingVerges } from './mega-kuningan-plan.js';
+import { MK, MK_RING_ROAD, MK_VERGE_ZONE, facadeStations, outwardEdges, planRingVerges } from './mega-kuningan-plan.js';
+import { regionalInputs } from './regional-inputs.js';
+import { runRegionalSlices } from './regional-slices.js';
 
 export { MEGA_KUNINGAN_CURATION } from './mega-kuningan-plan.js';
 
 export function initMegaKuningan(ctx) {
+  return runRegionalSlices(ctx, emitMegaKuningan(ctx));
+}
+
+export function* emitMegaKuningan(ctx) {
   const { LMK, LK, REC, Qd, addDet, archSolidPBR, archGlassPBR, pts2 } = ctx;
   const { frame, box, cyl, ext, hollowParapet, safeInset } = LK;
   const w1PO = ctx.w1PO || { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 2 };
@@ -77,6 +83,7 @@ export function initMegaKuningan(ctx) {
   });
 
   /* Noble House: pleated glass blades on a stone colonnade. */
+  yield;
   addDet('w228911938', ({ fid, ring }) => {
     const H = MK.nobleH, lobby = 13.5;
     LMK.put(mStone, ext([ring], -0.15, 0.5), fid);
@@ -90,6 +97,7 @@ export function initMegaKuningan(ctx) {
   });
 
   /* The East: grey metal podium, blue glass tower, dark ribbed spine on its longest face. */
+  yield;
   addDet('w657098277', ({ fid, ring }) => {
     const P = MK.eastPodiumH, H = MK.eastH;
     LMK.put(mDark, ext([ring], -0.15, 0.6), fid);
@@ -131,7 +139,8 @@ export function initMegaKuningan(ctx) {
 
   /* Ring-road verges: granite walk both sides, clipped hedge and canopy row on the park side. */
   if (Array.isArray(REC.r) && REC.r.length && typeof pts2 === 'function') {
-    const plan = planRingVerges(REC.r.filter(r => r.p).map(r => ({ id: r.id, w: r.w || 3, c: r.c, l: pts2(r.p) })), REC.b.map(b => pts2(b.r[0])).filter(l => l.length > 2), SATRIO_ZONES);
+    const { roads, blds } = yield* regionalInputs(ctx, [MK_VERGE_ZONE], { lotTypes: null, keepRoad: r => r.id === MK_RING_ROAD });
+    const plan = planRingVerges(roads, blds, SATRIO_ZONES);
     const mWalk = solid(0xb3aea3, 'mkWalk', 0.7, 0.02, 0.5), mHedge = solid(0x3c6a2a, 'mkHedge', 0.84, 0.02, 0.6);
     for (const [x, z, a, L] of plan.walks) LMK.put(mWalk, box(frame(x, z, a), 0, 0, -0.15, L + 0.05, 0.3, 3.2), -1);
     for (const [x, z, a, i] of plan.hedges) {

@@ -108,7 +108,7 @@ export function createGiantMeshSplitter(ctx, opts = {}) {
     return true;
   }
 
-  function run(budgetMs = Infinity) {
+  function run(budgetMs = Infinity, roots = null) {
     const t0 = budgetMs < Infinity ? performance.now() : 0;
     let n = 0;
     let stopped = false;
@@ -125,7 +125,12 @@ export function createGiantMeshSplitter(ctx, opts = {}) {
       const ch = o.children;
       for (let i = 0; i < ch.length && !stopped; i++) visit(ch[i]);
     };
-    visit(ctx.scene);
+    if (roots) {
+      for (const root of roots) {
+        if (stopped) break;
+        if (root.parent === ctx.scene) visit(root);
+      }
+    } else visit(ctx.scene);
     if (n) { ctx.state._rescanShadows = true; ctx.state._staticVisDirty = true; if (ctx.SH) ctx.SH.needStatic = true; ctx.rebuildPickIndex?.(); }
     return n;
   }
