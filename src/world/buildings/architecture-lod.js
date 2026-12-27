@@ -32,7 +32,7 @@ export function createArchitectureLOD(ctx) {
     if (!e) return mesh.userData.uploaded ? 2 : 1;
     return e.gpu || e.uploads >= e.attrs.length ? 2 : e.arrays && !e.busy && !e.staged ? 1 : 0;
   }
-  function commit(cel, overview, x, z, radius, upload, limit = 1) {
+  function commit(cel, overview, x, z, radius, upload, limit = 1, deadline = Infinity) {
     pending = gaps = duplicate = premature = 0;
     const cam = ctx.state.cam;
     if (cam) frustum.setFromProjectionMatrix(projection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse),cam.coordinateSystem,cam.reversedDepth);
@@ -61,7 +61,7 @@ export function createArchitectureLOD(ctx) {
             ready = status(wanted);
           }
         }
-        if (ready === 1 && limit > 0 && next && next !== wanted && status(next)) {
+        if (ready === 1 && limit > 0 && next && next !== wanted && status(next) && (deadline === Infinity || performance.now() < deadline)) {
           if (upload(wanted)) {
             wanted.userData.uploaded = true;
             ready = 2;

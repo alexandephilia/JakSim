@@ -82,6 +82,11 @@ export function packMaterialBucket(bucket, isMacro, templates) {
         roleArr[vOff + k] = defaultRoleB;
       }
 
+      // Only the first four merged vertices belong to the recessed glass.
+      if (t.hiWindow) {
+        for (let k=0;k<4;k++) fadeArr[(vOff+k)*2+1] =
+          1 + (tPos[k*3]>0 ? 1 : 0) + (tPos[k*3+1]>.5 ? 2 : 0);
+      }
       const tIdx = t.idx;
       const nI = t.iCount;
       if (tIdx) {

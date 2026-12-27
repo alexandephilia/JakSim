@@ -15,19 +15,23 @@ test('tree wind WebGL2: generated trunk and leaf silhouettes fall in colour and 
     const path = new URL(route.request().url()).pathname;
     if (path === '/') return route.fulfill({ contentType: 'text/html', body:
       '<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script><canvas id="gl"></canvas>' });
+    if (path === '/assets/vegetation/hi-crowns.png') return route.fulfill({
+      contentType: 'image/png', body: await readFile(new URL('..'+path,import.meta.url))
+    });
     if (!/^\/(src|node_modules\/three\/build)\/.*\.js$/.test(path)) return route.abort();
     let body = await readFile(new URL('..' + path, import.meta.url), 'utf8');
     if (path.endsWith('/trees-wind-bakes.js')) {
       // Exercise the production generator, atlas and shader patches without a world boot.
       body = `import * as THREE from 'three';
         import { mulberry } from '../../core/math.js';
+        import { patchCrown } from './crown-impostor.js';
         import { createTreeWind } from './tree-wind.js';
         import { CEL_TREE_GLSL } from '../../shaders/cel-shaders.js';
         import { damageUniforms, TREE_BLAST_DECL, TREE_BLAST_FRAG, TREE_BLAST_VERT } from '../../disaster/damage-gpu.js';
         export function plant(ctx) {
           const { CFG, renderer, patch, rep } = ctx;
           ${body.slice(body.indexOf('const ATLAS_N ='), body.indexOf("_vpM('atlas+mats'"))}
-          return { genTree, SPEC, TMAT };
+          return { genTree, SPEC, TMAT, treeMat, treeDepthMat };
         }`;
     }
     return route.fulfill({ contentType: 'text/javascript', body });
@@ -42,7 +46,12 @@ test('tree wind WebGL2: generated trunk and leaf silhouettes fall in colour and 
       SX0: -256, SZ0: -256, SX1: 256, SZ1: 256, SW: 512, SD: 512,
       CFG: { atlas: 64, dpr: 1, shadow: 1024, wind: [0, 0, 0] } };
     initRenderer(ctx);
-    const { genTree, SPEC, TMAT } = plant(ctx);
+    const { genTree, SPEC, TMAT, treeMat, treeDepthMat } = plant(ctx);
+    const { loadCrowns, crownQuad } = await import('/src/world/vegetation/crown-impostor.js');
+    const atlas = await loadCrowns({resolveUrl:path=>'/'+path});
+    if (!atlas) throw Error('HI atlas missing');
+    TMAT.leafFHI = treeMat(true,true,atlas);
+    TMAT.dLFHI = treeDepthMat(true,true,atlas);
     const { renderer, scene, treeWind: wind } = ctx;
     const cam = new T.OrthographicCamera(-9, 19, 20, -8, 1, 60);
     cam.position.z = 30;
@@ -64,10 +73,13 @@ test('tree wind WebGL2: generated trunk and leaf silhouettes fall in colour and 
       return { top, centerX: totalX / Math.max(1, pixels), pixels };
     }
     const results = [];
-    for (const far of [false, true]) {
+    for (const level of ['near', 'far', 'crown']) {
+      const far = level !== 'near', crown = level === 'crown';
       const geo = genTree(SPEC[0], 1, far ? 2 : 1);
       for (const leaf of [false, true]) for (const depth of [false, true]) {
-        const key = (depth ? leaf ? 'dL' : 'dW' : leaf ? 'leaf' : 'wood') + (far ? 'F' : '');
+        if (crown && !leaf) continue;
+        if (crown) geo.leaf = crownQuad(genTree(SPEC[0], 1, 1).leaf, 0, SPEC[0].flex || 1);
+        const key = (depth ? leaf ? 'dL' : 'dW' : leaf ? 'leaf' : 'wood') + (far ? 'F' : '') + (crown ? 'HI' : '');
         const mesh = new T.InstancedMesh(wrapSharedGeometry(leaf ? geo.leaf : geo.wood), TMAT[key], 1);
         mesh.frustumCulled = false;
         scene.add(mesh);

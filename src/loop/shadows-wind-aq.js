@@ -529,7 +529,7 @@ const _shFitAx = (lo, hi, m, c0, pd, S, gm, tex, same, panFast) => {
   if (same && Math.abs(m - c0) <= tol) return c0;
   return Math.round((m + lead * tol * 0.85) / tex) * tex;
 };
-const _PASS_GPU_KEYS = ['wlut', 'scene', 'gtao', 'sscs', 'vol', 'taa', 'cloud', 'bloom', 'cel', 'bokeh', 'grade'];
+const _PASS_GPU_KEYS = ['wlut', 'gi', 'smaa', 'scene', 'gtao', 'sscs', 'vol', 'taa', 'cloud', 'bloom', 'cel', 'bokeh', 'grade'];
 function fitShadow(L) {
   const nowMs = performance.now();
   const sunMove = SH.lastL.y >= 0 ? SH.lastL.angleTo(L) : 1.0;
@@ -1345,7 +1345,7 @@ const PROF = /prof/.test(location.search) ? (window.__prof = {}) : null;
 const PROF_RING = PROF ? (window.__profStats = {}) : null;
 if (PROF && composer?.passes) {
   const _passTags = new Map([
-    [ctx.weatherLutPass, 'wlut'], [ctx.renderPass, 'scene'], [gtao, 'gtao'],
+    [ctx.weatherLutPass, 'wlut'], [ctx.spatialGiPass, 'gi'], [ctx.smaa, 'smaa'], [ctx.renderPass, 'scene'], [gtao, 'gtao'],
     [sscsPass, 'sscs'], [volPass, 'vol'], [ctx.taa, 'taa'],
     [cloudOvlPass, 'cloud'], [ctx.bloom, 'bloom'], [ctx.BOKEH_PASS, 'bokeh'], [GRADE, 'grade']
   ]);
@@ -1361,6 +1361,8 @@ if (PROF && composer?.passes) {
   }
   const origCompose = composer.render.bind(composer);
   composer.render = (dt) => {
+    if (!ctx.taa?.enabled) AQ.passGpuMs.taa = 0;
+    if (!ctx.bloom?.enabled || GRADE.uniforms.uBloomStr.value <= 0.005) AQ.passGpuMs.bloom = 0;
     if (!gtao?.enabled) AQ.passGpuMs.gtao = 0;
     if (!sscsPass?.enabled) AQ.passGpuMs.sscs = 0;
     if (U.uVolOn.value < 0.5) AQ.passGpuMs.vol = 0;

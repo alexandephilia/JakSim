@@ -1,13 +1,13 @@
 // From repo root: node tests/tile-replay-benchmark.mjs
 // Copy this harness to the baseline checkout for the identical run.
 import { initMath } from '../src/core/math.js';
-import { initFacadeModules } from '../src/world/buildings/facade-modules.js';
+import { initFacadeGeometry } from '../src/world/buildings/facade-modules.js';
 import { createBuildingReplay } from '../src/world/buildings/osm-buildings.js';
 import { createTileStreamManager } from '../src/world/tile-stream-manager.js';
 
 const ctx = { PARCEL_ASSETS_PROMISE: Promise.resolve(null) };
 initMath(ctx);
-initFacadeModules(ctx);
+initFacadeGeometry(ctx);
 for (const n of [2000,10000]) {
   const rows = [];
   for (let i = 0; i < 12; i++) {

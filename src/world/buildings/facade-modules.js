@@ -1,3 +1,4 @@
+import { trimWindow, HI_PANE_VERTEX, HI_PANE_SURFACE } from './hi-window.js';
 import { injectSurface } from '../arch/surface-realism.js';
 import { assetManager } from '../../core/asset-manager.js';
 import { fetchCachedArrayBuffer, gunzipArrayBuffer } from '../../core/asset-cache.js';
@@ -34,6 +35,8 @@ import { installCraterShader } from '../../disaster/crater-shader.js';
 import { installDamageShader } from '../../disaster/damage-gpu.js';
 
 export function initFacadeModules(ctx) {
+  const hiWindows = typeof location !== 'undefined' && new URLSearchParams(location.search).get('hiFacade') === '1';
+  if (hiWindows) ctx.hiFacade = true;
   const {
     GPU, Qd, REC, T3, areaR, centroid, colorize, inRing, patch, renderer, rep, scene,
   } = ctx;
@@ -44,32 +47,7 @@ export function initFacadeModules(ctx) {
   ctx.PARCEL_ASSETS_PROMISE = parcelAssetsPromise;
   parcelAssetsPromise.then(pa => { if (pa?.store && !ctx.PARCEL_STORE) ctx.PARCEL_STORE = pa.store; }).catch(() => {});
 
-  /* Guard tambahan pada sanitizeGeometry agar atribut aInfo & aFloor bebas NaN tanpa mengubah src/core/math.js */
-  if (typeof ctx.sanitizeGeometry === 'function' && !ctx.sanitizeGeometry._aInfoGuarded) {
-    const _origSanitize = ctx.sanitizeGeometry;
-    const _wrappedSanitize = (g, first = 0, end = Infinity) => {
-      const out = _origSanitize(g, first, end);
-      if (g && g.attributes) {
-        const aInfo = g.attributes.aInfo;
-        if (aInfo && aInfo.array) {
-          let fixed = false;
-          const arr = aInfo.array;
-          for (let i = first * 4, stop = Math.min(end * 4, arr.length); i < stop; i++) { if (!Number.isFinite(arr[i])) { arr[i] = 0; fixed = true; } }
-          if (fixed) aInfo.needsUpdate = true;
-        }
-        const aFloor = g.attributes.aFloor;
-        if (aFloor && aFloor.array) {
-          let fixed = false;
-          const arr = aFloor.array;
-          for (let i = first, stop = Math.min(end, arr.length); i < stop; i++) { if (!Number.isFinite(arr[i]) || arr[i] <= 0) { arr[i] = 3.5; fixed = true; } }
-          if (fixed) aFloor.needsUpdate = true;
-        }
-      }
-      return out;
-    };
-    _wrappedSanitize._aInfoGuarded = true;
-    ctx.sanitizeGeometry = _wrappedSanitize;
-  }
+  initFacadeGeometry(ctx);
 
   /* Compact ~1 MB packed Float32Array road-distance index for lazy syn_* parcel streaming (replaces 17 MB string-keyed Map!) */
   let _fbSegs = null, _fbGrid = null;
@@ -429,6 +407,7 @@ export function initFacadeModules(ctx) {
       varying vec4 vPane;`);
     sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
       vPane = vec4(-aModFade.x-1.0,aModFade.y,0.,0.);
+      ${hiWindows ? HI_PANE_VERTEX : ''}
       #ifdef USE_INSTANCING
         vPane.zw = floor(instanceMatrix[3].xz*2.) + vec2(13.,31.)*aMatRole;
       #endif`);
@@ -440,6 +419,11 @@ export function initFacadeModules(ctx) {
       float _wallUW = abs(_wnW.x) > abs(_wnW.z) ? vWPos.z : vWPos.x;
       vec2 wId = floor(vec2(_wallUW * 0.55, vWPos.y * 0.35));
       bool roomPane = vMatRole < -1.5;
+      ${hiWindows ? `bool hiPane = false;
+      #ifndef USE_INSTANCING
+        hiPane = vPane.x >= 0.0;
+        roomPane = roomPane || hiPane;
+      #endif` : ''}
       if (roomPane) wId = vPane.zw;
       float _winLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
       float isG = 1.0 - smoothstep(0.026, 0.034, diffuseColor.r * 0.65 + _winLuma * 0.35);
@@ -459,7 +443,7 @@ export function initFacadeModules(ctx) {
       diffuseColor.rgb = mix(diffuseColor.rgb, mix(_glassBase, _frameTint * 0.90, 0.22), _mAA);
       isG = mix(isG, 0.78, _mAA);
       float roomLight = 1.0;
-      if (vMatRole < -0.5 && roomPane) {
+      if (${hiWindows ? '(vMatRole < -0.5 || hiPane)' : 'vMatRole < -0.5'} && roomPane) {
           float seed = hash12(wId + 3.2);
           float nearPane = 1.0-smoothstep(0.035,0.155,_mFw);
           vec2 q = vPane.xy;
@@ -471,7 +455,8 @@ export function initFacadeModules(ctx) {
           diffuseColor.rgb = mix(diffuseColor.rgb,lining*folds,drape*nearPane*.66);
           diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.21,.19,.16)*slat,blind*nearPane);
           roomLight = mix(1.,(.68+.32*q.y)*(1.-.68*drape*folds)*(1.-blind*slat),nearPane);
-      }`);
+      }
+      ${hiWindows ? HI_PANE_SURFACE : ''}`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       float _farW = 1.0 - smoothstep(0.60, 1.55, uPpm);
       float _glassR = mix(mix(0.08, 0.035, _wetW * 0.72), 0.42, _farW);
@@ -755,6 +740,11 @@ export function initFacadeModules(ctx) {
       ...EXTRA_MAT_KIND,
     };
 
+    if (hiWindows) {
+      UG.winHI = trimWindow(UG.win);
+      MAT_KIND_OF.winHI = 'win';
+      LODC.winHI = LODC.win;
+    }
     const PRE = preparePrimitiveTemplates(UG, LODC, ROOF_UNITS, MAT_KIND_OF, GPU);
     for (const u in UG) UG[u].dispose();
 
@@ -964,7 +954,7 @@ export function initFacadeModules(ctx) {
     const _csModeKey = (/[?&]legacyProcedural=1/.test(_qsFm) ? 'legp1' : 'csp1')
       + '_' + (/[?&]legacyClutter=1/.test(_qsFm) ? 'legc1' : 'csc1')
       + (/[?&]zoning=1/.test(_qsFm) ? '_zon1' : '');
-    const PLACE_EMITTER_REV = 'sandbox27_cleanslate_zero_roadside_clutter';
+    const PLACE_EMITTER_REV = 'sandbox27_cleanslate_zero_roadside_clutter' + (hiWindows ? '_hiwin1' : '');
     const placeCellCache = !ctx.CFG?.mobileUltra
       ? createPlaceCellCache(`${worldRev}_${PLACE_EMITTER_REV}_${_csModeKey}_resgrammar1_keepout1_atlas-only1_${cohort?.key?.slice(0, 16) || 'base'}_${useSites ? Object.keys(cohort?.pages || {}).length : 0}${FACADE_GRAMMAR_PILOT ? '_facadegrammar1' : ''}`)
       : null;
@@ -1070,6 +1060,40 @@ function chunkInstanced(im, cell = 840, parent = scene) {
   if (im.parent) im.parent.remove(im);
   return out;
 }
+  Object.assign(ctx, { BEACON, MODS, buildModules, chunkInstanced });
+}
+
+// Replay and geometry validation need the same builder without creating a
+// renderer, shader materials, brand atlas or parcel network requests.
+export function initFacadeGeometry(ctx) {
+  const { centroid, areaR, inRing } = ctx;
+  /* Guard tambahan pada sanitizeGeometry agar atribut aInfo & aFloor bebas NaN tanpa mengubah src/core/math.js */
+  if (typeof ctx.sanitizeGeometry === 'function' && !ctx.sanitizeGeometry._aInfoGuarded) {
+    const _origSanitize = ctx.sanitizeGeometry;
+    const _wrappedSanitize = (g, first = 0, end = Infinity) => {
+      const out = _origSanitize(g, first, end);
+      if (g && g.attributes) {
+        const aInfo = g.attributes.aInfo;
+        if (aInfo && aInfo.array) {
+          let fixed = false;
+          const arr = aInfo.array;
+          for (let i = first * 4, stop = Math.min(end * 4, arr.length); i < stop; i++) { if (!Number.isFinite(arr[i])) { arr[i] = 0; fixed = true; } }
+          if (fixed) aInfo.needsUpdate = true;
+        }
+        const aFloor = g.attributes.aFloor;
+        if (aFloor && aFloor.array) {
+          let fixed = false;
+          const arr = aFloor.array;
+          for (let i = first, stop = Math.min(end, arr.length); i < stop; i++) { if (!Number.isFinite(arr[i]) || arr[i] <= 0) { arr[i] = 3.5; fixed = true; } }
+          if (fixed) aFloor.needsUpdate = true;
+        }
+      }
+      return out;
+    };
+    _wrappedSanitize._aInfoGuarded = true;
+    ctx.sanitizeGeometry = _wrappedSanitize;
+  }
+
 /* Zero-GC growable TypedArray geometry builder (replaces 7 boxed JS arrays -> cuts peak osmBuildings heap by >1.5 GB!) */
 const _gbV1 = new THREE.Vector3(), _gbV2 = new THREE.Vector3(), _gbN = new THREE.Vector3();
 const GB_ATTRIBUTES = [
@@ -1263,7 +1287,6 @@ class GB {
   }
 }
 
-  Object.assign(ctx, {
-    BEACON, GB, MODS, buildModules, chunkInstanced
-  });
+  ctx.GB = GB;
+  return GB;
 }

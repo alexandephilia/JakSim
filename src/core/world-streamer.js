@@ -1,3 +1,4 @@
+import { overviewVisible } from '../loop/frame-visibility.js';
 /**
  * Unified Predictive World Streaming Manager & Bounded Worker Pool for JakSim.
  *
@@ -353,6 +354,7 @@ export function createPredictiveWorldStreamer({
   memLean = false,
   idlePrefetch = false,
   idleBuild = false,
+  citywide = false,
 } = {}) {
   const bundleStates = new Map(); // bundle -> { state, promise, taskMap }
   const regionMap = new Map();
@@ -401,6 +403,7 @@ export function createPredictiveWorldStreamer({
   };
 
   let _building = false;
+  let inOverview = false;
   let allowBuild = !memLean;
   let _allDoneFired = false;
   let _restX = NaN, _restZ = NaN, _restZoom = NaN, _restT = 0;
@@ -586,6 +589,7 @@ export function createPredictiveWorldStreamer({
   // A ready bundle alone is not permission to emit geometry.
   function _canBuild(r) {
     if (r.forced) return true;
+    if (inOverview && !r.requested) return false;
     if (!allowBuild || hasPackPressure?.()) return false;
     // Background idle-hydrated regions pause immediately the instant the user moves, zooms, or clicks.
     if (r._idleQueued && !r.requested && r.ring > 1) {
@@ -731,6 +735,7 @@ export function createPredictiveWorldStreamer({
 
   function update(camX, camZ, camZoom, nowMs = performance.now()) {
     updateKinematics(camX, camZ, camZoom, nowMs);
+    inOverview = citywide && overviewVisible(inOverview, kin.zoom);
 
     // On ultra-constrained mobile (memLean), wait for brief settle before mounting new heavy bespoke zones
     allowBuild = true;

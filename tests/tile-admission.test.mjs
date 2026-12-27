@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initMath, mulberry } from '../src/core/math.js';
-import { initFacadeModules } from '../src/world/buildings/facade-modules.js';
+import { initFacadeGeometry } from '../src/world/buildings/facade-modules.js';
 import { createBuildingReplay } from '../src/world/buildings/osm-buildings.js';
 import { createTileStreamManager } from '../src/world/tile-stream-manager.js';
 
@@ -46,7 +46,7 @@ test('zero budget never dispatches, flush cannot count a yield as a publication'
 test('sliced sanitization and bounds match direct GB including bad coordinates and floors', () => {
   const ctx = {PARCEL_ASSETS_PROMISE: Promise.resolve(null)};
   initMath(ctx);
-  initFacadeModules(ctx);
+  initFacadeGeometry(ctx);
   const rng = mulberry(443);
   for (const n of [341,342,750,1300]) {
     const ops = [], direct = new ctx.GB();

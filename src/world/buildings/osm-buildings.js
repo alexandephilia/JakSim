@@ -263,7 +263,7 @@ export function createMobileBldgStreamer({ ctx, chunks, baseLoadR, maxLoadR, max
   const initCands = [];
   for (let i = 0; i < chunks.length; i++) {
     const ch = chunks[i], d2 = (ch.tx - cx0) ** 2 + (ch.tz - cz0) ** 2;
-    if (d2 <= baseLoadR * baseLoadR) initCands.push([d2, ch]);
+    if (!ctx.overviewStart && d2 <= baseLoadR * baseLoadR) initCands.push([d2, ch]);
   }
   initCands.sort((a, b) => a[0] - b[0]);
   function begin(ch) {
@@ -286,7 +286,7 @@ export function createMobileBldgStreamer({ ctx, chunks, baseLoadR, maxLoadR, max
     update(camX, camZ, camZoom, curFrame) {
       if (disposed || !Number.isFinite(camX) || !Number.isFinite(camZ)) return 0;
       const sharedB = typeof ctx.state?._frameStreamBudgetMs === 'number' ? ctx.state._frameStreamBudgetMs : 2.4;
-      const deadline = performance.now() + Math.min(2.6, Math.max(0.6, sharedB));
+      const deadline = performance.now() + Math.min(2.6, ctx.citywide ? sharedB : Math.max(0.6, sharedB));
       frame = curFrame;
       const vh = (ctx.CFG?.frustumH || 900) / Math.max(0.18, camZoom || 1.5);
       const r = Math.min(maxLoadR, Math.max(baseLoadR, vh * 1.35 + 480));
@@ -2350,7 +2350,9 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
         const sep = k.indexOf(',');
         const ix = Number(k.slice(0, sep)), iz = Number(k.slice(sep + 1));
         const tx = SX0 + (ix + 0.5) * CH_INIT, tz = SZ0 + (iz + 0.5) * CH_INIT;
-        useLazy = Math.hypot(tx - _initCx, tz - _initCz) > INIT_ATTACH_R;
+        // No detail camera exists yet at citywide boot. Keep compact
+        // replay ops until the player picks a district.
+        useLazy = ctx.overviewStart || Math.hypot(tx - _initCx, tz - _initCz) > INIT_ATTACH_R;
       }
       Bk.set(k, recordSkyTiers(useLazy ? new LazyGB() : new GB()));
     }

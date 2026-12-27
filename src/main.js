@@ -207,7 +207,11 @@ async function boot() {
     if (h0 && h1) _heapDeltas.push([name, +((h1 - h0) / 1048576).toFixed(1), +(h1 / 1048576).toFixed(1)]);
     return res;
   };
+  const bootQuery = new URLSearchParams(location.search);
+  const citywide = bootQuery.get('citywide') === '1';
   const ctx = {
+    citywide,
+    overviewStart: citywide && !bootQuery.get('cam') && !bootQuery.get('ll'),
     state: { hydrationDone: false, presentationReady: false, _loopFaultCount: 0 },
     worldContext: createWorldContext({ hour: 9.0, dayMode: 'work' }),
     assetManager,
@@ -483,7 +487,7 @@ async function boot() {
     if (ctx.state.stage1Active || !ctx.state.presentationReady) return yieldBoot();
     // Allow one extra macrotask per rendered frame at rest. During interaction
     // the pipeline waits for rAF even without preferRaf.
-    if (idleSliceFrame !== ctx.state.frame && ctx.JIT?.stillF >= 4) {
+    if (!ctx.citywide && idleSliceFrame !== ctx.state.frame && ctx.JIT?.stillF >= 4) {
       idleSliceFrame = ctx.state.frame;
       return loaderPipeline.yieldTask({ interactive: true });
     }
@@ -495,14 +499,14 @@ async function boot() {
   const flushChunk = (withShadows = false) => async () => {
     const liveStream = !!ctx.state.presentationReady;
     if (ctx.LMK?.bins?.size) {
-      if (ctx.LMK.flushAsync) await ctx.LMK.flushAsync(yieldSlice, liveStream ? (mLite ? 2.4 : 3.2) : (mLite ? 12 : 20));
+      if (ctx.LMK.flushAsync) await ctx.LMK.flushAsync(yieldSlice, liveStream ? (ctx.citywide ? 1.5 : mLite ? 2.4 : 3.2) : (mLite ? 12 : 20));
       else ctx.LMK.flush();
     }
     ctx.flushSignAtlas?.();
     /* Split giant meshes & scan coldStore BEFORE any yield/render frame
        so GPU upload + dropAfterUpload cannot null a.array and coldStore reads final scale=1 boundingSpheres. */
     const roots = liveStream && ctx.emittingRegion ? stagedRoots : null;
-    ctx.giantSplitter?.run(liveStream ? 6.0 : Infinity, roots);
+    ctx.giantSplitter?.run(liveStream ? (ctx.citywide ? 1.5 : 6.0) : Infinity, roots);
     ctx.coldStore?.scan(roots);
     await (liveStream ? yieldFrame() : yieldBoot());
     if (liveStream) {
@@ -625,7 +629,8 @@ async function boot() {
     mobileLite: mLite,
     memLean: !!ctx.CFG?.memLean,
     idlePrefetch: !mLite && !ctx.CFG?.memLean,
-    idleBuild: !mLite && !ctx.CFG?.memLean,
+    citywide: ctx.citywide,
+    idleBuild: !ctx.citywide && !mLite && !ctx.CFG?.memLean,
     hasPackPressure: () => ctx.coldStore?.hasPackPressure(),
     getDestination: () => ctx.CAM?.goal,
     isPointerBusy: () => !!(ctx.ptrs && ctx.ptrs.size > 0),
@@ -725,7 +730,12 @@ async function boot() {
   });
   ctx.worldStreamer = worldStreamer;
   ctx.openingArchitectureReady = () => {
-    const { x, z } = ctx.CAM.cur;
+    const { x, z, zoom } = ctx.CAM.cur;
+    // The overview sees the entire slab. Requiring every regional owner
+    // here would turn prefetch into forced construction behind the loader.
+    if (ctx.citywide && (ctx.state._inLod2Overview || zoom < .60)) {
+      return !!ctx.state._inLod2Overview && !!ctx.architectureLOD?.canPresent();
+    }
     const openR = Math.max(450, (ctx.U?.uCullR?.value || 900) + 120);
     let reqRegions = 0, resRegions = 0;
     for (const region of SPATIAL_REGIONS) {

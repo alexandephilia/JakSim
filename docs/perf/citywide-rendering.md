@@ -103,3 +103,43 @@ A Node 26 process built 40,000 synthetic lots across 256 tiles using the lot-til
 A separate run used a changed zoning dataset (306 tiles) during a world compilation. Three circuits of HI → Suropati close-up → Gambir → HI completed without a crash. The sampled JS heap reached 3,746 MiB in Suropati and ended at 2,388 MiB. Static GPU cache on return to HI measured 739, 803.1 and 803.1 MiB with zero reported failures or waiting entries. The cache counters cover managed geometry only. This short run cannot establish long-term stability or a lower browser heap ceiling.
 
 After recompiling both parcel variants, the first reload stopped at 66% because the generated site cohorts still referenced the previous parcel keys. Rebuilding the matching cohorts and running the site check restored loading. A fresh HI sampler completed with 17 FPS at AQ 2. A repeat during the concurrent repository test suite fell to 7.8 FPS at AQ 3 with a 105 ms CPU estimate. Both samples had zero failed cache requests. These windows use different workloads and are excluded from the 318-tile comparison.
+
+## Citywide opening prototype, 27 December 2026
+
+`?citywide=1` starts at a fixed orthographic fit of the compiled slab. Explicit `cam` and `ll` take precedence. No automatic zoom. The ordinary opening stays at Gambir. Central boot work still runs. Overview defers speculative regional geometry, parcel detail and desktop/mobile shell replay while retaining the existing skyline, forced requests and bundle prefetch. Bespoke regions and their dependent shells still publish together. Some bespoke details will first appear after entering the district.
+
+At interactive detail scales the shared scheduling target is at most 1.8 ms in motion or 3.6 ms at rest, with 30% initially reserved for region activation and LOD replacements. Unused time goes to uploads. The benchmark counts measured overruns. These are cooperative limits on scheduled work. First-use draws, async landmark tasks, cold storage, simulation, shaders and individual non-interruptible operations can still extend a frame. Desktop replay keeps distant compact operations queued. Already built regional content remains subject to existing residency mechanisms.
+
+### Benchmarked under stated conditions
+
+Node 26.12.1, core `world.json.gz`, Three.js orthographic frustum at 924 × 893, yaw 45°, zoom 1.5, Bundaran HI and the benchmark district centers. An isolated road fixture used the atlas, `initRoads`, ground ribbons, merged indexed asphalt and quantized kerbs. It stubbed unrelated builders, terrain draping and material setup. Counts below are sphere-selected geometry before renderer passes or secondary culling. Baseline ff2c8b7. The new grid uses 630 m pavement cells and 420 m kerb cells. Every kerb quad retains its own colour gradient and normals while sharing the diagonal vertices.
+
+| View | Earlier triangles | Prototype triangles | Earlier → prototype batches |
+|---|---:|---:|---:|
+| Bundaran HI | 2,489,712 | 391,166 | 20 → 35 |
+| Grogol | 1,637,681 | 283,750 | 13 → 31 |
+| Senayan | 1,936,688 | 403,558 | 16 → 41 |
+| SCBD | 2,814,713 | 476,663 | 23 → 39 |
+| Blok M | 1,158,259 | 369,554 | 15 → 35 |
+
+At HI, `roadSkirt` fell from 1,721,594 to 240,116 and `gnd2` from 768,118 to 151,050. Whole-slab totals stayed at 4,090,472 and 2,039,045 respectively. Order-independent triangle checksums matched using sorted attribute names and values rounded to four decimals. Combined typed attribute and index storage fell from approximately 288.6 to 234.5 MiB in this fixture. A full-slab frustum alone admits all 601 new batches compared with 72 earlier. The opt-in overview additionally culls subpixel kerbs via the live MODS list. Confirm wide-view draw cost on the GPU before rollout.
+
+`node tests/tile-replay-benchmark.mjs` used a 0.8 ms slice and ten measured iterations after two warmups. A 10,000-wall synthetic replay needed 11 pumps per iteration, with a longest observed pump of 1.035 ms.
+
+### Compiled, not visually inspected
+
+Fresh WebGL measurements were blocked by unavailable localhost previews and a denied listener. The Node fixture does not establish in-game heap, FPS or GPU improvements. For a same-device run open `?citywide=1&envBench=1&envCond=midday&envFrames=120&prof=1`. Use the district buttons, then Repeat after settling. Record the initial and settled windows separately at matched resolution and AQ, and revisit Citywide after each circuit. Compare against a normal boot on the same build to isolate the streaming policy. The grid and indexed kerb changes apply to both modes. The FX subtotal uses individual GPU effect timers and excludes scene, GI grid, weather LUT and shadows. An unavailable timer reports n/a. Browser heap peaks are sampled per window and exclude GPU memory.
+
+### HI crown pilot (opt-in)
+
+Use `?envBench=1&envSlice=bundaran_hi&envView=isometric&envCond=midday&envFrames=120&prof=1`, then repeat with `&hiTrees=1` at the same resolution. Check the HI crowns row for submitted far batches. The first number estimates stock triangles for the same submitted instance counts. Neither number measures visible pixels. The pilot affects only far crowns in the 840 m tile at (-1, 1). The original near trees, trunks, city overview, tree IDs and simulation remain in place. Missing atlas or unsupported bitmap decode keeps stock geometry.
+
+Run `node scripts/bake-crowns.mjs` with ImageMagick 7 after changing tree prototypes or the foliage atlas. The 640 × 1280 RGBA atlas contains 25 views per species, with coverage-weighted colour, normals and depth. The bake checks all 400 frames at the three sampled mip levels. The PNG is about 525 KiB, with an estimated 4.17 MiB for the GPU texture including mips, excluding CPU bitmap and driver overhead.
+
+Measured offline with one instance of each of 16 species, including trunks, the far prototypes use 454 triangles in total with stock foliage and 146 with impostors. This distribution does not represent actual HI tree counts. The atlas was inspected offline. Hardware rendering and timings remain unverified. Before widening coverage, compare idle and orbit frame times, heap, shadow alignment, silhouette jumps on view changes, palm coverage, alpha overdraw and transitions to near trees. The pilot introduces colour and depth material variants and an extra texture lookup for relighting.
+
+### HI window pilot (opt-in)
+
+Add `&hiFacade=1` to the same HI benchmark. Compare stock, windows only, crowns only and both flags together. The HUD counts eligible window modules in submitted batches, including any suppressed by vertex fade. A zero count means this view cannot establish the window cost change. Only streamed `win` primitives in the crown tile use the trimmed template. Landmark glass, shopfronts, neighbouring windows and the macro skyline stay unchanged. The pilot has its own place cache key.
+
+The CPU fixture in `tests/hi-window.test.mjs` uses the real template and packer. One window with 16-bit indices went from 62 to 34 triangles and 3,720 to 2,040 bytes of packed attributes and indices. The mixed batch retained one draw. The opening, projecting sill and outer bounds are preserved. The central sash uses filtered pane coverage, including at close range, so its parallax needs a grazing-angle check. Compare daytime contact shading, rain and night emission, room identity across cache reloads, and frame times before rollout. These are geometry measurements only.

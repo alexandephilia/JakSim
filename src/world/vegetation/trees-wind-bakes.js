@@ -47,6 +47,7 @@ import { FRONT_CONFIDENCE_MIN_STREET } from '../buildings/civic-taxonomy.js';
 import { resolveJakartaDistrict, isEliteResidentialDistrict } from '../buildings/regional-grammars/jakarta-districts.js';
 import { RDTR_CLS, queryRdtrAt } from '../zoning/rdtr-grid-data.js';
 import { KARET_NO_TREE_RECTS } from '../landmarks/karet-hotels-plan.js';
+import { crownQuad, patchCrown, loadCrowns } from './crown-impostor.js';
 import { assetManager } from '../../core/asset-manager.js';
 import { loadOrBakeWind8Dir } from '../../core/derived-bake-runner.js';
 import { DUKUH_ATAS_NO_TREE_RECTS } from '../landmarks/dukuh-atas-kota-bni-plan.js';
@@ -643,15 +644,16 @@ const TREE_V = `
 #endif`;
 // Every tree instance answers a nuclear blast on the GPU (damage-gpu.js).
 const treeBlast = sh => { const u = damageUniforms(ctx); sh.uniforms.uDamageBlast = u.uDamageBlast; sh.uniforms.uDamageBlastN = u.uDamageBlastN; sh.uniforms.uDamageFront = u.uDamageFront; sh.uniforms.uBlastDir = u.uBlastDir; };
-function treeMat(leaf, far) {
+function treeMat(leaf, far, crown = null) {
   const useA2C = Boolean(leaf && CFG.msaa >= 2);
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: leaf ? 1.0 : 0.92, metalness: 0.0, envMapIntensity: leaf ? 0.2 : 1.0, side: leaf ? THREE.DoubleSide : THREE.FrontSide, map: leaf ? leafAtlas : null, alphaTest: leaf ? (far ? 0.38 : 0.5) : 0, alphaToCoverage: useA2C });
   m.defines = { NO_VOL: '', TREE_VOID_PULL: '' }; if (far) m.defines.TREE_FAR = ''; if (leaf) m.defines.TREE_LEAF = ''; if (useA2C) m.defines.TREE_A2C = ''; // overdraw daun tinggi: raymarch 9 sampel per fragmen daun = pemborosan, cukup tanah & bangunan yang membawa shafts
-  return patch(m, 'tree3' + (leaf ? 'L' : 'W') + (far ? 'F' : ''), sh => {
+  if (crown) { m.map = crown; m.defines.HI_CROWN = ''; }
+  return patch(m, 'tree3' + (leaf ? 'L' : 'W') + (far ? 'F' : '') + (crown ? 'HI' : ''), sh => {
     treeWind.patch(sh);
     treeBlast(sh);
     sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute vec3 aWind; attribute vec2 aPh; attribute vec4 aLeaf; varying vec2 vTUv; varying float vGu;' + TREE_BLAST_DECL);
-    sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>' + TREE_V + TREE_BLAST_VERT + '\nvTUv = uv;');
+    if (!crown) sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>' + TREE_V + TREE_BLAST_VERT + '\nvTUv = uv;');
     sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec2 vTUv; varying float vGu; varying float vTreeScorch;');
     sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', TREE_BLAST_FRAG + '\n#include <roughnessmap_fragment>');
     if (leaf) {
@@ -664,6 +666,10 @@ function treeMat(leaf, far) {
           float thr = clamp(baseThr - clamp(max(fwidth(vTUv.x), fwidth(vTUv.y)) * ${CELL * ATLAS_COLS}.0 * 0.04, 0.0, 0.14), 0.20, 0.46);
         #else
           float thr = 0.48 - clamp(max(fwidth(vTUv.x), fwidth(vTUv.y)) * ${CELL * ATLAS_COLS}.0 * 0.035, 0.0, 0.16);
+        #endif
+        #ifdef HI_CROWN
+          // Thin palms can peak at only 0.306 coverage at the coarsest allowed mip.
+          thr = min(thr, mix(0.44, 0.24, smoothstep(1., 2., crownMip)));
         #endif
         #ifdef TREE_A2C
           diffuseColor.a = clamp((diffuseColor.a - thr) / max(fwidth(diffuseColor.a), 0.001) + 0.5, 0.0, 1.0);
@@ -725,6 +731,7 @@ function treeMat(leaf, far) {
         }
         ${CEL_TREE_GLSL}
         totalEmissiveRadiance += diffuseColor.rgb * (uAmbCol * mix(0.04, 0.34, uCel) * (1.0 - uNight * 0.78) + _moonRim * (1.0 - uCel) + _lampUp + uNight * vec3(0.025, 0.04, 0.07));`);
+      if (crown) patchCrown(sh, TREE_V, TREE_BLAST_VERT, false);
     } else {
       sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
         float _bkFw = max(fwidth(vTUv.x), fwidth(vTUv.y));
@@ -737,16 +744,21 @@ function treeMat(leaf, far) {
     }
   }, { propTier: true });
 }
-function treeDepthMat(leaf, far) { const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leaf ? leafAtlas : null, alphaTest: leaf ? (far ? 0.24 : 0.42) : 0 }); m.defines = { TREE_VOID_PULL: '' }; if (far) m.defines.TREE_FAR = ''; if (leaf) m.defines.TREE_LEAF = '';
-  m.userData.dynCast = false; /* Keep near-LOD trees inside high-res static Cascade 0 shadow map instead of low-res DYN! */ return patch(m, 'tree3D' + (leaf ? 'L' : 'W') + (far ? 'F' : ''), sh => { sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute vec3 aWind; attribute vec2 aPh; attribute vec4 aLeaf; varying float vGu;' + TREE_BLAST_DECL);
+function treeDepthMat(leaf, far, crown = null) { const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leaf ? leafAtlas : null, alphaTest: leaf ? (far ? 0.24 : 0.42) : 0 }); m.defines = { TREE_VOID_PULL: '' }; if (far) m.defines.TREE_FAR = ''; if (leaf) m.defines.TREE_LEAF = '';
+  m.userData.dynCast = false; /* Keep near-LOD trees inside high-res static Cascade 0 shadow map instead of low-res DYN! */ if (crown) { m.map = crown; m.defines.HI_CROWN = ''; }
+  return patch(m, 'tree3D' + (leaf ? 'L' : 'W') + (far ? 'F' : '') + (crown ? 'HI' : ''), sh => { sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute vec3 aWind; attribute vec2 aPh; attribute vec4 aLeaf; varying float vGu;' + TREE_BLAST_DECL);
     treeWind.patch(sh);
     treeBlast(sh);
-    sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>' + TREE_V + TREE_BLAST_VERT);
+    if (!crown) sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>' + TREE_V + TREE_BLAST_VERT);
+    if (crown) patchCrown(sh, TREE_V, TREE_BLAST_VERT, true);
     /* Three.js r180 WebGLShadowMap overwrites customDepthMaterial.alphaTest from color material -> lock shadow threshold directly in GLSL! */
     if (leaf) sh.fragmentShader = rep(sh.fragmentShader, '#include <alphatest_fragment>', `if ( diffuseColor.a < ${far ? '0.24' : '0.42'} ) discard;`); }); }
 const _leafFMat = treeMat(true, true), _dLFMat = treeDepthMat(true, true);
 const TMAT = { wood: treeMat(false), leaf: treeMat(true), dW: treeDepthMat(false), dL: treeDepthMat(true), woodF: treeMat(false, true), leafF: _leafFMat, dWF: treeDepthMat(false, true), dLF: _dLFMat };
 _vpM('atlas+mats', _vpt); _vpt = performance.now();
+const crownLoad = new URLSearchParams(location.search).get('hiTrees') === '1' &&
+  !/[?&]notreetex/.test(location.search) && typeof createImageBitmap === 'function'
+  ? loadCrowns(assetManager, ctx.resources) : null;
 let activeLeafAtlas = leafAtlas;
 const leafAtlasMats = [TMAT.leaf, TMAT.leafF, TMAT.dL, TMAT.dLF];
 const bindLeafAtlasMat = (m) => { if (!m) return; leafAtlasMats.push(m); if (activeLeafAtlas) m.map = activeLeafAtlas; };
@@ -2756,6 +2768,11 @@ treeTilesRoot.visible = false;
 scene.add(treeTilesRoot);
 ctx.TREE_FAR_ROOT = treeFarRoot;
 ctx.TREE_TILES_ROOT = treeTilesRoot;
+const crownAtlas = crownLoad && await crownLoad;
+const crownMat = crownAtlas && treeMat(true, true, crownAtlas);
+const crownDepth = crownAtlas && treeDepthMat(true, true, crownAtlas);
+const crownGeos = crownAtlas && new Map();
+if (crownLoad) ctx.hiTreesActive = !!crownAtlas;
 {
   const Q = new THREE.Quaternion(), E = new THREE.Euler(), _pV = new THREE.Vector3(), _sV = new THREE.Vector3();
   const byTile = new Map();
@@ -2891,7 +2908,7 @@ ctx.TREE_TILES_ROOT = treeTilesRoot;
     im.customDepthMaterial = dmat;
     im.castShadow = true;
     im.receiveShadow = true;
-    im.renderOrder = (mat === TMAT.leaf || mat === TMAT.leafF) ? 1 : 0;
+    im.renderOrder = (mat === TMAT.leaf || mat === TMAT.leafF || mat === crownMat) ? 1 : 0;
     im.matrixAutoUpdate = false;
     im.updateMatrix();
     im.userData.isTreeLOD = true;
@@ -2907,10 +2924,19 @@ ctx.TREE_TILES_ROOT = treeTilesRoot;
       const g = getTreeGeo(SPEC[sp], sp, 0, near ? 1 : 2);
       const parts = near ? [[g.wood, TMAT.wood, TMAT.dW], [g.leaf, TMAT.leaf, TMAT.dL]]
         : [[g.wood, TMAT.woodF, TMAT.dWF], [g.leaf, TMAT.leafF, TMAT.dLF]];
+      // Bundaran HI only. Near meshes, trunks and the city overview stay intact.
+      if (!near && crownAtlas && tile.tk === _k2(-1, 1)) {
+        if (!crownGeos.has(sp)) {
+          const source = getTreeGeo(SPEC[sp], sp, 0, 1).leaf;
+          crownGeos.set(sp, crownQuad(source, sp, SPEC[sp].flex || 1));
+        }
+        parts[1] = [crownGeos.get(sp), crownMat, crownDepth];
+      }
       const meshes = [];
       for (const [geo, mat, dmat] of parts) {
         if (!geo) continue;
         const im = makeStaticTreeMesh(geo, mat, dmat, bufs, sphere, true, near ? tile.nearGroup : tile.farGroup);
+        if (mat === crownMat) im.userData.crownBaseline = g.leaf.index.count / 3;
         (near ? tile.nearMeshes : tile.farMeshes).push(im);
         meshes.push(im);
       }

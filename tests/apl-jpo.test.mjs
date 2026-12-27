@@ -11,7 +11,7 @@ import { APL_JPO, APL_LANDINGS, APL_SPAN, aplJpoClear, initAplJpo } from '../src
 import { pointInRing } from '../src/world/arch/tectonic-kernel.js';
 import { aplFront } from '../src/world/landmarks/laguna-arrival.js';
 
-async function fixture(file, mobileLite) {
+async function fixture(file, mobileLite, citywide = false) {
   const data = JSON.parse(gunzipSync(readFileSync(new URL('../public/compiled/'+file+'.json.gz',import.meta.url))));
   const q=data[0].q, pts2=p=>Array.from({length:p.length/2},(_,i)=>[p[2*i]*q,p[2*i+1]*q]);
   const within=([x,z])=>x>-4195&&x<-3480&&z>-1120&&z<-640;
@@ -21,8 +21,8 @@ async function fixture(file, mobileLite) {
     if(REC[r.k] && p && (r.k==='w' || pts2(p).some(within))) REC[r.k].push(r);
     if(['sigMeta','xw','xwMeta','stop'].includes(r.k)) DX[r.k]=r;
   }
-  const ctx={REC,DX,Qd:q,pts2,PICK:[],SX0:-4450,SX1:1185,SZ0:-1985,SZ1:7150,
-    CFG:{mobileLite},loaderSet(){},tick0(){},addFeat:()=>1,scene:new THREE.Scene(),groundMat:()=>new THREE.MeshStandardMaterial(),patch:m=>m,rep:(s,a,b)=>s.replace(a,b),
+  const ctx={citywide,overviewStart:citywide,MODS:[],REC,DX,Qd:q,pts2,PICK:[],SX0:-4450,SX1:1185,SZ0:-1985,SZ1:7150,
+    CFG:{mobileLite},loaderSet(){},tick0(){},addFeat:()=>1,scene:new THREE.Scene(),groundMat:()=>new THREE.MeshStandardMaterial(),patch:(m,key)=>{m.name=key;return m;},rep:(s,a,b)=>s.replace(a,b),
     WORLD_ANCHORS:{crosswalks:[]},state:{},
     Buckets:class{add(){}flush(){return[]}},
     GB:class{p=[];add(){}put(){}slopedWall(){}box(){}tri(){}quad(){}cyl(){}},
@@ -105,4 +105,22 @@ test('APL public crossing boots before pedestrian graphs without waiting for CP 
   const flush=main.indexOf("['lmkFlushStage1',",mount);
   const npcs=main.indexOf("['trainsPedsLife',",flush);
   assert.ok(mount>0 && flush>mount && npcs>flush);
+});
+
+test('road kerbs are locally bounded, preserve quad winding and start hidden in the overview',async()=>{
+  const ctx=await fixture('world',false,true);
+  const kerbs=ctx.scene.children.filter(m=>m.material?.name==='roadSkirt');
+  assert.ok(kerbs.length>1);
+  for(const m of kerbs){
+    assert.ok(!m.visible && ctx.MODS.includes(m));
+    const g=m.geometry, count=g.attributes.position.count;
+    assert.equal(g.attributes.normal.count,count);
+    assert.equal(g.attributes.color.count,count);
+    assert.equal(g.index.count,count/4*6);
+    assert.ok(g.boundingSphere.radius<=m.userData.cell*.72);
+    for(let i=0,j=0;i<count;i+=4,j+=6){
+      const a=g.index.array;
+      assert.ok(a[j]===i && a[j+1]===i+1 && a[j+2]===i+2 && a[j+3]===i && a[j+4]===i+2 && a[j+5]===i+3);
+    }
+  }
 });

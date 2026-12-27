@@ -12,6 +12,8 @@
  * or programmatically via `window.__envBench`.
  */
 
+import { SPATIAL_REGIONS } from './world-streamer.js';
+import { overviewPose } from './city-overview.js';
 import {sceneCost} from './scene-cost.js';
 import {yardModule} from '../world/assets/yard-furnishings.js';
 import { TERRAIN_MATERIALS, validateMaterialRegistry } from '../world/terrain-material-registry.js';
@@ -129,10 +131,26 @@ export function initEnvBenchmark(ctx) {
   };
 
   const setView = (sliceId = 'suropati_corner', viewId = 'closeup') => {
-    const slice = ENV_BENCH_SLICES[sliceId] || ENV_BENCH_SLICES.suropati_corner;
+    if (CAM) {
+      CAM.zoomTrack = null;
+      if (CAM.vel) Object.assign(CAM.vel, {x:0,z:0,lz:0,yaw:0,proj:0});
+    }
+    if (viewId === 'citywide' && CAM && ctx.CFG) {
+      const pose = overviewPose(ctx, ctx.CFG, (globalThis.innerWidth || 1) / Math.max(1, globalThis.innerHeight || 1));
+      CAM.projLin = 0;
+      Object.assign(CAM.cur, pose);
+      Object.assign(CAM.goal, pose);
+      return { slice: null, view: pose };
+    }
+    const region = SPATIAL_REGIONS.find(r => r.id === sliceId);
+    const slice = region || ENV_BENCH_SLICES[sliceId] || ENV_BENCH_SLICES.suropati_corner;
     const view = ENV_BENCH_VIEWS[viewId] || ENV_BENCH_VIEWS.closeup;
-    if (CAM && typeof toXZ === 'function') {
-      const [wx, wz] = toXZ(slice.lon, slice.lat);
+    if (CAM && (region || typeof toXZ === 'function')) {
+      if (ctx.citywide) {
+        CAM.projLin = 0;
+        for (const pose of [CAM.cur,CAM.goal]) Object.assign(pose,{yaw:Math.PI/4,proj:0});
+      }
+      const [wx, wz] = region ? [region.cx, region.cz] : toXZ(slice.lon, slice.lat);
       if (CAM.cur) { CAM.cur.x = wx; CAM.cur.z = wz; CAM.cur.zoom = view.zoom; }
       if (CAM.goal) { CAM.goal.x = wx; CAM.goal.z = wz; CAM.goal.zoom = view.zoom; }
     }
@@ -165,7 +183,15 @@ export function initEnvBenchmark(ctx) {
   };
   const snapshotMetrics = () => {
     const info = renderer?.info?.render || {};
+    const pass = AQ?.passGpuMs;
+    // The legacy "post" timer wraps the entire composer, including the scene.
+    // Only report an effects subtotal with both bookend pass timers available.
+    const effects = pass?.scene > 0 && pass?.grade > 0
+      ? ['gtao','sscs','vol','taa','smaa','cloud','bloom','cel','bokeh','grade']
+        .reduce((sum,key)=>sum+(pass[key] || 0),0) : null;
     return {
+      hiFacade: ctx.hiFacade,
+      hiTreesActive: ctx.hiTreesActive,
       sceneCosts: sceneCost(renderer, renderPass?.scene),
       residency: ctx.coldStore?.getStats?.() ?? null,
       geometryCount: renderer?.info?.memory?.geometries,
@@ -175,7 +201,8 @@ export function initEnvBenchmark(ctx) {
       triangles: renderPass?.lastTris ?? info.triangles ?? 0,
       cpuMs: +(AQ?.cpuMs || 0).toFixed(2),
       gpuMs: +(AQ?.gpuMs || 0).toFixed(2),
-      gpuPassMs: {...AQ?.passGpuMs},
+      gpuPassMs: {...pass},
+      effectsGpuMs: effects === null ? null : +effects.toFixed(2),
       shadowGpuMs: AQ?.shadowGpuMs || null,
       quality: AQ?.lvl ?? null,
       skippedLots: ctx.lotVisibility?.skipped ?? 0,
@@ -204,20 +231,31 @@ export function initEnvBenchmark(ctx) {
 
   const measureFrames = (nFrames = 30) => new Promise((resolve) => {
     const count = Math.max(1, Math.min(600, Math.floor(Number(nFrames) || 30)));
-    const dts = [], calls = [], triangles = [];
-    let last;
+    const dts = [], calls = [], triangles = [], stream = [];
+    let peakHeapMiB = null, overruns = 0;
+    let last, lastPresented, fresh = 0;
     const p95 = values => values.sort((a,b) => a-b)[Math.ceil(values.length * .95)-1];
     const step = (now) => {
       if (last !== undefined) {
         dts.push(now - last);
+        if (ctx.state?.presentedFrame !== lastPresented) fresh++;
+        const used = performance.memory?.usedJSHeapSize;
+        if (used) peakHeapMiB = Math.max(peakHeapMiB || 0, Math.round(used / 1048576));
+        if (ctx.citywide && Number.isFinite(ctx.state?.streamSpentMs)) {
+          stream.push(ctx.state.streamSpentMs);
+          if (ctx.state.streamSpentMs > ctx.state.streamCapMs) overruns++;
+        }
         calls.push(renderPass?.lastCalls ?? renderer?.info?.render?.calls ?? 0);
         triangles.push(renderPass?.lastTris ?? renderer?.info?.render?.triangles ?? 0);
       }
+      lastPresented = ctx.state?.presentedFrame;
       last = now;
       if (dts.length < count) return requestAnimationFrame(step);
       const avg = dts.reduce((a,b) => a+b, 0) / count;
       resolve({
         ...snapshotMetrics(),
+        peakHeapMiB, streamP95Ms: stream.length ? +p95(stream).toFixed(2) : null, overruns,
+        presentedFps: lastPresented == null ? null : +(fresh * 1000 / (avg * count)).toFixed(1),
         frames: count, avgMs: +avg.toFixed(2), p95Ms: +p95(dts).toFixed(2),
         fps: +(1000 / Math.max(0.1, avg)).toFixed(1),
         p95DrawCalls: p95(calls), p95Triangles: p95(triangles),
@@ -294,18 +332,27 @@ export function initEnvBenchmark(ctx) {
         const top=m.sceneCosts.slice(0,6).map(r=>r.key+' '+r.entries);
         const heavy=[...m.sceneCosts].sort((a,b)=>b.triangles-a.triangles).slice(0,5).map(r=>r.key+' '+Math.round(r.triangles/1000)+'k');
         const cache = m.residency;
+        const regions = ctx.worldStreamer?.getStats?.()?.byState;
+        const hiWins = m.sceneCosts.reduce((sum,r)=>sum+(r.hiWindows || 0),0);
+        const crowns = m.sceneCosts.find(row => row.originalCrownTriangles);
         const cost = pattern => Math.round(m.sceneCosts.reduce((n,r)=>n+(pattern.test(r.key)?r.triangles:0),0)/1000);
-        summary.textContent=`ENV · ${m.fps} FPS · Ayam ${m.chickens} · Angsa ${m.geese} ▾`;
+        summary.textContent=`ENV · ${m.presentedFps ?? m.fps} FPS · Ayam ${m.chickens} · Angsa ${m.geese} ▾`;
         details.hidden=!!yardId;
         details.textContent = `ENV BENCH [${condId || 'live'} | ${viewId || 'custom'}]\n`
-          + `FPS ${m.fps} (${m.avgMs}ms avg / ${m.p95Ms}ms p95)\n`
+          + `Presented ${m.presentedFps ?? "n/a"} FPS | rAF ${m.fps} (${m.avgMs}ms avg / ${m.p95Ms}ms p95)\n`
           + `Draws ${m.drawCalls} | Tris ${(m.triangles / 1e3).toFixed(0)}k | GrassInst ${m.grassInstances}\n`
           + `p95 draws ${m.p95DrawCalls} | tris ${(m.p95Triangles/1e6).toFixed(2)}M | split meshes ${m.splitMeshes} | AQ ${m.quality ?? 'n/a'}\n`
-          + `CPU ${m.cpuMs || 'n/a'} | GPU ${m.gpuMs || 'n/a'} ms | ${Object.entries(m.gpuPassMs).filter(([,ms])=>ms>0).map(([key,ms])=>key+' '+ms).join(' ')}\n`
+          + `CPU ${m.cpuMs || 'n/a'} | FX ${m.effectsGpuMs ?? 'n/a'} | GPU ${m.gpuMs || 'n/a'} ms | ${Object.entries(m.gpuPassMs).filter(([,ms])=>ms>0).map(([key,ms])=>key+' '+ms).join(' ')}\n`
+          + (m.streamP95Ms == null ? '' : `Detail p95 ${m.streamP95Ms} ms | over budget ${m.overruns}/${m.frames}\n`)
           + `Hardscape ${m.photoHardscape?'photo':'procedural'} | culled batches ${m.skippedLots} | lot proxies ${m.lotProxyActive?m.lotProxyCount:0}/${m.lotProxyCount} | tileProxy ${m.lotTileProxyActive?'ON':'OFF'} (${m.lotTileProxyTiles}t/${m.lotTileProxyMeshes}m)\n`
           + `Geometry (k): veh ${cost(/^veh$/)} | trees ${cost(/^tree3[WL]/)} | solids ${cost(/^archSolidMerged/)} | lot walls ${cost(/^zlot_(proxy_)?wall/)}\n`
+          + (m.hiFacade ? `HI windows (submitted): ${hiWins} | ${62*hiWins} → ${34*hiWins} tris\n` : '')
+          + (m.hiTreesActive === undefined ? '' : !m.hiTreesActive ? 'HI crowns fallback\n'
+            : crowns ? `HI crowns (visible batches): ${crowns.originalCrownTriangles} → ${crowns.triangles} tris\n`
+            : 'HI crowns loaded, no far batch drawn\n')
+          + `Roads (k): roadSkirt ${cost(/^roadSkirt$/)} | gnd2 ${cost(/^gnd2$/)} | zoom ${CAM.cur.zoom.toFixed(3)} | regions ${regions?.resident || 0} | presented ${window.__bootProfile?.presentedMs}ms\n`
           + `Entries: ${top.join(' · ')}\nTris: ${heavy.join(' · ')}\n`
-          + `GPU resources: ${m.geometryCount} geometries · ${m.textureCount} textures | JS heap ${m.heapMiB??'n/a'} MiB\n`
+          + `GPU resources: ${m.geometryCount} geometries · ${m.textureCount} textures | JS heap ${m.heapMiB??'n/a'} MiB | sampled peak ${m.peakHeapMiB??'n/a'} MiB\n`
           + (cache ? `Static cache MiB: CPU ${cache.cpuMB} | compressed ${cache.blobMB} | GPU ${cache.gpuMB} | disk ${cache.opfsMB} | waiting ${cache.waiting} | failed ${cache.failed}\n` : '')
           + `Wet ${m.wet} | Near tufts ${m.nearTufts} | Ayam ${m.chickens} | Angsa ${m.geese}\n`
           + `Yards ${Object.entries(m.yardCounts).map(([k,n])=>k+' '+n).join(' · ')}\n`
@@ -313,7 +360,13 @@ export function initEnvBenchmark(ctx) {
           + `HardPBR:${m.hardscapePbrActive ? 'ON' : 'OFF'} Reg:${m.materialRegistryCount} (${m.registryValid ? 'OK' : 'ERR'})`;
         details.appendChild(controls);
       };
-      for(const [label,slice,view] of [['Suropati','suropati_corner','closeup'],['Bundaran HI','bundaran_hi','isometric'],['Gambir','gambir_station','isometric'],['Repeat',null,null]]) {
+      for(const [label,slice,view] of [
+        ['Citywide','citywide','citywide'], ['Suropati','suropati_corner','closeup'],
+        ['Bundaran HI','bundaran_hi','isometric'], ['Gambir','gambir_station','isometric'],
+        ['Grogol','west_grogol_roxy','isometric'], ['Senayan','south_senayan_gbk','isometric'],
+        ['SCBD','south_semanggi_scbd','isometric'], ['Blok M','south_blokm_jaksel','isometric'],
+        ['Repeat',null,null]
+      ]) {
         const button=document.createElement('button');
         button.textContent=label;
         button.style.cssText='font:inherit;color:inherit;cursor:pointer;border:1px solid #ffffff55;background:#ffffff12;padding:3px 7px;border-radius:4px';

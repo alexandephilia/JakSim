@@ -1,3 +1,4 @@
+import { inHIWindowTile, countHIWindows } from './hi-window.js';
 import { pageKey } from './site-pages.js';
 import { intersectsHIIsland } from '../hi-island-keepout.js';
 import * as THREE from 'three';
@@ -63,6 +64,7 @@ export function preparePrimitiveTemplates(UG, LODC, ROOF_UNITS, MAT_KIND_OF, GPU
       matIdx: MAT_IDX[matKey] ?? 0,
       minZ,
       minZByte: Math.min(255, Math.max(0, Math.round(minZ * 100))),
+      hiWindow: u === 'winHI',
       roofByte: ROOF_UNITS.has(u) ? 255 : 0,
     };
     list.push(tpl);
@@ -150,7 +152,8 @@ export class CellGeometryBuilder {
   get brandSigns() { return { length: this.brandLen }; }
 
   addPrim(u, x, y, z, ang, sx, sy, sz, col) {
-    const t = this.byName[u];
+    const t = u === 'win' && this.byName.winHI && inHIWindowTile(x,z)
+      ? this.byName.winHI : this.byName[u];
     if (!t) return;
     /* Clean-Slate zero-roadside-clutter gate (default ON in browser; opt-out via ?legacyClutter=1):
        drops ALL ground-level random/procedural hedge boxes, gerobak carts, planters, bins, benches, pots & street clutter
@@ -376,6 +379,7 @@ export class CellGeometryBuilder {
     }
 
     const mesh = new THREE.Mesh(geo, mats[mk]);
+    if (mk === 'win' && this.byName.winHI) mesh.userData.hiWindows = countHIWindows(fA.array);
     mesh.castShadow = castShadow && (mk === 'conc' || mk === 'metal');
     mesh.receiveShadow = receiveShadow;
     mesh.layers.set(layer);
@@ -585,6 +589,7 @@ export class PlaceStreamer {
           vCount: t.vCount,
           iCount: t.iCount,
           minZByte: t.minZByte,
+          hiWindow: t.hiWindow,
           roofByte: t.roofByte,
         }));
         pool.broadcast({ op: 'initTemplates', templates: tplPayload });
@@ -990,6 +995,7 @@ export class PlaceStreamer {
         attr.onUpload(dropCpuOnUpload);
       }
       const mesh = new THREE.Mesh(geo, this.mats[mk]);
+      if (mk === 'win' && this.ctx.hiFacade) mesh.userData.hiWindows = countHIWindows(fA.array);
       mesh.castShadow = (mk === 'conc' || mk === 'metal');
       mesh.receiveShadow = true;
       mesh.layers.set(1);

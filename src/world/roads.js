@@ -120,6 +120,10 @@ export async function initRoads(ctx) {
     Buckets, DX, GB, PICK, PL, Qd, REC, SX0, SX1, SZ0, SZ1, WATER_MESHES, addFeat, buildingMat, chunkKey, colorize, groundAttrs, groundMat, loaderSet, patch, pts2, rep, ribbon, scene, tick0, waterMat
   } = ctx;
 const CH_ROAD = 1680, roadChunkKey = (x, z) => Math.floor((x - SX0) / CH_ROAD) + ',' + Math.floor((z - SZ0) / CH_ROAD);
+// Keep markings and sidewalk decks coarse. Dense asphalt and kerbs need
+// tighter bounds so a distant bend cannot pull in a whole district.
+const pavementKey = (x, z) => Math.floor((x - SX0) / 630) + ',' + Math.floor((z - SZ0) / 630);
+const kerbKey = (x, z) => Math.floor((x - SX0) / 420) + ',' + Math.floor((z - SZ0) / 420);
 const ROAD_MARK_MESHES = ctx.ROAD_MARK_MESHES || (ctx.ROAD_MARK_MESHES = []);
 const _regRoadMarks = (meshes, minZ = 0.62) => {
   for (let i = 0; i < meshes.length; i++) {
@@ -1797,13 +1801,12 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
   const getSkirt = ck => { let b = SKIRT_CHUNKS.get(ck); if (!b) { b = { P: [], N: [], C: [] }; SKIRT_CHUNKS.set(ck, b); } return b; };
   const pushSkirtQ = (b, a0x, a0y, a0z, a1x, a1y, a1z, b1x, b1y, b1z, b0x, b0y, b0z, nx, ny, nz, cTop, cBot) => {
     const tr = cTop[0], tg = cTop[1], tb = cTop[2], br = cBot[0], bg = cBot[1], bb = cBot[2];
-    b.P.push(a0x, a0y, a0z, a1x, a1y, a1z, b1x, b1y, b1z, a0x, a0y, a0z, b1x, b1y, b1z, b0x, b0y, b0z);
-    b.N.push(nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz);
-    b.C.push(tr, tg, tb, tr, tg, tb, br, bg, bb, tr, tg, tb, br, bg, bb, br, bg, bb);
+    b.P.push(a0x, a0y, a0z, a1x, a1y, a1z, b1x, b1y, b1z, b0x, b0y, b0z);
+    b.N.push(nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz);
+    b.C.push(tr, tg, tb, tr, tg, tb, br, bg, bb, br, bg, bb);
   };
-  const emitSkirtPair = (pl, hwTop, hwBot, yTop, yBot, colTop, colBot, ck, nOvr, sideMask = 3, edge = null) => {
+  const emitSkirtPair = (pl, hwTop, hwBot, yTop, yBot, colTop, colBot, nOvr, sideMask = 3, edge = null) => {
     if (pl.p.length < 2 || !sideMask) return;
-    const b = getSkirt(ck);
     const rawN = nOvr || pl.normals();
     const dy = yTop - yBot, dx = hwBot - hwTop, invL = 1 / (Math.hypot(dx, dy) || 1);
     const ny = dx * invL, nOut = dy * invL;
@@ -1828,6 +1831,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
         const aBotX = p0[0] + n0x * sd * (hwBot+da), aBotZ = p0[1] + n0z * sd * (hwBot+da);
         const bBotX = p1[0] + n1x * sd * (hwBot+db), bBotZ = p1[1] + n1z * sd * (hwBot+db);
         const ox = tz * sd * nOut, oz = -tx * sd * nOut;
+        const b = getSkirt(kerbKey(aTopX, aTopZ));
         if (sd > 0) pushSkirtQ(b, aTopX, yTop, aTopZ, bTopX, yTop, bTopZ, bBotX, yBot, bBotZ, aBotX, yBot, aBotZ, ox, ny, oz, colTop, colBot);
         else pushSkirtQ(b, bTopX, yTop, bTopZ, aTopX, yTop, aTopZ, aBotX, yBot, aBotZ, bBotX, yBot, bBotZ, ox, ny, oz, colTop, colBot);
       }
@@ -1839,9 +1843,8 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
   const KAN_B_TOP = [0.15, 0.15, 0.16], KAN_B_BOT = [0.09, 0.09, 0.10];
   const SW_TOP_A = [0.65, 0.64, 0.61], SW_TOP_B = [0.60, 0.59, 0.56], SW_GUT = [0.34, 0.34, 0.33];
   /* 3D Beveled Embossed Sidewalk Deck & Alley Kerb: physically raises sidewalks (+0.165 m) and alley kerbs (+0.145 m) with 45-degree chamfered concrete bevel crowns, rounded elliptical bullnose + sloped dropped-curb apron end-caps, continuous clamped-miter curves (zero dropped sharp-bend holes), collinear run coalescing, and per-substep cross-road/Busway keepout splitting! Zero extra draw calls / shader keys (batched into SKIRT_CHUNKS). */
-  const emitEmbossedSidewalkDeck = (pl, hwIn, hwOut, yRoadBase, yOuterBase, yTop, ck, nOvr, sideMask = 3, colS = false, colE = false, edge = null, crossGuard = null, profile = 'full') => {
+  const emitEmbossedSidewalkDeck = (pl, hwIn, hwOut, yRoadBase, yOuterBase, yTop, nOvr, sideMask = 3, colS = false, colE = false, edge = null, crossGuard = null, profile = 'full') => {
     if (pl.p.length < 2 || !sideMask || pl.L < 9.0 || hwOut <= hwIn + 0.06) return;
-    const b = getSkirt(ck);
     const trimS = colS ? 0.4 : 4.2, trimE = colE ? 0.4 : 4.2;
     const isAlley = profile === 'alley';
     const runOpts = { mergeCollinear: true, minRunLenM: isAlley ? 1.8 : 1.4 };
@@ -1858,26 +1861,26 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
         const { startCapLen, endCapLen } = recessRunEndsForBullnose(run, hwIn, hwOut);
         for (let k = 0; k < segs.length; k++) {
           const s = segs[k];
+          const b = getSkirt(kerbKey(s.aIx, s.aIz));
           const cTop = isAlley ? SW_TOP_B : ((ri & 1) === 0 ? SW_TOP_A : SW_TOP_B);
           pushBeveledStrip(b, pushSkirtQ, sd, s.aIx, s.aIz, s.bIx, s.bIz, s.aOx, s.aOz, s.bOx, s.bOz, yTop, yRoadBase, yOuterBase, s.inNx, s.inNz, s.outNx, s.outNz, cTop, SW_GUT, CURB_BOT, stripOpts);
         }
         if (run.capStart && startCapLen > 0.05) {
           const s0 = segs[0];
           const c0 = isAlley ? SW_TOP_B : ((ri & 1) === 0 ? SW_TOP_A : SW_TOP_B);
-          emitRoundedBullnoseEndCap(b, pushSkirtQ, sd, s0.aIx, s0.aIz, s0.aOx, s0.aOz, s0.tx, s0.tz, -1, yTop, yRoadBase, yOuterBase, c0, SW_GUT, { capLen: startCapLen });
+          emitRoundedBullnoseEndCap(getSkirt(kerbKey(s0.aIx, s0.aIz)), pushSkirtQ, sd, s0.aIx, s0.aIz, s0.aOx, s0.aOz, s0.tx, s0.tz, -1, yTop, yRoadBase, yOuterBase, c0, SW_GUT, { capLen: startCapLen });
         }
         if (run.capEnd && endCapLen > 0.05) {
           const s1 = segs[segs.length - 1];
           const c1 = isAlley ? SW_TOP_B : ((ri & 1) === 0 ? SW_TOP_A : SW_TOP_B);
-          emitRoundedBullnoseEndCap(b, pushSkirtQ, sd, s1.bIx, s1.bIz, s1.bOx, s1.bOz, s1.tx, s1.tz, 1, yTop, yRoadBase, yOuterBase, c1, SW_GUT, { capLen: endCapLen });
+          emitRoundedBullnoseEndCap(getSkirt(kerbKey(s1.bIx, s1.bIz)), pushSkirtQ, sd, s1.bIx, s1.bIz, s1.bOx, s1.bOz, s1.tx, s1.tz, 1, yTop, yRoadBase, yOuterBase, c1, SW_GUT, { capLen: endCapLen });
         }
       }
     }
   };
   /* 3D Elevated Beveled Black-White Jakarta Kanstin Kerb: physical +0.19 m chamfered bevelled concrete blocks alternating every 1.90 m with recessed in-boundary rounded elliptical bullnose end-caps, continuous clamped-miter bends, and per-substep cross-road/Busway keepout splitting so ZERO square butt-ends or carriageway intrusions occur! Zero new draw calls or patch() keys (batched into SKIRT_CHUNKS). */
-  const emitKanstinPair = (pl, hwIn, hwOut, yBase, yTop, ck, nOvr, sideMask = 3, colS = false, colE = false, edge = null, crossGuard = null) => {
+  const emitKanstinPair = (pl, hwIn, hwOut, yBase, yTop, nOvr, sideMask = 3, colS = false, colE = false, edge = null, crossGuard = null) => {
     if (pl.p.length < 2 || !sideMask || pl.L < 10.5) return;
-    const b = getSkirt(ck);
     const trimS = colS ? 0.4 : 4.2, trimE = colE ? 0.4 : 4.2;
     const KAN_STEP = 1.90;
     const runOpts = { mergeCollinear: true, bucketFn: s => Math.floor(s / KAN_STEP), minRunLenM: 1.2 };
@@ -1894,6 +1897,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
         const { startCapLen, endCapLen } = recessRunEndsForBullnose(run, hwIn, hwOut);
         for (let k = 0; k < segs.length; k++) {
           const s = segs[k];
+          const b = getSkirt(kerbKey(s.aIx, s.aIz));
           const blkIdx = s.bkt;
           const isWhite = (blkIdx & 1) === 0;
           /* Roadside stormwater drainage inlet (`tali air`) slot every ~23 m along arterial/collector curb gutters */
@@ -1913,12 +1917,12 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
         if (run.capStart && startCapLen > 0.05) {
           const s0 = segs[0];
           const isW0 = (s0.bkt & 1) === 0;
-          emitRoundedBullnoseEndCap(b, pushSkirtQ, sd, s0.aIx, s0.aIz, s0.aOx, s0.aOz, s0.tx, s0.tz, -1, yTop, yBase, yBase, isW0 ? KAN_W_TOP : KAN_B_TOP, isW0 ? KAN_W_BOT : KAN_B_BOT, { capLen: startCapLen });
+          emitRoundedBullnoseEndCap(getSkirt(kerbKey(s0.aIx, s0.aIz)), pushSkirtQ, sd, s0.aIx, s0.aIz, s0.aOx, s0.aOz, s0.tx, s0.tz, -1, yTop, yBase, yBase, isW0 ? KAN_W_TOP : KAN_B_TOP, isW0 ? KAN_W_BOT : KAN_B_BOT, { capLen: startCapLen });
         }
         if (run.capEnd && endCapLen > 0.05) {
           const s1 = segs[segs.length - 1];
           const isW1 = (s1.bkt & 1) === 0;
-          emitRoundedBullnoseEndCap(b, pushSkirtQ, sd, s1.bIx, s1.bIz, s1.bOx, s1.bOz, s1.tx, s1.tz, 1, yTop, yBase, yBase, isW1 ? KAN_W_TOP : KAN_B_TOP, isW1 ? KAN_W_BOT : KAN_B_BOT, { capLen: endCapLen });
+          emitRoundedBullnoseEndCap(getSkirt(kerbKey(s1.bIx, s1.bIz)), pushSkirtQ, sd, s1.bIx, s1.bIz, s1.bOx, s1.bOz, s1.tx, s1.tz, 1, yTop, yBase, yBase, isW1 ? KAN_W_TOP : KAN_B_TOP, isW1 ? KAN_W_BOT : KAN_B_BOT, { capLen: endCapLen });
         }
       }
     }
@@ -2089,7 +2093,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       const surface = ribbon(pl, isPalDrive ? Math.min(r.w, 4.0) : r.w, y0Road, [r.w, r.ln, flags], [pl.L, paintBus && HI_BUSWAYS.has(r.id) ? 80 + cls : thamrin?.walks.has(r.id) ? 72 : thamrin?.cycle.has(r.id) ? 64 : r.id === 'w28719452' && r.c === 'tertiary' && r.o && !yb ? 88 + cls : r._piSalehFinish ? r._piSalehFinish * 8 + cls : scbdFinish(r, cidengSection(r, cls), loop)], id, yfn, wfn, nOvr, dedupe?.asym || null, roadCrownCfg);
       const groundWalk=foot && !isPalDrive && !yb && !yfn && !r.underpass && !r.bk && r.c!=='steps';
       if(groundWalk && r.id)(ctx.groundPathIds ??= new Set()).add(r.id);
-      Bs.add(ckRoad,groundWalk && ctx.drapeGroundPath ? ctx.drapeGroundPath(surface) : surface);
+      Bs.add(pavementKey(...midP),groundWalk && ctx.drapeGroundPath ? ctx.drapeGroundPath(surface) : surface);
     }
     // Outside sidewalk only on the four surface slips. Never bridge a ramp
     // with pavement or create a sidewalk on the retaining wall.
@@ -2109,7 +2113,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
         swAsym = [aP, aN];
       }
       Bw.add(ckRoad, ribbon(pl, r.w + swExtra, ySw, [r.w + swExtra, 1, 4], [pl.L, cidengWalk(r)], -1, null, wfn ? (s => wfn(s) + swExtra) : null, nOvr, swAsym));
-      if (!mLiteRoad || cls >= 4) emitSkirtPair(pl, r.w * 0.5 + swExtra * 0.5 - 0.02, r.w * 0.5 + swExtra * 0.5 + 0.18, ySw, -0.05, CURB_TOP, CURB_BOT, ckRoad, nOvr, swSideMask, edge);
+      if (!mLiteRoad || cls >= 4) emitSkirtPair(pl, r.w * 0.5 + swExtra * 0.5 - 0.02, r.w * 0.5 + swExtra * 0.5 + 0.18, ySw, -0.05, CURB_TOP, CURB_BOT, nOvr, swSideMask, edge);
       if (!mLiteRoad && cls >= 3 && !noMark && r.c !== 'busway') {
         // Authored Thamrin curb cuts belong to street-furniture, which clips those runs
         // to driveways and crossings. Never rebuild a second continuous kerb through them.
@@ -2117,7 +2121,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
         const kanMask = (cuts?.has(1) ? 2 : 3) & (cuts?.has(-1) ? 1 : 3) & swSideMask & (dedupe?.mutePos ? 2 : 3) & (dedupe?.muteNeg ? 1 : 3);
         const hasKan = !!(kanMask && cls >= 4);
         const deckStag = (((rSeed * 1597334677) >>> 0) % 19) * 0.0006;
-        if (hasKan) emitKanstinPair(pl, r.w * 0.5 - 0.04, r.w * 0.5 + 0.24, y0Road - 0.02, y0Road + 0.19 + deckStag, ckRoad, nOvr, kanMask, colStart, colEnd, edge, makeCurbCrossRoadGuard(r.id, false));
+        if (hasKan) emitKanstinPair(pl, r.w * 0.5 - 0.04, r.w * 0.5 + 0.24, y0Road - 0.02, y0Road + 0.19 + deckStag, nOvr, kanMask, colStart, colEnd, edge, makeCurbCrossRoadGuard(r.id, false));
         // Physical beveled embossed 3D sidewalk deck strictly outside kanstin (+0.245) and 15mm below kerb top (zero coplanar Z-fighting!)
         const deckMask = kanMask || swSideMask;
         if (deckMask) {
@@ -2128,7 +2132,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
             y0Road - 0.04,
             -0.05,
             y0Road + 0.172 + deckStag,
-            ckRoad, nOvr, deckMask, colStart, colEnd, edge, makeCurbCrossRoadGuard(r.id, true), hasKan ? 'sidewalk_behind_kanstin' : 'alley'
+            nOvr, deckMask, colStart, colEnd, edge, makeCurbCrossRoadGuard(r.id, true), hasKan ? 'sidewalk_behind_kanstin' : 'alley'
           );
         }
       }
@@ -2139,9 +2143,9 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
         if (!mLiteRoad && ((cls === 2 && pl.L >= 13.0) || (cls === 1 && pl.L >= 16.0)) && !noMark) {
           const alleyStag = (((rSeed * 1597334677) >>> 0) % 19) * 0.0006;
           // Beveled embossed +0.145 m weathered concrete kerb framing residential streets, gangs & service lanes
-          emitEmbossedSidewalkDeck(pl, hwR - 0.02, hwR + 0.30, y0Road - 0.04, -0.05, y0Road + 0.145 + alleyStag, ckRoad, nOvr, shMask, colStart, colEnd, edge, makeCurbCrossRoadGuard(r.id, false), 'alley');
+          emitEmbossedSidewalkDeck(pl, hwR - 0.02, hwR + 0.30, y0Road - 0.04, -0.05, y0Road + 0.145 + alleyStag, nOvr, shMask, colStart, colEnd, edge, makeCurbCrossRoadGuard(r.id, false), 'alley');
         } else {
-          emitSkirtPair(pl, hwR, hwR + 0.45, y0, -0.04, SHLD_TOP, SHLD_BOT, ckRoad, nOvr, shMask, edge);
+          emitSkirtPair(pl, hwR, hwR + 0.45, y0, -0.04, SHLD_TOP, SHLD_BOT, nOvr, shMask, edge);
         }
       }
     }
@@ -2655,7 +2659,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       const wByC = new Map(mPl.c.map((c, i) => [c, run.widths[i] + 0.2]));
       const w0 = Math.max(...run.widths) + 0.2;
       /* y 0.435: under busway, arterial and secondary ribbons; over a tertiary's edge, which the 0.1 m overlap covers. */
-      Bs.add(roadChunkKey(...mPl.p[0]), ribbon(mPl, w0, 0.435, [w0, 1, 1 + 8 + 64], [mPl.L, 2], -1, null, c => wByC.get(c) ?? w0));
+      Bs.add(pavementKey(...mPl.p[0]), ribbon(mPl, w0, 0.435, [w0, 1, 1 + 8 + 64], [mPl.L, 2], -1, null, c => wByC.get(c) ?? w0));
       for (let k = 0; k < run.mids.length; k++) addGapFill(run.mids[k][0], run.mids[k][1], run.widths[k] * 0.5 + 0.35);
     }
     /* Diverge gores: the wedge where one carriageway splits off another is asphalt with a white edge line and 45 degree
@@ -2675,7 +2679,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       const wByC = new Map(mPl.c.map((c, i) => [c, ws[i]]));
       const w0 = Math.max(...ws);
       const key = roadChunkKey(...mids[0]);
-      Bs.add(key, ribbon(mPl, w0, 0.435, [w0, 1, 1 + 8 + 64], [mPl.L, 2], -1, null, c => wByC.get(c) ?? w0));
+      Bs.add(pavementKey(...mids[0]), ribbon(mPl, w0, 0.435, [w0, 1, 1 + 8 + 64], [mPl.L, 2], -1, null, c => wByC.get(c) ?? w0));
       const inHarmPt = p => p[0] > -792 && p[0] < -668 && p[1] > -1822 && p[1] < -1718;
       const paint = (a, b, w) => { if (inHarmPt(a) || inHarmPt(b)) return; const sp = new PL([a, b]); if (sp.L > 0.3) Bg.add(key, ribbon(sp, w, 0.622, [w, 1, 0], [sp.L, 0], -1)); };
       for (let i = 0; i < n - 1; i++) { paint(g.left[i], g.left[i + 1], 0.15); paint(g.right[i], g.right[i + 1], 0.15); }
@@ -2782,14 +2786,14 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       : null;
     const jInHarmoniX = j.p[0] > -785 && j.p[0] < -692 && j.p[1] > -1822 && j.p[1] < -1732;
     if (apronPoly) {
-      Bj.add(ckJ, polyApron(j.p[0], j.p[1], apronPoly.points, yRoadJ, j.w * 1.04));
+      Bj.add(pavementKey(...j.p), polyApron(j.p[0], j.p[1], apronPoly.points, yRoadJ, j.w * 1.04));
       if (j.side && !jInHarmoniX) {
         const swArms = j.arms.map(a => ({ dx: a.dx, dz: a.dz, hw: a.hw + a.swExtra }));
         const swPoly = buildJunctionApronPolygon(j.p, swArms, { arcSteps: jArcSteps, maxFillet: 5.4, maxReachMul: 1.72, maxReachCap: 11.2 });
         if (swPoly) {
           Bjs.add(ckJ, polyApron(j.p[0], j.p[1], swPoly.points, yTopJ, j.w * 1.04 + 4.2));
           if (!mLiteRoad) {
-            const bSk = getSkirt(ckJ);
+            const bSk = getSkirt(kerbKey(...j.p));
             const sp = swPoly.points, sm = sp.length;
             for (let s = 0; s < sm; s++) {
               const p0 = sp[s], p1 = sp[(s + 1) % sm];
@@ -2815,12 +2819,12 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
         if (dot2 > 0.978 && Math.abs(j.arms[0].hw - j.arms[1].hw) <= 0.35) skipStraight = true;
       }
       if (!skipStraight) {
-        Bj.add(ckJ, disk(j.p[0], j.p[1], j.w * 0.51, yRoadJ));
+        Bj.add(pavementKey(...j.p), disk(j.p[0], j.p[1], j.w * 0.51, yRoadJ));
         if (j.side && !jInHarmoniX) {
           const rIn = j.w * 0.51 + 2.08, rOut = rIn + 0.20;
           Bjs.add(ckJ, disk(j.p[0], j.p[1], j.w * 0.51 + 2.1, yTopJ));
           if (!mLiteRoad) {
-            const bSk = getSkirt(ckJ);
+            const bSk = getSkirt(kerbKey(...j.p));
             for (let s = 0; s < segJ; s++) {
               const a0 = (s / segJ) * Math.PI * 2, a1 = ((s + 1) / segJ) * Math.PI * 2;
               const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
@@ -2839,7 +2843,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     }
   }
   /* Seamless open asphalt core across Simpang Harmoni (y=0.455, just below the arterials at 0.488, so road paint does not hover over it) so zero dirt/curb triangles poke through the middle */
-  Bj.add(roadChunkKey(-732, -1772), polyApron(-732, -1772, [
+  Bj.add(pavementKey(-732, -1772), polyApron(-732, -1772, [
     [-756, -1762], [-746, -1744], [-712, -1750], [-706, -1766],
     [-712, -1802], [-730, -1808], [-748, -1794], [-756, -1774],
   ], 0.455, 24));
@@ -2854,12 +2858,31 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       sg.setAttribute('position', new THREE.Float32BufferAttribute(b.P, 3));
       sg.setAttribute('normal', new THREE.Float32BufferAttribute(b.N, 3));
       sg.setAttribute('color', new THREE.Float32BufferAttribute(b.C, 3));
+      // Each face has its own normal and colour ramp. Share only the two
+      // vertices along its diagonal, retaining both triangles and winding.
+      const count = b.P.length / 3;
+      const indices = new (count > 65535 ? Uint32Array : Uint16Array)(count / 4 * 6);
+      for (let i = 0, j = 0; i < count; i += 4) {
+        indices[j++] = i; indices[j++] = i + 1; indices[j++] = i + 2;
+        indices[j++] = i; indices[j++] = i + 2; indices[j++] = i + 3;
+      }
+      sg.setIndex(new THREE.BufferAttribute(indices, 1));
       quantizeMobileGeometry(sg, { dropMeta: true });
       sg.computeBoundingSphere();
       attachCpuDropOnUpload(sg, false);
       const sm = new THREE.Mesh(sg, skirtMat);
       sm.castShadow = !mLiteRoad; sm.receiveShadow = true; sm.frustumCulled = true;
       sm.matrixAutoUpdate = false; sm.updateMatrix();
+      if (ctx.citywide) {
+        sm.visible = !ctx.overviewStart;
+        // Reuse the existing hysteretic detail and shadow visibility pass.
+        const sphere = sg.boundingSphere;
+        Object.assign(sm.userData, { c: [sphere.center.x, sphere.center.z],
+          cell: Math.max(420, sphere.radius * 1.42), minZ: .54, cast: !mLiteRoad, castZ: .62, noSplit: true });
+        // Facade modules normally initialize before roads. Register with
+        // their live list, falling back to the pre-init queue in tools.
+        (ctx.MODS ?? ROAD_MARK_MESHES).push(sm);
+      }
       scene.add(sm);
       b.P.length = b.N.length = b.C.length = 0;
     }

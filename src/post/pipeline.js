@@ -3522,6 +3522,9 @@ class KawaseBloomPass extends Pass {
     }
   }
   render(renderer, writeBuffer, readBuffer) {
+    // GRADE is the only consumer of both bloom textures. Match its threshold
+    // exactly so inactive bloom never builds an unused mip pyramid.
+    if (GRADE.uniforms.uBloomStr.value <= 0.005) return;
     const oldAC = renderer.autoClear;
     renderer.autoClear = false;
     /* Exposure-Normalized Jimenez Dual-Filter Kawase Bloom Pyramid (dofA/dofB mati sudah dihapus -> 2 half-res 9-tap pass/frame hemat!) */
@@ -5846,6 +5849,6 @@ composer.addPass(GRADE);
 const TILTS = [bokehPass];
 
   Object.assign(ctx, {
-    ANIME, BOKEH_PASS: bokehPass, CEL_PASS, GRADE, JIT, SA, TILTS, VOL_ZREF, _invVP, _v4, animeWorld, bloom, celWorldGeo, cloudOvlPass, composer, depthCopy, disposeWorldB, ensureWorldB, gtao, gtaoMatO, gtaoMatP, halton, renderPass, sceneDepthTex, smaa, sscsPass, taa, volPass, weatherLutPass, worldBArch
+    ANIME, BOKEH_PASS: bokehPass, CEL_PASS, GRADE, JIT, SA, TILTS, VOL_ZREF, _invVP, _v4, animeWorld, bloom, celWorldGeo, cloudOvlPass, composer, depthCopy, disposeWorldB, ensureWorldB, gtao, gtaoMatO, gtaoMatP, halton, renderPass, sceneDepthTex, smaa, sscsPass, taa, volPass, weatherLutPass, spatialGiPass, worldBArch
   });
 }

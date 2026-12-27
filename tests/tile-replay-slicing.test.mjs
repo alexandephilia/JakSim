@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { initFacadeModules } from '../src/world/buildings/facade-modules.js';
+import { initFacadeGeometry } from '../src/world/buildings/facade-modules.js';
 import { createBuildingReplay } from '../src/world/buildings/osm-buildings.js';
 import { createTileStreamManager } from '../src/world/tile-stream-manager.js';
 import { attributePages } from '../src/world/attribute-pages.js';
 
 const ctx = { PARCEL_ASSETS_PROMISE: Promise.resolve(null), sanitizeGeometry: g => g };
-initFacadeModules(ctx);
+initFacadeGeometry(ctx);
 
 test('packed rings and interleaved replays never alias a suspended or published tile', () => {
   const allocate = attributePages(Float32Array, 64);

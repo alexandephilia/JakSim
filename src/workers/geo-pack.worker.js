@@ -93,6 +93,7 @@ self.onmessage = ev => {
       vCount: t.vCount,
       iCount: t.iCount,
       minZByte: t.minZByte,
+      hiWindow: t.hiWindow,
       roofByte: t.roofByte,
     }));
     self.postMessage({ id: msg.id, op: 'initTemplates', ok: true });

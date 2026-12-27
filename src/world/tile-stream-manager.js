@@ -177,7 +177,7 @@ export function createTileStreamManager(ctx, opts = {}) {
   /**
    * Execute up to `budgetMs` of camera-prioritized queued tile builds/uploads per frame.
    */
-  function pump(camX, camZ, budgetMs = 2.0) {
+  function pump(camX, camZ, budgetMs = 2.0, radius = Infinity) {
     const t0 = performance.now();
     const curFrame = ctx.state?.frame || 0;
 
@@ -200,7 +200,7 @@ export function createTileStreamManager(ctx, opts = {}) {
     const refZ = kin?.leadActive ? (camZ * 0.45 + kin.leadZ * 0.55) : camZ;
     function takeNearest() {
       // Pick highest-priority pending task toward active camera + velocity lookahead (O(Q))
-      let bestIdx = 0;
+      let bestIdx = -1;
       let bestScore = Infinity;
       for (let i = 0; i < uploadQueue.length; i++) {
         const t = uploadQueue[i];
@@ -211,8 +211,12 @@ export function createTileStreamManager(ctx, opts = {}) {
           const dCam2 = cdx * cdx + cdz * cdz;
           if (dCam2 < sc) sc = dCam2;
         }
+        // Once the local queue is empty leave distant shells compressed.
+        // Finish a started partial replay first to keep only one live builder.
+        if (sc > (radius + t.radius) ** 2) continue;
         if (sc < bestScore) { bestScore = sc; bestIdx = i; }
       }
+      if (bestIdx < 0) return null;
       const task = uploadQueue[bestIdx];
       uploadQueue[bestIdx] = uploadQueue[uploadQueue.length - 1];
       uploadQueue.pop();
@@ -221,6 +225,7 @@ export function createTileStreamManager(ctx, opts = {}) {
     const deadline = t0 + budgetMs;
     while (partial || uploadQueue.length) {
       const task = partial || takeNearest();
+      if (!task) break;
       if (!(budgetMs > 0) || performance.now() >= deadline) {
         partial = task; // reserve priority without invoking the callback
         break;

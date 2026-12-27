@@ -1,3 +1,4 @@
+import { detailBudget, activationBudget } from '../core/city-overview.js';
 import { displaceCloud } from '../atmosphere/plume-response.js';
 import { stepCameraMotion } from '../core/camera-motion.js';
 import { createArchitectureUpload } from '../engine/architecture-upload.js';
@@ -572,10 +573,14 @@ function tickBody(rafNow) {
   const inCelPre = CEL.cur > 0.35;
   pm('vol'); if (!inCelPre) updateTreeLOD(); pm('treeLOD');
   // Overview LOD2 Skyline cross-switch (zoom < 0.60 enter, > 0.66 exit -> full REAL_BLDG stays active down to mid-city zoom!)
-  if (OVERVIEW_SKYLINE && OVERVIEW_SKYLINE.length > 0 && !inCelPre) {
+  const limited = ctx.citywide && ctx.state.presentationReady && !ctx.state.__warming;
+  if (ctx.citywide || (OVERVIEW_SKYLINE?.length && !inCelPre)) {
     const wantLod2 = overviewVisible(_inLod2Overview, z);
     if (wantLod2 !== _inLod2Overview) {
-      applyOverviewSkylineVisibility(false, wantLod2);
+      // A saved CEL opening still needs the overview streaming state,
+      // with both realism owners hidden until the player switches back.
+      if (inCelPre) applyOverviewSkylineVisibility(true, wantLod2);
+      else applyOverviewSkylineVisibility(false, wantLod2);
       ctx.state._staticVisDirty = true;
       if (taa) taa._lodBoostFrames = 3;
     }
@@ -594,16 +599,21 @@ function tickBody(rafNow) {
     }
     // Single unified per-frame streaming budget shared across placeStreamer, mobileBldgStreamer, streetStreamer & tileStream!
     const _loaderOccluded = ctx.state.presentationReady === false && !ctx.state.__warming;
-    const total = _loaderOccluded
+    const adaptive = _loaderOccluded
       ? 18.0
       : (_camMovingNow
           ? (AQ.cpuLvl >= 2 ? 1.2 : AQ.cpuLvl >= 1 ? 1.8 : 2.4)
           : (AQ.cpuLvl >= 2 ? 2.6 : AQ.cpuLvl >= 1 ? 3.8 : 5.0));
+    const cap = limited ? detailBudget(adaptive, _camMovingNow) : adaptive;
+    const total = limited ? cap * .70 : cap;
+    ctx.state.streamCapMs = cap;
+    ctx.state.streamWorkMs = total;
     const reserve = ctx.streetStreamer && (ctx.state.frame & 1) ? total * 0.45 : 0;
     const start = performance.now();
     ctx.state._frameStreamBudgetMs = total - reserve;
-    ctx.placeStreamer?.update(CAM.cur.x, CAM.cur.z, ppmNow, inCelPre, U.uCullR.value);
-    ctx.state._frameStreamBudgetMs = Math.max(0, total - (performance.now() - start));
+    ctx.placeStreamer?.update(CAM.cur.x, CAM.cur.z, ppmNow, inCelPre || (ctx.citywide && _inLod2Overview), U.uCullR.value);
+    ctx.state.streamSpentMs = performance.now() - start;
+    ctx.state._frameStreamBudgetMs = Math.max(0, total - ctx.state.streamSpentMs);
     if (window.__perfBadge) {
       const nowP = performance.now();
       window.__perfF = (window.__perfF || 0) + 1;
@@ -1255,7 +1265,9 @@ function tickBody(rafNow) {
     }
   }
   /* Fit shadow cascade + whole-city bake + static/dynamic cache AFTER all LOD/visibility/sim updates and BEFORE TAA Halton jitter! */
-  if (!ctx.state.__warming && ctx.mobileBldgStreamer && (ctx.state._frameStreamBudgetMs ?? 1) > 0.25) {
+  const streamStart = performance.now();
+  const deferShells = ctx.citywide && _inLod2Overview;
+  if (!deferShells && !ctx.state.__warming && ctx.mobileBldgStreamer && (ctx.state._frameStreamBudgetMs ?? 1) > 0.25) {
     const _mb0 = performance.now();
     ctx.mobileBldgStreamer.update(CAM.cur.x, CAM.cur.z, CAM.cur.zoom, ctx.state.frame);
     if (typeof ctx.state._frameStreamBudgetMs === 'number') {
@@ -1264,25 +1276,39 @@ function tickBody(rafNow) {
   }
   if (!ctx.state.__warming && ctx.streetStreamer) {
     ctx.streetStreamer.update(CAM.cur.x, CAM.cur.z, ppmNow, ctx.state.frame, ctx.state.cam);
+    if (limited) {
+      ctx.state._frameStreamBudgetMs = activationBudget(ctx.state.streamWorkMs,
+        ctx.state.streamSpentMs + (performance.now() - streamStart));
+    }
   }
-  if (!ctx.state.__warming && ctx.tileStream?.pendingCount && !ctx.coldStore?.hasPackPressure?.()) {
+  if (!deferShells && !ctx.state.__warming && ctx.tileStream?.pendingCount && !ctx.coldStore?.hasPackPressure?.()) {
     const _remB = typeof ctx.state._frameStreamBudgetMs === 'number' ? ctx.state._frameStreamBudgetMs : 1.5;
     const _pumpBudget = Math.min(_remB, AQ.cpuLvl >= 2 ? 0.6 : AQ.cpuLvl >= 1 ? 1.1 : 1.6);
     if (_pumpBudget >= 0.35) {
       const _tp0 = performance.now();
-      const _pumped = ctx.tileStream.pump(CAM.cur.x, CAM.cur.z, _pumpBudget);
+      const _pumped = ctx.tileStream.pump(CAM.cur.x, CAM.cur.z, _pumpBudget, ctx.citywide ? U.uCullR.value : Infinity);
       if (typeof ctx.state._frameStreamBudgetMs === 'number') {
         ctx.state._frameStreamBudgetMs = Math.max(0, ctx.state._frameStreamBudgetMs - (performance.now() - _tp0));
       }
       if (_pumped > 0) ctx.shadowRegistry?.syncNewRealBldg?.();
     }
   }
+  ctx.state.streamSpentMs += performance.now() - streamStart;
   if (!ctx.state.hydrationDone) ctx.giantSplitter?.run(2.5);
   ctx.coldStore?.update(ctx.state.frame);
   const _loaderOccluded = ctx.state.presentationReady === false && !ctx.state.__warming;
   const _dragBusy = Boolean(ctx.ptrs && ctx.ptrs.size > 0);
-  ctx.pumpRegionActivation?.(_loaderOccluded ? 48 : _dragBusy ? 2 : _camMovingNow ? 6 : 12, _loaderOccluded ? 24.0 : _dragBusy ? 1.5 : _camMovingNow ? 3.8 : 6.0);
-  ctx.architectureLOD?.commit(inCelPre,_inLod2Overview,CAM.cur.x,CAM.cur.z,U.uCullR.value,uploadArchitecture, _loaderOccluded ? 6 : (_camMovingNow ? 3 : 2));
+  const uploadStart = performance.now();
+  const remaining = limited ? activationBudget(ctx.state.streamCapMs, ctx.state.streamSpentMs)
+    : _loaderOccluded ? 24.0 : _dragBusy ? 1.5 : _camMovingNow ? 3.8 : 6.0;
+  if (remaining > 0) {
+    ctx.pumpRegionActivation?.(_loaderOccluded ? 48 : _dragBusy ? 2 : _camMovingNow ? 6 : 12, remaining);
+  }
+  // Always reconcile visibility and keep the current owner, even when the
+  // staging deadline expired. Only replacement uploads can be deferred.
+  ctx.architectureLOD?.commit(inCelPre,_inLod2Overview,CAM.cur.x,CAM.cur.z,U.uCullR.value,uploadArchitecture,
+    _loaderOccluded ? 6 : (_camMovingNow ? 3 : 2), limited ? uploadStart + remaining : Infinity);
+  ctx.state.streamSpentMs += performance.now() - uploadStart;
   // While fully occluded by the opaque loader, keep admission, streaming, decode,
   // and shader warmup running at full speed without burning invisible 3D frames.
   if (_loaderOccluded && (ctx.state.stage1Active || (ctx.state.hydrationDone && !ctx.openingArchitectureReady?.()))) {

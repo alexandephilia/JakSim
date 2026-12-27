@@ -808,6 +808,8 @@ export function buildVehicleInspectorModel(ctx, { uid = -1, vid = -1, veh = null
   };
 }
 
+import { overviewPose } from '../core/city-overview.js';
+
 export function initCameraPickingHud(ctx) {
   const {
     $, AREA_LBL, CFG, CITY_SCHED, ENV, FT, GREEN, MODS, PEDS, PICK, RAILPL, REDUCED, REV_Z, ROADCLS, ROADS, SD, SW, SX0, SX1, SZ0, SZ1, TREES, U, WATERP, animeWorld, aoCam, areaR, canvas, ensureWorldB, getWibHour, gtao, gtaoMatO, gtaoMatP, orient, ortho, pathOf, persp, pts2, renderPass, scene, setWxMode, toLL, toXZ
@@ -817,6 +819,13 @@ let initX = st0[0], initZ = st0[1], initZoom = CFG.zoom.start, initYaw = Math.PI
 {
   const sp = new URLSearchParams(location.search);
   const camQ = sp.get('cam'), llQ = sp.get('ll');
+  if (ctx.citywide) {
+    const pose = overviewPose(ctx, CFG, innerWidth / Math.max(1, innerHeight), initYaw);
+    CFG.zoom.min = Math.min(CFG.zoom.min, pose.zoom);
+    if (ctx.overviewStart) {
+      initX = pose.x; initZ = pose.z; initZoom = pose.zoom;
+    }
+  }
   if (camQ) {
     const parts = camQ.split(',').map(Number);
     if (Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {

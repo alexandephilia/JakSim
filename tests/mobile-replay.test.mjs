@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Scene, MeshBasicMaterial } from 'three';
 import { initMath } from '../src/core/math.js';
-import { initFacadeModules } from '../src/world/buildings/facade-modules.js';
+import { initFacadeGeometry } from '../src/world/buildings/facade-modules.js';
 import { createMobileBldgStreamer } from '../src/world/buildings/osm-buildings.js';
 
 test('one unpublished mobile replay survives slices, cancels on teleport, and restores on return',t=>{
@@ -10,7 +10,7 @@ test('one unpublished mobile replay survives slices, cancels on teleport, and re
   t.mock.method(performance,'now',()=>now+=1);
   const ctx = {state:{},PARCEL_ASSETS_PROMISE:Promise.resolve(null),
     resources:{createScope:()=>({trackCleanup:fn=>cleanup=fn})}};
-  initMath(ctx); initFacadeModules(ctx);
+  initMath(ctx); initFacadeGeometry(ctx);
   const scene = new Scene(), REAL_BLDG=[];
   const chunks=[-4200,4200].map(tx=>({tx,tz:0,ops:Array.from({length:80},(_,i)=>
     [2,new Float32Array([tx,0,tx+10,0,tx+10,8,tx,8]),0,12,[i,1,0,12],3,0])}));

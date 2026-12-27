@@ -1,8 +1,8 @@
+import { loadTreeGenerators } from '../scripts/tree-models.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import * as THREE from 'three';
 import { SPEC_CR, SPEC_H } from '../src/world/vegetation/tree-clearance.js';
 
 const ROOT = process.cwd();
@@ -10,29 +10,6 @@ const TREES_FILE = path.join(ROOT, 'src/world/vegetation/trees-wind-bakes.js');
 const ATLAS_FILE = path.join(ROOT, 'public/assets/vegetation/foliage-atlas.webp');
 const VITE_CFG = path.join(ROOT, 'vite.config.js');
 const SW_FILE = path.join(ROOT, 'public/sw.js');
-
-function loadTreeGenerators() {
-  const src = fs.readFileSync(TREES_FILE, 'utf8');
-  const i0 = src.indexOf('const ATLAS_N =');
-  const i1 = src.indexOf('const leafAtlas =');
-  const i2 = src.indexOf('const SPEC =');
-  const i3 = src.indexOf('const treeWind = ctx.treeWind = createTreeWind();');
-  assert.ok(i0 > 0 && i1 > i0 && i2 > i1 && i3 > i2, 'Expected ATLAS_N, leafAtlas, SPEC, and treeWind markers');
-  const code = `
-    const mulberry = (a) => () => {
-      a |= 0; a = (a + 0x6D2B79F5) | 0;
-      let t = Math.imul(a ^ (a >>> 15), 1 | a);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-    const CFG = { atlas: 128, mobileLite: false };
-    const renderer = { capabilities: { maxTextureSize: 4096 } };
-    ${src.slice(i0, i1)}
-    ${src.slice(i2, i3)}
-    return { ATLAS_N, ATLAS_COLS, ATLAS_ROWS, SPEC, genTree };
-  `;
-  return new Function('THREE', code)(THREE);
-}
 
 test('3-family Jakarta tree taxonomy backs all 16 species with valid 4x4 atlas cells', () => {
   const { ATLAS_N, ATLAS_COLS, ATLAS_ROWS, SPEC } = loadTreeGenerators();

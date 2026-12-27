@@ -2,6 +2,10 @@
 
 ## Citywide rendering, 2026-12-27
 
+Working tree on `ff2c8b7`. The opt-in `?citywide=1` camera uses `src/core/city-overview.js`. Skip forced region admission at full-slab zoom and bound `tileStream.pump` by radius as well as time. Without the radius, idle frames eventually replay every queued shell. In `src/world/roads.js`, register kerbs with live `ctx.MODS`. Boot initializes facade modules before roads and copies the earlier queue. Pushing into that queue alone would leave kerbs hidden after zoom. See `tests/city-overview.test.mjs`, `tests/apl-jpo.test.mjs` and the [road measurements](../docs/perf/citywide-rendering.md). Browser FPS, heap and visual acceptance remain open.
+
+### Earlier lot measurements
+
 Status: Working tree on `cac4760`. Read [citywide rendering](../docs/jaksim-contract.md#citywide-rendering) and the [protocol](../docs/perf/citywide-rendering.md). Existing ground imagery is credited in `public/assets/ground/CREDITS.txt`. District proxies, compressed atlas conversion and lighting caches remain proposals.
 
 Evidence: `src/world/zoning/lot-batches.js` splits expensive layers of the 1600 m cells at mount. `tests/lot-render-budget.test.mjs` checks IDs, transforms, frustum submissions and sample accounting. Synthetic 256-shop corner saw 130432 of 471040 triangles, 4 visible draws versus 3 coarse, 10 meshes total. Wider views can cost more draws. `src/world/landmarks/toolkit.js` projects tile and slate courses in the vertex stage. `src/core/env-benchmark.js` exposes draw and triangle p95 plus available AQ timers. No citywide speedup established.

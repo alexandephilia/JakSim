@@ -17,6 +17,10 @@ export function sceneCost(renderer, scene) {
       const end = Math.min(g.index?.count ?? g.attributes.position?.count ?? 0,
         g.drawRange.start + g.drawRange.count, group ? group.start + group.count : Infinity);
       const count = o.isInstancedMesh ? o.count : g.isInstancedBufferGeometry ? g.instanceCount : 1;
+      if (o.userData?.hiWindows) row.hiWindows = (row.hiWindows || 0) + o.userData.hiWindows;
+      if (Number.isFinite(count) && o.userData?.crownBaseline) {
+        row.originalCrownTriangles = (row.originalCrownTriangles || 0) + o.userData.crownBaseline * count;
+      }
       if (Number.isFinite(count)) row.triangles += Math.floor(Math.max(0,end-start)/3)*count;
     }
   }
